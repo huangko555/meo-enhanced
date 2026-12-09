@@ -52,6 +52,10 @@
     ],
     "commands": [
       {
+        "command": "meoEnhanced.sendSelectionToCodex",
+        "title": "%command.sendSelectionToCodex%"
+      },
+      {
         "command": "meoEnhanced.preview.copy",
         "title": "%command.preview.copy%"
       },
@@ -160,6 +164,10 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "meoEnhanced.sendSelectionToCodex",
+          "when": "false"
+        },
+        {
           "command": "meoEnhanced.preview.copy",
           "when": "false"
         },
@@ -187,6 +195,11 @@
           "command": "meoEnhanced.preview.paste",
           "when": "webviewId == meoEnhanced.editor && webviewSection == preview-readonly",
           "group": "5_cutcopypaste@3"
+        },
+        {
+          "command": "meoEnhanced.sendSelectionToCodex",
+          "when": "webviewId == meoEnhanced.editor && meoEnhancedCodexSelection",
+          "group": "9_meo"
         }
       ],
       "view/title": [

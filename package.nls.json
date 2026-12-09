@@ -3,6 +3,7 @@
   "extension.displayName": "MEO Enhanced - Markdown Editor",
   "extension.description": "An enhanced Markdown editor with live editing mode for VS Code.",
   "command.open": "Open With MEO Enhanced",
+  "command.sendSelectionToCodex": "Send to Codex",
   "command.preview.cut": "Cut",
   "command.preview.copy": "Copy",
   "command.preview.paste": "Paste",

@@ -3181,6 +3181,11 @@ menu, read-only command isolation and native input clipboard operations in a
 disposable profile, restoring previous clipboard text.
 It compares Preview shortcut labels, dimensions and typography with the real
 Live/Source menus in both appearances, and checks native body/input Ctrl+C.
+It also selects unsaved text in ordinary Source and large Live documents,
+checks the native Send to Codex item beside the clipboard items, and verifies
+the exact attachment received by a Codex command double in the disposable
+profile. The real Codex extension and active conversation require a separate
+integration check.
 Preview menu hints use platform defaults scoped to the readonly menu context;
 they do not mirror arbitrary user remappings of the host clipboard commands.
 

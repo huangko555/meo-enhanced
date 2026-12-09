@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import * as vscode from 'vscode';
 import { createVscodeDocumentStatistics } from './host/vscodeDocumentStatistics';
+import { sendVscodeCodexSelection } from './host/vscodeCodexSelection';
 import { createVscodeSidebarOutline } from './host/vscodeSidebarOutline';
 import { createBackgroundPreviewRenderer } from './host/previewRenderWorker';
 import { createImageDimensionCatalog } from './host/imageDimensions';
@@ -240,6 +241,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Docume
   context.subscriptions.push(documentViews, extensionFeatures);
   const provider = new MarkdownWebviewProvider(context, agentReviewHandoff, appearanceSettings, editingPreferences, createVscodeImageStorage(), customPreviewPresets, documentViews, extensionFeatures, shutdownRecovery);
   context.subscriptions.push(vscode.commands.registerCommand('meoEnhanced.managePreviewPresets', () => provider.managePreviewPresets()));
+  context.subscriptions.push(vscode.commands.registerCommand('meoEnhanced.sendSelectionToCodex', (menuContext: unknown) =>
+    provider.sendSelectionToCodex(menuContext)));
   // Disabled readonly menu entries must also stay inert when called directly.
   context.subscriptions.push(
     vscode.commands.registerCommand('meoEnhanced.preview.copy', async (context: unknown) => {
@@ -922,6 +925,17 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
       vscode.workspace.getConfiguration(EXTENSION_CONFIG_SECTION).get('language', 'auto'),
       vscode.env.language
     );
+  }
+
+  async sendSelectionToCodex(menuContext: unknown): Promise<void> {
+    if (typeof menuContext !== 'object' || menuContext === null
+      || !('webview' in menuContext) || menuContext.webview !== VIEW_TYPE
+      || !('meoEnhancedCodexPage' in menuContext) || typeof menuContext.meoEnhancedCodexPage !== 'string'
+      || !('meoEnhancedCodexSelection' in menuContext) || typeof menuContext.meoEnhancedCodexSelection !== 'string') return;
+    const { meoEnhancedCodexPage: pageId, meoEnhancedCodexSelection: requestId } = menuContext;
+    const session = Array.from(this.panelSessions.values()).find(candidate => candidate.ownsWebviewPage(pageId));
+    if (!session) return;
+    await sendVscodeCodexSelection(this.context.globalStorageUri, () => session.requestCodexSelection(requestId), this.getUiLanguage());
   }
 
   private async exportSessionDocument(

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
+import { decodeCodexSelectionResponse, type CodexSelectionResponse } from '../src/protocol/codexSelection';
 import { closeTestBrowser } from './browser-test-helpers';
 import { browser, server, open, frames } from './input-presentation-test-helpers';
 
@@ -9,10 +10,12 @@ try {
   const manifest = await Bun.file('package.json').json();
   // Extension menu references need declared metadata; a bare native command
   // can execute through the API yet disappear from a contributed menu.
-  assert.deepEqual(manifest.contributes.menus['webview/context'].map((entry: any) => entry.command), [
+  const menuEntries = manifest.contributes.menus['webview/context'];
+  assert.deepEqual(menuEntries.filter((entry: any) => /webviewSection == preview-readonly/.test(entry.when))
+    .map((entry: any) => entry.command), [
     'meoEnhanced.preview.cut', 'meoEnhanced.preview.copy', 'meoEnhanced.preview.paste'
   ]);
-  for (const entry of manifest.contributes.menus['webview/context']) {
+  for (const entry of menuEntries) {
     assert.ok(manifest.contributes.commands.some((command: any) => command.command === entry.command));
   }
   for (const action of ['copy', 'cut', 'paste']) {
@@ -245,6 +248,66 @@ try {
       assert.equal(host.readHost(), updatedText, 'Reading menus and copy must not edit the document');
       assert.deepEqual(host.errors, []);
       console.log(`PASS ${surface} ${large ? 'windowed' : 'ordinary'} Preview context menu: coordinates, selection, host copy, cancellation and refresh`);
+    } finally { host.dispose(); await page.close(); }
+  }
+  for (const [mode, large] of [['source', false], ['live', true]] as const) {
+    const witness = `Unsaved Codex selection for ${mode}`;
+    const text = 'Original paragraph.\n\n' + (large ? 'Body text for the bounded editor.\n\n'.repeat(5200) : 'Other paragraph.');
+    assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+    const page = await browser.newPage();
+    let response: ((message: CodexSelectionResponse) => void) | undefined;
+    const host = await open(page, text, false, mode, { onWebviewMessage(message) {
+      const decoded = decodeCodexSelectionResponse(message);
+      if (decoded) response?.(decoded);
+    } });
+    try {
+      await page.evaluate(() => {
+        const scope = window as any;
+        window.addEventListener('contextmenu', event => {
+          const context = (event.target as Element).closest<HTMLElement>('[data-vscode-context]');
+          scope.__codexMenuContext = JSON.parse(context?.dataset.vscodeContext ?? '{}');
+          event.preventDefault();
+        });
+      });
+      await page.focus('.editor-host .cm-content');
+      await page.keyboard.press('Home');
+      await page.keyboard.type(witness);
+      await page.keyboard.down('Shift');
+      try { await page.keyboard.press('Home'); } finally { await page.keyboard.up('Shift'); }
+      assert.equal(await page.evaluate(() => getSelection()?.toString()), witness, 'Select the new, unsaved text before right-clicking');
+      const point = await page.evaluate(() => {
+        const box = getSelection()!.getRangeAt(0).getClientRects()[0]!;
+        return { x: box.left + 12, y: box.top + box.height / 2 };
+      });
+      await page.mouse.click(point.x, point.y, { button: 'right' });
+      const context = await page.evaluate(() => (window as any).__codexMenuContext);
+      assert.ok(context?.meoEnhancedCodexPage && context.meoEnhancedCodexSelection);
+      assert.ok(!JSON.stringify(context).includes(witness), 'The native menu carries only an identifier for the selection');
+      await page.keyboard.press('ArrowRight');
+      const request = async (requestId: string) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const reply = new Promise<CodexSelectionResponse>((resolve, reject) => {
+            response = resolve;
+            timer = setTimeout(() => reject(new Error('No selection response from the Webview')), 5_000);
+          });
+          const [message] = await Promise.all([reply, page.evaluate(requestId => {
+            dispatchEvent(new MessageEvent('message', { data: { type: 'requestCodexSelection', requestId } }));
+          }, requestId)]);
+          assert.equal(message.requestId, requestId);
+          return message.text;
+        } finally {
+          clearTimeout(timer);
+          response = undefined;
+        }
+      };
+      assert.equal(await request(`${context.meoEnhancedCodexSelection}-stale`), null);
+      assert.equal(await request(context.meoEnhancedCodexSelection), witness, 'Use the exact text captured by the native menu');
+      assert.equal(await request(context.meoEnhancedCodexSelection), null, 'A selection can be handed off only once');
+      await page.mouse.click(point.x, point.y, { button: 'right' });
+      assert.equal(await page.evaluate(() => (window as any).__codexMenuContext.meoEnhancedCodexSelection), undefined);
+      assert.deepEqual(host.errors, []);
+      console.log(`PASS ${mode} ${large ? 'bounded' : 'ordinary'} Codex selection menu: exact unsaved text and one-time correlation`);
     } finally { host.dispose(); await page.close(); }
   }
 } catch (error) { primaryError = error; throw error; }

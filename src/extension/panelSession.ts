@@ -98,6 +98,7 @@ import type { PreviewRenderResponse } from '../protocol/previewRender';
 import type { PreviewDocumentResponse } from '../protocol/previewDocument';
 import type { PreviewDocumentOperation, PreviewDocumentResult } from '../foundation/previewDocument';
 import type { ReadingSnapshot } from '../protocol/exportSnapshot';
+import type { CodexSelectionRequest } from '../protocol/codexSelection';
 import { createBlockExportTransport } from '../host/blockExportTransport';
 import type { BlockExportPayload, BlockExportResult } from '../protocol/blockExport';
 import { createExportSnapshotTransport } from '../host/exportSnapshotTransport';
@@ -226,6 +227,8 @@ export type PanelSession = {
   gitDocumentState: GitDocumentState;
   ensureInitDelivered: () => Promise<void>;
   requestExportSnapshot: () => Promise<ReadingSnapshot>;
+  ownsWebviewPage: (pageId: string) => boolean;
+  requestCodexSelection: (requestId: string) => Promise<string | null>;
   renderExportBlocks: (payload: BlockExportPayload) => Promise<readonly BlockExportResult[]>;
   refreshGitBaseline: (options?: GitBaselineRefreshOptions) => void;
   getGitRepoRoot: () => string | null;
@@ -345,6 +348,28 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     } catch {
       return false;
     }
+  };
+  let pendingCodexSelection: {
+    requestId: string;
+    timer: ReturnType<typeof setTimeout>;
+    resolve: (text: string | null) => void;
+  } | undefined;
+  const settleCodexSelection = (requestId: string, text: string | null): void => {
+    if (pendingCodexSelection?.requestId !== requestId) return;
+    const { resolve, timer } = pendingCodexSelection;
+    pendingCodexSelection = undefined;
+    clearTimeout(timer);
+    resolve(text);
+  };
+  const requestCodexSelection = (requestId: string): Promise<string | null> => {
+    if (disposed || !initDelivered || pendingCodexSelection) return Promise.resolve(null);
+    return new Promise(resolve => {
+      const timer = setTimeout(() => settleCodexSelection(requestId, null), 5_000);
+      pendingCodexSelection = { requestId, timer, resolve };
+      void postToWebview({ type: 'requestCodexSelection', requestId } satisfies CodexSelectionRequest).then(posted => {
+        if (!posted) settleCodexSelection(requestId, null);
+      });
+    });
   };
   type DraftRecoveryReceiver = ReturnType<typeof createDraftRecoveryReceiver>;
   type PageRecoveryChannel = {
@@ -739,6 +764,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     }
     if (pageActivation?.pageId === pageId) return pageActivation.promise;
     if (switchingPage) {
+      if (pendingCodexSelection) settleCodexSelection(pendingCodexSelection.requestId, null);
       if (activePageId !== null) {
         retiredPageIds.push(activePageId);
         if (retiredPageIds.length > 16) retiredPageIds.shift();
@@ -820,6 +846,8 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     gitDocumentState,
     ensureInitDelivered,
     requestExportSnapshot,
+    ownsWebviewPage: pageId => activePageId === pageId,
+    requestCodexSelection,
     renderExportBlocks: blockExportTransport.request,
     refreshGitBaseline,
     getGitRepoRoot: () => gitDocumentState.getRepoRoot()
@@ -835,6 +863,9 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       return;
     }
     switch (raw.type) {
+      case 'codexSelectionResult':
+        settleCodexSelection(raw.requestId, raw.text);
+        return;
       case 'documentStatistics':
         documentStatistics?.update(raw.statistics);
         return;
@@ -1496,6 +1527,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       return;
     }
     disposed = true;
+    if (pendingCodexSelection) settleCodexSelection(pendingCodexSelection.requestId, null);
     documentStatistics?.dispose();
     sidebarOutline?.dispose();
     params.imageDimensions?.dispose();

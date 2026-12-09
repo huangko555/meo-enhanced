@@ -2520,6 +2520,22 @@ const READY_RETRY_DELAYS_MS = [120, 300, 700, 1300] as const;
 const webviewPageId = `page_${typeof globalThis.crypto?.randomUUID === 'function'
   ? globalThis.crypto.randomUUID()
   : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`}`;
+let codexMenuSequence = 0;
+let codexMenuSelection: { requestId: string; text: string } | undefined;
+editorHost.addEventListener('contextmenu', event => {
+  delete editorHost.dataset.vscodeContext;
+  codexMenuSelection = undefined;
+  if (!event.isTrusted || event.defaultPrevented || editorHost.inert || getActiveEditorMode() === 'preview') return;
+  const text = editor?.getSelectedText(event.target);
+  if (!text) return;
+
+  const requestId = `${webviewPageId}:${++codexMenuSequence}`;
+  codexMenuSelection = { requestId, text };
+  editorHost.dataset.vscodeContext = JSON.stringify({
+    meoEnhancedCodexPage: webviewPageId,
+    meoEnhancedCodexSelection: requestId
+  });
+});
 let readyHandshakeAcknowledged = false;
 let initReceived = false;
 const readyRetryTimers = new Set<number>();
@@ -3904,6 +3920,15 @@ window.addEventListener('message', (event) => {
   }
 
   const message = decodeHostToWebviewMessage(rawMessage);
+  if (message?.type === 'requestCodexSelection') {
+    const selection = codexMenuSelection?.requestId === message.requestId ? codexMenuSelection : undefined;
+    if (selection) {
+      codexMenuSelection = undefined;
+      delete editorHost.dataset.vscodeContext;
+    }
+    vscode.postMessage({ type: 'codexSelectionResult', requestId: message.requestId, text: selection?.text ?? null });
+    return;
+  }
   if (message?.type === 'workspaceDocumentsResult' || message?.type === 'workspaceDocumentsChanged') { workspaceDocumentsTransport.accept(message); return; }
   if (message?.type === 'documentOperationRequest') { documentOperationResponder.accept(message); return; }
   if (message?.type === 'documentViewsChanged') {
