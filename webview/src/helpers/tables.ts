@@ -3911,6 +3911,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   }
 
   requestTableCommand(command: TableCommand, enabled = true, target = this.currentCommandTarget()) {
+    if (this.destroyed || !this.domRefs?.shell.isConnected) return Promise.resolve(null);
     this.clearDeleteTableConfirmation();
     this.pendingContextMenuRestore = Boolean(this.domRefs && !this.domRefs.contextMenu.hidden);
     return this.tableCommandEnvironment.dispatch({
@@ -5301,12 +5302,14 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     target: TableCommandTarget
   ): TableCommandTransactionPlan {
     const view = this.view, dom = this.domRefs?.wrap;
-    const range = view && dom ? this.resolveCurrentTableRange(view, dom) : null;
+    if (!view || !dom?.isConnected) return { transaction: null, outcome: 'no-op' };
+    const range = this.resolveCurrentTableRange(view, dom);
+    if (!range) return { transaction: null, outcome: 'no-op' };
     const row = target.row ?? this.activeTarget.row, col = target.column ?? this.activeTarget.col;
     const input = this.domRefs?.allRowInputs?.[row]?.[col];
-    const beforeFocus: TableHistoryFocusTarget | null = range ? { tableFrom: range.from, row, col,
+    const beforeFocus: TableHistoryFocusTarget = { tableFrom: range.from, row, col,
       caret: input?.selectionStart ?? 0, selectionEnd: input?.selectionEnd ?? 0,
-      selectionDirection: input?.selectionDirection ?? 'none' } : null;
+      selectionDirection: input?.selectionDirection ?? 'none' };
     const commit = this.cellInteraction.accept({ type: 'commit', reason: 'command' }).commit;
     const confirmation = commit
       ? createTableCellCommitConfirmation(this.cellInteraction, commit.generation)
@@ -5314,7 +5317,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     if (confirmation) this.cancelPendingCellAutoCommit();
     try {
       let plan = this.buildTableCommandTransactionPlan(command, target);
-      if (view && range && plan.transaction?.changes) {
+      if (plan.transaction?.changes) {
         const changes = view.state.changes(plan.transaction.changes);
         if (!changes.empty) {
           if (plan.historyFocusAfter === undefined) throw new Error('Table command must declare its history focus');
@@ -5322,7 +5325,9 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
             : { tableFrom: changes.mapPos(range.from, -1), ...plan.historyFocusAfter, caret: plan.historyFocusAfter.caret ?? 0 };
           const effects = plan.transaction.effects;
           const previous: readonly StateEffect<unknown>[] = !effects ? [] : Array.isArray(effects) ? effects : [effects as StateEffect<unknown>];
-          plan = { ...plan, transaction: { ...plan.transaction,
+          const replacementTableFrom = afterFocus
+            ? changes.mapPos(view.state.doc.lineAt(range.from).from, -1) : undefined;
+          plan = { ...plan, replacementTableFrom, transaction: { ...plan.transaction,
             effects: [...previous, getTableHistoryFocus(view.state).effect(afterFocus, beforeFocus)] } };
         }
       }
@@ -8273,9 +8278,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     mounted.add(this);
     const tableCommandTarget: TableCommandEditorTarget = {
       view,
-      identityKey: JSON.stringify({ indent: this.tableData.indent, header: this.tableData.headerCells }),
-      from: this.tableData.from ?? 0,
-      isConnected: () => Boolean(this.domRefs?.shell.isConnected),
+      tableFrom: this.tableData.from,
       buildAtomicCommandTransaction: ({ command, target }) => this.buildTableCommandTransaction(command, target),
       preserveViewport: (run) => this.preserveTableCommandViewport(run)
     };
@@ -8663,7 +8666,7 @@ export function requestMountedTableShortcut(view: EditorView, command: EditorCom
   const active = view.dom.ownerDocument.activeElement;
   const shell = active instanceof Element ? active.closest<HTMLElement>('.meo-md-html-table-shell') : null;
   const owner = shell ? tableDomOwners.get(shell) : null;
-  if (!owner || !shell) return null;
+  if (!owner || owner.view !== view || !shell) return null;
   const mapped = tableShortcutCommands[command]; if (!mapped) return null;
   owner.updateContextMenuState();
   const control = shell.querySelector<HTMLButtonElement>(`[data-command='${mapped}']`);

@@ -2452,6 +2452,7 @@ export function createEditor({
     resolveTarget(tableId) {
       return tableCommandTargetRegistry.resolve(tableId);
     },
+    whileReplacing: tableCommandTargetRegistry.whileReplacing,
     reportError(error) {
       console.error('Table command effect failed', error);
     },
