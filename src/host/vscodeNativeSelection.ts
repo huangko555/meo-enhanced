@@ -8,6 +8,9 @@ const selectionTargets = {
   },
   claude: {
     label: 'Claude Code', extensionId: 'anthropic.claude-code', command: 'claude-vscode.insertAtMention', contextKey: 'meoEnhanced.claudeEnabled'
+  },
+  chat: {
+    label: 'VS Code Chat', command: 'workbench.action.chat.attachSelection'
   }
 } as const;
 
@@ -15,8 +18,10 @@ export type NativeSelectionTarget = keyof typeof selectionTargets;
 
 export function watchVscodeSelectionTargets(): vscode.Disposable {
   const refresh = () => {
-    for (const { extensionId, contextKey } of Object.values(selectionTargets)) {
-      void vscode.commands.executeCommand('setContext', contextKey, Boolean(vscode.extensions.getExtension(extensionId)));
+    for (const target of Object.values(selectionTargets)) {
+      if ('extensionId' in target) {
+        void vscode.commands.executeCommand('setContext', target.contextKey, Boolean(vscode.extensions.getExtension(target.extensionId)));
+      }
     }
   };
   const subscription = vscode.extensions.onDidChange(refresh);
@@ -84,10 +89,12 @@ export async function sendVscodeNativeSelection(options: {
   readonly language: UiLanguage;
 }): Promise<void> {
   const { target, document, panel, readSelection, withNativeSelectionHandoff, language } = options;
-  const { label, extensionId, command } = selectionTargets[target];
+  const destination = selectionTargets[target];
+  const { label, command } = destination;
   const chinese = language === 'zh-CN';
-  const extension = vscode.extensions.getExtension(extensionId);
-  if (!extension) {
+  const requiresExtension = 'extensionId' in destination;
+  const extension = requiresExtension ? vscode.extensions.getExtension(destination.extensionId) : undefined;
+  if (requiresExtension && !extension) {
     void vscode.window.showWarningMessage(chinese ? `请安装并启用 ${label} 扩展。` : `Install and enable the ${label} extension.`);
     return;
   }
@@ -102,7 +109,7 @@ export async function sendVscodeNativeSelection(options: {
   }
 
   try {
-    await extension.activate();
+    await extension?.activate();
     if (!await withNativeSelectionHandoff(() => attachSourceRange(panel, document, selection.text, selection.source, command))) {
       void vscode.window.showWarningMessage(chinese ? '无法定位源码选区，请重新选择文字。' : 'Could not locate the source selection. Select the text again.');
     }

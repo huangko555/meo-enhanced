@@ -339,6 +339,18 @@ exports.run = async () => {
     assert.ok(codex && claude, 'The disposable extensions directory must provide both selection command doubles');
     const codexLabel = /^(Send to Codex|发送到 Codex)$/;
     const claudeLabel = /^(Send to Claude Code|发送到 Claude Code)$/;
+    const chatLabel = /^(Add Selection to Chat|将选区添加到聊天)$/;
+    const clickMenuItem = async label => {
+      await page.waitForFunction(pattern => [...document.querySelectorAll('.context-view .action-label')].some(item =>
+        new RegExp(pattern).test(item.textContent.trim()) && item.getBoundingClientRect().height > 0), { timeout: 5000 }, label.source);
+      const point = await page.evaluate(pattern => {
+        const item = [...document.querySelectorAll('.context-view .action-label')].find(element =>
+          new RegExp(pattern).test(element.textContent.trim()) && element.getBoundingClientRect().height > 0);
+        const box = item.getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      }, label.source);
+      await page.mouse.click(point.x, point.y);
+    };
     for (const [mode, large, assistant, label] of [['source', false, codex, codexLabel], ['live', true, claude, claudeLabel]]) {
       report.phase = `${mode}-assistant-selection`;
       const heading = `Original selection menu fixture for ${mode}.`;
@@ -372,22 +384,18 @@ exports.run = async () => {
         new RegExp(pattern).test(item.textContent.trim()) && item.getBoundingClientRect().height > 0), {}, label.source);
       const menu = (await readMenuItems()).filter(item => item.label);
       assert.deepEqual(menu.slice(0, 3).map(item => item.label), report.menuComparison.native.items.map(item => item.label));
-      assert.equal(menu.length, 5);
+      const hasChat = menu.some(item => chatLabel.test(item.label));
+      assert.equal(menu.length, hasChat ? 6 : 5);
       assert.match(menu[3].label, codexLabel);
       assert.match(menu[4].label, claudeLabel);
+      if (hasChat) assert.match(menu[5].label, chatLabel);
       assert.ok(menu.every(item => !item.disabled));
       await page.screenshot({ path: path.join(output, `context-menu-assistant-${mode}.png`) });
-      const actionPoint = await page.evaluate(pattern => {
-        const item = [...document.querySelectorAll('.context-view .action-label')].find(element =>
-          new RegExp(pattern).test(element.textContent.trim()) && element.getBoundingClientRect().height > 0);
-        const box = item.getBoundingClientRect();
-        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-      }, label.source);
       const count = assistant.isActive ? assistant.exports.length : 0;
       const group = vscode.window.tabGroups.activeTabGroup;
       const originalTab = group.activeTab;
       const expectedTabs = group.tabs.length + (large ? 1 : 0);
-      await page.mouse.click(actionPoint.x, actionPoint.y);
+      await clickMenuItem(label);
       const deadline = Date.now() + 5000;
       while ((!assistant.isActive || assistant.exports.length <= count || group.activeTab !== originalTab || group.tabs.length !== expectedTabs)
         && Date.now() < deadline) {
@@ -404,6 +412,20 @@ exports.run = async () => {
       assert.equal(after.isDirty, large, 'The handoff must preserve the MEO draft');
       assert.equal(after.getText(), large ? witness + initial : initial);
       report.runs.push({ surface: mode, gesture: `selection / ${assistant.id}`, large, exact: true });
+      if (hasChat && large) {
+        report.phase = 'live-built-in-chat';
+        await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+        await page.mouse.click(root.x, root.y, { button: 'right' });
+        await clickMenuItem(chatLabel);
+        await page.waitForFunction(name => [...document.querySelectorAll('.chat-attached-context-attachment')].some(item => {
+          const text = item.textContent.trim();
+          return text === `${name}:1` || text === `${name}:1-1`;
+        }), { timeout: 8000 }, path.basename(fixture.fsPath));
+        assert.equal(fs.readFileSync(fixture.fsPath, 'utf8'), initial);
+        assert.equal(after.isDirty, true);
+        assert.equal(after.getText(), witness + initial);
+        report.runs.push({ surface: mode, gesture: 'selection / built-in Chat', large, exact: true });
+      }
     }
     report.passed = true;
   } catch (error) {

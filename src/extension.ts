@@ -246,7 +246,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Docume
     vscode.commands.registerCommand('meoEnhanced.sendSelectionToCodex', (menuContext: unknown) =>
       provider.sendSourceSelection('codex', menuContext)),
     vscode.commands.registerCommand('meoEnhanced.sendSelectionToClaude', (menuContext: unknown) =>
-      provider.sendSourceSelection('claude', menuContext))
+      provider.sendSourceSelection('claude', menuContext)),
+    vscode.commands.registerCommand('meoEnhanced.addSelectionToChat', (menuContext: unknown) =>
+      provider.sendSourceSelection('chat', menuContext))
   );
   // Disabled readonly menu entries must also stay inert when called directly.
   context.subscriptions.push(

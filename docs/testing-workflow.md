@@ -3187,6 +3187,9 @@ Source selection reaches Codex and a large unsaved Live selection reaches Claude
 Code with the original file and range. The command doubles allow checking the
 return to the MEO tab and the unchanged save state. A text tab opened for an
 unsaved file stays open to preserve the draft.
+When built-in Chat is enabled, the same native menu test checks that a large
+Live selection creates a ranged file attachment in the Chat input and preserves
+the unsaved document.
 Preview menu hints use platform defaults scoped to the readonly menu context;
 they do not mirror arbitrary user remappings of the host clipboard commands.
 

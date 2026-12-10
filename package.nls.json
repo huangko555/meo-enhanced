@@ -5,6 +5,7 @@
   "command.open": "Open With MEO Enhanced",
   "command.sendSelectionToCodex": "Send to Codex",
   "command.sendSelectionToClaude": "Send to Claude Code",
+  "command.addSelectionToChat": "Add Selection to Chat",
   "command.preview.cut": "Cut",
   "command.preview.copy": "Copy",
   "command.preview.paste": "Paste",
