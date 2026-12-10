@@ -87,7 +87,7 @@ import type { DocumentPresentationSource } from '../../src/application/documentS
 import { createEditorModeEffectAdapter } from './adapters/editorModeEffectAdapter';
 import { createEditorModeRuntime, type EditorModeRuntime } from './adapters/editorModeRuntime';
 import { decodeHostToWebviewMessage } from '../../src/protocol/messages';
-import type { CodexSelection } from '../../src/protocol/codexSelection';
+import type { SourceSelection } from '../../src/protocol/sourceSelection';
 import type { EditorAppearance } from '../../src/protocol/editorCommands';
 import type { GitBaselinePayload } from '../../src/protocol/git';
 import type { InitMessage } from '../../src/protocol/readyInit';
@@ -2521,20 +2521,20 @@ const READY_RETRY_DELAYS_MS = [120, 300, 700, 1300] as const;
 const webviewPageId = `page_${typeof globalThis.crypto?.randomUUID === 'function'
   ? globalThis.crypto.randomUUID()
   : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`}`;
-let codexMenuSequence = 0;
-let codexMenuSelection: { requestId: string; selection: CodexSelection } | undefined;
+let sourceSelectionMenuSequence = 0;
+let sourceSelectionMenuSelection: { requestId: string; selection: SourceSelection } | undefined;
 editorHost.addEventListener('contextmenu', event => {
   delete editorHost.dataset.vscodeContext;
-  codexMenuSelection = undefined;
+  sourceSelectionMenuSelection = undefined;
   if (!event.isTrusted || event.defaultPrevented || editorHost.inert || getActiveEditorMode() === 'preview') return;
-  const selection = editor?.getCodexSelection(event.target);
+  const selection = editor?.getSourceSelection(event.target);
   if (!selection) return;
 
-  const requestId = `${webviewPageId}:${++codexMenuSequence}`;
-  codexMenuSelection = { requestId, selection };
+  const requestId = `${webviewPageId}:${++sourceSelectionMenuSequence}`;
+  sourceSelectionMenuSelection = { requestId, selection };
   editorHost.dataset.vscodeContext = JSON.stringify({
-    meoEnhancedCodexPage: webviewPageId,
-    meoEnhancedCodexSelection: requestId
+    meoEnhancedSelectionPage: webviewPageId,
+    meoEnhancedSourceSelection: requestId
   });
 });
 let readyHandshakeAcknowledged = false;
@@ -3921,13 +3921,13 @@ window.addEventListener('message', (event) => {
   }
 
   const message = decodeHostToWebviewMessage(rawMessage);
-  if (message?.type === 'requestCodexSelection') {
-    const selection = codexMenuSelection?.requestId === message.requestId ? codexMenuSelection : undefined;
+  if (message?.type === 'requestSourceSelection') {
+    const selection = sourceSelectionMenuSelection?.requestId === message.requestId ? sourceSelectionMenuSelection : undefined;
     if (selection) {
-      codexMenuSelection = undefined;
+      sourceSelectionMenuSelection = undefined;
       delete editorHost.dataset.vscodeContext;
     }
-    const reply = () => vscode.postMessage({ type: 'codexSelectionResult', requestId: message.requestId, selection: selection?.selection ?? null });
+    const reply = () => vscode.postMessage({ type: 'sourceSelectionResult', requestId: message.requestId, selection: selection?.selection ?? null });
     if (selection) void documentSessionAdapter.whenIdle().then(reply);
     else reply();
     return;

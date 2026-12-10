@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
-import { decodeCodexSelectionResponse, type CodexSelectionResponse } from '../src/protocol/codexSelection';
+import { decodeSourceSelectionResponse, type SourceSelectionResponse } from '../src/protocol/sourceSelection';
 import { closeTestBrowser } from './browser-test-helpers';
 import { browser, server, open, frames } from './input-presentation-test-helpers';
 
@@ -251,13 +251,13 @@ try {
     } finally { host.dispose(); await page.close(); }
   }
   for (const [mode, large] of [['source', false], ['live', true]] as const) {
-    const witness = `Unsaved Codex selection for ${mode}`;
+    const witness = `Unsaved source selection for ${mode}`;
     const text = 'Original paragraph.\n\n' + (large ? 'Body text for the bounded editor.\n\n'.repeat(5200) : 'Other paragraph.');
     assert.equal(assessLargeDocument(text).boundedEditorWork, large);
     const page = await browser.newPage();
-    let response: ((message: CodexSelectionResponse) => void) | undefined;
+    let response: ((message: SourceSelectionResponse) => void) | undefined;
     const host = await open(page, text, false, mode, { onWebviewMessage(message) {
-      const decoded = decodeCodexSelectionResponse(message);
+      const decoded = decodeSourceSelectionResponse(message);
       if (decoded) response?.(decoded);
     } });
     try {
@@ -265,7 +265,7 @@ try {
         const scope = window as any;
         window.addEventListener('contextmenu', event => {
           const context = (event.target as Element).closest<HTMLElement>('[data-vscode-context]');
-          scope.__codexMenuContext = JSON.parse(context?.dataset.vscodeContext ?? '{}');
+          scope.__sourceSelectionMenuContext = JSON.parse(context?.dataset.vscodeContext ?? '{}');
           event.preventDefault();
         });
       });
@@ -280,19 +280,19 @@ try {
         return { x: box.left + 12, y: box.top + box.height / 2 };
       });
       await page.mouse.click(point.x, point.y, { button: 'right' });
-      const context = await page.evaluate(() => (window as any).__codexMenuContext);
-      assert.ok(context?.meoEnhancedCodexPage && context.meoEnhancedCodexSelection);
+      const context = await page.evaluate(() => (window as any).__sourceSelectionMenuContext);
+      assert.ok(context?.meoEnhancedSelectionPage && context.meoEnhancedSourceSelection);
       assert.ok(!JSON.stringify(context).includes(witness), 'The native menu carries only an identifier for the selection');
       await page.keyboard.press('ArrowRight');
       const request = async (requestId: string) => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          const reply = new Promise<CodexSelectionResponse>((resolve, reject) => {
+          const reply = new Promise<SourceSelectionResponse>((resolve, reject) => {
             response = resolve;
             timer = setTimeout(() => reject(new Error('No selection response from the Webview')), 5_000);
           });
           const [message] = await Promise.all([reply, page.evaluate(requestId => {
-            dispatchEvent(new MessageEvent('message', { data: { type: 'requestCodexSelection', requestId } }));
+            dispatchEvent(new MessageEvent('message', { data: { type: 'requestSourceSelection', requestId } }));
           }, requestId)]);
           assert.equal(message.requestId, requestId);
           return message.selection;
@@ -301,16 +301,16 @@ try {
           response = undefined;
         }
       };
-      assert.equal(await request(`${context.meoEnhancedCodexSelection}-stale`), null);
-      assert.deepEqual(await request(context.meoEnhancedCodexSelection), {
+      assert.equal(await request(`${context.meoEnhancedSourceSelection}-stale`), null);
+      assert.deepEqual(await request(context.meoEnhancedSourceSelection), {
         text: witness,
         source: { start: { line: 0, character: 0 }, end: { line: 0, character: witness.length } }
       }, 'Use the exact text and source range captured by the native menu');
-      assert.equal(await request(context.meoEnhancedCodexSelection), null, 'A selection can be handed off only once');
+      assert.equal(await request(context.meoEnhancedSourceSelection), null, 'A selection can be handed off only once');
       await page.mouse.click(point.x, point.y, { button: 'right' });
-      assert.equal(await page.evaluate(() => (window as any).__codexMenuContext.meoEnhancedCodexSelection), undefined);
+      assert.equal(await page.evaluate(() => (window as any).__sourceSelectionMenuContext.meoEnhancedSourceSelection), undefined);
       assert.deepEqual(host.errors, []);
-      console.log(`PASS ${mode} ${large ? 'bounded' : 'ordinary'} Codex selection menu: exact unsaved text and one-time correlation`);
+      console.log(`PASS ${mode} ${large ? 'bounded' : 'ordinary'} source selection menu: exact unsaved text and one-time correlation`);
     } finally { host.dispose(); await page.close(); }
   }
 } catch (error) { primaryError = error; throw error; }

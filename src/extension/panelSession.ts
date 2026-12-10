@@ -98,7 +98,7 @@ import type { PreviewRenderResponse } from '../protocol/previewRender';
 import type { PreviewDocumentResponse } from '../protocol/previewDocument';
 import type { PreviewDocumentOperation, PreviewDocumentResult } from '../foundation/previewDocument';
 import type { ReadingSnapshot } from '../protocol/exportSnapshot';
-import type { CodexSelection, CodexSelectionRequest } from '../protocol/codexSelection';
+import type { SourceSelection, SourceSelectionRequest } from '../protocol/sourceSelection';
 import { createBlockExportTransport } from '../host/blockExportTransport';
 import type { BlockExportPayload, BlockExportResult } from '../protocol/blockExport';
 import { createExportSnapshotTransport } from '../host/exportSnapshotTransport';
@@ -228,7 +228,7 @@ export type PanelSession = {
   ensureInitDelivered: () => Promise<void>;
   requestExportSnapshot: () => Promise<ReadingSnapshot>;
   ownsWebviewPage: (pageId: string) => boolean;
-  requestCodexSelection: (requestId: string) => Promise<CodexSelection | null>;
+  requestSourceSelection: (requestId: string) => Promise<SourceSelection | null>;
   withNativeSelectionHandoff: (operation: () => Promise<boolean>) => Promise<boolean>;
   renderExportBlocks: (payload: BlockExportPayload) => Promise<readonly BlockExportResult[]>;
   refreshGitBaseline: (options?: GitBaselineRefreshOptions) => void;
@@ -350,25 +350,25 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       return false;
     }
   };
-  let pendingCodexSelection: {
+  let pendingSourceSelection: {
     requestId: string;
     timer: ReturnType<typeof setTimeout>;
-    resolve: (selection: CodexSelection | null) => void;
+    resolve: (selection: SourceSelection | null) => void;
   } | undefined;
-  const settleCodexSelection = (requestId: string, selection: CodexSelection | null): void => {
-    if (pendingCodexSelection?.requestId !== requestId) return;
-    const { resolve, timer } = pendingCodexSelection;
-    pendingCodexSelection = undefined;
+  const settleSourceSelection = (requestId: string, selection: SourceSelection | null): void => {
+    if (pendingSourceSelection?.requestId !== requestId) return;
+    const { resolve, timer } = pendingSourceSelection;
+    pendingSourceSelection = undefined;
     clearTimeout(timer);
     resolve(selection);
   };
-  const requestCodexSelection = (requestId: string): Promise<CodexSelection | null> => {
-    if (disposed || !initDelivered || pendingCodexSelection) return Promise.resolve(null);
+  const requestSourceSelection = (requestId: string): Promise<SourceSelection | null> => {
+    if (disposed || !initDelivered || pendingSourceSelection) return Promise.resolve(null);
     return new Promise(resolve => {
-      const timer = setTimeout(() => settleCodexSelection(requestId, null), 5_000);
-      pendingCodexSelection = { requestId, timer, resolve };
-      void postToWebview({ type: 'requestCodexSelection', requestId } satisfies CodexSelectionRequest).then(posted => {
-        if (!posted) settleCodexSelection(requestId, null);
+      const timer = setTimeout(() => settleSourceSelection(requestId, null), 5_000);
+      pendingSourceSelection = { requestId, timer, resolve };
+      void postToWebview({ type: 'requestSourceSelection', requestId } satisfies SourceSelectionRequest).then(posted => {
+        if (!posted) settleSourceSelection(requestId, null);
       });
     });
   };
@@ -772,7 +772,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     }
     if (pageActivation?.pageId === pageId) return pageActivation.promise;
     if (switchingPage) {
-      if (pendingCodexSelection) settleCodexSelection(pendingCodexSelection.requestId, null);
+      if (pendingSourceSelection) settleSourceSelection(pendingSourceSelection.requestId, null);
       if (activePageId !== null) {
         retiredPageIds.push(activePageId);
         if (retiredPageIds.length > 16) retiredPageIds.shift();
@@ -855,7 +855,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     ensureInitDelivered,
     requestExportSnapshot,
     ownsWebviewPage: pageId => activePageId === pageId,
-    requestCodexSelection,
+    requestSourceSelection,
     withNativeSelectionHandoff,
     renderExportBlocks: blockExportTransport.request,
     refreshGitBaseline,
@@ -872,9 +872,9 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       return;
     }
     switch (raw.type) {
-      case 'codexSelectionResult':
+      case 'sourceSelectionResult':
         await latestDocumentApplyCompletion;
-        settleCodexSelection(raw.requestId, raw.selection);
+        settleSourceSelection(raw.requestId, raw.selection);
         return;
       case 'documentStatistics':
         documentStatistics?.update(raw.statistics);
@@ -1542,7 +1542,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       return;
     }
     disposed = true;
-    if (pendingCodexSelection) settleCodexSelection(pendingCodexSelection.requestId, null);
+    if (pendingSourceSelection) settleSourceSelection(pendingSourceSelection.requestId, null);
     documentStatistics?.dispose();
     sidebarOutline?.dispose();
     params.imageDimensions?.dispose();

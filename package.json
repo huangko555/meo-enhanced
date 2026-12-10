@@ -56,6 +56,10 @@
         "title": "%command.sendSelectionToCodex%"
       },
       {
+        "command": "meoEnhanced.sendSelectionToClaude",
+        "title": "%command.sendSelectionToClaude%"
+      },
+      {
         "command": "meoEnhanced.preview.copy",
         "title": "%command.preview.copy%"
       },
@@ -168,6 +172,10 @@
           "when": "false"
         },
         {
+          "command": "meoEnhanced.sendSelectionToClaude",
+          "when": "false"
+        },
+        {
           "command": "meoEnhanced.preview.copy",
           "when": "false"
         },
@@ -198,8 +206,13 @@
         },
         {
           "command": "meoEnhanced.sendSelectionToCodex",
-          "when": "webviewId == meoEnhanced.editor && meoEnhancedCodexSelection",
-          "group": "9_meo"
+          "when": "webviewId == meoEnhanced.editor && meoEnhancedSourceSelection && meoEnhanced.codexEnabled",
+          "group": "9_meo@1"
+        },
+        {
+          "command": "meoEnhanced.sendSelectionToClaude",
+          "when": "webviewId == meoEnhanced.editor && meoEnhancedSourceSelection && meoEnhanced.claudeEnabled",
+          "group": "9_meo@2"
         }
       ],
       "view/title": [

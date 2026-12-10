@@ -1,28 +1,28 @@
-export type CodexSelectionRequest = {
-  readonly type: 'requestCodexSelection';
+export type SourceSelectionRequest = {
+  readonly type: 'requestSourceSelection';
   readonly requestId: string;
 };
 
-export type CodexSelectionResponse = {
-  readonly type: 'codexSelectionResult';
+export type SourceSelectionResponse = {
+  readonly type: 'sourceSelectionResult';
   readonly requestId: string;
-  readonly selection: CodexSelection | null;
+  readonly selection: SourceSelection | null;
 };
 
-export type CodexSourceRange = {
+export type SourceSelectionRange = {
   readonly start: { readonly line: number; readonly character: number };
   readonly end: { readonly line: number; readonly character: number };
 };
 
-export type CodexSelection = { readonly text: string; readonly source: CodexSourceRange };
+export type SourceSelection = { readonly text: string; readonly source: SourceSelectionRange };
 
-function isPosition(value: unknown): value is CodexSourceRange['start'] {
+function isPosition(value: unknown): value is SourceSelectionRange['start'] {
   return typeof value === 'object' && value !== null
     && 'line' in value && typeof value.line === 'number' && Number.isSafeInteger(value.line) && value.line >= 0
     && 'character' in value && typeof value.character === 'number' && Number.isSafeInteger(value.character) && value.character >= 0;
 }
 
-function decodeSourceRange(value: unknown): CodexSourceRange | null {
+function decodeSourceRange(value: unknown): SourceSelectionRange | null {
   if (typeof value !== 'object' || value === null || !('start' in value) || !isPosition(value.start)
     || !('end' in value) || !isPosition(value.end)
     || value.start.line > value.end.line
@@ -30,16 +30,16 @@ function decodeSourceRange(value: unknown): CodexSourceRange | null {
   return { start: value.start, end: value.end };
 }
 
-export function decodeCodexSelectionRequest(value: unknown): CodexSelectionRequest | null {
+export function decodeSourceSelectionRequest(value: unknown): SourceSelectionRequest | null {
   if (typeof value !== 'object' || value === null || !('type' in value)
-    || value.type !== 'requestCodexSelection' || !('requestId' in value)
+    || value.type !== 'requestSourceSelection' || !('requestId' in value)
     || typeof value.requestId !== 'string' || !value.requestId) return null;
   return { type: value.type, requestId: value.requestId };
 }
 
-export function decodeCodexSelectionResponse(value: unknown): CodexSelectionResponse | null {
+export function decodeSourceSelectionResponse(value: unknown): SourceSelectionResponse | null {
   if (typeof value !== 'object' || value === null || !('type' in value)
-    || value.type !== 'codexSelectionResult' || !('requestId' in value)
+    || value.type !== 'sourceSelectionResult' || !('requestId' in value)
     || typeof value.requestId !== 'string' || !value.requestId || !('selection' in value)) return null;
   const { type, requestId, selection } = value;
   if (selection === null) return { type, requestId, selection };

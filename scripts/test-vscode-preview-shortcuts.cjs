@@ -335,14 +335,17 @@ exports.run = async () => {
     assert.equal(document.isDirty, false, 'Host shortcuts must not leave pending edits');
 
     const codex = vscode.extensions.getExtension('openai.chatgpt');
-    assert.ok(codex, 'The disposable extensions directory must provide the Codex command double');
-    for (const [mode, large] of [['source', false], ['live', true]]) {
-      report.phase = `${mode}-codex-selection`;
-      const heading = `Original Codex menu fixture for ${mode}.`;
-      const witness = large ? `Unsaved selection for Codex in ${mode}` : heading;
+    const claude = vscode.extensions.getExtension('anthropic.claude-code');
+    assert.ok(codex && claude, 'The disposable extensions directory must provide both selection command doubles');
+    const codexLabel = /^(Send to Codex|发送到 Codex)$/;
+    const claudeLabel = /^(Send to Claude Code|发送到 Claude Code)$/;
+    for (const [mode, large, assistant, label] of [['source', false, codex, codexLabel], ['live', true, claude, claudeLabel]]) {
+      report.phase = `${mode}-assistant-selection`;
+      const heading = `Original selection menu fixture for ${mode}.`;
+      const witness = large ? `Unsaved selection in ${mode}` : heading;
       const initial = `${heading}\n\n`
-        + (large ? 'Large document paragraph for the Codex menu test.\n\n'.repeat(5200) : 'Other text.');
-      const fixture = vscode.Uri.file(path.join(workspace, `codex-selection-${mode}.md`));
+        + (large ? 'Large document paragraph for the selection menu test.\n\n'.repeat(5200) : 'Other text.');
+      const fixture = vscode.Uri.file(path.join(workspace, `assistant-selection-${mode}.md`));
       fs.writeFileSync(fixture.fsPath, initial);
       await vscode.commands.executeCommand('vscode.openWith', fixture, 'meoEnhanced.editor');
       const selectionTarget = await waitForWebview(heading);
@@ -365,32 +368,33 @@ exports.run = async () => {
       });
       const root = (await readWebviewPoint(selectionTarget, selectionPoint)).root;
       await page.mouse.click(root.x, root.y, { button: 'right' });
-      const codexLabel = /^(Send to Codex|发送到 Codex)$/;
-      await page.waitForFunction(pattern => [...document.querySelectorAll('.context-view .action-label')].some(label =>
-        new RegExp(pattern).test(label.textContent.trim()) && label.getBoundingClientRect().height > 0), {}, codexLabel.source);
+      await page.waitForFunction(pattern => [...document.querySelectorAll('.context-view .action-label')].some(item =>
+        new RegExp(pattern).test(item.textContent.trim()) && item.getBoundingClientRect().height > 0), {}, label.source);
       const menu = (await readMenuItems()).filter(item => item.label);
       assert.deepEqual(menu.slice(0, 3).map(item => item.label), report.menuComparison.native.items.map(item => item.label));
-      assert.equal(menu.length, 4);
+      assert.equal(menu.length, 5);
+      assert.match(menu[3].label, codexLabel);
+      assert.match(menu[4].label, claudeLabel);
       assert.ok(menu.every(item => !item.disabled));
-      await page.screenshot({ path: path.join(output, `context-menu-codex-${mode}.png`) });
-      const codexPoint = await page.evaluate(pattern => {
-        const label = [...document.querySelectorAll('.context-view .action-label')].find(element =>
+      await page.screenshot({ path: path.join(output, `context-menu-assistant-${mode}.png`) });
+      const actionPoint = await page.evaluate(pattern => {
+        const item = [...document.querySelectorAll('.context-view .action-label')].find(element =>
           new RegExp(pattern).test(element.textContent.trim()) && element.getBoundingClientRect().height > 0);
-        const box = label.getBoundingClientRect();
+        const box = item.getBoundingClientRect();
         return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-      }, codexLabel.source);
-      const count = codex.isActive ? codex.exports.length : 0;
+      }, label.source);
+      const count = assistant.isActive ? assistant.exports.length : 0;
       const group = vscode.window.tabGroups.activeTabGroup;
       const originalTab = group.activeTab;
       const expectedTabs = group.tabs.length + (large ? 1 : 0);
-      await page.mouse.click(codexPoint.x, codexPoint.y);
+      await page.mouse.click(actionPoint.x, actionPoint.y);
       const deadline = Date.now() + 5000;
-      while ((!codex.isActive || codex.exports.length <= count || group.activeTab !== originalTab || group.tabs.length !== expectedTabs)
+      while ((!assistant.isActive || assistant.exports.length <= count || group.activeTab !== originalTab || group.tabs.length !== expectedTabs)
         && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 40));
       }
-      assert.ok(codex.isActive, 'The menu command must activate Codex');
-      assert.deepEqual(codex.exports.slice(count), [{ path: fixture.fsPath, startLine: 1, endLine: 1, text: witness }]);
+      assert.ok(assistant.isActive, 'The menu command must activate the selected extension');
+      assert.deepEqual(assistant.exports.slice(count), [{ path: fixture.fsPath, startLine: 1, endLine: 1, text: witness }]);
       assert.equal(group.activeTab, originalTab);
       assert.equal(group.tabs.length, expectedTabs);
       const textTab = group.tabs.find(tab => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === fixture.toString());
@@ -399,7 +403,7 @@ exports.run = async () => {
       const after = await vscode.workspace.openTextDocument(fixture);
       assert.equal(after.isDirty, large, 'The handoff must preserve the MEO draft');
       assert.equal(after.getText(), large ? witness + initial : initial);
-      report.runs.push({ surface: mode, gesture: 'selection / Send to Codex', large, exact: true });
+      report.runs.push({ surface: mode, gesture: `selection / ${assistant.id}`, large, exact: true });
     }
     report.passed = true;
   } catch (error) {

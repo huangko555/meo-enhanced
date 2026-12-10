@@ -1,10 +1,30 @@
 import * as vscode from 'vscode';
 import type { UiLanguage } from '../foundation/uiLanguage';
-import type { CodexSelection, CodexSourceRange } from '../protocol/codexSelection';
+import type { SourceSelection, SourceSelectionRange } from '../protocol/sourceSelection';
 
-const codexExtensionId = 'openai.chatgpt';
+const selectionTargets = {
+  codex: {
+    label: 'Codex', extensionId: 'openai.chatgpt', command: 'chatgpt.addToThread', contextKey: 'meoEnhanced.codexEnabled'
+  },
+  claude: {
+    label: 'Claude Code', extensionId: 'anthropic.claude-code', command: 'claude-vscode.insertAtMention', contextKey: 'meoEnhanced.claudeEnabled'
+  }
+} as const;
 
-function checkSource(document: vscode.TextDocument, text: string, source: CodexSourceRange): vscode.Selection | null {
+export type NativeSelectionTarget = keyof typeof selectionTargets;
+
+export function watchVscodeSelectionTargets(): vscode.Disposable {
+  const refresh = () => {
+    for (const { extensionId, contextKey } of Object.values(selectionTargets)) {
+      void vscode.commands.executeCommand('setContext', contextKey, Boolean(vscode.extensions.getExtension(extensionId)));
+    }
+  };
+  const subscription = vscode.extensions.onDidChange(refresh);
+  refresh();
+  return subscription;
+}
+
+function checkSource(document: vscode.TextDocument, text: string, source: SourceSelectionRange): vscode.Selection | null {
   if (source.end.line >= document.lineCount) return null;
   const start = new vscode.Position(source.start.line, source.start.character);
   const end = new vscode.Position(source.end.line, source.end.character);
@@ -14,7 +34,7 @@ function checkSource(document: vscode.TextDocument, text: string, source: CodexS
 }
 
 async function attachSourceRange(
-  panel: vscode.WebviewPanel, document: vscode.TextDocument, text: string, source: CodexSourceRange
+  panel: vscode.WebviewPanel, document: vscode.TextDocument, text: string, source: SourceSelectionRange, command: string
 ): Promise<boolean> {
   const group = vscode.window.tabGroups.activeTabGroup;
   const original = group.activeTab;
@@ -38,7 +58,7 @@ async function attachSourceRange(
 
     previousSelections = editor.selections;
     editor.selection = range;
-    await vscode.commands.executeCommand('chatgpt.addToThread');
+    await vscode.commands.executeCommand(command);
     return true;
   } finally {
     const textTab = findTextTab();
@@ -55,22 +75,24 @@ async function attachSourceRange(
   }
 }
 
-export async function sendVscodeCodexSelection(options: {
+export async function sendVscodeNativeSelection(options: {
+  readonly target: NativeSelectionTarget;
   readonly document: vscode.TextDocument;
   readonly panel: vscode.WebviewPanel;
-  readonly readSelection: () => Promise<CodexSelection | null>;
+  readonly readSelection: () => Promise<SourceSelection | null>;
   readonly withNativeSelectionHandoff: (operation: () => Promise<boolean>) => Promise<boolean>;
   readonly language: UiLanguage;
 }): Promise<void> {
-  const { document, panel, readSelection, withNativeSelectionHandoff, language } = options;
+  const { target, document, panel, readSelection, withNativeSelectionHandoff, language } = options;
+  const { label, extensionId, command } = selectionTargets[target];
   const chinese = language === 'zh-CN';
-  const codex = vscode.extensions.getExtension(codexExtensionId);
-  if (!codex) {
-    void vscode.window.showWarningMessage(chinese ? '请安装并启用 Codex 扩展。' : 'Install and enable the Codex extension.');
+  const extension = vscode.extensions.getExtension(extensionId);
+  if (!extension) {
+    void vscode.window.showWarningMessage(chinese ? `请安装并启用 ${label} 扩展。` : `Install and enable the ${label} extension.`);
     return;
   }
   if (document.uri.scheme !== 'file') {
-    void vscode.window.showWarningMessage(chinese ? 'Codex 原生选区引用需要本地文件。' : 'Codex selection references require a local file.');
+    void vscode.window.showWarningMessage(chinese ? `${label} 原生选区引用需要本地文件。` : `${label} selection references require a local file.`);
     return;
   }
   const selection = await readSelection();
@@ -80,11 +102,11 @@ export async function sendVscodeCodexSelection(options: {
   }
 
   try {
-    await codex.activate();
-    if (!await withNativeSelectionHandoff(() => attachSourceRange(panel, document, selection.text, selection.source))) {
-      void vscode.window.showWarningMessage(chinese ? '无法定位 Codex 源码选区，请重新选择文字。' : 'Could not locate the source selection for Codex. Select the text again.');
+    await extension.activate();
+    if (!await withNativeSelectionHandoff(() => attachSourceRange(panel, document, selection.text, selection.source, command))) {
+      void vscode.window.showWarningMessage(chinese ? '无法定位源码选区，请重新选择文字。' : 'Could not locate the source selection. Select the text again.');
     }
   } catch {
-    void vscode.window.showErrorMessage(chinese ? '无法将选区添加到 Codex。' : 'Could not add the selection to Codex.');
+    void vscode.window.showErrorMessage(chinese ? `无法将选区添加到 ${label}。` : `Could not add the selection to ${label}.`);
   }
 }

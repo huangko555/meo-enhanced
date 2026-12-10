@@ -1,6 +1,6 @@
 import { editorSearch, type SearchOptions, type SearchMatchRange } from './editor/searchPresentation';
 import { readDocumentTextProjection } from './application/documentTextProjection';
-import type { CodexSelection } from '../../src/protocol/codexSelection';
+import type { SourceSelection } from '../../src/protocol/sourceSelection';
 import { createEditorScrollOwnership, editorManagedScroll, editorScrollIntoView } from './editor/scrollEffects';
 import { latexDelimitersFacet } from './editor/mathSyntaxPreference';
 import { markdownSyntaxPublication } from './editor/markdownSyntaxPublication';
@@ -4027,10 +4027,10 @@ export function createEditor({
       const { from, to } = owner.state.selection.main;
       return owner.state.sliceDoc(from, to);
     },
-    getCodexSelection(menuTarget: EventTarget | null): CodexSelection | null {
+    getSourceSelection(menuTarget: EventTarget | null): SourceSelection | null {
       if (editorDestroyed || getEditorReturnTarget() !== view.contentDOM || editableTarget(menuTarget) !== view.contentDOM
         || (menuTarget instanceof Element && menuTarget.closest('[contenteditable="false"]'))) return null;
-      // The native Codex command reads VS Code's primary selection.
+      // Native reference commands read VS Code's primary selection.
       const { from, to, empty } = view.state.selection.main;
       if (empty) return null;
       const startLine = view.state.doc.lineAt(from);
