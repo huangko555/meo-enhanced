@@ -16,18 +16,18 @@ $extensions=Join-Path $output 'extensions'
 New-Item -ItemType Directory -Force $profileUser,$workspace,$extensions | Out-Null
 $codexDouble=Join-Path $extensions 'openai.chatgpt-0.0.0'
 New-Item -ItemType Directory $codexDouble | Out-Null
-'{"name":"chatgpt","publisher":"openai","version":"0.0.0","engines":{"vscode":"^1.94.0"},"main":"./index.cjs","activationEvents":["onCommand:chatgpt.addFileToThread"]}' |
+'{"name":"chatgpt","publisher":"openai","version":"0.0.0","engines":{"vscode":"^1.94.0"},"main":"./index.cjs","activationEvents":["onCommand:chatgpt.addToThread"]}' |
   Set-Content -LiteralPath (Join-Path $codexDouble 'package.json') -Encoding utf8
 @'
 const vscode = require('vscode');
-const fs = require('node:fs');
 exports.activate = context => {
   const attachments = [];
   context.subscriptions.push(
-    vscode.commands.registerCommand('chatgpt.addFileToThread', uri => {
-      attachments.push({ scheme: uri.scheme, content: fs.readFileSync(uri.fsPath, 'utf8') });
-    }),
-    vscode.commands.registerCommand('chatgpt.openSidebar', () => {})
+    vscode.commands.registerCommand('chatgpt.addToThread', () => {
+      const { document, selection } = vscode.window.activeTextEditor;
+      const endLine = selection.end.line + Number(selection.end.character !== 0 || selection.start.line === selection.end.line);
+      attachments.push({ path: document.uri.fsPath, startLine: selection.start.line + 1, endLine, text: document.getText(selection) });
+    })
   );
   return attachments;
 };

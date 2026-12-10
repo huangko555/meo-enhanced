@@ -935,7 +935,13 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
     const { meoEnhancedCodexPage: pageId, meoEnhancedCodexSelection: requestId } = menuContext;
     const session = Array.from(this.panelSessions.values()).find(candidate => candidate.ownsWebviewPage(pageId));
     if (!session) return;
-    await sendVscodeCodexSelection(this.context.globalStorageUri, () => session.requestCodexSelection(requestId), this.getUiLanguage());
+    await sendVscodeCodexSelection({
+      document: session.document,
+      panel: session.panel,
+      readSelection: () => session.requestCodexSelection(requestId),
+      withNativeSelectionHandoff: session.withNativeSelectionHandoff,
+      language: this.getUiLanguage()
+    });
   }
 
   private async exportSessionDocument(

@@ -295,14 +295,17 @@ try {
             dispatchEvent(new MessageEvent('message', { data: { type: 'requestCodexSelection', requestId } }));
           }, requestId)]);
           assert.equal(message.requestId, requestId);
-          return message.text;
+          return message.selection;
         } finally {
           clearTimeout(timer);
           response = undefined;
         }
       };
       assert.equal(await request(`${context.meoEnhancedCodexSelection}-stale`), null);
-      assert.equal(await request(context.meoEnhancedCodexSelection), witness, 'Use the exact text captured by the native menu');
+      assert.deepEqual(await request(context.meoEnhancedCodexSelection), {
+        text: witness,
+        source: { start: { line: 0, character: 0 }, end: { line: 0, character: witness.length } }
+      }, 'Use the exact text and source range captured by the native menu');
       assert.equal(await request(context.meoEnhancedCodexSelection), null, 'A selection can be handed off only once');
       await page.mouse.click(point.x, point.y, { button: 'right' });
       assert.equal(await page.evaluate(() => (window as any).__codexMenuContext.meoEnhancedCodexSelection), undefined);

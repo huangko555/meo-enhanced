@@ -1,5 +1,6 @@
 import { editorSearch, type SearchOptions, type SearchMatchRange } from './editor/searchPresentation';
 import { readDocumentTextProjection } from './application/documentTextProjection';
+import type { CodexSelection } from '../../src/protocol/codexSelection';
 import { createEditorScrollOwnership, editorManagedScroll, editorScrollIntoView } from './editor/scrollEffects';
 import { latexDelimitersFacet } from './editor/mathSyntaxPreference';
 import { markdownSyntaxPublication } from './editor/markdownSyntaxPublication';
@@ -4009,15 +4010,12 @@ export function createEditor({
       return { selections: view.state.selection.ranges.map(({ from, to }) => ({ from, to })),
         line: view.state.doc.lineAt(view.state.selection.main.head).number };
     },
-    getSelectedText(menuTarget?: EventTarget | null): string {
+    getSelectedText(): string {
       if (editorDestroyed) return '';
       // Read the same target that owns editor focus return. Native inputs keep
       // ranges after blur, including when a newer body selection supersedes them.
       const target = getEditorReturnTarget();
       if (!target?.isConnected || !view.contentDOM.contains(target)) return '';
-      if (menuTarget !== undefined && (editableTarget(menuTarget) !== target
-        || (target === view.contentDOM && menuTarget instanceof Element
-          && menuTarget.closest('[contenteditable="false"]')))) return '';
       if (target instanceof HTMLTextAreaElement) {
         if (target.closest('.meo-md-html-table-shell') && !target.parentElement?.classList.contains('is-editing')) return '';
         const selection = document.activeElement !== target && lastTextareaSelection?.target === target
@@ -4026,12 +4024,21 @@ export function createEditor({
       }
       const owner = EditorView.findFromDOM(target);
       if (!owner || target !== owner.contentDOM) return '';
-      if (menuTarget !== undefined) {
-        return owner.state.selection.ranges.filter(range => !range.empty)
-          .map(({ from, to }) => owner.state.sliceDoc(from, to)).join('\n');
-      }
       const { from, to } = owner.state.selection.main;
       return owner.state.sliceDoc(from, to);
+    },
+    getCodexSelection(menuTarget: EventTarget | null): CodexSelection | null {
+      if (editorDestroyed || getEditorReturnTarget() !== view.contentDOM || editableTarget(menuTarget) !== view.contentDOM
+        || (menuTarget instanceof Element && menuTarget.closest('[contenteditable="false"]'))) return null;
+      // The native Codex command reads VS Code's primary selection.
+      const { from, to, empty } = view.state.selection.main;
+      if (empty) return null;
+      const startLine = view.state.doc.lineAt(from);
+      const endLine = view.state.doc.lineAt(to);
+      return { text: view.state.sliceDoc(from, to), source: {
+        start: { line: startLine.number - 1, character: from - startLine.from },
+        end: { line: endLine.number - 1, character: to - endLine.from }
+      } };
     },
     getText() {
       commitActiveTableInput();

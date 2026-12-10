@@ -338,13 +338,14 @@ exports.run = async () => {
     assert.ok(codex, 'The disposable extensions directory must provide the Codex command double');
     for (const [mode, large] of [['source', false], ['live', true]]) {
       report.phase = `${mode}-codex-selection`;
-      const witness = `Unsaved selection for Codex in ${mode}`;
-      const initial = `Original Codex menu fixture for ${mode}.\n\n`
+      const heading = `Original Codex menu fixture for ${mode}.`;
+      const witness = large ? `Unsaved selection for Codex in ${mode}` : heading;
+      const initial = `${heading}\n\n`
         + (large ? 'Large document paragraph for the Codex menu test.\n\n'.repeat(5200) : 'Other text.');
       const fixture = vscode.Uri.file(path.join(workspace, `codex-selection-${mode}.md`));
       fs.writeFileSync(fixture.fsPath, initial);
       await vscode.commands.executeCommand('vscode.openWith', fixture, 'meoEnhanced.editor');
-      const selectionTarget = await waitForWebview(`Original Codex menu fixture for ${mode}.`);
+      const selectionTarget = await waitForWebview(heading);
       const selectionFrame = selectionTarget.frame;
       await selectionFrame.$eval(`[data-mode="${mode}"]`, button => button.click());
       await selectionFrame.waitForFunction(mode => document.querySelector('#app')?.dataset.mode === mode
@@ -353,9 +354,9 @@ exports.run = async () => {
       await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
       await selectionFrame.$eval('.editor-host .cm-content', content => content.focus({ preventScroll: true }));
       await chord('Home');
-      await page.keyboard.type(witness);
+      if (large) await page.keyboard.type(witness);
       await page.keyboard.down('Shift');
-      try { await page.keyboard.press('Home'); }
+      try { await page.keyboard.press(large ? 'Home' : 'End'); }
       finally { await page.keyboard.up('Shift'); }
       await selectionFrame.waitForFunction(witness => getSelection()?.toString() === witness, {}, witness);
       const selectionPoint = await selectionFrame.evaluate(() => {
@@ -379,15 +380,25 @@ exports.run = async () => {
         return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
       }, codexLabel.source);
       const count = codex.isActive ? codex.exports.length : 0;
+      const group = vscode.window.tabGroups.activeTabGroup;
+      const originalTab = group.activeTab;
+      const expectedTabs = group.tabs.length + (large ? 1 : 0);
       await page.mouse.click(codexPoint.x, codexPoint.y);
       const deadline = Date.now() + 5000;
-      while ((!codex.isActive || codex.exports.length <= count) && Date.now() < deadline) {
+      while ((!codex.isActive || codex.exports.length <= count || group.activeTab !== originalTab || group.tabs.length !== expectedTabs)
+        && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 40));
       }
       assert.ok(codex.isActive, 'The menu command must activate Codex');
-      assert.deepEqual(codex.exports.slice(count), [{ scheme: 'file', content: witness }]);
-      assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab?.input?.viewType, 'meoEnhanced.editor');
-      assert.equal(fs.readFileSync(fixture.fsPath, 'utf8'), initial, 'Adding the selection must leave edits unsaved');
+      assert.deepEqual(codex.exports.slice(count), [{ path: fixture.fsPath, startLine: 1, endLine: 1, text: witness }]);
+      assert.equal(group.activeTab, originalTab);
+      assert.equal(group.tabs.length, expectedTabs);
+      const textTab = group.tabs.find(tab => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === fixture.toString());
+      assert.equal(!!textTab, large, 'Only a text tab with unsaved changes should stay open');
+      assert.equal(fs.readFileSync(fixture.fsPath, 'utf8'), initial, 'Adding the selection must not write the source file');
+      const after = await vscode.workspace.openTextDocument(fixture);
+      assert.equal(after.isDirty, large, 'The handoff must preserve the MEO draft');
+      assert.equal(after.getText(), large ? witness + initial : initial);
       report.runs.push({ surface: mode, gesture: 'selection / Send to Codex', large, exact: true });
     }
     report.passed = true;

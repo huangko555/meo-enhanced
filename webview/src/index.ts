@@ -87,6 +87,7 @@ import type { DocumentPresentationSource } from '../../src/application/documentS
 import { createEditorModeEffectAdapter } from './adapters/editorModeEffectAdapter';
 import { createEditorModeRuntime, type EditorModeRuntime } from './adapters/editorModeRuntime';
 import { decodeHostToWebviewMessage } from '../../src/protocol/messages';
+import type { CodexSelection } from '../../src/protocol/codexSelection';
 import type { EditorAppearance } from '../../src/protocol/editorCommands';
 import type { GitBaselinePayload } from '../../src/protocol/git';
 import type { InitMessage } from '../../src/protocol/readyInit';
@@ -2521,16 +2522,16 @@ const webviewPageId = `page_${typeof globalThis.crypto?.randomUUID === 'function
   ? globalThis.crypto.randomUUID()
   : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`}`;
 let codexMenuSequence = 0;
-let codexMenuSelection: { requestId: string; text: string } | undefined;
+let codexMenuSelection: { requestId: string; selection: CodexSelection } | undefined;
 editorHost.addEventListener('contextmenu', event => {
   delete editorHost.dataset.vscodeContext;
   codexMenuSelection = undefined;
   if (!event.isTrusted || event.defaultPrevented || editorHost.inert || getActiveEditorMode() === 'preview') return;
-  const text = editor?.getSelectedText(event.target);
-  if (!text) return;
+  const selection = editor?.getCodexSelection(event.target);
+  if (!selection) return;
 
   const requestId = `${webviewPageId}:${++codexMenuSequence}`;
-  codexMenuSelection = { requestId, text };
+  codexMenuSelection = { requestId, selection };
   editorHost.dataset.vscodeContext = JSON.stringify({
     meoEnhancedCodexPage: webviewPageId,
     meoEnhancedCodexSelection: requestId
@@ -3926,7 +3927,9 @@ window.addEventListener('message', (event) => {
       codexMenuSelection = undefined;
       delete editorHost.dataset.vscodeContext;
     }
-    vscode.postMessage({ type: 'codexSelectionResult', requestId: message.requestId, text: selection?.text ?? null });
+    const reply = () => vscode.postMessage({ type: 'codexSelectionResult', requestId: message.requestId, selection: selection?.selection ?? null });
+    if (selection) void documentSessionAdapter.whenIdle().then(reply);
+    else reply();
     return;
   }
   if (message?.type === 'workspaceDocumentsResult' || message?.type === 'workspaceDocumentsChanged') { workspaceDocumentsTransport.accept(message); return; }

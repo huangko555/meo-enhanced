@@ -114,6 +114,6 @@
 | `meoEnhanced.exportHtml`、`meoEnhanced.exportPdf`、`meoEnhanced.exportDocx` | 正确格式、取消、成功与失败反馈，[导出反馈](../scripts/test-vscode-export-feedback.ts)、[导出适配器](../scripts/test-export-webview-adapter.ts)；实际保存与文件打开另验 |
 | `meoEnhanced.managePreviewPresets` | 导入 / 更新、分享文件导出、移除、打开存储目录与按界面语言打开配置指南；取消不写入，[存储与原生对话框合同](../scripts/test-vscode-preview-presets.ts)；真实菜单另验 |
 | Preview 只读正文剪贴板菜单与 `meoEnhanced.preview.copy`、`meoEnhanced.preview.cut`、`meoEnhanced.preview.paste` | 菜单 Copy 经宿主恢复当前编辑器焦点后委托内建复制，Preview 仅凭本次已处理菜单恢复嵌套复制焦点；新操作使该所有权失效。快捷键和直接调用沿用已聚焦文档。命令不出现在命令面板；剪切粘贴保持禁用且直接调用也不编辑文档；可编辑输入框保留默认菜单；[生产上下文与规模覆盖](../scripts/test-preview-context-menu-production.ts)、[真实菜单、剪贴板与Source/Live复制](../scripts/test-vscode-preview-shortcuts.ps1) |
-| 编辑区右键 `meoEnhanced.sendSelectionToCodex` | Source、Live 的文字选区显示「发送到 Codex」，随现有剪切、复制和粘贴一起显示。仅将当次选中的文字作为附件交给 Codex，包含未保存内容，保持当前编辑器和文档保存状态。[生产 Webview](../scripts/test-preview-context-menu-production.ts)验证普通、受限编辑预算与选区关联，[隔离 VS Code 宿主](../scripts/test-vscode-preview-shortcuts.ps1)验证实际菜单及 Codex 命令收到的附件内容。真实 Codex 会话中的附件显示需联调 |
+| 编辑区右键 `meoEnhanced.sendSelectionToCodex` | Source、Live 正文的主选区显示「发送到 Codex」。本地文件通过 Codex 原生命令引用原文件和行号，交接未保存选区时沿用现有正文同步，完成后恢复 MEO 标签，保留文档保存状态。[生产 Webview](../scripts/test-preview-context-menu-production.ts)覆盖普通和大文档的选区关联，[隔离 VS Code 宿主](../scripts/test-vscode-preview-shortcuts.ps1)验证命令参数及原标签恢复 |
 
 发布报告必须分别列出：自动化结果、最终安装包验证、未覆盖的原生操作和已知问题。OS 焦点、原生菜单、系统剪贴板、文件对话框、支持的最低 VS Code 版本不能从无头浏览器结果推断为通过。若用户报告基础功能回归，候选立即失去验收结论；保存原证据，建立失败用例后重新检查受影响范围。
