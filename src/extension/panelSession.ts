@@ -98,6 +98,7 @@ import type { PreviewRenderResponse } from '../protocol/previewRender';
 import type { PreviewDocumentResponse } from '../protocol/previewDocument';
 import type { PreviewDocumentOperation, PreviewDocumentResult } from '../foundation/previewDocument';
 import type { ReadingSnapshot } from '../protocol/exportSnapshot';
+import type { SourceSelection, SourceSelectionRequest } from '../protocol/sourceSelection';
 import { createBlockExportTransport } from '../host/blockExportTransport';
 import type { BlockExportPayload, BlockExportResult } from '../protocol/blockExport';
 import { createExportSnapshotTransport } from '../host/exportSnapshotTransport';
@@ -226,6 +227,9 @@ export type PanelSession = {
   gitDocumentState: GitDocumentState;
   ensureInitDelivered: () => Promise<void>;
   requestExportSnapshot: () => Promise<ReadingSnapshot>;
+  ownsWebviewPage: (pageId: string) => boolean;
+  requestSourceSelection: (requestId: string) => Promise<SourceSelection | null>;
+  withNativeSelectionHandoff: (operation: () => Promise<boolean>) => Promise<boolean>;
   renderExportBlocks: (payload: BlockExportPayload) => Promise<readonly BlockExportResult[]>;
   refreshGitBaseline: (options?: GitBaselineRefreshOptions) => void;
   getGitRepoRoot: () => string | null;
@@ -345,6 +349,35 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     } catch {
       return false;
     }
+  };
+  let pendingSourceSelection: {
+    requestId: string;
+    timer: ReturnType<typeof setTimeout>;
+    resolve: (selection: SourceSelection | null) => void;
+  } | undefined;
+  const settleSourceSelection = (requestId: string, selection: SourceSelection | null): void => {
+    if (pendingSourceSelection?.requestId !== requestId) return;
+    const { resolve, timer } = pendingSourceSelection;
+    pendingSourceSelection = undefined;
+    clearTimeout(timer);
+    resolve(selection);
+  };
+  const requestSourceSelection = (requestId: string): Promise<SourceSelection | null> => {
+    if (disposed || !initDelivered || pendingSourceSelection) return Promise.resolve(null);
+    return new Promise(resolve => {
+      const timer = setTimeout(() => settleSourceSelection(requestId, null), 5_000);
+      pendingSourceSelection = { requestId, timer, resolve };
+      void postToWebview({ type: 'requestSourceSelection', requestId } satisfies SourceSelectionRequest).then(posted => {
+        if (!posted) settleSourceSelection(requestId, null);
+      });
+    });
+  };
+  let nativeSelectionHandoff = false;
+  const withNativeSelectionHandoff = async (operation: () => Promise<boolean>): Promise<boolean> => {
+    if (disposed || nativeSelectionHandoff) return false;
+    nativeSelectionHandoff = true;
+    try { return await operation(); }
+    finally { nativeSelectionHandoff = false; }
   };
   type DraftRecoveryReceiver = ReturnType<typeof createDraftRecoveryReceiver>;
   type PageRecoveryChannel = {
@@ -739,6 +772,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     }
     if (pageActivation?.pageId === pageId) return pageActivation.promise;
     if (switchingPage) {
+      if (pendingSourceSelection) settleSourceSelection(pendingSourceSelection.requestId, null);
       if (activePageId !== null) {
         retiredPageIds.push(activePageId);
         if (retiredPageIds.length > 16) retiredPageIds.shift();
@@ -820,6 +854,9 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     gitDocumentState,
     ensureInitDelivered,
     requestExportSnapshot,
+    ownsWebviewPage: pageId => activePageId === pageId,
+    requestSourceSelection,
+    withNativeSelectionHandoff,
     renderExportBlocks: blockExportTransport.request,
     refreshGitBaseline,
     getGitRepoRoot: () => gitDocumentState.getRepoRoot()
@@ -835,6 +872,10 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       return;
     }
     switch (raw.type) {
+      case 'sourceSelectionResult':
+        await latestDocumentApplyCompletion;
+        settleSourceSelection(raw.requestId, raw.selection);
+        return;
       case 'documentStatistics':
         documentStatistics?.update(raw.statistics);
         return;
@@ -1432,14 +1473,17 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   });
 
   const textEditorSelectionSubscription = vscode.window.onDidChangeTextEditorSelection((event) => {
+    if (nativeSelectionHandoff) return;
     runBackground(viewNavigation.revealSelectionForEditor(event.textEditor), 'viewNavigation.selection');
   });
 
   const activeTextEditorSubscription = vscode.window.onDidChangeActiveTextEditor((textEditor) => {
+    if (nativeSelectionHandoff) return;
     runBackground(viewNavigation.revealSelectionForEditor(textEditor), 'viewNavigation.activeEditor');
   });
 
   const visibleTextEditorsSubscription = vscode.window.onDidChangeVisibleTextEditors(() => {
+    if (nativeSelectionHandoff) return;
     runBackground(viewNavigation.revealCurrentEditorSelection(), 'viewNavigation.visibleEditors');
   });
 
@@ -1453,8 +1497,10 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         await sendDocChanged();
       }), 'sendDocChanged.viewState');
       runBackground(viewNavigation.flush(), 'viewNavigation.flush');
-      runBackground(viewNavigation.revealCurrentEditorSelection(), 'viewNavigation.viewState');
-      runBackground(postFocusEditor(), 'postFocusEditor');
+      if (!nativeSelectionHandoff) {
+        runBackground(viewNavigation.revealCurrentEditorSelection(), 'viewNavigation.viewState');
+        runBackground(postFocusEditor(), 'postFocusEditor');
+      }
     }
     onPanelViewStateChanged();
   });
@@ -1496,6 +1542,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       return;
     }
     disposed = true;
+    if (pendingSourceSelection) settleSourceSelection(pendingSourceSelection.requestId, null);
     documentStatistics?.dispose();
     sidebarOutline?.dispose();
     params.imageDimensions?.dispose();

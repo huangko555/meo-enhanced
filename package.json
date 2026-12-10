@@ -52,6 +52,18 @@
     ],
     "commands": [
       {
+        "command": "meoEnhanced.sendSelectionToCodex",
+        "title": "%command.sendSelectionToCodex%"
+      },
+      {
+        "command": "meoEnhanced.sendSelectionToClaude",
+        "title": "%command.sendSelectionToClaude%"
+      },
+      {
+        "command": "meoEnhanced.addSelectionToChat",
+        "title": "%command.addSelectionToChat%"
+      },
+      {
         "command": "meoEnhanced.preview.copy",
         "title": "%command.preview.copy%"
       },
@@ -160,6 +172,18 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "meoEnhanced.sendSelectionToCodex",
+          "when": "false"
+        },
+        {
+          "command": "meoEnhanced.sendSelectionToClaude",
+          "when": "false"
+        },
+        {
+          "command": "meoEnhanced.addSelectionToChat",
+          "when": "false"
+        },
+        {
           "command": "meoEnhanced.preview.copy",
           "when": "false"
         },
@@ -187,6 +211,21 @@
           "command": "meoEnhanced.preview.paste",
           "when": "webviewId == meoEnhanced.editor && webviewSection == preview-readonly",
           "group": "5_cutcopypaste@3"
+        },
+        {
+          "command": "meoEnhanced.sendSelectionToCodex",
+          "when": "webviewId == meoEnhanced.editor && meoEnhancedSourceSelection && meoEnhanced.codexEnabled",
+          "group": "9_meo@1"
+        },
+        {
+          "command": "meoEnhanced.sendSelectionToClaude",
+          "when": "webviewId == meoEnhanced.editor && meoEnhancedSourceSelection && meoEnhanced.claudeEnabled",
+          "group": "9_meo@2"
+        },
+        {
+          "command": "meoEnhanced.addSelectionToChat",
+          "when": "webviewId == meoEnhanced.editor && meoEnhancedSourceSelection && chatIsEnabled",
+          "group": "9_meo@3"
         }
       ],
       "view/title": [

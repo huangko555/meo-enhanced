@@ -123,6 +123,7 @@ async function renderExportHtmlDocument(
     katexStylesCss,
     uiLanguage: snapshot.uiLanguage,
     hasTableOfContents: rendered.hasTableOfContents,
+    fitTableColumns: options.target !== 'docx' && definition.renderer === 'meo' && !githubStyle && /<table[\s>]/i.test(bodyHtml),
     baseHref: options.baseHref
   });
 

@@ -87,6 +87,7 @@ import type { DocumentPresentationSource } from '../../src/application/documentS
 import { createEditorModeEffectAdapter } from './adapters/editorModeEffectAdapter';
 import { createEditorModeRuntime, type EditorModeRuntime } from './adapters/editorModeRuntime';
 import { decodeHostToWebviewMessage } from '../../src/protocol/messages';
+import type { SourceSelection } from '../../src/protocol/sourceSelection';
 import type { EditorAppearance } from '../../src/protocol/editorCommands';
 import type { GitBaselinePayload } from '../../src/protocol/git';
 import type { InitMessage } from '../../src/protocol/readyInit';
@@ -2520,6 +2521,22 @@ const READY_RETRY_DELAYS_MS = [120, 300, 700, 1300] as const;
 const webviewPageId = `page_${typeof globalThis.crypto?.randomUUID === 'function'
   ? globalThis.crypto.randomUUID()
   : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`}`;
+let sourceSelectionMenuSequence = 0;
+let sourceSelectionMenuSelection: { requestId: string; selection: SourceSelection } | undefined;
+editorHost.addEventListener('contextmenu', event => {
+  delete editorHost.dataset.vscodeContext;
+  sourceSelectionMenuSelection = undefined;
+  if (!event.isTrusted || event.defaultPrevented || editorHost.inert || getActiveEditorMode() === 'preview') return;
+  const selection = editor?.getSourceSelection(event.target);
+  if (!selection) return;
+
+  const requestId = `${webviewPageId}:${++sourceSelectionMenuSequence}`;
+  sourceSelectionMenuSelection = { requestId, selection };
+  editorHost.dataset.vscodeContext = JSON.stringify({
+    meoEnhancedSelectionPage: webviewPageId,
+    meoEnhancedSourceSelection: requestId
+  });
+});
 let readyHandshakeAcknowledged = false;
 let initReceived = false;
 const readyRetryTimers = new Set<number>();
@@ -3904,6 +3921,17 @@ window.addEventListener('message', (event) => {
   }
 
   const message = decodeHostToWebviewMessage(rawMessage);
+  if (message?.type === 'requestSourceSelection') {
+    const selection = sourceSelectionMenuSelection?.requestId === message.requestId ? sourceSelectionMenuSelection : undefined;
+    if (selection) {
+      sourceSelectionMenuSelection = undefined;
+      delete editorHost.dataset.vscodeContext;
+    }
+    const reply = () => vscode.postMessage({ type: 'sourceSelectionResult', requestId: message.requestId, selection: selection?.selection ?? null });
+    if (selection) void documentSessionAdapter.whenIdle().then(reply);
+    else reply();
+    return;
+  }
   if (message?.type === 'workspaceDocumentsResult' || message?.type === 'workspaceDocumentsChanged') { workspaceDocumentsTransport.accept(message); return; }
   if (message?.type === 'documentOperationRequest') { documentOperationResponder.accept(message); return; }
   if (message?.type === 'documentViewsChanged') {

@@ -5,6 +5,8 @@ import type { UiLanguage } from '../foundation/uiLanguage';
 import { buildHtmlExportContentsScript, htmlExportContentsCss } from './htmlExportContents';
 import { htmlExportScrollTopCss, htmlExportScrollTopScript } from './htmlExportScrollTop';
 import { getReadingUiStrings } from './readingUiLanguage';
+import { compactReadingTableStyles } from '../shared/readingTableStyles';
+import { buildExportTableLayoutScript } from './exportTableLayout';
 
 export type BuildExportHtmlDocumentOptions = {
   title: string;
@@ -20,6 +22,7 @@ export type BuildExportHtmlDocumentOptions = {
   baseHref?: string;
   uiLanguage?: UiLanguage;
   hasTableOfContents?: boolean;
+  fitTableColumns?: boolean;
   githubStyle?: boolean;
   /** Only the built-in GitHub renderer fixes diagram colors; custom CSS supplies its own palette. */
   githubMermaid?: boolean;
@@ -32,6 +35,7 @@ export function buildExportHtmlDocument(options: BuildExportHtmlDocumentOptions)
   const hasSidebar = standalone && options.hasTableOfContents;
   const language = options.uiLanguage ?? 'en';
   const stylesCss = serializeStyleElementText(options.stylesCss
+    + (options.fitTableColumns ? compactReadingTableStyles : '')
     + (hasSidebar ? htmlExportContentsCss : '')
     + (standalone ? htmlExportScrollTopCss : ''));
   // Standalone files resolve resources and fragments against their actual URL.
@@ -50,6 +54,9 @@ export function buildExportHtmlDocument(options: BuildExportHtmlDocumentOptions)
     : '';
   const contentsScriptTag = hasSidebar
     ? `<script data-meo-export-contents-runtime>\n${buildHtmlExportContentsScript(language)}\n    </script>`
+    : '';
+  const tableLayoutScriptTag = options.fitTableColumns
+    ? `<script data-meo-export-table-runtime>${buildExportTableLayoutScript().replace(/<\/script/gi, '<\\/script')}</script>`
     : '';
   const backToTop = standalone ? escapeHtmlAttr(getReadingUiStrings(language).backToTop) : '';
   const scrollTopControl = standalone ? `<button type="button" class="meo-export-scroll-top" lang="${language}" title="${backToTop}" aria-label="${backToTop}" hidden>
@@ -77,6 +84,7 @@ ${options.bodyHtml}
     ${contentsScriptTag}
     ${mermaidScriptTag}
     ${mathViewportScriptTag}
+    ${tableLayoutScriptTag}
     <script data-meo-export-runtime>
 ${buildRuntimeScript(options.hasMermaid, (options.githubMermaid ?? options.githubStyle) === true)}
     </script>

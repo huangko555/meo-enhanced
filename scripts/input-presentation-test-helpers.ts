@@ -163,6 +163,7 @@ async function open(page: Page, text: string, coldPreview = false, initialMode: 
     scrollBeyondLastLine?: boolean;
     productionResourceLoading?: boolean;
     beforeMermaidLoad?: () => Promise<void>;
+    onWebviewMessage?: (message: unknown) => void;
     resolveImageSrc?: (url: string) => string | Promise<string>;
     saveClipboardImage?: () => SavedImagePath } = {}) {
   let hostText = text, version = 1, ready = false, firstRender = false;
@@ -198,6 +199,7 @@ async function open(page: Page, text: string, coldPreview = false, initialMode: 
     });
   }
   await page.exposeFunction('__presentationHost', async (message: any) => {
+    testOptions.onWebviewMessage?.(message);
     if (message.type === 'ready') {
       ready = true;
       return { type: 'init', pageId: message.pageId, documentId, text, version, savedRevision: { version, text },

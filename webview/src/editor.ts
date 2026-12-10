@@ -1,5 +1,6 @@
 import { editorSearch, type SearchOptions, type SearchMatchRange } from './editor/searchPresentation';
 import { readDocumentTextProjection } from './application/documentTextProjection';
+import type { SourceSelection } from '../../src/protocol/sourceSelection';
 import { createEditorScrollOwnership, editorManagedScroll, editorScrollIntoView } from './editor/scrollEffects';
 import { latexDelimitersFacet } from './editor/mathSyntaxPreference';
 import { markdownSyntaxPublication } from './editor/markdownSyntaxPublication';
@@ -4025,6 +4026,19 @@ export function createEditor({
       if (!owner || target !== owner.contentDOM) return '';
       const { from, to } = owner.state.selection.main;
       return owner.state.sliceDoc(from, to);
+    },
+    getSourceSelection(menuTarget: EventTarget | null): SourceSelection | null {
+      if (editorDestroyed || getEditorReturnTarget() !== view.contentDOM || editableTarget(menuTarget) !== view.contentDOM
+        || (menuTarget instanceof Element && menuTarget.closest('[contenteditable="false"]'))) return null;
+      // Native reference commands read VS Code's primary selection.
+      const { from, to, empty } = view.state.selection.main;
+      if (empty) return null;
+      const startLine = view.state.doc.lineAt(from);
+      const endLine = view.state.doc.lineAt(to);
+      return { text: view.state.sliceDoc(from, to), source: {
+        start: { line: startLine.number - 1, character: from - startLine.from },
+        end: { line: endLine.number - 1, character: to - endLine.from }
+      } };
     },
     getText() {
       commitActiveTableInput();

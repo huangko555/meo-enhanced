@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import * as vscode from 'vscode';
 import { createVscodeDocumentStatistics } from './host/vscodeDocumentStatistics';
+import { sendVscodeNativeSelection, watchVscodeSelectionTargets, type NativeSelectionTarget } from './host/vscodeNativeSelection';
 import { createVscodeSidebarOutline } from './host/vscodeSidebarOutline';
 import { createBackgroundPreviewRenderer } from './host/previewRenderWorker';
 import { createImageDimensionCatalog } from './host/imageDimensions';
@@ -240,6 +241,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<Docume
   context.subscriptions.push(documentViews, extensionFeatures);
   const provider = new MarkdownWebviewProvider(context, agentReviewHandoff, appearanceSettings, editingPreferences, createVscodeImageStorage(), customPreviewPresets, documentViews, extensionFeatures, shutdownRecovery);
   context.subscriptions.push(vscode.commands.registerCommand('meoEnhanced.managePreviewPresets', () => provider.managePreviewPresets()));
+  context.subscriptions.push(
+    watchVscodeSelectionTargets(),
+    vscode.commands.registerCommand('meoEnhanced.sendSelectionToCodex', (menuContext: unknown) =>
+      provider.sendSourceSelection('codex', menuContext)),
+    vscode.commands.registerCommand('meoEnhanced.sendSelectionToClaude', (menuContext: unknown) =>
+      provider.sendSourceSelection('claude', menuContext)),
+    vscode.commands.registerCommand('meoEnhanced.addSelectionToChat', (menuContext: unknown) =>
+      provider.sendSourceSelection('chat', menuContext))
+  );
   // Disabled readonly menu entries must also stay inert when called directly.
   context.subscriptions.push(
     vscode.commands.registerCommand('meoEnhanced.preview.copy', async (context: unknown) => {
@@ -922,6 +932,24 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
       vscode.workspace.getConfiguration(EXTENSION_CONFIG_SECTION).get('language', 'auto'),
       vscode.env.language
     );
+  }
+
+  async sendSourceSelection(target: NativeSelectionTarget, menuContext: unknown): Promise<void> {
+    if (typeof menuContext !== 'object' || menuContext === null
+      || !('webview' in menuContext) || menuContext.webview !== VIEW_TYPE
+      || !('meoEnhancedSelectionPage' in menuContext) || typeof menuContext.meoEnhancedSelectionPage !== 'string'
+      || !('meoEnhancedSourceSelection' in menuContext) || typeof menuContext.meoEnhancedSourceSelection !== 'string') return;
+    const { meoEnhancedSelectionPage: pageId, meoEnhancedSourceSelection: requestId } = menuContext;
+    const session = Array.from(this.panelSessions.values()).find(candidate => candidate.ownsWebviewPage(pageId));
+    if (!session) return;
+    await sendVscodeNativeSelection({
+      target,
+      document: session.document,
+      panel: session.panel,
+      readSelection: () => session.requestSourceSelection(requestId),
+      withNativeSelectionHandoff: session.withNativeSelectionHandoff,
+      language: this.getUiLanguage()
+    });
   }
 
   private async exportSessionDocument(

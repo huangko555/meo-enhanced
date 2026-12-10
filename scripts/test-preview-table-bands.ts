@@ -38,6 +38,22 @@ for (const block of tableBlocks) {
 assert.equal(mountedRows, rows + 1, 'The authored header and all body rows occur exactly once');
 assert.equal(prepared.renderAll().html, preparePreviewDocument(options).renderAll().html,
   'Standalone rendering and exports retain one complete original table');
+
+const oneWideCell = preparePreviewDocument({ ...options,
+  markdownText: text.replace('ROW-1599', `<https://example.test/${'long-path-'.repeat(24)}>`) }, true);
+const firstAndLastBands = oneWideCell.blocks.filter(block => block.kind === 'table_open').filter((_, index, bands) => (
+  index === 0 || index === bands.length - 1
+));
+assert.equal(firstAndLastBands.length, 2);
+const bandMeasurements = firstAndLastBands.map(block => {
+  const html = oneWideCell.renderBlock(block.index).html;
+  const attrs = DomUtils.findAll(element => element.name === 'table', parseDocument(html).children)[0]!.attribs;
+  return { natural: attrs['data-meo-preview-table-widths'].split(',').map(Number),
+    typical: attrs['data-meo-preview-table-typical-widths'].split(',').map(Number) };
+});
+assert.deepEqual(bandMeasurements[0], bandMeasurements[1], 'all bands use the complete source table');
+assert.ok(bandMeasurements[0]!.typical[0] < bandMeasurements[0]!.natural[0] / 2,
+  'a distant isolated value is included in the natural width but does not define the typical width');
 const document = createPreviewDocument('table-bands', options);
 try {
   const opened = document.open(805);
@@ -93,14 +109,18 @@ try {
 } finally { prototype.parse = parse; }
 {
   const preferences = createPreviewTableColumnPreferences();
-  const table = (line: number, widths: string) => ({ dataset: { meoPreviewTableOrigin: String(line), meoPreviewTableWidths: widths } }) as HTMLTableElement;
-  assert.deepEqual(preferences.read(table(3, '8,100'), 2), [8, 100]);
+  const table = (line: number, widths: string, typical?: string) => ({ dataset: {
+    meoPreviewTableOrigin: String(line), meoPreviewTableWidths: widths, meoPreviewTableTypicalWidths: typical
+  } }) as HTMLTableElement;
+  const accepted = { widths: [8, 100], typical: [8, 40] };
+  assert.deepEqual(preferences.read(table(3, '8,100', '8,40'), 2), accepted);
   preferences.revise('Before\n\n| A | B |\n|---|---|\nold', 'Before\n\n| A | B |\n|---|---|\nvery long edited value');
-  assert.deepEqual(preferences.read(table(3, '80,100'), 2), [8, 100], 'Content edits retain accepted columns');
+  assert.deepEqual(preferences.read(table(3, '80,100'), 2), accepted, 'Content edits retain accepted columns');
   preferences.revise('Before\n\n| A | B |', 'Prefix\n\nBefore\n\n| A | B |');
-  assert.deepEqual(preferences.read(table(5, '80,100'), 2), [8, 100], 'Source-prefix edits map the original table identity');
-  assert.deepEqual(preferences.read(table(5, '1,2,3'), 3), [1, 2, 3], 'A changed column schema accepts fresh preferences');
+  assert.deepEqual(preferences.read(table(5, '80,100'), 2), accepted, 'Source-prefix edits map the original table identity');
+  assert.deepEqual(preferences.read(table(5, '1,2,3'), 3), { widths: [1, 2, 3], typical: [1, 2, 3] },
+    'A changed column schema accepts fresh preferences');
   preferences.revise(null, 'Replacement');
-  assert.deepEqual(preferences.read(table(5, '4,5,6'), 3), [4, 5, 6]);
+  assert.deepEqual(preferences.read(table(5, '4,5,6'), 3), { widths: [4, 5, 6], typical: [4, 5, 6] });
 }
 console.log(`Preview table bands: ${rows} authored rows, ${tableBlocks.length} bounded blocks; complete export/search/copy and source identities`);

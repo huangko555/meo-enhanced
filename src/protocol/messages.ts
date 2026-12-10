@@ -18,6 +18,7 @@ import { decodeFlushDocumentEditsRequest, decodeFlushDocumentEditsResponse, type
 import { decodeEditorCommand, type EditorCommand } from './editorCommands';
 import { decodeUpdateEditingPreferencesRequest, decodeUpdatedEditingPreferencesResponse, decodeEditingPreferencesChangedEvent, type UpdateEditingPreferencesRequest, type UpdatedEditingPreferencesResponse, type EditingPreferencesChangedEvent } from './editingPreferences';
 import { decodeExportSnapshotRequest, decodeExportSnapshotResponse, type ExportSnapshotRequest, type ExportSnapshotResponse } from './exportSnapshot';
+import { decodeSourceSelectionRequest, decodeSourceSelectionResponse, type SourceSelectionRequest, type SourceSelectionResponse } from './sourceSelection';
 import { decodeGitBaselineChangedEvent, type GitBaselineChangedEvent } from './git';
 import { decodeHostConfigurationEvent, type HostConfigurationEvent } from './hostConfigurationEvents';
 import { decodeHostEditorEvent, type HostEditorEvent } from './hostEditorEvents';
@@ -65,6 +66,7 @@ export type WebviewToHostMessage =
   | PreviewRenderRequest
   | PreviewDocumentRequest
   | ExportSnapshotResponse
+  | SourceSelectionResponse
   | BlockExportResponse;
 
 export type HostToWebviewMessage =
@@ -104,6 +106,7 @@ export type HostToWebviewMessage =
   | PreviewRenderResponse
   | PreviewDocumentResponse
   | ExportSnapshotRequest
+  | SourceSelectionRequest
   | BlockExportRequest
   | GitBaselineChangedEvent;
 
@@ -138,6 +141,7 @@ export function decodeWebviewToHostMessage(value: unknown): WebviewToHostMessage
     ?? decodePreviewRenderRequest(value)
     ?? decodePreviewDocumentRequest(value)
     ?? decodeExportSnapshotResponse(value)
+    ?? decodeSourceSelectionResponse(value)
     ?? decodeBlockExportResponse(value);
 }
 
@@ -145,7 +149,8 @@ export function decodeHostToWebviewMessage(value: unknown): HostToWebviewMessage
   const imageDimensions = decodeImageIntrinsicSizesEvent(value);
   if (imageDimensions) return imageDimensions;
   if (value && typeof value === 'object' && 'type' in value && value.type === 'openPreviewPresetSettings') return { type: 'openPreviewPresetSettings' };
-  return decodeHtmlStylesChanged(value)
+  return decodeSourceSelectionRequest(value)
+    ?? decodeHtmlStylesChanged(value)
     ?? decodeResolvedHtmlStylesResponse(value)
     ?? decodeWorkspaceDocumentsResponse(value)
     ?? decodeDocumentOperationRequest(value)
