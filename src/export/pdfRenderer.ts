@@ -429,6 +429,7 @@ async function withPreparedExportPage<T>(
     stage = 'preparing the final document';
     if (target === 'pdf') {
       await fitBlockMathForPdf(page, viewport);
+      await page.evaluate(() => (window as any).__MEO_EXPORT_FIT_TABLES__?.());
       await preparePdfPagination(page, viewport.height);
     }
 

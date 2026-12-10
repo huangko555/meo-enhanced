@@ -7,6 +7,7 @@ import JSZip from 'jszip';
 import type { UiLanguage } from '../foundation/uiLanguage';
 import { inspectHtmlStyle } from '../shared/htmlStyle';
 import { materializeDocxBodyFromHtmlExport } from './pdfRenderer';
+import { applyDocxTableWidths } from './docxTableWidths';
 
 export type WriteDocxExportOptions = {
   readonly htmlDocument: string;
@@ -462,7 +463,11 @@ async function finalizeWordDocument(buffer: Buffer, entries: readonly TocEntry[]
     }
   }
   if (bookmarks.size) documentXml = await finalizeInternalLinks(archive, documentXml, bookmarks, entries.length);
-  if (entries.length || bookmarks.size) archive.file('word/document.xml', documentXml);
+  const numberingXml = documentXml.includes('<w:tblGrid') && documentXml.includes('<w:numPr>')
+    ? await archive.file('word/numbering.xml')?.async('string')
+    : undefined;
+  const sizedDocument = applyDocxTableWidths(documentXml, numberingXml);
+  if (entries.length || bookmarks.size || sizedDocument !== documentXml) archive.file('word/document.xml', sizedDocument);
 
   const normalizedStylesXml = normalizeWordBodyFonts(await stylesEntry.async('string'));
   const stylesXml = (entries.length > 0

@@ -1,3 +1,4 @@
+import { compactReadingTableStyles } from '../../../src/shared/readingTableStyles';
 import { previewReconciliation, type PreviewCodeBlockUpdate } from './previewReconciliation';
 import { createLoadingPresentation } from '../adapters/loadingPresentation';
 import { createPreviewSearchController, previewSearchStyles } from './previewSearch';
@@ -322,32 +323,7 @@ body::-webkit-scrollbar-corner {
   word-break: break-word;
 }
 
-table.meo-preview-table-compressed :is(th, td) {
-  padding-inline: var(--meo-preview-table-cell-inline-padding) !important;
-}
-
-table.meo-preview-table-compressed :is(th, td):has(code:not(pre code)) {
-  /* Cloned inline-code padding can paint past a wrapped fragment's text width.
-     Reserve its end inset rather than clipping the background or shrinking it. */
-  padding-inline-end: max(var(--meo-preview-table-cell-inline-padding), 0.25em) !important;
-}
-
-table.meo-preview-table-compressed :is(th, td) :is(ul, ol) {
-  box-sizing: border-box;
-  max-width: 100%;
-  margin-inline: 0;
-  padding-inline-start: 0 !important;
-  /* At infeasible widths a native list marker has its own unbreakable minimum.
-     Keep the cell text visible; semantic list structure remains in the DOM. */
-  list-style: none;
-}
-
-table.meo-preview-table-compressed :is(th, td) :is(ul, ol, li) {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: normal;
-  word-break: break-word;
-}
+${compactReadingTableStyles}
 `;
 
 const previewSourcePositionMarkerStyles = `
@@ -1500,6 +1476,16 @@ export function createPreviewController({
     const abortController = new AbortController();
     const pendingCommits: Array<() => void> = [];
     const pendingImages = new Map<HTMLElement, { attribute: string; source: string }>();
+    const changedImageTables = new Set<HTMLTableElement>();
+    const recordTableImageChange = (image: HTMLImageElement) => {
+      const table = image.closest('table');
+      if (table) changedImageTables.add(table);
+    };
+    const refitImageTables = () => {
+      if (!changedImageTables.size) return;
+      previewTableLayout?.refreshFor(changedImageTables);
+      changedImageTables.clear();
+    };
     let commitFrame: number | null = null;
     const flushCommits = () => {
       commitFrame = null;
@@ -1510,6 +1496,7 @@ export function createPreviewController({
       const commits = pendingCommits.splice(0);
       const commit = () => {
         for (const mutate of commits) mutate();
+        refitImageTables();
         sourceMapDirty = true;
       };
       if (host.hidden) commit();
@@ -1517,7 +1504,11 @@ export function createPreviewController({
     };
     const enqueueCommit = (commit: () => void, element?: Element) => {
       if (hasBoundedPreviewResources(frameDocument) && !host.hidden) {
-        const publish = () => { if (!abortController.signal.aborted) commit(); };
+        const publish = () => {
+          if (abortController.signal.aborted) return;
+          commit();
+          refitImageTables();
+        };
         void enqueueReadingCommit(frameDocument, publish, reason => {
           // Hiding retires reading work, but an accepted decoded image must
           // survive reopening. Hidden DOM needs no reading-anchor correction.
@@ -1616,8 +1607,10 @@ export function createPreviewController({
           // ratio would otherwise override width/height's automatic ratio.
           image.style.aspectRatio = `${size.width} / ${size.height}`;
           headerGeometry.set(image, { width: image.width, height: image.height, aspectRatio: image.style.aspectRatio, seededDimensions });
+          recordTableImageChange(image);
         }
       }
+      refitImageTables();
       for (const image of images) {
         if (observer) { observedImages.add(image); observer.observe(image); }
         else void loadImage(image);
@@ -1648,7 +1641,10 @@ export function createPreviewController({
         pendingImages.delete(image);
         imageControllers.delete(image);
         if (forceReload) throw new Error('Image resolution failed');
-        enqueueCommit(() => { image.removeAttribute('src'); });
+        enqueueCommit(() => {
+          image.removeAttribute('src');
+          recordTableImageChange(image);
+        }, image);
         return;
       }
       // Load outside the reading layout so intrinsic dimensions do not change
@@ -1708,11 +1704,14 @@ export function createPreviewController({
           || sourceUpdates.some(({ source, previous }) => !source.isConnected || source.getAttribute('srcset') !== previous)) return;
         for (const { source, next } of sourceUpdates) source.srcset = next;
         image.replaceWith(prepared);
+        // The replacement was decoded off-DOM, so the mounted table may
+        // never see a load event for its new intrinsic column demand.
+        recordTableImageChange(prepared);
         previewImageActions?.replace(image, prepared);
         pendingImages.delete(image);
         imageControllers.delete(image);
       };
-      if (forceReload) withViewportTransaction(() => { commitImage(); sourceMapDirty = true; });
+      if (forceReload) withViewportTransaction(() => { commitImage(); refitImageTables(); sourceMapDirty = true; });
       else enqueueCommit(commitImage, image);
     };
     refreshPreviewImage = async image => {
@@ -1739,6 +1738,13 @@ export function createPreviewController({
         void loadImage(entry.target as HTMLImageElement);
       }
     }, null, 'idle-cache');
+    const imageSettled = (event: Event) => {
+      const image = event.target as HTMLImageElement | null;
+      if (image?.localName === 'img' && image.closest('table')) enqueueCommit(() => recordTableImageChange(image), image);
+    };
+    const imageEvents = { capture: true, signal: abortController.signal };
+    frameDocument.addEventListener('load', imageSettled, imageEvents);
+    frameDocument.addEventListener('error', imageSettled, imageEvents);
     refreshResources();
     refreshPreviewResources = document => {
       if (document !== frameDocument) return false;
