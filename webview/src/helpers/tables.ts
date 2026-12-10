@@ -135,6 +135,7 @@ import {
   type TableClipboardMatrix
 } from '../editor/tableClipboard';
 import { estimateBlockWidgetHeight, estimateTableLayout } from '../editor/blockWidgetHeight';
+import { windowedTableColumnWidths } from '../editor/tableColumnMeasurements';
 import {
   AlignCenter,
   AlignLeft,
@@ -8173,8 +8174,12 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       table.dataset.meoTableWindowed = 'true';
       table.setAttribute('aria-rowcount', String(this.tableData.rows.length + 1));
       table.setAttribute('aria-colcount', String(this.tableData.colCount));
-      const estimateLayout = () => estimateTableLayout({ kind: 'table', headerCells: this.tableData.headerCells,
-        rows: this.tableData.rows, contentWidth: Math.max(352, view.scrollDOM.clientWidth - 24) }, view.contentDOM);
+      const estimateLayout = () => {
+        const layout = estimateTableLayout({ kind: 'table', headerCells: this.tableData.headerCells,
+          rows: this.tableData.rows, contentWidth: Math.max(352, view.scrollDOM.clientWidth - 24) }, view.contentDOM);
+        windowedTableColumnWidths.set(table, layout.measurements);
+        return layout;
+      };
       const layoutKey = () => {
         const style = getComputedStyle(view.contentDOM);
         return [view.scrollDOM.clientWidth, style.fontSize, style.fontFamily, style.fontWeight, style.lineHeight].join('|');

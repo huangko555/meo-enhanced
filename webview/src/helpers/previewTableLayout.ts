@@ -1,11 +1,13 @@
 import { planAutomaticTableWidths, type AutomaticTableWidthPlan } from '../application/automaticTableWidths';
 import { observeReadingViewport } from '../editor/readingViewportObserver';
 import { createPreviewTableColumnPreferences } from './previewTableColumns';
+import { readTypicalTableColumnWidths } from '../editor/tableColumnMeasurements';
+import type { TableColumnWidthMeasurements } from '../../../src/foundation/tableColumnWidthSamples';
 
 const DEFAULT_MINIMUM_COLUMN_WIDTH = 90;
 const preferredWidthCache = new WeakMap<HTMLTableElement, {
   readonly signature: string;
-  readonly widths: readonly number[];
+  readonly measurement: TableColumnWidthMeasurements;
 }>();
 
 export type PreviewTableWidthPlan = AutomaticTableWidthPlan;
@@ -67,14 +69,16 @@ function preferredWidthSignature(table: HTMLTableElement, columnCount: number): 
   ].join('\u0002');
 }
 
-function readPreferredWidths(table: HTMLTableElement, columnCount: number, signature: string): number[] {
+function readPreferredWidths(table: HTMLTableElement, columnCount: number, signature: string): TableColumnWidthMeasurements {
   // Native column boxes already account for rowspan/colspan and rich content.
   // Measuring these tracks avoids assigning a spanning cell's average to every column.
   const columns = table.querySelectorAll<HTMLTableColElement>(':scope > colgroup[data-meo-preview-columns] > col');
   const preferred = Array.from({ length: columnCount }, (_, index) => Math.max(1,
     columns[index]?.getBoundingClientRect().width ?? DEFAULT_MINIMUM_COLUMN_WIDTH));
-  preferredWidthCache.set(table, { signature, widths: preferred });
-  return preferred;
+  const measurement = { widths: preferred,
+    typical: readTypicalTableColumnWidths(table, preferred, DEFAULT_MINIMUM_COLUMN_WIDTH) };
+  preferredWidthCache.set(table, { signature, measurement });
+  return measurement;
 }
 
 function isTableOnlyHtmlHost(wrapper: HTMLElement): boolean {
@@ -89,10 +93,11 @@ function applyTableWidthPlan(
   table: HTMLTableElement,
   columns: readonly HTMLTableColElement[],
   preferred: readonly number[],
+  typical: readonly number[],
   availableWidth: number,
   authoredPadding: number
 ): void {
-  const plan = planPreviewTableWidths(preferred, availableWidth);
+  const plan = planPreviewTableWidths(preferred, availableWidth, DEFAULT_MINIMUM_COLUMN_WIDTH, typical);
   table.style.width = `${plan.totalWidth}px`;
   plan.widths.forEach((width, index) => { columns[index].style.width = `${width}px`; });
   const compressed = availableWidth < DEFAULT_MINIMUM_COLUMN_WIDTH * columns.length;
@@ -151,23 +156,25 @@ function layoutTables(tables: readonly HTMLTableElement[], preferences: ReturnTy
       const cell = entry.table.querySelector('th,td');
       const style = entry.table.ownerDocument.defaultView!.getComputedStyle(cell ?? entry.table);
       const padding = (Number.parseFloat(style.paddingInlineStart) || 0) + (Number.parseFloat(style.paddingInlineEnd) || 0) + 1;
-      return { ...entry, signature: '', preferred: units.map(unit => unit * (Number.parseFloat(style.fontSize) || 16) + padding) };
+      const fontSize = Number.parseFloat(style.fontSize) || 16;
+      const toPixels = (unit: number) => unit * fontSize + padding;
+      return { ...entry, signature: '', measurement: { widths: units.widths.map(toPixels), typical: units.typical.map(toPixels) } };
     }
     const signature = preferredWidthSignature(entry.table, entry.columnCount);
     const cached = preferredWidthCache.get(entry.table);
-    return { ...entry, signature, preferred: cached?.signature === signature && cached.widths.length === entry.columnCount
-      ? [...cached.widths] : null as number[] | null };
+    return { ...entry, signature, measurement: cached?.signature === signature && cached.measurement.widths.length === entry.columnCount
+      ? cached.measurement : null };
   });
   // Prepare every intrinsic measurement before reading any table geometry.
-  for (const entry of entries) if (!entry.preferred) {
+  for (const entry of entries) if (!entry.measurement) {
     for (const column of entry.columns) column.style.width = '';
     entry.table.style.width = 'max-content';
     entry.table.style.minWidth = '0';
     entry.table.style.maxWidth = 'none';
     entry.table.style.tableLayout = 'auto';
   }
-  for (const entry of entries) if (!entry.preferred) {
-    entry.preferred = readPreferredWidths(entry.table, entry.columnCount, entry.signature);
+  for (const entry of entries) if (!entry.measurement) {
+    entry.measurement = readPreferredWidths(entry.table, entry.columnCount, entry.signature);
   }
   for (const { table } of entries) {
     table.style.minWidth = '0';
@@ -190,7 +197,8 @@ function layoutTables(tables: readonly HTMLTableElement[], preferences: ReturnTy
   // layout between every pair of adjacent tables.
   for (let pass = 0; pass < 3 && pending.length > 0; pass += 1) {
     for (const entry of pending) {
-      applyTableWidthPlan(entry.table, entry.columns, entry.preferred!, entry.availableWidth, entry.authoredPadding);
+      const { widths, typical } = entry.measurement!;
+      applyTableWidthPlan(entry.table, entry.columns, widths, typical, entry.availableWidth, entry.authoredPadding);
     }
     pending = pending.filter(entry => {
       const clippedRightEdge = entry.wrapper.getBoundingClientRect().left + entry.wrapper.clientLeft + entry.wrapper.clientWidth - entry.rightPadding - entry.rightEdgeInset;
