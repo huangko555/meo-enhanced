@@ -3,6 +3,13 @@
 This changelog retains the release history of the original Markdown Editor
 Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
+## 0.4.10
+
+- Improve automatic table widths in Live and the default Preview. Keep short fields compact, give long text more room, and update column widths when images finish loading.
+- Apply content-based table widths to HTML, PDF, and Word exports. HTML adapts to the browser width, PDF fits the printable page, and Word starts with editable column widths.
+- Keep table commands on the intended cell or table when switching between rendered and source editing.
+- Add editor context-menu actions for sending the selected file and line range to Codex, Claude Code, or VS Code Chat when available. VS Code 1.105 and later can add the selection to built-in Chat while keeping the MEO editor visible. (#60)
+
 ## 0.4.9
 - HTML exports with a table of contents now use a collapsible, resizable sidebar. The document stays centered on the page when the sidebar fits in the left gutter. Section and footnote links still work after the file is renamed or moved.
 - HTML exports use the browser's native scrollbars for the document. The back-to-top button follows the reading column, and the contents resize handle appears on hover.
