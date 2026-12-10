@@ -1327,14 +1327,22 @@ const navigationAnchorScrollDOM = Object.assign(new FakeEventTarget(), {
 const navigationAnchorController = createTestViewportController({
   dom: new FakeEventTarget(),
   scrollDOM: navigationAnchorScrollDOM,
-  state: { doc: { length: 1999 } },
+  state: { doc: { length: 1999, lineAt: () => ({ number: 2 }) } },
+  contentDOM: {
+    querySelectorAll: () => [{
+      dataset: { meoRenderedBlockStartLine: '1', meoRenderedBlockEndLine: '3' },
+      getBoundingClientRect: () => ({
+        top: navigationAnchorTop - navigationAnchorScrollDOM.scrollTop - 100, height: 300
+      })
+    }]
+  },
   coordsAtPos: () => ({
     top: navigationAnchorTop - navigationAnchorScrollDOM.scrollTop + 3,
     bottom: navigationAnchorTop - navigationAnchorScrollDOM.scrollTop + 23
   }),
   lineBlockAt: () => ({ top: navigationAnchorTop, bottom: navigationAnchorTop + 24, height: 24 }),
   requestMeasure: ({ read, write }: { read: () => unknown; write: (value: unknown) => void }) => write(read())
-} as any, { attachInteractions: false });
+} as any, { attachInteractions: false, getMode: () => 'live' });
 const exactNavigationAnchor = navigationAnchorController.beginNavigationReveal();
 navigationAnchorController.revealPosition(760, { y: 'nearest' }, exactNavigationAnchor);
 const navigationAnchorHandle = navigationAnchorController.captureAnchorToken('editor');
@@ -1795,6 +1803,17 @@ tallController.revealPosition(900, { y: 'center' }, tallCenterReveal);
 await flushFrames(wheelFrames);
 if (tallScrollDOM.scrollTop !== 1280) {
   throw new Error(`Tall wrapped center reveal moved to ${tallScrollDOM.scrollTop} instead of 1280`);
+}
+for (const [origin, expected] of [[300, 600], [1000, 1000], [1500, 1300]]) {
+  tallScrollDOM.scrollTop = origin;
+  const reveal = tallController.beginNavigationReveal();
+  tallController.revealPositionUntilStable(900, {
+    geometry: 'line-block', marginMode: 'comfort-band', y: 'nearest', yMargin: 40
+  }, reveal);
+  await flushFrames(wheelFrames);
+  if (tallScrollDOM.scrollTop !== expected) {
+    throw new Error(`Oversized line-block reveal from ${origin} reached ${tallScrollDOM.scrollTop} instead of ${expected}`);
+  }
 }
 tallController.destroy();
 const isolatedWheelReveal = wheelController.beginNavigationReveal();

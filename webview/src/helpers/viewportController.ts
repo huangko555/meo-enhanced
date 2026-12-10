@@ -1824,7 +1824,7 @@ export class ViewportController {
         }
       }
       if (
-        viewportOffset !== null && this.getMode() === 'live'
+        viewportOffset !== null && !anchor.preciseTextPosition && this.getMode() === 'live'
         && typeof this.view.contentDOM?.querySelectorAll === 'function'
       ) {
         const lineNumber = this.view.state.doc.lineAt(position).number;
@@ -3190,6 +3190,14 @@ export class ViewportController {
       const blockHeight = block.height / this.view.scaleY;
       const blockBottom = blockTop + blockHeight;
       const viewportHeight = this.view.scrollDOM.clientHeight;
+      if (blockHeight > viewportHeight) {
+        // A replacement block can span many screens. Keep the nearest
+        // viewport inside it while the exact rendered target is resolved.
+        const top = Math.max(blockTop, Math.min(evaluationTop, blockBottom - viewportHeight));
+        return Math.abs(current.top - top) <= POSITION_EPSILON
+          ? { kind: 'stable' }
+          : { kind: 'target', target: { top } };
+      }
       const margin = Math.min(
         Math.max(0, yMargin),
         Math.max(0, (viewportHeight - blockHeight) / 2)
@@ -3845,6 +3853,9 @@ export class ViewportController {
     return {
       position,
       lineOffset: 0,
+      // Retain the measured text coordinate through a document change, even
+      // when a Live block's presentation also spans this source line.
+      preciseTextPosition: true,
       viewportOffset: Math.max(0, coords.top - scrollerRect.top)
     };
   }

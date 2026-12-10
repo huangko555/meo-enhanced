@@ -8,6 +8,7 @@ Optimized project. New MEO Enhanced releases start from version 0.1.0.
 - Improve automatic table widths in Live and the default Preview. Keep short fields compact, give long text more room, and update column widths when images finish loading.
 - Apply content-based table widths to HTML, PDF, and Word exports. HTML adapts to the browser width, PDF fits the printable page, and Word starts with editable column widths.
 - Keep table commands on the intended cell or table when switching between rendered and source editing.
+- Reveal and focus the edited cell when undoing or redoing a change in a tall Live table. Keep the reading position during Replace All near rendered blocks in Live.
 - Add editor context-menu actions for sending the selected file and line range to Codex, Claude Code, or VS Code Chat when available. VS Code 1.105 and later can add the selection to built-in Chat while keeping the MEO editor visible. (#60)
 
 ## 0.4.9
