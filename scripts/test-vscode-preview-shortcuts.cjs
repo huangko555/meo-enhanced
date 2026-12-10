@@ -415,12 +415,27 @@ exports.run = async () => {
       if (hasChat && large) {
         report.phase = 'live-built-in-chat';
         await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
-        await page.mouse.click(root.x, root.y, { button: 'right' });
-        await clickMenuItem(chatLabel);
-        await page.waitForFunction(name => [...document.querySelectorAll('.chat-attached-context-attachment')].some(item => {
-          const text = item.textContent.trim();
-          return text === `${name}:1` || text === `${name}:1-1`;
-        }), { timeout: 8000 }, path.basename(fixture.fsPath));
+        let switchedEditor = false;
+        const observeEditor = () => {
+          switchedEditor ||= group.activeTab !== originalTab || group.tabs.length !== expectedTabs;
+        };
+        const observers = [vscode.window.tabGroups.onDidChangeTabs(observeEditor),
+          vscode.window.onDidChangeActiveTextEditor(observeEditor)];
+        try {
+          await page.mouse.click(root.x, root.y, { button: 'right' });
+          await clickMenuItem(chatLabel);
+          await page.waitForFunction(name => [...document.querySelectorAll('.chat-attached-context-attachment')].some(item => {
+            const text = item.textContent.trim();
+            return text === `${name}:1` || text === `${name}:1-1`;
+          }), { timeout: 8000 }, path.basename(fixture.fsPath));
+          observeEditor();
+        } finally {
+          observers.forEach(observer => observer.dispose());
+        }
+        const [major, minor] = vscode.version.split('.').map(Number);
+        if (major > 1 || (major === 1 && minor >= 105)) {
+          assert.equal(switchedEditor, false, 'Attaching a range to Chat must keep the MEO editor active throughout');
+        }
         assert.equal(fs.readFileSync(fixture.fsPath, 'utf8'), initial);
         assert.equal(after.isDirty, true);
         assert.equal(after.getText(), witness + initial);

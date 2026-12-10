@@ -3189,7 +3189,9 @@ return to the MEO tab and the unchanged save state. A text tab opened for an
 unsaved file stays open to preserve the draft.
 When built-in Chat is enabled, the same native menu test checks that a large
 Live selection creates a ranged file attachment in the Chat input and preserves
-the unsaved document.
+the unsaved document. On VS Code 1.105 and later, it observes editor activation
+and tab changes throughout the handoff to catch any temporary switch away from
+MEO. Older hosts use their original active-editor selection command.
 Preview menu hints use platform defaults scoped to the readonly menu context;
 they do not mirror arbitrary user remappings of the host clipboard commands.
 

@@ -2,6 +2,11 @@ import * as vscode from 'vscode';
 import type { UiLanguage } from '../foundation/uiLanguage';
 import type { SourceSelection, SourceSelectionRange } from '../protocol/sourceSelection';
 
+const openChatCommand = 'workbench.action.chat.open';
+const [vscodeMajor = 0, vscodeMinor = 0] = vscode.version.split('.').map(Number);
+// VS Code 1.105 added ranges to the Open Chat command's file attachments.
+const supportsChatFileRanges = vscodeMajor > 1 || (vscodeMajor === 1 && vscodeMinor >= 105);
+
 const selectionTargets = {
   codex: {
     label: 'Codex', extensionId: 'openai.chatgpt', command: 'chatgpt.addToThread', contextKey: 'meoEnhanced.codexEnabled'
@@ -10,7 +15,7 @@ const selectionTargets = {
     label: 'Claude Code', extensionId: 'anthropic.claude-code', command: 'claude-vscode.insertAtMention', contextKey: 'meoEnhanced.claudeEnabled'
   },
   chat: {
-    label: 'VS Code Chat', command: 'workbench.action.chat.attachSelection'
+    label: 'VS Code Chat', command: supportsChatFileRanges ? openChatCommand : 'workbench.action.chat.attachSelection'
   }
 } as const;
 
@@ -47,6 +52,18 @@ async function attachSourceRange(
   if (!panel.active || !(original?.input instanceof vscode.TabInputCustom) || original.input.uri.toString() !== uri) return false;
   const range = checkSource(document, text, source);
   if (!range) return false;
+
+  if (command === openChatCommand) {
+    await vscode.commands.executeCommand(command, {
+      attachFiles: [{ uri: document.uri, range: {
+        startLineNumber: range.start.line + 1,
+        startColumn: range.start.character + 1,
+        endLineNumber: range.end.line + 1,
+        endColumn: range.end.character + 1
+      } }]
+    });
+    return true;
+  }
 
   const findTextTab = () => group.tabs.find(tab => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === uri);
   const previousTab = findTextTab();
