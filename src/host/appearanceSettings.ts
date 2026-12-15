@@ -147,7 +147,9 @@ const descriptors: readonly Descriptor[] = [
   }
 ];
 
-const resolveSettings = (store: AppearanceSettingsStore, preferLegacy: boolean): AppearanceSettings => {
+// Each getter reads only its own setting. Keep the readers, never their
+// results: a settings change can arrive between two panel openings.
+const createSettingsView = (store: AppearanceSettingsStore, preferLegacy: boolean): Readonly<AppearanceSettings> => {
   const resolve = (settingKey: string, legacyKey: string): unknown => {
     const configured = store.readConfiguration(settingKey);
     if (configured.explicit || !preferLegacy) return configured.value;
@@ -155,15 +157,15 @@ const resolveSettings = (store: AppearanceSettingsStore, preferLegacy: boolean):
     return legacy === undefined ? configured.value : legacy;
   };
   return {
-    editorAppearance: normalizeEditorAppearance(resolve(EDITOR_APPEARANCE_SETTING_KEY, EDITOR_APPEARANCE_STATE_KEY)),
-    previewAppearance: normalizePreviewAppearance(resolve(PREVIEW_APPEARANCE_SETTING_KEY, PREVIEW_APPEARANCE_STATE_KEY)),
-    previewFontFamily: normalizeStoredPreviewFontFamily(resolve(PREVIEW_FONT_FAMILY_SETTING_KEY, PREVIEW_FONT_FAMILY_STATE_KEY)),
-    previewCodeFontFamily: normalizeStoredPreviewFontFamily(resolve(PREVIEW_CODE_FONT_FAMILY_SETTING_KEY, PREVIEW_CODE_FONT_FAMILY_STATE_KEY)),
-    previewSourceColoring: normalizeSourceColoring(resolve(PREVIEW_SOURCE_COLORING_SETTING_KEY, PREVIEW_SOURCE_COLORING_STATE_KEY)),
+    get editorAppearance() { return normalizeEditorAppearance(resolve(EDITOR_APPEARANCE_SETTING_KEY, EDITOR_APPEARANCE_STATE_KEY)); },
+    get previewAppearance() { return normalizePreviewAppearance(resolve(PREVIEW_APPEARANCE_SETTING_KEY, PREVIEW_APPEARANCE_STATE_KEY)); },
+    get previewFontFamily() { return normalizeStoredPreviewFontFamily(resolve(PREVIEW_FONT_FAMILY_SETTING_KEY, PREVIEW_FONT_FAMILY_STATE_KEY)); },
+    get previewCodeFontFamily() { return normalizeStoredPreviewFontFamily(resolve(PREVIEW_CODE_FONT_FAMILY_SETTING_KEY, PREVIEW_CODE_FONT_FAMILY_STATE_KEY)); },
+    get previewSourceColoring() { return normalizeSourceColoring(resolve(PREVIEW_SOURCE_COLORING_SETTING_KEY, PREVIEW_SOURCE_COLORING_STATE_KEY)); },
     // Retired option: saved values and older enable requests must stay inactive.
     liveStrongColoring: false,
-    editorFontSizeMode: normalizeEditorFontSizeMode(resolve(EDITOR_FONT_SIZE_MODE_SETTING_KEY, EDITOR_FONT_SIZE_MODE_STATE_KEY)),
-    editorFontSize: normalizeEditorFontSize(resolve(EDITOR_FONT_SIZE_SETTING_KEY, EDITOR_FONT_SIZE_STATE_KEY))
+    get editorFontSizeMode() { return normalizeEditorFontSizeMode(resolve(EDITOR_FONT_SIZE_MODE_SETTING_KEY, EDITOR_FONT_SIZE_MODE_STATE_KEY)); },
+    get editorFontSize() { return normalizeEditorFontSize(resolve(EDITOR_FONT_SIZE_SETTING_KEY, EDITOR_FONT_SIZE_STATE_KEY)); }
   };
 };
 
@@ -283,15 +285,16 @@ const compensate = async (
   }
 };
 
-export async function createAppearanceSettingsOwner(
-  store: AppearanceSettingsStore
-): Promise<AppearanceSettingsOwner> {
+async function migrateAppearanceSettings(store: AppearanceSettingsStore): Promise<AppearanceSettings | null> {
   await recoverPendingMigration(store);
-  const legacySnapshot = resolveSettings(store, true);
   const legacyEntries = descriptors.flatMap((descriptor) => {
     const value = store.readLegacy(descriptor.legacyKey);
     return value === undefined ? [] : [{ descriptor, value }];
   });
+  if (!legacyEntries.length) return null;
+  // Materialize all values before the first migration write. A failed
+  // migration must retain the original values for the session.
+  const legacySnapshot = { ...createSettingsView(store, true) };
   const configurationEntries = legacyEntries.flatMap(({ descriptor }) => {
     const configured = store.readConfiguration(descriptor.settingKey);
     return configured.explicit
@@ -308,13 +311,9 @@ export async function createAppearanceSettingsOwner(
     legacy: legacyEntries.map(({ descriptor, value }) => toMigrationValue(descriptor.legacyKey, value))
   };
   let migrationJournalWritten = false;
-  let fallback: AppearanceSettings | null = null;
-
   try {
-    if (legacyEntries.length > 0) {
-      await store.updateLegacy(APPEARANCE_SETTINGS_MIGRATION_STATE_KEY, migration);
-      migrationJournalWritten = true;
-    }
+    await store.updateLegacy(APPEARANCE_SETTINGS_MIGRATION_STATE_KEY, migration);
+    migrationJournalWritten = true;
     for (const { descriptor } of legacyEntries) {
       const configured = store.readConfiguration(descriptor.settingKey);
       if (configured.explicit) continue;
@@ -323,16 +322,20 @@ export async function createAppearanceSettingsOwner(
     for (const { descriptor } of legacyEntries) {
       await store.updateLegacy(descriptor.legacyKey, undefined);
     }
-    if (migrationJournalWritten) {
-      await store.updateLegacy(APPEARANCE_SETTINGS_MIGRATION_STATE_KEY, undefined);
-      migrationJournalWritten = false;
-    }
+    await store.updateLegacy(APPEARANCE_SETTINGS_MIGRATION_STATE_KEY, undefined);
+    return null;
   } catch (primary) {
     if (migrationJournalWritten) await compensate(store, migration, primary);
-    fallback = legacySnapshot;
+    return legacySnapshot;
   }
+}
 
-  const readSettings = (): AppearanceSettings => fallback ?? resolveSettings(store, false);
+export async function createAppearanceSettingsOwner(
+  store: AppearanceSettingsStore
+): Promise<AppearanceSettingsOwner> {
+  let fallback = await migrateAppearanceSettings(store);
+  const configured = createSettingsView(store, false);
+  const readSettings = () => fallback ?? configured;
   const write = async <K extends keyof AppearanceSettings>(
     key: K,
     settingKey: string,

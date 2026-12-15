@@ -11,6 +11,7 @@ import {
   EDITOR_FONT_SIZE_SETTING_KEY,
   LIVE_STRONG_COLORING_SETTING_KEY,
   PREVIEW_APPEARANCE_SETTING_KEY,
+  PREVIEW_CODE_FONT_FAMILY_SETTING_KEY,
   PREVIEW_FONT_FAMILY_SETTING_KEY,
   PREVIEW_SOURCE_COLORING_SETTING_KEY,
   type AppearanceSettingsStore
@@ -78,6 +79,33 @@ const legacyValues = {
   [PREVIEW_FONT_FAMILY_STATE_KEY]: '  Noto Sans  ',
   [PREVIEW_SOURCE_COLORING_STATE_KEY]: false
 };
+
+{
+  const { store, configuration } = createStore();
+  const reads: string[] = [];
+  const owner = await createAppearanceSettingsOwner({
+    ...store,
+    readConfiguration(key) {
+      reads.push(key);
+      return store.readConfiguration(key);
+    }
+  });
+  assert.deepEqual(reads, [], 'a clean activation has no legacy configuration to snapshot');
+  owner.getEditorFontSizePreference();
+  owner.getPreviewAppearance();
+  owner.getPreviewFontFamily();
+  owner.getPreviewCodeFontFamily();
+  owner.getPreviewSourceColoring();
+  owner.getLiveStrongColoring();
+  owner.getEditorAppearance();
+  assert.deepEqual(reads.sort(), [
+    EDITOR_FONT_SIZE_MODE_SETTING_KEY, EDITOR_FONT_SIZE_SETTING_KEY, PREVIEW_APPEARANCE_SETTING_KEY,
+    PREVIEW_FONT_FAMILY_SETTING_KEY, PREVIEW_CODE_FONT_FAMILY_SETTING_KEY, PREVIEW_SOURCE_COLORING_SETTING_KEY,
+    EDITOR_APPEARANCE_SETTING_KEY
+  ].sort(), 'panel initialization reads each active appearance setting once');
+  configuration.set(PREVIEW_FONT_FAMILY_SETTING_KEY, '  Updated Font  ');
+  assert.equal(owner.getPreviewFontFamily(), 'Updated Font', 'a later panel must read current configuration');
+}
 
 {
   const repoRoot = path.resolve(import.meta.dir, '..');

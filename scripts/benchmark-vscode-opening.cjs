@@ -180,7 +180,7 @@ async function checkOpeningSwitch(frame, target, run, output) {
   run.backMs = performance.now() - back;
 }
 
-function observeOpening(kind, mode, switching = false) {
+function observeOpening(kind, mode, switching = false, plainMarker) {
   const key = switching ? '__switchSamples' : '__openingSamples';
   if (window[key] || !document.getElementById('app')) return;
   const samples = window[key] = { started: performance.now(), covered: 0, exposed: 0, incomplete: 0,
@@ -236,7 +236,9 @@ function observeOpening(kind, mode, switching = false) {
         raw: has('.meo-mermaid-editing-preview') || [...(content?.querySelectorAll('.cm-line') ?? [])]
           .some(line => visible(line) && /^`{3}mermaid/.test(line.textContent)) };
       const ready = status.mode === mode && content && visible(content) && !status.loading
-        && (mode === 'source' ? status.sourceInk && content.textContent.includes('**Rendered marker**') && !status.diagram
+        && (kind === 'plain' ? !status.strong && [...content.querySelectorAll('.cm-line')]
+          .some(line => line.textContent === plainMarker && visible(line))
+          : mode === 'source' ? status.sourceInk && content.textContent.includes('**Rendered marker**') && !status.diagram
           && (switching || !status.diagramEngine && !status.prepareFlowchart)
           : status.strong && !status.raw && (!kind.endsWith('cover') || status.image) && (kind === 'original' || (kind === 'code' ? status.code
             : status.table && (kind === 'table' || kind === 'table-first' || status.diagram && status.math))));
@@ -263,8 +265,13 @@ exports.run = async () => {
   assert.equal(vscode.workspace.workspaceFolders[0].uri.fsPath.toLowerCase(), workspace.toLowerCase());
   const extension = vscode.extensions.getExtension('huangko555.meo-enhanced');
   await vscode.workspace.getConfiguration('files').update('autoSave', 'off', vscode.ConfigurationTarget.Workspace);
-  await vscode.workspace.getConfiguration('meoEnhanced.performance').update('largeDocumentOptimization',
-    process.env.MEO_OPENING_MODE === 'source' && !rememberSource, vscode.ConfigurationTarget.Workspace);
+  const preferSource = process.env.MEO_OPENING_MODE === 'source' && !rememberSource;
+  // A fresh workspace migrates a pre-existing true value to false during
+  // activation. Apply the probe's explicit choice after that migration.
+  if (preferSource) await extension.activate();
+  const performanceSettings = vscode.workspace.getConfiguration('meoEnhanced.performance');
+  await performanceSettings.update('largeDocumentOptimization', preferSource, vscode.ConfigurationTarget.Workspace);
+  assert.equal(vscode.workspace.getConfiguration('meoEnhanced.performance').get('largeDocumentOptimization'), preferSource);
   async function perform(action, file) {
     if (action === 'active') return extension.isActive;
     if (action === 'save') return vscode.commands.executeCommand('workbench.action.files.save');
@@ -330,6 +337,15 @@ function openingFixture(original) {
   const heading = /^# ([^\r\n*_`<>[\]]+)$/m.exec(head);
   const strong = /\*\*([^*\r\n]+)\*\*/.exec(head);
   const kind = process.env.MEO_OPENING_CONTENT ?? 'original';
+  if (kind === 'plain') {
+    // Use two real paragraphs, without introducing a heading or bold
+    // marker. Reject unsuitable inputs instead of silently adding a probe.
+    const [first, second] = head.split('\n\n', 2);
+    assert.ok(bytes.length < 65536 && /^[\p{L}\p{N} ,.!?。，！？\n]+$/u.test(source)
+      && first && second && first !== second && first.length <= 48 && second.length <= 64
+      && !first.includes('\n') && !second.includes('\n'), 'Expected two short, distinct plain paragraphs separated by a blank line');
+    return { bytes, text: source, kind, exact: true, plainMarker: second };
+  }
   const exact = !!(kind === 'original' && heading && strong && !source.includes('\r') && !source.startsWith('\ufeff'));
   const body = process.env.MEO_OPENING_SHORT === '1' ? source.split(/\r?\n/, 150).join('\n') : source.replaceAll('\r\n', '\n');
   const text = exact ? source : (kind === 'leading' || kind === 'table-first' ? '' : 'Opening probe\n\n**Rendered marker**\n\n')
@@ -380,10 +396,10 @@ async function measure() {
     }
     throw Error('Could not prepare mode preference');
   }
-  const { bytes, text, kind, exact, heading, strong } = openingFixture(original);
-  const targetHeading = exact && mode === 'live';
+  const { bytes, text, kind, exact, heading, strong, plainMarker } = openingFixture(original);
+  const targetHeading = exact && kind !== 'plain' && mode === 'live';
   const probe = targetHeading ? heading[1] : exact ? text.split('\n', 1)[0] : 'Opening probe';
-  const marker = exact ? strong[1] : 'Rendered marker';
+  const marker = plainMarker ?? (exact ? strong[1] : 'Rendered marker');
   const offset = targetHeading ? heading.index + heading[0].length : text.indexOf(probe) + probe.length;
   const result = { vscode: workerData.version, isolatedDriver: true, mode, kind, exact, profiled: process.env.MEO_PERF_PROFILE === '1',
     rememberSource, existingOpening, tailImage, bytes: Buffer.byteLength(text), lines: text.split('\n').length,
@@ -442,7 +458,7 @@ async function measure() {
               run.profileStart = await target.evaluate(() => performance.now());
               profiling = target;
             }
-            if (kind !== 'original' || mode === 'preview') await target.evaluate(observeOpening, kind, mode);
+            if (kind !== 'original' || mode === 'preview') await target.evaluate(observeOpening, kind, mode, false, plainMarker);
             if (await target.evaluate(mode => !!document.querySelector(mode === 'preview' ? '#app .preview-frame' : '#app .editor-host .cm-content'), mode)) {
               frame = target; break;
             }
@@ -569,7 +585,7 @@ async function measure() {
         assert.ok(frame.detached, 'The previous preview must detach before opening another document');
         continue;
       }
-      await frame.waitForFunction((mode, probe, marker) => {
+      await frame.waitForFunction((mode, probe, marker, plain) => {
         const app = document.getElementById('app'), host = document.querySelector('.editor-host');
         const content = host?.querySelector('.cm-content');
         if (app?.dataset.mode !== mode || !host || host.hidden || host.inert || !content?.isContentEditable
@@ -577,7 +593,8 @@ async function measure() {
           || !document.querySelector('.editor-loading')?.hidden || document.querySelector('.meo-startup-loading')
           || !document.querySelector('button[data-mode="' + mode + '"][aria-selected="true"]')
           || !content.textContent.includes(probe)) return false;
-        if (mode === 'live' ? ![...content.querySelectorAll('.meo-md-strong')].some(el => el.textContent.includes(marker))
+        if (plain ? ![...content.querySelectorAll('.cm-line')].some(line => line.textContent === marker)
+          : mode === 'live' ? ![...content.querySelectorAll('.meo-md-strong')].some(el => el.textContent.includes(marker))
           : !content.textContent.includes('**' + marker + '**')) return false;
         const visible = node => { const r = node.getBoundingClientRect(); return r.height && r.bottom > 0 && r.top < innerHeight; };
         if ([...host.querySelectorAll('[aria-busy="true"],img')].some(node =>
@@ -588,7 +605,7 @@ async function measure() {
         const stable = window.__openingFrame === key;
         window.__openingFrame = key;
         return stable;
-      }, { timeout: 60000 }, mode, probe, marker);
+      }, { timeout: 60000 }, mode, probe, marker, kind === 'plain');
       run.readyMs = performance.now() - start;
       const waitForFull = async () => {
         await frame.waitForFunction(() => performance.getEntriesByName('meo.open.complete').length > 0, { timeout: 60000 });
@@ -607,7 +624,7 @@ async function measure() {
         } else await waitForFull();
       }
       run.hadFocus = await frame.evaluate(() => document.hasFocus());
-      const clickTarget = targetHeading || kind === 'leading' || kind === 'table-first';
+      const clickTarget = targetHeading || kind === 'plain' || kind === 'leading' || kind === 'table-first';
       if (clickTarget) {
         const line = await frame.evaluateHandle(probe =>
           [...document.querySelectorAll('.editor-host .cm-line')].find(el => el.textContent.endsWith(probe)), probe);
@@ -702,6 +719,25 @@ async function measure() {
             // larger than 5% of their height. Check the actual final caret,
             // visible final row and its text instead of a scroll percentage.
             if (key === 'End' && lastLine !== null) {
+              // A final Live table replaces its Markdown lines with a block
+              // widget. Verify the actual editor caret, last source line and
+              // rendered row together instead of looking for a hidden line.
+              const content = scroller.querySelector('.cm-content');
+              const view = content?.cmTile?.root?.view;
+              if (view && lastLine.startsWith('|') && lastLine.endsWith('|')) {
+                const { doc, selection: ranges } = view.state;
+                const row = content.querySelector('.meo-md-html-table tbody tr[data-source-line-number="' + doc.lines + '"]');
+                if (row) {
+                  const cells = [...row.querySelectorAll('td textarea')];
+                  const expected = lastLine.slice(1, -1).split('|').map(value => value.trim());
+                  const rect = row.getBoundingClientRect(), bounds = scroller.getBoundingClientRect();
+                  return view.hasFocus && ranges.main.empty && ranges.main.head === doc.length
+                    && doc.line(doc.lines).text === lastLine && scroller.scrollTop > 0
+                    && rect.bottom > bounds.top && rect.top < bounds.bottom && rect.height > 0
+                    && row.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+                    && cells.length === expected.length && cells.every((cell, i) => cell.value === expected[i]);
+                }
+              }
               const selection = document.getSelection();
               const line = [...scroller.querySelectorAll('.cm-content .cm-line')].at(-1);
               if (!line || !selection?.isCollapsed || !line.contains(selection.focusNode)) return false;
@@ -714,7 +750,7 @@ async function measure() {
             }
             return key === 'End' ? scroller.scrollTop > scroller.scrollHeight * 0.95
               : scroller.scrollTop < 100 && scroller.querySelector('.cm-content').textContent.includes(probe + 'x');
-          }, { timeout: 15000 }, key, probe, process.env.MEO_OPENING_SHORT === '1' || (kind === 'original' && result.lines <= 150)
+          }, { timeout: 15000 }, key, probe, process.env.MEO_OPENING_SHORT === '1' || ((kind === 'original' || kind === 'plain') && result.lines <= 150)
             ? text.slice(text.lastIndexOf('\n') + 1) : null).catch(async error => {
             run.jumpFailure = await frame.evaluate((key, probe) => {
               const scroller = document.querySelector('.editor-host .cm-scroller');

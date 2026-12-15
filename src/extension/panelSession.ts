@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { createVscodeDocumentStatistics } from '../host/vscodeDocumentStatistics';
 import type { createVscodeSidebarOutline } from '../host/vscodeSidebarOutline';
 import { DEFAULT_EDITOR_LINE_HEIGHT } from '../foundation/editorLineHeight';
@@ -250,6 +251,7 @@ export type PanelSession = {
 export type PanelSessionController = {
   session: PanelSession;
   readonly preloadMermaid: boolean;
+  readonly openingTextId?: string;
   readonly prepareOpeningFlowchart: boolean;
   readonly prepareOpeningMath: boolean;
   handleMessage: (raw: WebviewToHostMessage) => Promise<void>;
@@ -591,7 +593,11 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     },
     requestRefresh: (options) => requestDiffBaselineRefresh(options)
   });
-  notifySavedRevisionChanged = () => diffBaselineSelection.savedRevisionChanged();
+  notifySavedRevisionChanged = () => {
+    // The ready handler always requests the initial comparison. Starting it
+    // during init would turn an unavailable opening read into another retry.
+    if (initDelivered) diffBaselineSelection.savedRevisionChanged();
+  };
   const retryDiffComparison = (): void => {
     diffBaselineSelection.requestRefresh({
       forcePost: true,
@@ -600,6 +606,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   };
 
   const readInitialSavedText = async (): Promise<string | null> => {
+    await openingSavedRevision;
     let snapshot = savedRevisionTracker.getCurrentEditBaseline();
     if (snapshot === null) {
       const initial = await savedRevisionLifecycle.readInitial();
@@ -610,12 +617,21 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     return snapshot === null ? null : normalizeDocumentText(snapshot.text);
   };
 
-  // Let VS Code receive the Webview HTML before doing the large text
-  // conversion. The live version, preferences and saved baseline are still
-  // captured together at send time. Never retain a payload across pages.
+  // The panel can transport bytes while its scripts and other extensions
+  // are loading. No revision is accepted until the regular ready/init pair.
+  const openingTextId = openingRevision && openingRevision.text.length >= 4_194_304 && panel.active
+    ? randomUUID() : undefined;
+  let openingTextPage: string | undefined;
   let preparedText: ReturnType<typeof prepareInitText>;
   if (openingRevision && openingRevision.text.length >= 1_048_576 && panel.active) {
-    runBackground(new Promise<void>(resolve => setImmediate(resolve)).then(() => {
+    // Let resolveCustomTextEditor publish its HTML and finish the current
+    // promise chain first. For staged pages, queue the one-shot transfer
+    // before another extension can occupy the next event-loop turn.
+    const afterPanelSetup = new Promise<void>(resolve => {
+      if (openingTextId) process.nextTick(resolve);
+      else setImmediate(resolve);
+    });
+    runBackground(afterPanelSetup.then(async () => {
       if (disposed || !openingRevision || openingRevision.version !== document.version || !panel.active) return;
       preparedText = prepareInitText(normalizeDocumentText(openingRevision.text), text => {
         // V8 can copy wide strings directly. Limit any IPC growth to 25%
@@ -624,6 +640,14 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         const data = Buffer.from(text, 'utf16le');
         return data.byteOffset === 0 && data.byteLength === data.buffer.byteLength ? data.buffer : undefined;
       });
+      if (openingTextId && preparedText && !webviewReady) {
+        const { bytes, encoding, repeat, text } = preparedText;
+        await postToWebview({ type: 'openingText', id: openingTextId, bytes, encoding, repeat,
+          textLength: text.length, latexDelimiters: getLatexDelimitersEnabled(documentUri),
+          mode: saveAsViewState?.mode ?? selectInitialEditorMode({
+            text, persistedMode: persistedEditorMode, optimizationEnabled: getLargeDocumentOptimizationEnabled()
+          }) });
+      }
     }), 'prepareInitText');
   }
   const sendInit = async (pageId: string): Promise<boolean> => {
@@ -728,7 +752,8 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     };
     if (disposed || activePageId !== pageId) return false;
     preparedPreview = undefined;
-    const posted = await postToWebview(encodeInitMessage(message, payload));
+    const posted = await postToWebview(encodeInitMessage(message, payload,
+      openingTextPage === pageId ? openingTextId : undefined));
     if (posted && activePageId === pageId) {
       markdownlint.ready();
       await postToWebview({ type: 'hostWindowFocusChanged', focused: vscode.window.state.focused } satisfies HostEditorEvent);
@@ -1042,6 +1067,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       }
       case 'ready':
         if (retiredPageIds.includes(raw.pageId)) return;
+        if (!webviewReady && openingTextId && raw.openingTextId === openingTextId) openingTextPage = raw.pageId;
         sidebarOutline?.setReady(false);
         webviewReady = true;
         await activateWebviewPage(raw.pageId);
@@ -1667,7 +1693,11 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   });
 
   refreshGitBaseline({ forcePost: true, delayMs: GIT_BASELINE_STARTUP_DELAY_MS });
-  scheduleSavedRevisionRefresh(0);
+  // Start the filesystem request before returning the panel to VS Code.
+  // A ready message can arrive before a zero-delay timer or its read finishes.
+  // Join this refresh so init cannot launch a competing stat/read pair.
+  const openingSavedRevision = refreshSavedRevisionNow()
+    .catch(error => reportBackgroundError('openingSavedRevision', error));
   runBackground(viewNavigation.revealCurrentEditorSelection(), 'viewNavigation.startup');
 
   const wikiResourcesSubscription = onDidChangeWikiResources((candidatesOnly) => {
@@ -1736,6 +1766,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   return {
     session,
     preloadMermaid: hints.preloadMermaid,
+    openingTextId,
     prepareOpeningFlowchart: !saveAsViewState && hints.prepareOpeningFlowchart,
     prepareOpeningMath: !saveAsViewState && shouldPrepareOpeningMath(openingText, persistedEditorMode, optimization),
     handleMessage,

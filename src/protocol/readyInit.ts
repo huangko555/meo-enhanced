@@ -29,13 +29,15 @@ import { decodeCustomPreviewPresets } from '../foundation/customPreviewPreset';
 import { decodePreviewPresetPreferences, isPreviewPresetId, type PreviewPresetDefinition, type PreviewPresetDiagnostic, type PreviewPresetId, type PreviewPresetPreferences } from '../foundation/previewPresets';
 import { decodePreviewPresetDiagnostics, decodeDisabledPreviewPresets } from './previewPresets';
 import { decodePreviewRenderResponse, type PreviewRenderResponse } from './previewRender';
+import { isEditorMode, type EditorMode } from './openingText';
 
-export type EditorMode = 'live' | 'source' | 'preview';
+export { createOpeningTextReceiver, type EditorMode } from './openingText';
 export type PreviewAppearance = 'auto' | 'dark' | 'light';
 export type SourceLineNumberMode = 'on' | 'off' | 'relative' | 'interval';
 
 export type ReadyMessage = {
   readonly type: 'ready';
+  readonly openingTextId?: string;
   /** New per iframe/page evaluation identity; retries reuse the same value. */
   readonly pageId: string;
 };
@@ -110,10 +112,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function isEditorMode(value: unknown): value is EditorMode {
-  return value === 'live' || value === 'source' || value === 'preview';
-}
-
 function isPreviewAppearance(value: unknown): value is PreviewAppearance {
   return value === 'auto' || value === 'dark' || value === 'light';
 }
@@ -125,7 +123,8 @@ export function isWebviewPageId(value: unknown): value is string {
 
 export function decodeReadyMessage(value: unknown): ReadyMessage | null {
   return isRecord(value) && value.type === 'ready' && isWebviewPageId(value.pageId)
-    ? { type: 'ready', pageId: value.pageId } : null;
+    ? { type: 'ready', pageId: value.pageId,
+      ...(isWebviewPageId(value.openingTextId) ? { openingTextId: value.openingTextId } : {}) } : null;
 }
 
 function compactOpeningText(text: string) {
@@ -155,7 +154,7 @@ export function prepareInitText(text: string, encodeWide?: (text: string) => Arr
 
 /** A clean large file otherwise crosses the JSON bridge twice. The wire
  * reference is valid only for the very same version and has no text field. */
-export function encodeInitMessage(message: InitMessage, prepared?: ReturnType<typeof prepareInitText>) {
+export function encodeInitMessage(message: InitMessage, prepared?: ReturnType<typeof prepareInitText>, openingTextId?: string) {
   const saved = message.savedRevision;
   if (message.text.length < 300_000) return message;
   const wire = saved?.version === message.version && saved.text === message.text
@@ -165,11 +164,14 @@ export function encodeInitMessage(message: InitMessage, prepared?: ReturnType<ty
   const payload = prepared?.text === message.text && prepared.bytes.byteLength ? prepared : prepareInitText(message.text);
   if (!payload) return wire;
   const { text, ...header } = wire;
+  // Only a receipt for this exact prepared payload can replace its bytes.
+  if (payload === prepared && openingTextId) return { ...header, openingTextId, textLength: text.length };
   if (payload.encoding === 'utf-16le') return { ...header, utf16le: payload.bytes, textLength: text.length };
   return { ...header, utf8: payload.bytes, textLength: text.length, ...(payload.repeat ? { repeat: payload.repeat } : {}) };
 }
 
 export function decodeInitMessage(value: unknown): InitMessage | null {
+  if (isRecord(value) && 'openingTextId' in value) return null;
   if (isRecord(value) && value.type === 'init' && ('utf8' in value || 'utf16le' in value)) {
     const { utf8, utf16le, textLength, repeat, ...header } = value;
     const wide = 'utf16le' in value;

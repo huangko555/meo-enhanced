@@ -3408,6 +3408,12 @@ html[data-editor-appearance='dark'] .meo-tooltip-shortcut { background: rgba(255
   box-shadow: none !important;
 }
 
+/* A baseline-aligned cursor buffer puts its entire 1em above the baseline.
+   In compact Live lines this adds height only while a widget is visible. */
+.cm-editor.meo-mode-live img.cm-widgetBuffer {
+  vertical-align: middle;
+}
+
 .cm-editor .meo-md-link-clear-btn,
 .cm-editor .meo-md-link-open-btn {
   display: inline-flex;
@@ -8334,12 +8340,12 @@ html[data-meo-ui-contrast='high'] .cm-editor :is(.meo-md-html-table-context-trig
 }
 
 .cm-editor .meo-md-alert-icon svg {
+  /* Only the label should set the baseline when the directive is hidden. */
+  align-self: center;
   width: 16px;
-  height: 16px;
+  height: min(16px, 1lh);
   display: block;
   flex: none;
-  position: relative;
-  top: 0.08em;
 }
 
 .cm-editor .meo-md-alert-label {

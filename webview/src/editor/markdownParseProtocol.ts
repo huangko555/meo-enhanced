@@ -8,7 +8,7 @@ export type MarkdownParseRequest = { readonly id: number; readonly base: number;
   | { readonly changes: unknown; readonly text?: never; readonly binary?: never }
 );
 type SourceContextReceipt =
-  | { readonly footnotes: ParsedFootnotes; readonly code: readonly MarkdownCodeFence[]; readonly projectedFrom?: never }
+  | { readonly footnotes: ParsedFootnotes; readonly code: FencePayload; readonly projectedFrom?: never }
   | { readonly projectedFrom: number; readonly footnotes?: never; readonly code?: never };
 type BlockPayload = Omit<MarkdownPresentationContext, 'literals' | 'blocks'> & {
   readonly blocks: MarkdownPresentationContext['blocks'] | Uint32Array;
@@ -25,6 +25,60 @@ export type MarkdownParseResponse = { readonly id: number } & (
   | { readonly kind: 'blocks'; readonly tabSize: number; readonly error?: never } & PresentationContextReceipt
   | { readonly error: string; readonly tree?: never }
 );
+
+type FencePayload = readonly MarkdownCodeFence[] | { rows: Uint32Array; languages: string[] };
+const fenceStride = 10;
+
+// Transfer the numeric geometry in one buffer. Nested fences with list,
+// footnote or quote metadata keep their original structured representation.
+export function encodeCodeFences(code: readonly MarkdownCodeFence[]): FencePayload {
+  if (code.length < 4096) return code;
+  const rows = new Uint32Array(code.length * fenceStride), languages = new Map<string, number>();
+  let i = 0;
+  for (const fence of code) {
+    const indent = fence.indentColumns;
+    if (typeof indent === 'number' || indent.footnoteNumber !== null || indent.quoteColumns
+      || indent.taskIndent || indent.quoteTaskIndents || fence.end > 0xffffffff || (indent.columns >>> 0) !== indent.columns) return code;
+    let language = languages.get(fence.language);
+    if (language === undefined) {
+      language = languages.size;
+      languages.set(fence.language, language);
+    }
+    rows[i++] = fence.anchor;
+    rows[i++] = fence.start;
+    rows[i++] = fence.end;
+    rows[i++] = fence.endLineFrom;
+    rows[i++] = fence.contentFrom;
+    rows[i++] = fence.contentTo;
+    rows[i++] = fence.contentStartLine;
+    rows[i++] = fence.lineCount;
+    rows[i++] = indent.columns;
+    rows[i++] = language;
+  }
+  return { rows, languages: [...languages.keys()] };
+}
+
+export function decodeCodeFences(payload: FencePayload, length: number): readonly MarkdownCodeFence[] {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== 'object' || !('rows' in payload) || !(payload.rows instanceof Uint32Array)
+    || payload.rows.length % fenceStride || !Array.isArray(payload.languages)) throw new Error('Invalid Markdown fence packet');
+  const { rows, languages } = payload;
+  const code = new Array<MarkdownCodeFence>(rows.length / fenceStride);
+  let previous = 0;
+  for (let i = 0; i < rows.length; i += fenceStride) {
+    const anchor = rows[i]!, start = rows[i + 1]!, end = rows[i + 2]!, endLineFrom = rows[i + 3]!;
+    const contentFrom = rows[i + 4]!, contentTo = rows[i + 5]!, contentStartLine = rows[i + 6]!, lineCount = rows[i + 7]!;
+    const language = languages[rows[i + 9]!];
+    if (start < previous || anchor < start || anchor >= contentFrom || contentTo < contentFrom
+      || contentTo > end || end > length || endLineFrom < contentFrom || endLineFrom > end
+      || !contentStartLine || !lineCount || contentStartLine + lineCount > length + 2
+      || typeof language !== 'string') throw new Error('Invalid Markdown fence range');
+    code[i / fenceStride] = { anchor, start, end, endLineFrom, contentFrom, contentTo, contentStartLine,
+      lineCount, language, indentColumns: { columns: rows[i + 8]!, footnoteNumber: null } };
+    previous = end;
+  }
+  return code;
+}
 
 const blockKinds = ['table', 'mermaid', 'math', 'html'] as const;
 const blockStride = 7;

@@ -5,7 +5,7 @@ import { markdownLanguage } from '@codemirror/lang-markdown';
 import type { MarkdownParser } from '@lezer/markdown';
 import { getInlineMarkdownExtensions } from './helpers/inlineMarkdownParser';
 import { createMarkdownTreeEncoder, reuseMarkdownTreeGroups } from './editor/markdownTreeTransfer';
-import { encodeBlockPayload, type MarkdownParseRequest, type MarkdownParseResponse } from './editor/markdownParseProtocol';
+import { encodeBlockPayload, encodeCodeFences, type MarkdownParseRequest, type MarkdownParseResponse } from './editor/markdownParseProtocol';
 import { independentMarkdownContext, prepareMarkdownDocumentContext } from './markdownDocumentContext';
 import { projectMarkdownDocumentContext } from './markdownContextProjection';
 import type { MarkdownSourceContext } from './editor/markdownSourceContext';
@@ -65,11 +65,10 @@ self.onmessage = ({ data: request }: MessageEvent<MarkdownParseRequest>) => {
       // Prefer exact periodic fragments for repeated books. For dense reports
       // avoid building an index of irregular sections unless layout reuse fails.
       if (!repeatedTextCandidate(text) && (text.length >= 4_194_304 || currentDocument().lines >= 8000)) {
-        const collector = request.blocks
-          ? independentMarkdownContext(markdownStructureGrammar.nodeSet.types.find(type => type.isTop)!, request.tabSize, latexDelimiters)
-          : undefined;
-        completed = parseIndependentBlocks(markdownStructureGrammar, text, collector?.visit);
-        if (completed) independent = collector?.result();
+        const collector = independentMarkdownContext(markdownStructureGrammar.nodeSet.types.find(type => type.isTop)!,
+          request.tabSize, latexDelimiters, request.blocks);
+        completed = parseIndependentBlocks(markdownStructureGrammar, text, collector.visit);
+        if (completed) independent = collector.result();
       }
       fragments = completed ? [] : repeatedMarkdownSections(markdownStructureGrammar, currentDocument(), text);
     } else {
@@ -103,10 +102,13 @@ self.onmessage = ({ data: request }: MessageEvent<MarkdownParseRequest>) => {
     independentHosts = independent?.languageHosts ?? (projected && update && independentHosts
       ? mapUnchangedLanguageHosts(independentHosts, update) : undefined);
     const languageHosts = independentHosts?.slice() ?? (prepared?.proseOnly ? new Float64Array(0) : encodeMarkdownLanguageHosts(tree));
+    const source = projected ? { projectedFrom: request.base }
+      : { footnotes: prepared!.footnotes, code: encodeCodeFences(prepared!.code) };
+    const transfers: Transferable[] = [...encoded.transfers, languageHosts.buffer];
+    if (source.code && 'rows' in source.code) transfers.push(source.code.rows.buffer);
     self.postMessage({ id: request.id, kind: 'syntax', grammar: markdownStructureGrammarIdentity, length: tree.length,
-      tree: encoded.value, languageHosts, tabSize: request.tabSize, ...(projected ? { projectedFrom: request.base }
-        : { footnotes: prepared!.footnotes, code: prepared!.code }) } satisfies MarkdownParseResponse,
-      { transfer: [...encoded.transfers, languageHosts.buffer] });
+      tree: encoded.value, languageHosts, tabSize: request.tabSize, ...source } satisfies MarkdownParseResponse,
+      { transfer: transfers });
     let blocks = projected?.blocks;
     if (request.blocks) {
       blocks ??= (prepared ?? prepareMarkdownDocumentContext(currentDocument(), tree, request.tabSize, projected, latexDelimiters)).blocks();

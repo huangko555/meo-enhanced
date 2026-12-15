@@ -9,7 +9,7 @@ param(
   [ValidateSet('startup','interaction','opening','reading','lifecycle')][string]$Scenario='startup',
   [ValidateSet('live','source','preview')][string]$OpeningMode='live',
   [ValidateSet('live','source')][string]$OpeningSwitch,
-  [ValidateSet('original','rich','code','table','table-first','leading','cover','localcover')][string]$OpeningContent='original',
+  [ValidateSet('original','plain','rich','code','table','table-first','leading','cover','localcover')][string]$OpeningContent='original',
   [switch]$CheckNavigation,
   [switch]$CheckRichNavigation,
   [switch]$RememberSource,
@@ -33,7 +33,10 @@ if ($RememberSource -and ($Scenario -ne 'opening' -or $OpeningMode -ne 'source')
 if ($OpeningSwitch -and ($Scenario -ne 'opening' -or $OpeningMode -ne 'preview' -or $OpeningContent -ne 'leading' -or $WaitForFull)) {
   throw 'OpeningSwitch requires an immediate Preview opening with leading content.'
 }
-if ($OpeningContent -ne 'original' -and $Scenario -ne 'opening') { throw 'Rich fixtures require opening.' }
+if ($OpeningContent -ne 'original' -and $Scenario -ne 'opening') { throw 'Opening fixtures require opening.' }
+if ($OpeningContent -eq 'plain' -and ($OpeningMode -ne 'live' -or $ShortOpening -or $WaitForFull)) {
+  throw 'Plain measures a short, unmodified Live document through the first trusted edit.'
+}
 if ($WaitForFull -and $Scenario -ne 'opening') { throw 'WaitForFull requires the opening scenario.' }
 if ($ExistingOpening -and $Scenario -ne 'opening') { throw 'ExistingOpening requires the opening scenario.' }
 if ($ShortOpening -and ($Scenario -ne 'opening' -or $OpeningContent -eq 'original')) { throw 'ShortOpening requires a rich opening fixture.' }

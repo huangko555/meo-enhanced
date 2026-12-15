@@ -1,6 +1,6 @@
 import { editorSearch, type SearchOptions, type SearchMatchRange } from './editor/searchPresentation';
 import { batchPositionMapper } from './editor/changePositions';
-import { readDocumentTextProjection } from './application/documentTextProjection';
+import { cachedDocumentTextProjection, readDocumentTextProjection } from './application/documentTextProjection';
 import type { SourceSelection } from '../../src/protocol/sourceSelection';
 import { createEditorScrollOwnership, editorManagedScroll, editorScrollIntoView, editorScrollSnapshot } from './editor/scrollEffects';
 import { latexDelimitersFacet } from './editor/mathSyntaxPreference';
@@ -5206,10 +5206,7 @@ function* createEditorSteps({
       emitSelectionChange();
     },
     setGitBaseline(snapshot: GitBaselinePayload) {
-      // Baseline decorations can change rendered line heights (especially around
-      // tables, images, Mermaid, and math). Keep the document anchor stable while
-      // the decoration transaction and its deferred measurements settle.
-      viewportController.preserveDocumentAnchorWhileMutation(() => {
+      const apply = () => {
         view.dispatch({
           effects: [
             setGitBaselineEffect.of(snapshot),
@@ -5217,7 +5214,19 @@ function* createEditorSteps({
           ]
         });
         gitDiffOverviewRuler?.refresh();
-      }, true);
+      };
+      // The first baseline can arrive during opening. With no previous
+      // markers, an unavailable or identical baseline cannot add or remove
+      // decorations. Keep the transaction, without starting a scroll restore.
+      // Never flatten the document just to make this check.
+      const { state } = view;
+      if (state.field(gitDiffLineFlagsField)?.length === 0 && (!snapshot.available
+        || snapshot.tracked && typeof snapshot.baseText === 'string'
+          && snapshot.baseText === cachedDocumentTextProjection(state.doc))) {
+        apply();
+      } else {
+        viewportController.preserveDocumentAnchorWhileMutation(apply, true);
+      }
     }
   };
 }

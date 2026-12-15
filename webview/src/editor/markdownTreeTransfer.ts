@@ -40,10 +40,10 @@ function sameNode(node: Tree, prior: Tree): boolean {
 function sameLayout(node: Tree, buffer: SyntaxObject, prior: Tree): boolean {
   const other = prior.children[0]!;
   if (node.positions[0] !== prior.positions[0] || !sameNode(node, prior)) return false;
+  if (buffer === other) return true;
   if (buffer instanceof Tree) return other instanceof Tree && sameNode(buffer, other);
   if (!(other instanceof TreeBuffer) || buffer.set !== other.set || buffer.length !== other.length
     || buffer.buffer.length !== other.buffer.length) return false;
-  if (buffer === other) return true;
   const a = buffer.buffer, b = other.buffer;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
@@ -52,6 +52,7 @@ function sameLayout(node: Tree, buffer: SyntaxObject, prior: Tree): boolean {
 // Only a single balancing level may be repeated. Bound both the expansion
 // of each reference and the work between cooperative receiver checkpoints.
 const maxLayoutGroup = 8;
+const noReferences: readonly number[] = [];
 
 function pack(root: number, records: readonly TreeRecord[], fields: number, units: number): MarkdownTreeTransfer {
   const metadata = new Float64Array(fields), buffers = new Uint16Array(units);
@@ -75,21 +76,76 @@ function pack(root: number, records: readonly TreeRecord[], fields: number, unit
   return { root, count: records.length, records: metadata, buffers };
 }
 
+type Entry = { node: Tree; children: readonly number[]; references: number };
+
+// Opening IDs arrive consecutively. Direct indexing avoids hashing each
+// edge on both threads. Never size an array from a wire ID or keep growing
+// it across edits once retirement leaves holes. Cap even a mostly retired
+// run at 1 MiB of slots (with 64-bit pointers).
+class NodeIndex {
+  private dense: (Entry | undefined)[] = [];
+  private base = 0;
+  private live = 0;
+  private readonly sparse = new Map<number, Entry>();
+
+  get size() { return this.live + this.sparse.size; }
+
+  get(id: number) {
+    const index = id - this.base;
+    return index >= 0 && index < this.dense.length ? this.dense[index] : this.sparse.get(id);
+  }
+
+  set(id: number, entry: Entry) {
+    if (!this.size) this.base = id;
+    const index = id - this.base;
+    if (index >= 0 && index < this.dense.length) {
+      this.dense[index] = entry;
+    } else if (index === this.dense.length && index === this.live && index < 131_072 && !this.sparse.size) {
+      this.dense.push(entry);
+    } else {
+      this.sparse.set(id, entry);
+      return;
+    }
+    this.live++;
+  }
+
+  delete(id: number) {
+    const index = id - this.base;
+    if (index >= 0 && index < this.dense.length) {
+      this.dense[index] = undefined;
+      if (!--this.live) this.dense = [];
+    } else this.sparse.delete(id);
+  }
+
+  clear(retire: (node: Tree) => void) {
+    for (const entry of this.dense) if (entry) retire(entry.node);
+    for (const entry of this.sparse.values()) retire(entry.node);
+    this.dense = [];
+    this.live = 0;
+    this.sparse.clear();
+  }
+}
+
 /** Roots own graph edges, so exchanging one revision retires only branches that
  * are no longer shared. No whole-tree sweep or unbounded revision cache. */
 class RetainedNodes {
-  readonly entries = new Map<number, { node: Tree; children: readonly number[]; references: number }>();
+  readonly entries = new NodeIndex();
   private root = 0;
   constructor(private readonly retire: (node: Tree) => void = () => {}) {}
 
   add(id: number, node: Tree, children: readonly number[]) {
-    if (this.entries.has(id)) throw new Error('Duplicate Markdown syntax node');
+    if (this.entries.get(id)) throw new Error('Duplicate Markdown syntax node');
+    // Negative IDs refer to earlier layouts in this packet only. Their
+    // copies belong to the new parent and never need the template again.
+    let hasSharedChild = false;
     for (const child of children) {
-      const entry = this.entries.get(Math.abs(child));
+      if (child < 0) continue;
+      const entry = this.entries.get(child);
       if (!entry) throw new Error('Unknown Markdown syntax child');
       entry.references++;
+      hasSharedChild = true;
     }
-    this.entries.set(id, { node, children, references: 0 });
+    this.entries.set(id, { node, children: hasSharedChild ? children : noReferences, references: 0 });
   }
 
   *selectSteps(id: number): Generator<void, Tree> {
@@ -113,15 +169,14 @@ class RetainedNodes {
       const current = pending.pop()!, entry = this.entries.get(current)!;
       if (!--entry.references) {
         this.entries.delete(current); this.retire(entry.node);
-        for (const child of entry.children) pending.push(Math.abs(child));
+        for (const child of entry.children) if (child > 0) pending.push(child);
       }
       if (++work % 128 === 0) yield;
     }
   }
 
   clear() {
-    for (const entry of this.entries.values()) this.retire(entry.node);
-    this.entries.clear(); this.root = 0;
+    this.entries.clear(this.retire); this.root = 0;
   }
 }
 
@@ -144,7 +199,13 @@ export function createMarkdownTreeEncoder() {
         if (node.prop(NodeProp.mounted)) throw new Error('Only outer Markdown syntax can cross this boundary');
         const buffer = node.children[0];
         let slot = -1;
-        if (node !== tree && node.children.length === 1 && buffer
+        if (node !== tree && !node.children.length && node.type.name === 'Paragraph') {
+          // Plain paragraphs carry no text in the syntax packet. Different
+          // words of the same length can use the same childless layout.
+          slot = (node.type.id * 977 + node.length * 31) & 4095;
+          const prior = layouts[slot];
+          if (prior && !prior.node.children.length && sameNode(node, prior.node)) return -prior.id;
+        } else if (node !== tree && node.children.length === 1 && buffer
           && (buffer instanceof TreeBuffer || !buffer.children.length && !buffer.prop(NodeProp.mounted))) {
           const shape = buffer instanceof TreeBuffer ? buffer.buffer.length * 7 + (buffer.buffer[1] ?? 0) : buffer.type.id;
           slot = (node.type.id * 977 + node.length * 31 + shape) & 4095;
@@ -152,27 +213,28 @@ export function createMarkdownTreeEncoder() {
           if (prior && sameLayout(node, buffer, prior.node)) return -prior.id;
         }
         const branches: number[] = [];
+        let hash = node.length, copiesOnly = true;
         for (const child of node.children) {
           if (child instanceof TreeBuffer) {
             fields += 2; units += child.buffer.length;
-          } else branches.push(encode(child));
+          } else {
+            const branch = encode(child);
+            branches.push(branch);
+            if (branch >= 0 || child.type.isAnonymous) copiesOnly = false;
+            else hash = (hash * 31 + branch) | 0;
+          }
         }
         // All edges must already be layout copies. A shared subtree or an
         // inline buffer must keep its own identity and accounting.
         let group = -1;
-        if (node !== tree && node.type.isAnonymous && branches.length === node.children.length
-          && branches.length >= 2 && branches.length <= maxLayoutGroup
-          && branches.every((id, i) => {
-            const child = node.children[i];
-            return id < 0 && child instanceof Tree && !child.type.isAnonymous;
-          })) {
-          let hash = node.length;
-          for (const id of branches) hash = (hash * 31 + id) | 0;
+        if (copiesOnly && node !== tree && node.type.isAnonymous && branches.length === node.children.length
+          && branches.length >= 2 && branches.length <= maxLayoutGroup) {
           group = hash & 4095;
           const prior = groups[group];
-          if (prior && sameNode(node, prior.node) && branches.length === prior.branches.length
-            && branches.every((id, i) => id === prior.branches[i] && node.positions[i] === prior.node.positions[i])) {
-            return -prior.id;
+          if (prior && sameNode(node, prior.node) && branches.length === prior.branches.length) {
+            let i = 0;
+            while (i < branches.length && branches[i] === prior.branches[i] && node.positions[i] === prior.node.positions[i]) i++;
+            if (i === branches.length) return -prior.id;
           }
         }
         const id = ++sequence;
@@ -211,22 +273,29 @@ export function createMarkdownTreeReceiver(nodeSet: NodeSet) {
       let cursor = 0, count = 0, bufferOffset = 0;
       const fields = value.records;
       let work = 0;
-      function copyLayout(id: number, allowGroup: boolean): Tree {
-        const entry = retained.entries.get(-id);
-        if (!entry || id >= 0) throw new Error('Invalid Markdown syntax layout');
-        const layout = entry.node;
+      let group: Tree | undefined;
+      function copyLeafLayout(layout: Tree): Tree {
         work++;
-        if (allowGroup && layout.type.isAnonymous && entry.children.length >= 2
-          && entry.children.length <= maxLayoutGroup && entry.children.length === layout.children.length) {
-          return copyMarkdownLayout(layout, entry.children.map(child => copyLayout(child, false)));
-        }
         const leaf = layout.children[0];
+        if (!layout.children.length && layout.type.name === 'Paragraph') return copyMarkdownLayout(layout);
         if (layout.children.length !== 1 || !leaf || leaf instanceof Tree && leaf.children.length) {
           throw new Error('Invalid Markdown syntax layout');
         }
         // Text-dependent caches use Tree identity. Only packed syntax and
         // relative positions may be shared between different blocks.
         return copyMarkdownLayout(layout, leaf instanceof TreeBuffer ? layout.children : [copyMarkdownLayout(leaf)]);
+      }
+      function copyLayout(id: number): Tree {
+        const entry = retained.entries.get(-id);
+        if (!entry) throw new Error('Invalid Markdown syntax layout');
+        const layout = entry.node;
+        if (!layout.type.isAnonymous || layout.children.length < 2) return copyLeafLayout(layout);
+        if (entry.children.length || layout.children.length > maxLayoutGroup) throw new Error('Invalid Markdown syntax layout');
+        work++;
+        return copyMarkdownLayout(layout, layout.children.map(child => {
+          if (!(child instanceof Tree) || child.type.isAnonymous) throw new Error('Invalid Markdown syntax layout');
+          return copyLeafLayout(child);
+        }));
       }
       while (cursor < fields.length) {
         if (fields.length - cursor < 6) throw new Error('Truncated Markdown syntax record');
@@ -241,7 +310,8 @@ export function createMarkdownTreeReceiver(nodeSet: NodeSet) {
         const contextHash = fields[cursor++]!, lookAhead = fields[cursor++]!;
         if (!Number.isNaN(contextHash) && !Number.isSafeInteger(contextHash)
           || !Number.isNaN(lookAhead) && (!Number.isSafeInteger(lookAhead) || lookAhead < 0)) throw new Error('Invalid Markdown syntax properties');
-        const children: SyntaxObject[] = [], ids: number[] = [], positions: number[] = [];
+        const children = new Array<SyntaxObject>(childCount), positions = new Array<number>(childCount);
+        const ids: number[] = [];
         for (let index = 0; index < childCount; index++) {
           const childId = fields[cursor++]!, position = fields[cursor++]!;
           let node: SyntaxObject | undefined;
@@ -253,8 +323,7 @@ export function createMarkdownTreeReceiver(nodeSet: NodeSet) {
             node = new TreeBuffer(value.buffers.slice(bufferOffset, bufferOffset + units), size, nodeSet);
             bufferOffset += units;
           } else if (childId < 0) {
-            node = copyLayout(childId, true);
-            ids.push(childId);
+            node = copyLayout(childId);
             if (work >= 128) { work = 0; yield; }
           } else {
             node = retained.entries.get(childId)?.node;
@@ -262,12 +331,21 @@ export function createMarkdownTreeReceiver(nodeSet: NodeSet) {
           }
           if (!Number.isSafeInteger(childId) || !node || !Number.isSafeInteger(position) || position < 0
             || position + node.length > length || index > 0 && position < positions[index - 1]!) throw new Error('Invalid Markdown syntax position');
-          children.push(node); positions.push(position);
+          children[index] = node; positions[index] = position;
         }
-        const props: NonNullable<ConstructorParameters<typeof Tree>[4]>[number][] = [];
-        if (!Number.isNaN(contextHash)) props.push([NodeProp.contextHash, contextHash]);
-        if (!Number.isNaN(lookAhead)) props.push([NodeProp.lookAhead, lookAhead]);
-        retained.add(id, new Tree(type, children, positions, length, props), ids);
+        // Balancing nodes often have the same parser context across a packet.
+        // Share only the immutable properties, never their positions or children.
+        if (group && type === group.type && Object.is(contextHash, group.prop(NodeProp.contextHash) ?? NaN)
+          && Object.is(lookAhead, group.prop(NodeProp.lookAhead) ?? NaN)) {
+          retained.add(id, copyMarkdownLayout(group, children, positions, length), ids);
+        } else {
+          const props: NonNullable<ConstructorParameters<typeof Tree>[4]>[number][] = [];
+          if (!Number.isNaN(contextHash)) props.push([NodeProp.contextHash, contextHash]);
+          if (!Number.isNaN(lookAhead)) props.push([NodeProp.lookAhead, lookAhead]);
+          const branch = new Tree(type, children, positions, length, props);
+          if (type.isAnonymous) group = branch;
+          retained.add(id, branch, ids);
+        }
         if (++work >= 128) { work = 0; yield; }
       }
       if (count !== value.count || bufferOffset !== value.buffers.length) throw new Error('Invalid Markdown syntax packet length');

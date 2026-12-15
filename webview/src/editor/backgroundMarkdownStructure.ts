@@ -7,12 +7,13 @@ import { liveInputDerivedWorkReadiness, usesLargeDocumentDerivedWorkBudget } fro
 import { acceptCompletedMarkdownStructure, clipMarkdownMixedFragments, isCompleteMarkdownStructure,
   markdownStructureIdentity, type MarkdownLanguageViewport } from './markdownStructure';
 import { createMarkdownTreeReceiver } from './markdownTreeTransfer';
-import { decodeBlockPayload, type MarkdownParseRequest } from './markdownParseProtocol';
+import { decodeBlockPayload, decodeCodeFences, type MarkdownParseRequest } from './markdownParseProtocol';
 import { createMarkdownWorker } from './openingMarkdownWorker';
 import type { MarkdownContextPart } from '../../../src/foundation/markdownDocumentContext';
 import { mapUnchangedMarkdownDocumentContext, type MarkdownSourceContext } from './markdownSourceContext';
 import { validateMarkdownLanguageHosts } from './markdownLanguageHosts';
 import { yieldForPresentation } from './presentationTask';
+import { isDenseEdit } from './denseEdit';
 
 type DocumentContextAdapter = {
   enabled(): boolean;
@@ -134,9 +135,11 @@ function createBackgroundMarkdownStructure(uri: string, nodeSet: NodeSet, contex
                   flight.projected = true;
                 } else {
                   if (!data.footnotes || !Array.isArray(data.footnotes.references) || !Array.isArray(data.footnotes.definitions)
-                    || !(data.footnotes.numberByLabel instanceof Map) || !(data.footnotes.referencesByContainerKey instanceof Map)
-                    || !Array.isArray(data.code)) throw new Error('Invalid Markdown source context');
-                  value = { doc: accepted.doc, tree, tabSize: flight.tabSize, footnotes: data.footnotes, code: data.code };
+                    || !(data.footnotes.numberByLabel instanceof Map) || !(data.footnotes.referencesByContainerKey instanceof Map)) {
+                    throw new Error('Invalid Markdown source context');
+                  }
+                  value = { doc: accepted.doc, tree, tabSize: flight.tabSize, footnotes: data.footnotes,
+                    code: decodeCodeFences(data.code, accepted.doc.length) };
                 }
                 context.receive(accepted.doc, tree, flight.tabSize, { kind: 'footnotes', value: value.footnotes });
                 context.receive(accepted.doc, tree, flight.tabSize, { kind: 'code', value: value.code });
@@ -186,9 +189,7 @@ function createBackgroundMarkdownStructure(uri: string, nodeSet: NodeSet, contex
         // Dense replacements leave practically no reusable parse fragments.
         // Avoid cloning and replaying thousands of tiny edits in the worker.
         // Keep the exact changes in the editor for history and position maps.
-        let count = 0;
-        update.iterChangedRanges(() => { count++; });
-        request = count >= 2048 && doc.length <= 64 * count
+        request = isDenseEdit(update)
           ? { id, base: postedRevision, text: readDocumentTextProjection(doc), tabSize, blocks }
           : { id, base: postedRevision, changes: update.toJSON(), tabSize, blocks };
       }

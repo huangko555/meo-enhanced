@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock } from 'bun:test';
-import { decodeInitMessage } from '../src/protocol/readyInit';
+import { createOpeningTextReceiver, decodeInitMessage } from '../src/protocol/readyInit';
 import { decodePreviewRenderRequest } from '../src/protocol/previewRender';
 import type { UiColors } from '../src/foundation/uiColors';
 import {
@@ -223,7 +223,8 @@ controller.dispose();
 assert.equal(imageHeadersDisposed, true, 'disposing the panel must retire pending header reads');
 
 const refreshedMessages: Array<Record<string, unknown>> = [];
-let refresh: (() => void) | undefined;
+let finishOpeningRead!: () => void;
+const openingRead = new Promise<void>(resolve => { finishOpeningRead = resolve; });
 let diskReads = 0;
 const refreshedController = createPanelSessionController(createPanelSessionControllerParams({
   panel: {
@@ -241,16 +242,20 @@ const refreshedController = createPanelSessionController(createPanelSessionContr
   }),
   readDiskText: () => document.text,
   overrides: {
-    savedRevisionFile: { read: async () => { diskReads += 1; return { ok: true, text: document.text }; } },
-    savedRevisionRefreshTimer: {
-      schedule: (_delay: number, task: () => void) => { refresh = task; return { cancel: () => undefined }; }
-    }
+    savedRevisionFile: { read: async () => {
+      diskReads++;
+      await openingRead;
+      return { ok: true, text: document.text };
+    } }
   }
 }) as never);
-assert.ok(refresh, 'startup must schedule the disk refresh');
-refresh();
+assert.equal(diskReads, 1, 'startup must begin reading before the first ready message');
+const openingReady = refreshedController.handleMessage({ type: 'ready', pageId });
 await Bun.sleep(0);
-await refreshedController.handleMessage({ type: 'ready', pageId });
+assert.equal(diskReads, 1, 'ready must join the pending disk read');
+assert.ok(!refreshedMessages.some(message => message.type === 'init'));
+finishOpeningRead();
+await openingReady;
 assert.equal(diskReads, 1, 'refresh-first init must reuse the populated Saved Revision tracker');
 const refreshedInit = refreshedMessages.find(message => message.type === 'init');
 assert.ok(refreshedInit);
@@ -361,14 +366,16 @@ for (const outcome of ['ready', 'stale', 'pending', 'failure', 'wiki', 'style'] 
 
 // Production prepares only the first page. An equally long replacement
 // between preparation and ready must invalidate the earlier text and bytes.
-for (const variant of ['wide', 'ascii', 'stale'] as const) {
+for (const variant of ['wide', 'ascii', 'stale', 'receipt', 'wrong-receipt'] as const) {
   const body = (variant === 'ascii' ? 'line' : '中文📚').repeat(1_050_000);
   const book = createPanelSessionTestDocument(document.uri, '# A\r\n' + body, 7, false);
   const pages: Record<string, unknown>[] = [];
+  const buffers: Record<string, unknown>[] = [];
   const test = createPanelSessionController(createPanelSessionControllerParams({
     panel: { ...panel, webview: { ...panel.webview,
       postMessage: async (message: Record<string, unknown>) => {
         if (message.type === 'init') pages.push(message);
+        if (message.type === 'openingText') buffers.push(message);
         return true;
       } } },
     document: book,
@@ -379,13 +386,45 @@ for (const variant of ['wide', 'ascii', 'stale'] as const) {
     readDiskText: () => book.text
   }) as never, { version: book.version, text: book.text });
   try {
+    assert.equal(buffers.length, 0, 'the Host must be able to publish the HTML before encoding the document');
+    await new Promise<void>(resolve => process.nextTick(resolve));
+    assert.equal(buffers.length, 1, 'stage the document before unrelated extension activation can occupy the next turn');
     await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(buffers.length, 1);
+    assert.ok(buffers[0]!.bytes instanceof ArrayBuffer);
+    assert.equal(buffers[0]!.id, test.openingTextId);
+    assert.equal(pages.length, 0, 'staging cannot initialize a page');
+    let prepared = 0, discarded = 0;
+    const receive = createOpeningTextReceiver(test.openingTextId, pageId, (text, binary) => {
+      assert.equal(text === book.text.replace('\r\n', '\n'), true);
+      prepared++;
+      structuredClone(binary, { transfer: [binary.bytes] });
+    }, () => { discarded++; });
+    const delivered = structuredClone(buffers[0]!);
+    assert.equal(receive({ ...delivered, id: 'wrong_receipt' }), undefined);
+    assert.equal(receive({ ...delivered, textLength: 1 }), undefined);
+    assert.equal(prepared, 0);
+    assert.equal(receive(delivered), undefined);
+    assert.equal(prepared, 1);
+    receive({ type: 'init', pageId: 'page_previous' });
+    assert.equal(discarded, 0);
     if (variant === 'stale') { book.version++; book.text = '# B\r\n' + body; }
-    await test.handleMessage({ type: 'ready', pageId });
+    const openingTextId = variant === 'wrong-receipt' ? 'wrong_receipt'
+      : variant === 'receipt' || variant === 'stale' ? test.openingTextId : undefined;
+    await test.handleMessage({ type: 'ready', pageId, openingTextId });
     const first = pages[0]!;
-    assert.equal(first.utf16le instanceof ArrayBuffer, variant === 'wide', variant);
-    assert.equal(first.utf8 instanceof ArrayBuffer, variant !== 'wide', variant);
-    assert.equal(decodeInitMessage(first)?.text === book.text.replace('\r\n', '\n'), true);
+    if (variant === 'receipt') {
+      assert.equal(first.openingTextId, test.openingTextId);
+      assert.equal(decodeInitMessage(first), null, 'unresolved byte references are never accepted');
+      assert.ok(!('utf16le' in first || 'utf8' in first || 'text' in first));
+    } else {
+      const wide = variant !== 'ascii' && variant !== 'stale';
+      assert.equal(first.utf16le instanceof ArrayBuffer, wide, variant);
+      assert.equal(first.utf8 instanceof ArrayBuffer, !wide, variant);
+    }
+    assert.equal(decodeInitMessage(receive(first))?.text === book.text.replace('\r\n', '\n'), true);
+    assert.equal(discarded, variant === 'receipt' ? 0 : 1);
+    if (variant === 'receipt') assert.equal(decodeInitMessage(receive(first)), null, 'receipt is single use');
     book.version++;
     book.text = '# C\n' + body;
     await test.handleMessage({ type: 'ready', pageId: 'page_reloaded' });

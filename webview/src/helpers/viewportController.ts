@@ -2362,20 +2362,17 @@ export class ViewportController {
           read: () => {
             if (this.destroyed || !isCurrent()) return null;
             const scrollerRect = this.view.scrollDOM.getBoundingClientRect();
-            const visibleBlocks = Array.from(
-              this.view.contentDOM.querySelectorAll<HTMLElement>('[data-meo-rendered-block-start-line]')
-            ).filter((element) => {
+            const visibleBlocks: string[] = [];
+            for (const element of this.view.contentDOM.querySelectorAll<HTMLElement>('[data-meo-rendered-block-start-line]')) {
               const rect = element.getBoundingClientRect();
-              return rect.bottom >= scrollerRect.top && rect.top <= scrollerRect.bottom;
-            }).map((element) => {
-              const rect = element.getBoundingClientRect();
-              return [
+              if (rect.bottom < scrollerRect.top || rect.top > scrollerRect.bottom) continue;
+              visibleBlocks.push([
                 element.dataset.meoRenderedBlockStartLine ?? '',
                 Math.round(rect.top * 2) / 2,
                 Math.round(rect.bottom * 2) / 2,
                 Math.round(rect.width * 2) / 2
-              ].join(':');
-            });
+              ].join(':'));
+            }
             const visibleLine = Array.from(
               this.view.contentDOM.querySelectorAll<HTMLElement>('.cm-line')
             ).some((line) => {

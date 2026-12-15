@@ -1,4 +1,5 @@
 import { documentLines } from './documentLines';
+import { denseEditFacts } from '../editor/denseEdit';
 import { hasMarkdownListPrefix, readMarkdownContainerPrefixes, readMarkdownListPrefix, type MarkdownContainerPrefix, type MarkdownListPrefix } from '../../../src/foundation/markdownListPrefix';
 import type { ChangeDesc } from '@codemirror/state';
 import { mapLiveWidgetPositions } from '../editor/liveWidgetPositions';
@@ -1009,6 +1010,7 @@ function collectOrderedListRenumberChangesForTransaction(
   resetNestedStartsAtLines: ReadonlySet<number> = new Set()
 ): ListTextChange[] {
   // Reading transaction.state here computes all fields before input extenders run.
+  if (denseEditFacts(transaction)?.orderedMarker === false) return [];
   const doc = transaction.newDoc;
   const candidateLines = new Set<number>();
   transaction.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {

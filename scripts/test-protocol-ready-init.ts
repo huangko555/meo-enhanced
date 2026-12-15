@@ -82,6 +82,9 @@ const completeInit = {
 };
 
 assert.deepEqual(decodeReadyMessage({ type: 'ready', pageId, extra: true }), { type: 'ready', pageId });
+assert.deepEqual(decodeReadyMessage({ type: 'ready', pageId, openingTextId: 'opening_1' }),
+  { type: 'ready', pageId, openingTextId: 'opening_1' });
+assert.deepEqual(decodeReadyMessage({ type: 'ready', pageId, openingTextId: 42 }), { type: 'ready', pageId });
 assert.equal(decodeReadyMessage(null), null);
 assert.deepEqual(decodeReadyMessage({ type: 'ready', pageId, version: 1 }), { type: 'ready', pageId });
 assert.equal(decodeReadyMessage({ type: 'ready' }), null);
@@ -117,7 +120,8 @@ assert.equal(decodeInitMessage({ ...completeInit, pageId: undefined }), null);
     const section = '## Chapter 📚\n' + 'Repeated prose.\n'.repeat(4096);
     const book = { ...large, text: '\ufeffintro\n' + section.repeat(80) + 'afterword' };
     const compact = encodeInitMessage(book);
-    assert.ok('utf8' in compact && 'repeat' in compact && compact.repeat && compact.utf8.byteLength < 300_000);
+    assert.ok('utf8' in compact && 'repeat' in compact && compact.repeat
+      && compact.utf8 instanceof ArrayBuffer && compact.utf8.byteLength < 300_000);
     assert.deepEqual(decodeInitMessage(structuredClone(compact)), book);
     for (const patch of [{ start: -1 }, { count: 129 }, { count: 1.5 }, { period: 0 }, { start: book.text.length }]) {
       assert.equal(decodeInitMessage({ ...compact, repeat: { ...compact.repeat, ...patch } }), null);

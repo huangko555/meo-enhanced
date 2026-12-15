@@ -19,7 +19,9 @@ import { getLiveRenderedBlocks } from '../webview/src/helpers/liveRenderedBlocks
 import { setLatexMathBlockModeEffect } from '../webview/src/helpers/latexMathEditing';
 import { setHtmlEditingRangeEffect } from '../webview/src/helpers/htmlContent';
 import { mergeConflictSourceExtensions, parseMergeConflicts } from '../webview/src/helpers/mergeConflicts';
-import { rememberDocumentTextProjection } from '../webview/src/application/documentTextProjection';
+import { cachedDocumentTextProjection, rememberDocumentTextProjection } from '../webview/src/application/documentTextProjection';
+import { denseEditFacts } from '../webview/src/editor/denseEdit';
+import { orderedListRenumberTransactionFilter } from '../webview/src/helpers/listMarkers';
 import { markdownTagField } from '../webview/src/helpers/tags';
 import { getLivePresentationBand, liveViewportPresentationExtensions } from '../webview/src/helpers/liveViewportPresentation';
 import { livePresentationWindow } from '../webview/src/helpers/livePresentationWindow';
@@ -28,6 +30,28 @@ import { renderedBlockPreview } from '../webview/src/helpers/renderedBlockPrevie
 import { collectRenderableHtmlBlocks } from '../webview/src/helpers/htmlContent';
 import { resolvedSyntaxTree } from '../webview/src/helpers/markdownSyntax';
 import { detailsBlockStateExtensions } from '../webview/src/helpers/detailsBlocks';
+
+// The last decoration may be exactly at the first unchanged position after
+// a replacement. Old and new coordinates diverge throughout the transaction.
+{
+  const state = EditorState.create({ doc: 'abc'.repeat(4096) });
+  const change = state.update({ changes: Array.from({ length: 4096 }, (_, i) =>
+    ({ from: i * 3, to: i * 3 + 1, insert: 'long' })) });
+  const widget = Decoration.widget({ widget: new class extends WidgetType {
+    toDOM(): HTMLElement { throw new Error('no DOM for range comparison'); }
+  }(), side: 1 });
+  const oldPoint = 2000 * 3 + 1, newPoint = 2000 * 6 + 4;
+  const old = Decoration.set([widget.range(oldPoint)]), next = Decoration.set([widget.range(newPoint)]);
+  for (const [left, right, expected] of [
+    [old, next, []], [old, Decoration.none, [newPoint]], [Decoration.none, next, [newPoint]]
+  ] as const) {
+    const points: number[] = [];
+    RangeSet.compare([left], [right], change.changes, {
+      compareRange() { assert.fail('unexpected mark'); }, comparePoint(from) { points.push(from); }
+    });
+    assert.deepEqual(points, expected, 'dense changes preserve points on the final compared boundary');
+  }
+}
 
 {
   let state = EditorState.create({ doc: Array.from({ length: 2_000 }, (_, index) => `<div>HTML block ${index}</div>\n\n`).join(''),
@@ -353,6 +377,50 @@ import { detailsBlockStateExtensions } from '../webview/src/helpers/detailsBlock
   } finally { Text.prototype.lineAt = lineAt; }
   assert.ok(seeks < 40, `bulk edits must check each touched line once (${seeks} line seeks)`);
   console.log(`Conflict analysis: 1,000 edits on two lines need ${seeks} line seeks`);
+}
+
+{
+  const body = 'needle\n'.repeat(2500);
+  const changes = Array.from({ length: 2500 }, (_, i) => ({ from: i * 7, to: i * 7 + 6, insert: 'done' }));
+  const base = EditorState.create({ doc: body, extensions: [mergeConflictSourceExtensions(),
+    orderedListRenumberTransactionFilter(() => true)] });
+  const empty = parseMergeConflicts(base);
+  const lineAt = Text.prototype.lineAt;
+  let seeks = 0;
+  Text.prototype.lineAt = function(position) { seeks++; return lineAt.call(this, position); };
+  try {
+    const replaced = base.update({ changes });
+    assert.equal(parseMergeConflicts(replaced.state), empty);
+    assert.ok(seeks < 40, `plain dense replacement must not seek every edited line (${seeks} seeks)`);
+    assert.deepEqual(denseEditFacts(replaced), { conflictStart: false, orderedMarker: false, possibleCode: false });
+    assert.equal(cachedDocumentTextProjection(replaced.newDoc), 'done\n'.repeat(2500),
+      'the worker and search can reuse the exact post-edit text');
+    const numbered = base.update({ changes: changes.map((change, i) => ({ ...change, insert: `Result (${i}) in ${i + 2000}.` })) });
+    assert.equal(denseEditFacts(numbered)?.orderedMarker, false);
+    assert.ok(seeks < 80, 'numbers inside prose must not trigger per-line list scans');
+  } finally { Text.prototype.lineAt = lineAt; }
+  for (const item of [' > > 8) entry', '\u300012. item', '3)', '\n'.repeat(4096) + '> 5. more']) {
+    const quoted = base.update({ changes: [...changes, { from: body.length, insert: item }] });
+    assert.equal(denseEditFacts(quoted)?.orderedMarker, true, item);
+  }
+  const plain = EditorState.create({ doc: body });
+  for (const insert of ['<<<<<<< ours', '  <<<<<<< internal', 'year 2026.', '\n> \u00a07) item', '😀\n<<<<<<< side']) {
+    const tr = plain.update({ changes: changes.map((change, i) => i === 0 ? { ...change, insert } : change) });
+    const lines = tr.newDoc.toString().split('\n');
+    assert.equal(denseEditFacts(tr)?.conflictStart, lines.some(line => line.startsWith('<<<<<<<')));
+    assert.equal(denseEditFacts(tr)?.orderedMarker, lines.some(line => /^[\s>]*\d+[.)]/.test(line)));
+  }
+  const tail = '<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n\n1. One\n9. Two\n\n    code';
+  const mixed = base.update({ changes: [...changes, { from: body.length, insert: tail }] });
+  assert.equal(parseMergeConflicts(mixed.state).length, 1);
+  assert.ok(mixed.newDoc.toString().endsWith('1. One\n2. Two\n\n    code'));
+  assert.equal(denseEditFacts(mixed)?.possibleCode, true);
+  for (const fence of ['```js', '~~~', '\tcode', '    code']) {
+    const previous = EditorState.create({ doc: body + fence });
+    const removed = previous.update({ changes: [...changes, { from: body.length, to: previous.doc.length }] });
+    assert.equal(denseEditFacts(removed)?.possibleCode, true, 'the previous revision may still own code styling');
+  }
+  assert.equal(denseEditFacts(base.update({ changes: { from: 0, insert: body } })), null);
 }
 
 {

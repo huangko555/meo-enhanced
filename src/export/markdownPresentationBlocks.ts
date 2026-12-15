@@ -41,7 +41,7 @@ export function markdownPresentationBlocks(tokens: readonly MarkdownNode[], sour
     }
     const kind = tokens[from]?.type;
     blocks.push({ index: blocks.length, from, to, kind: tokens[from]?.meta?.meoSourceFootnote ? 'source-footnote'
-      : kind === 'meo_deferred_table' ? 'table_open' : kind ?? 'empty',
+      : kind === 'meo_deferred_table' ? 'table_open' : kind === 'meo_deferred_paragraph' ? 'paragraph_open' : kind ?? 'empty',
       sourceLine: Number.isFinite(sourceLine) ? sourceLine : 1,
       sourceEndLine: Math.max(Number.isFinite(sourceLine) ? sourceLine : 1, sourceEndLine), sourceCharacters,
       ...(mayHaveResources ? { mayHaveResources: true } : {}) });

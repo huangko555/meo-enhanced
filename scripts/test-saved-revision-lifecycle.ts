@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
+import { Worker } from 'node:worker_threads';
 import { mock } from 'bun:test';
 import {
   createSavedRevisionLifecycle,
@@ -12,6 +14,7 @@ import {
 let vscodeRead: () => Promise<Uint8Array> = async () => new Uint8Array();
 let vscodeStat: () => Promise<{ size: number }> = async () => ({ size: 0 });
 mock.module('vscode', () => ({
+  env: {},
   workspace: { fs: { readFile: () => vscodeRead(), stat: () => vscodeStat() } }
 }));
 const { createVscodeSavedRevisionFileAdapter } = await import('../src/host/vscodeSavedRevisionFileAdapter');
@@ -43,6 +46,38 @@ assert.deepEqual(await file.read(), { ok: true, text: 'stat fallback' },
 vscodeStat = async () => ({ size: 0 });
 vscodeRead = async () => { throw new Error('read failed'); };
 assert.deepEqual(await file.read(), { ok: false, reason: 'error' });
+
+const workerPath = path.resolve(import.meta.dir, '../src/host/openingSavedRevisionWorker.ts');
+const directory = fs.mkdtempSync(path.join(tmpdir(), 'meo-baseline-'));
+const diskPath = path.join(directory, '本地.md');
+try {
+  fs.writeFileSync(diskPath, '\ufeff第一行\r\nSecond line');
+  const uri = { scheme: 'file', authority: '', fsPath: diskPath } as never;
+  let providerReads = 0;
+  vscodeRead = async () => { providerReads++; return new TextEncoder().encode('later revision'); };
+  const local = createVscodeSavedRevisionFileAdapter(uri, { workerPath, textLength: 3 });
+  assert.deepEqual(await local.read(), { ok: true, text: '第一行\r\nSecond line' });
+  assert.equal(providerReads, 0, 'cold startup should read the actual disk bytes independently of the host queue');
+  assert.deepEqual(await local.read(), { ok: true, text: 'later revision' });
+  assert.deepEqual(await createVscodeSavedRevisionFileAdapter(uri, { workerPath, textLength: 1 }).read(),
+    { ok: true, text: 'later revision' }, 'subsequent panels should not start another worker');
+  assert.equal(providerReads, 2);
+
+  const readWorker = (limit: number) => new Promise<unknown>((resolve, reject) => {
+    const worker = new Worker(workerPath, { workerData: { path: diskPath, limit } });
+    worker.once('message', resolve);
+    worker.once('error', reject);
+    worker.once('exit', () => resolve(undefined));
+  });
+  assert.equal(await readWorker(1), 'too-large', 'the disk size is authoritative even if the editor text is tiny');
+  fs.writeFileSync(diskPath, new Uint8Array([65, 0, 66]));
+  assert.deepEqual(await readWorker(3), new Uint8Array([65, 0, 66]), 'retain NUL for the common binary guard');
+  fs.writeFileSync(diskPath, '');
+  assert.deepEqual(await readWorker(0), new Uint8Array());
+} finally {
+  fs.unlinkSync(diskPath);
+  fs.rmdirSync(directory);
+}
 
 type Scheduled = { cancelled: boolean; delayMs: number; run: () => void };
 const scheduled: Scheduled[] = [];

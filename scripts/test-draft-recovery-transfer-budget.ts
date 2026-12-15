@@ -5,9 +5,23 @@ import type { WebviewToHostMessage } from '../src/protocol/messages';
 import { createDocumentTextReplacement } from '../src/foundation/documentText';
 import { ChangeSet, Text } from '@codemirror/state';
 import { documentEdit, documentSnapshot } from '../webview/src/adapters/documentSnapshot';
-import { readDocumentTextProjection } from '../webview/src/application/documentTextProjection';
+import { cachedDocumentTextProjection, readDocumentTextProjection } from '../webview/src/application/documentTextProjection';
 
 const initial = 'paragraph 😀\n'.repeat(65_536);
+{
+  const small = Text.of(['small']);
+  const large = Text.of(['x'.repeat(4_194_305)]);
+  const next = large.replace(1, 2, Text.of(['y']));
+  readDocumentTextProjection(small);
+  assert.equal(readDocumentTextProjection(large), large.toString());
+  assert.equal(cachedDocumentTextProjection(small), undefined);
+  assert.equal(cachedDocumentTextProjection(large), large.toString());
+  readDocumentTextProjection(next);
+  assert.equal(cachedDocumentTextProjection(large), undefined, 'only one oversized revision may be cached');
+  assert.equal(cachedDocumentTextProjection(next), next.toString());
+  readDocumentTextProjection(small);
+  assert.equal(cachedDocumentTextProjection(next), undefined);
+}
 {
   const read = Text.prototype.toString;
   let reads = 0;

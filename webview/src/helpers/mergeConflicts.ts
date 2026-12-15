@@ -1,5 +1,6 @@
 import { cachedDocumentTextProjection, readDocumentTextProjection } from '../application/documentTextProjection';
 import { documentLines } from './documentLines';
+import { denseEditFacts } from '../editor/denseEdit';
 import { RangeSetBuilder, StateField, EditorState, type Transaction } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import {
@@ -81,6 +82,10 @@ function reuseEmptyConflictAnalysis(tr: Transaction): void {
   if (!tr.docChanged || conflictCache.has(tr.newDoc)) return;
   const previous = conflictCache.get(tr.startState.doc);
   if (!previous || previous.length) return;
+  if (denseEditFacts(tr)?.conflictStart === false) {
+    conflictCache.set(tr.newDoc, previous);
+    return;
+  }
   const touchesOldMarker = changedMarkerCheck(tr.startState.doc);
   const touchesNewMarker = changedMarkerCheck(tr.newDoc);
   let markerTouched = false;

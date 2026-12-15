@@ -1,4 +1,5 @@
-import { connectHostMessages, vscode, webviewPageId } from './adapters/webviewBootstrap';
+import { connectHostMessages, openingTextId, vscode, webviewPageId } from './adapters/webviewBootstrap';
+import { connectOpeningDocument, resolveOpeningText } from './openingDocument';
 import { cancelOpeningMarkdown, prepareOpeningMarkdown } from './editor/openingMarkdownWorker';
 import { createRuleSettings } from './adapters/markdownlintSettings';
 import { checkSettings } from './adapters/documentCheckSettings';
@@ -2610,6 +2611,10 @@ const loadEditorModule = async (): Promise<EditorModule> => {
 
 let editorBundleWarmupScheduled = false;
 
+const warmEditorBundle = () => {
+  void loadEditorModule().catch(error => logWebviewRenderError('warmEditorBundleAfterReady', error));
+};
+
 const scheduleEditorBundleWarmupAfterReady = () => {
   if (editorBundleWarmupScheduled) {
     return;
@@ -2618,11 +2623,7 @@ const scheduleEditorBundleWarmupAfterReady = () => {
 
   const warm = () => {
     // Wait one frame after full document readiness before warming the heavy editor bundle.
-    window.requestAnimationFrame(() => {
-      void loadEditorModule().catch((error) => {
-        logWebviewRenderError('warmEditorBundleAfterReady', error);
-      });
-    });
+    window.requestAnimationFrame(warmEditorBundle);
   };
 
   if (document.readyState === 'complete') {
@@ -2633,7 +2634,10 @@ const scheduleEditorBundleWarmupAfterReady = () => {
   window.addEventListener('load', warm, { once: true });
 };
 
-const READY_RETRY_DELAYS_MS = [120, 300, 700, 1300] as const;
+// The first ready for a staged opening is sent on buffer arrival. A short
+// shell retry can overtake a large VS Code IPC message, request another full
+// document and restart its parser. Keep bounded retries for a lost post/reload.
+const READY_RETRY_DELAYS_MS = openingTextId ? [400, 700, 1100, 1700] : [120, 300, 700, 1300];
 let sourceSelectionMenuSequence = 0;
 let sourceSelectionMenuSelection: { requestId: string; selection: SourceSelection } | undefined;
 editorHost.addEventListener('contextmenu', event => {
@@ -4318,7 +4322,10 @@ const withMessageErrorBoundary = (context: string, action: () => void): void => 
   }
 };
 
-function receiveHostMessage(rawMessage: unknown): void {
+connectOpeningDocument(documentSessionAdapter.stageOpeningText);
+
+function receiveHostMessage(input: unknown): void {
+  const rawMessage = resolveOpeningText(input);
   if (!rawMessage || typeof rawMessage !== 'object') {
     return;
   }
@@ -4423,6 +4430,9 @@ function receiveHostMessage(rawMessage: unknown): void {
     withMessageErrorBoundary('init handler', () => {
       const preference = editorModeApplication.getState();
       const openingMode = preference.hasLocalPreference ? preference.mode : message.mode;
+      // Start evaluating the preloaded module while the initial state and
+      // diagram are prepared. Mount still owns failures and cancellation.
+      if (openingMode !== 'preview') warmEditorBundle();
       openingPreviewAtTop = openingMode === 'preview' && !message.saveAsViewState && !message.readingPositionRestore;
       if (openingMode !== 'source') preloadOpeningFlowchart(message.text);
       // Overlap cold grammar resources with editor construction. A positive

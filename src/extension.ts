@@ -765,7 +765,10 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
         onRecoveryCreated: recovery => this.pendingDraftShutdownRecovery.watch(recovery)
       }),
       gitBaselineRefreshTimer: createGitBaselineRefreshTimerAdapter(),
-      savedRevisionFile: createVscodeSavedRevisionFileAdapter(documentUri),
+      savedRevisionFile: createVscodeSavedRevisionFileAdapter(documentUri, panel.active ? {
+        workerPath: vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'host', 'openingSavedRevisionWorker.js').fsPath,
+        textLength: openingText.length
+      } : undefined),
       savedRevisionRefreshTimer: createSavedRevisionRefreshTimerAdapter(),
       diffBaselineOutput: createDiffBaselineProtocolAdapter({
         readDocumentVersion: () => document.version,
@@ -890,7 +893,7 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
     // second Markdown parser. New diagrams can still load the runtime later.
     panel.webview.html = this.getWebviewHtml(panel.webview, controller.preloadMermaid,
       exceedsLargeDocumentTextBudget(openingText.length, document.lineCount), controller.prepareOpeningFlowchart,
-      controller.prepareOpeningMath);
+      controller.prepareOpeningMath, controller.openingTextId);
     this.panelSessions.set(panel, controller.session);
     if (panel.active) {
       this.lastActivePanel = panel;
@@ -1207,7 +1210,7 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
   }
 
   private getWebviewHtml(webview: vscode.Webview, preloadMermaid: boolean, preloadMarkdown: boolean,
-    prepareFlowchart: boolean, prepareMath: boolean): string {
+    prepareFlowchart: boolean, prepareMath: boolean, openingTextId?: string): string {
     // Development rebuilds change chunk hashes while the Host stays alive.
     if (!this.sharedWebviewModules || this.context.extensionMode === vscode.ExtensionMode.Development) {
       try {
@@ -1280,8 +1283,10 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="meo-logo" content="${logoUri}" />
+        ${openingTextId ? `<meta name="meo-opening-text" content="${openingTextId}" />` : ''}
         <meta http-equiv="Content-Security-Policy" content="${csp};" />
         <title>MEO Enhanced</title>
+        ${openingTextId ? `<link rel="preload" as="fetch" crossorigin="anonymous" href="${markdownWorkerUri}" />` : ''}
         <script type="module" nonce="${nonce}" src="${bootstrapUri}"></script>
         ${prepareFlowchart ? `<link rel="preload" as="script" crossorigin="anonymous" data-meo-elk-preload href="${webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'webview', 'dist', 'mermaid', 'elk-worker-source.js'))}" />` : ''}
         <style>${getWebviewPreloadShellCss()}</style>
@@ -1294,7 +1299,8 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
         <div id="app" class="editor-root">
           ${getWebviewPreloadShellMarkup(this.getUiLanguage())}
         </div>
-        <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
+        ${openingTextId ? `<link rel="modulepreload" data-meo-entry href="${scriptUri}" />`
+          : `<script type="module" nonce="${nonce}" src="${scriptUri}"></script>`}
       </body>
     </html>`;
   }

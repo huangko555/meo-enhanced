@@ -120,16 +120,26 @@ each source revision, retaining the printed hashes and per-operation timings.
 
 ```powershell
 bun scripts/benchmark-editor-interactions.ts
+bun scripts/benchmark-editor-interactions.ts --varied
 bun scripts/benchmark-editor-projections.ts
 ```
 
-The first probe checks Source and Live on 80 and 30,000 paragraphs. Response
+The interaction probe checks Source and Live on 80 and 30,000 paragraphs.
+Use `--varied` for distinct paragraphs with varying words and emphasis positions.
+The default remains a uniform control with the same match count. Response
 is the first animation frame observing the requested result. Completion also
 waits for the editor API to finish. It checks the final saved text, requires a
 majority of common actions under 100 ms per case and fails on any completion
-over 400 ms. The second isolates search and diagnostic position mapping.
+over 400 ms. The projections probe isolates search and diagnostic position mapping.
 These internal timings exclude UI work and cannot establish an interaction
 speedup on their own.
+
+After changing `patches/codemirror-state.patch`, run `bun install --frozen-lockfile`
+and rebuild. Both module formats must apply the same changes. Check multi-line
+replacements and undo with `bun scripts/test-document-session.ts`, final widget
+boundaries with `bun scripts/test-live-scan-budget.ts`, and selection after undo
+and redo with `bun scripts/test-search-replace-history-production.ts`. Compare
+the completion times for replace-all, undo-all and redo-all separately.
 
 ## Saved modes and process restarts
 
@@ -185,15 +195,21 @@ state rather than assuming it stayed hidden.
 
 Run a production build first. For synthetic files, the fixture generator prints
 two paths in a new local directory, targeting 50 MB ASCII and 50 MiB mixed CJK.
-For the four complex-opening commands below, use the separate `--unique-rich`
+For the four complex-opening commands below, use the separate `--varied-rich`
 output or a UTF-8 file containing a Mermaid diagram, display formula and table.
-For plain inputs, omit `-OpeningContent leading`.
+For the 800 ms plain-text check, use `--plain` and `-OpeningContent plain`.
+This Live fixture uses two separate paragraphs for the trusted click and
+visibility checks. The driver adds no heading, formatting marker or prefix.
+Keep the older heading-and-bold fixture as a separate comparison.
 
 ```powershell
 bun run build
 bun scripts/benchmark-opening-fixtures.ts
 bun scripts/benchmark-opening-fixtures.ts --unique-rich
+bun scripts/benchmark-opening-fixtures.ts --varied-rich
+bun scripts/benchmark-opening-fixtures.ts --plain
 $env:ELECTRON_RUN_AS_NODE = $null
+pwsh -File scripts/benchmark-vscode-startup.ps1 -Scenario opening -OpeningMode live -OpeningContent plain -ExistingOpening -CheckNavigation -Document <plain.md> -CodePath <Code.exe-path>
 pwsh -File scripts/benchmark-vscode-startup.ps1 -Scenario opening -OpeningMode live -OpeningContent leading -CheckNavigation -Document <markdown-path> -CodePath <Code.exe-path>
 pwsh -File scripts/benchmark-vscode-startup.ps1 -Scenario opening -OpeningMode source -OpeningContent leading -CheckNavigation -Document <markdown-path> -CodePath <Code.exe-path>
 pwsh -File scripts/benchmark-vscode-startup.ps1 -Scenario opening -OpeningMode source -RememberSource -OpeningContent leading -CheckNavigation -Document <markdown-path> -CodePath <Code.exe-path>
@@ -305,9 +321,19 @@ The opening probe records the eight longest frame gaps and main-thread tasks.
 Use `-Profile` on a separate opening run to save CPU profiles in the report
 directory. The extension host profile starts immediately before openWith.
 Use `profileStart` to align the Webview profile with its timeline. Keep
-profiled samples separate from ordinary timings. The `--unique-rich` fixture
-varies every chapter's paragraphs, links, tables, math and code. Compare it
-separately from generated reports that reuse identical sections.
+profiled samples separate from ordinary timings. Use `--varied-rich` for a
+reproducible 50 MiB book with distinct chapters, varied headings, prose and
+paragraph lengths, and a mix of inline markup, tables, math and code.
+The `--unique-rich` control changes identifiers and values in a fixed template.
+Report results separately for each input, including any repeated-section files.
+
+On a staged large opening, compare `navigationMs` and the `meo.open.parse`
+mark separately. The mark is relative to Webview navigation and records the
+first parser request. The page can start that request before the UI entry
+evaluates. Only the matching Host init can publish the document. Keep the
+original open-to-input and full completion timings for acceptance.
+`bun scripts/test-editor-startup-load.ts` holds the entry across the load
+event to check this handoff, ordered settings delivery and reload recovery.
 
 ### Preview index and transport
 
@@ -507,9 +533,14 @@ incorrect scheduling; do not turn noisy millisecond samples into CI assertions.
 `bun scripts/test-large-document-scroll-geometry.ts` checks that fractional
 row bounds in a scaled document cannot change the editor's default line height.
 It also changes the actual spacing, checks distant navigation in Live and Source,
-and verifies that painted code backgrounds remain continuous. After changing
-the CodeMirror patch, verify the installed dependency and rebuild before timing
-Ctrl+End and Ctrl+Home with `-CheckNavigation` on the unique rich fixture.
+and verifies that painted code backgrounds remain continuous. It dispatches
+a transaction between a display scale change and the next layout measurement
+to catch a premature scroll-height reduction. For uneven wrapped text, it
+compares every row after a bulk update with the same changes applied in
+smaller transactions, then edits nearby and distant rows and changes line
+spacing. It counts line lookups independently of timing. After changing the CodeMirror
+view patch, verify the installed dependency and rebuild before timing Ctrl+End
+and Ctrl+Home with `-CheckNavigation` on the varied rich fixture.
 
 `bun scripts/test-scroll-style-budget.ts` drives trusted continuous wheel input
 in Live, Source, Source + Preview and Preview with ordinary and actually optimized

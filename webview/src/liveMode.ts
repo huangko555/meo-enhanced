@@ -8,6 +8,7 @@ import { documentLines } from './helpers/documentLines';
 import { isAutomaticSymbolPairHistoryEffect } from './editor/typingAssistance';
 import { liveWidgetPresentationLayers, mapLiveWidgetPositions, mapStableLiveDecorations, prepareLiveWidgetPositions, replaceLivePresentationRanges, updateLivePresentationRanges, refreshLiveWidgetPreview, refreshLiveWidgetPreviews, liveWidgetEditingPreview, hasLiveWidgetEditingPreview } from './editor/liveWidgetPositions';
 import { livePresentationWindow } from './helpers/livePresentationWindow';
+import { denseEditFacts } from './editor/denseEdit';
 import { liveViewportPresentationExtensions, restrictLiveWidgetPresentation, getLivePresentationBand,
   isLiveViewportPresentationEffect, livePresentationBandChanged } from './helpers/liveViewportPresentation';
 import { undoDepth } from '@codemirror/commands';
@@ -3843,8 +3844,8 @@ function projectInputBlockquoteLines(
   let markerFilterFrom = nextDocument.length;
   let markerFilterTo = 0;
 
-  transaction.changes.iterChangedRanges((fromA, _toA, fromB, toB) => {
-    if (nextDocument.sliceString(fromB, toB).search(/[\r\n]/) < 0) return;
+  transaction.changes.iterChanges((fromA, _toA, fromB, toB, inserted) => {
+    if (inserted.lines === 1) return;
     const lineDecorations = blockquoteLineDecorationsAtInputPosition(
       transaction.startState,
       tree,
@@ -3922,6 +3923,7 @@ function projectInputCodeBlockLines(
   decorations: DecorationSet,
   transaction: Transaction
 ): DecorationSet {
+  if (denseEditFacts(transaction)?.possibleCode === false) return decorations;
   const startDocument = transaction.startState.doc;
   const nextDocument = transaction.newDoc;
   // CodeMirror can publish only a prefix while its background parse catches

@@ -18,13 +18,21 @@ const workerCode = process.argv.includes('--no-worker') ? undefined : await work
 const browser = await launchTestBrowser();
 const viewport = { width: 1100, height: 720, deviceScaleFactor: 1 };
 const violations: string[] = [];
+const varied = process.argv.includes('--varied');
+const actions = ['Review', 'Record', 'Check', 'Compare', 'Update'];
+const topics = ['river levels', 'rainfall', 'visibility', 'water quality', 'local winds', 'temperatures', 'humidity'];
+function variedParagraph(_: unknown, i: number): string {
+  const action = actions[i % actions.length], topic = topics[Math.floor(i / actions.length) % topics.length];
+  return i % 2 === 0 ? `needle ${action} **${topic}** at site ${i}.\n\n` : `needle **${action}** report ${i} on ${topic}.\n\n`;
+}
 try {
   console.log(await browser.version(), viewport, {
     bundle: createHash('sha256').update(bundle).digest('hex'),
     worker: workerCode ? createHash('sha256').update(workerCode).digest('hex') : 'disabled'
   });
   for (const paragraphs of [80, 30000]) {
-    const text = 'needle ordinary text with **bold**.\n\n'.repeat(paragraphs);
+    const text = varied ? Array.from({ length: paragraphs }, variedParagraph).join('')
+      : 'needle ordinary text with **bold**.\n\n'.repeat(paragraphs);
     const budget = assessLargeDocument(text).boundedEditorWork;
     assert.equal(budget, paragraphs > 80);
     console.log({ paragraphs, budget, sha256: createHash('sha256').update(text).digest('hex') });
