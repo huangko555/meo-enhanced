@@ -46,7 +46,6 @@ import {
   GIT_CHANGES_GUTTER_LEGACY_VISIBLE_SETTING_KEY,
   GIT_CHANGES_GUTTER_LEGACY_VISIBILITY_SETTING_KEY,
   GIT_CHANGES_GUTTER_SETTING_KEY,
-  LARGE_DOCUMENT_OPTIMIZATION_SETTING_KEY,
   TABLE_STICKY_HEADER_SETTING_KEY,
   LATEX_DELIMITERS_SETTING_KEY,
   getLatexDelimitersEnabled,
@@ -57,7 +56,6 @@ import {
   getGitChangesGutterEnabled,
   getOutlineVisible,
   getContentMaxWidthEnabled,
-  getLargeDocumentOptimizationEnabled,
   getTableStickyHeaderEnabled,
   getBoldHeadingsEnabled,
   getRestoreReadingPositionOnOpen,
@@ -105,7 +103,6 @@ import { normalizeUiLanguagePreference, resolveUiLanguage } from './foundation/u
 import type { ImageStorageChangedEvent } from './protocol/imageStorage';
 import { createVscodeImageStorage, imageStorageDefaults } from './host/vscodeImageStorage';
 import { createVscodeEditingPreferences } from './host/vscodeEditingPreferences';
-import { migrateLargeDocumentOpening } from './host/vscodeLargeDocumentOpening';
 import { EDITING_PREFERENCES_SETTING } from './host/editingPreferences';
 import type { EditingPreferencesChangedEvent } from './protocol/editingPreferences';
 import { createVscodePreviewPresets } from './host/vscodePreviewPresets';
@@ -231,7 +228,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Docume
   });
   void agentReviewOverrides.syncNow();
 
-  await migrateLargeDocumentOpening(context);
   const editingPreferences = await createVscodeEditingPreferences(resolveUiLanguage(
     vscode.workspace.getConfiguration(EXTENSION_CONFIG_SECTION).get('language', 'auto'), vscode.env.language
   ));
@@ -628,12 +624,6 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
     if (event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${EDITING_PREFERENCES_SETTING}`)) {
       this.broadcast({ type: 'editingPreferencesChanged', ...this.editingPreferences.snapshot() });
     }
-    if (event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${LARGE_DOCUMENT_OPTIMIZATION_SETTING_KEY}`)) {
-      this.broadcast({
-        type: 'largeDocumentOptimizationChanged',
-        enabled: getLargeDocumentOptimizationEnabled()
-      });
-    }
 
     if (event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${LATEX_DELIMITERS_SETTING_KEY}`)) {
       for (const session of this.panelSessions.values()) {
@@ -866,6 +856,7 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
       getEditorMouseWheelZoom: this.appearanceSettings.getEditorMouseWheelZoom,
       setEditorMouseWheelZoom: this.appearanceSettings.setEditorMouseWheelZoom,
       setOutlineVisible: (visible) => this.setOutlineVisible(visible),
+      onDocumentCheckGroupChanged: group => this.broadcast({ type: 'documentCheckGroupChanged', group }),
       onPanelActivated: (activePanel) => {
         this.lastActivePanel = activePanel;
       },

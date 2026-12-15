@@ -1,6 +1,7 @@
 import { isBlockExportArtifact, isStaticDiagramSvg, type ExportBlockArtifact } from './blockExport';
 import { normalizePreviewFontFamily } from './editorStyleEnvironment';
 import { isEditorContentWidth } from '../foundation/editorContentWidth';
+import { isDocumentCheckGroup, type DocumentCheckGroup } from '../foundation/documentIssues';
 import { normalizeEditorLineHeight } from '../foundation/editorLineHeight';
 import { decodePreviewPresetPreference, decodePreviewPresetPreferencePatch, isPreviewPresetId, type PreviewPresetId, type PreviewPresetPreference, type PreviewPresetPreferencePatch } from '../foundation/previewPresets';
 import { isUiLanguagePreference, type UiLanguagePreference } from '../foundation/uiLanguage';
@@ -29,8 +30,8 @@ export type EditorCommand =
   | { readonly type: 'setOutlineVisible'; readonly visible: boolean }
   | { readonly type: 'setOutlinePosition'; readonly position: OutlinePosition }
   | { readonly type: 'setOutlineWidth'; readonly width: number }
+  | { readonly type: 'setDocumentCheckGroup'; readonly group: DocumentCheckGroup }
   | { readonly type: 'setContentMaxWidth'; readonly enabled: boolean; readonly width?: number }
-  | { readonly type: 'setLargeDocumentOptimization'; readonly enabled: boolean }
   | { readonly type: 'setTableStickyHeader'; readonly enabled: boolean }
   | { readonly type: 'setLatexDelimiters'; readonly enabled: boolean }
   | { readonly type: 'setBoldHeadings'; readonly enabled: boolean }
@@ -97,7 +98,6 @@ export function decodeEditorCommand(value: unknown): EditorCommand | null {
     case 'setGitDiffDetailsVisible':
       return isBoolean(value.visible) ? value as EditorCommand : null;
     case 'setFixedBaseline':
-    case 'setLargeDocumentOptimization':
     case 'setTableStickyHeader':
     case 'setLatexDelimiters':
     case 'setBoldHeadings':
@@ -117,6 +117,8 @@ export function decodeEditorCommand(value: unknown): EditorCommand | null {
       return value.position === 'left' || value.position === 'right' ? value as EditorCommand : null;
     case 'setOutlineWidth':
       return isFiniteNumber(value.width) && value.width > 0 ? value as EditorCommand : null;
+    case 'setDocumentCheckGroup':
+      return isDocumentCheckGroup(value.group) ? { type: value.type, group: value.group } : null;
     case 'setFindOptions': {
       const nested = value.findOptions;
       if (nested !== undefined && (!isRecord(nested)

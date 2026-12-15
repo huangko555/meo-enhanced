@@ -1,52 +1,51 @@
 import assert from 'node:assert/strict';
 import { mock } from 'bun:test';
 import fs from 'node:fs';
+import { selectInitialEditorMode } from '../src/application/largeDocumentPolicy';
 
-let globalValue: boolean | undefined, workspaceValue: boolean | undefined;
-let failTarget: number | undefined;
-const writes: number[] = [];
+const previous = 'performance.largeDocumentOptimization';
+const current = 'performance.preferSourceForLargeDocuments';
+const user = new Map<string, boolean>();
+const workspace = new Map<string, boolean>();
 mock.module('vscode', () => ({
-  ConfigurationTarget: { Global: 1, Workspace: 2 },
-  workspace: { getConfiguration: () => ({
-    inspect: () => ({ globalValue, workspaceValue }),
-    update: async (_key: string, value: boolean, target: number) => {
-      if (target === failTarget) throw new Error('settings write failed');
-      assert.equal(value, false); writes.push(target);
-      if (target === 1) globalValue = value; else workspaceValue = value;
-    }
-  }) }
+  workspace: { getConfiguration: (section: string) => {
+    assert.equal(section, 'meoEnhanced');
+    return {
+      get: (key: string) => workspace.get(key) ?? user.get(key),
+      update: () => assert.fail('Opening a document must not rewrite user or workspace settings')
+    };
+  } }
 }));
-const { migrateLargeDocumentOpening } = await import('../src/host/vscodeLargeDocumentOpening');
-function store() {
-  const values = new Map<string, unknown>();
-  return { get: (key: string) => values.get(key), update: async (key: string, value: unknown) => { values.set(key, value); }, values };
+const { getPreferSourceForLargeDocuments } = await import('../src/shared/extensionConfig');
+const text = 'line\n'.repeat(8_000);
+const open = (persistedMode: 'live' | 'preview' | 'source' | null) =>
+  selectInitialEditorMode({ text, persistedMode, optimizationEnabled: getPreferSourceForLargeDocuments() });
+
+for (const scope of [user, workspace]) {
+  scope.set(previous, true);
+  assert.equal(open(null), 'live');
+  for (const mode of ['live', 'preview', 'source'] as const) assert.equal(open(mode), mode);
+  assert.equal(scope.get(previous), true, 'the obsolete value is left untouched');
+  scope.set(current, true);
+  assert.equal(open('preview'), 'source', 'explicit opt-in works after upgrade');
+  assert.equal(open('live'), 'source', 'subsequent opens keep the preference');
+  scope.set(current, false);
+  assert.equal(open('preview'), 'preview');
+  scope.clear();
 }
-const state = () => ({ globalState: store(), workspaceState: store() });
-const migrated = state();
-globalValue = workspaceValue = true;
-await migrateLargeDocumentOpening(migrated);
-assert.deepEqual([globalValue, workspaceValue, writes], [false, false, [1, 2]], 'upgrade disables old overrides in both scopes');
-globalValue = workspaceValue = true;
-await migrateLargeDocumentOpening(migrated);
-assert.deepEqual([globalValue, workspaceValue, writes], [true, true, [1, 2]], 'later opt-ins survive restart');
-writes.length = 0;
-await migrateLargeDocumentOpening({ globalState: migrated.globalState, workspaceState: store() });
-assert.deepEqual([globalValue, workspaceValue, writes], [true, false, [2]], 'an old workspace opened later migrates without resetting the new profile choice');
-for (const value of [false, undefined]) {
-  globalValue = workspaceValue = value; writes.length = 0;
-  await migrateLargeDocumentOpening(state());
-  assert.deepEqual(writes, [], 'default-off and missing values do not need rewriting');
+user.set(current, true);
+workspace.set(previous, false);
+assert.equal(open('live'), 'source', 'an old workspace cannot mask a new user preference');
+workspace.set(current, false);
+assert.equal(open('live'), 'live', 'a new workspace choice takes precedence');
+
+const settings = JSON.parse(fs.readFileSync('package.json', 'utf8')).contributes.configuration.properties;
+const schema = settings['meoEnhanced.' + current];
+assert.equal(schema.default, false);
+assert.equal(schema.scope, 'window');
+assert.ok(settings['meoEnhanced.' + previous].deprecationMessage);
+for (const file of ['package.nls.json', 'package.nls.zh-cn.json']) {
+  const labels = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(labels[settings['meoEnhanced.' + previous].deprecationMessage.slice(1, -1)].includes('meoEnhanced.' + current));
 }
-for (const target of [1, 2]) {
-  const retry = state(); globalValue = workspaceValue = true; writes.length = 0; failTarget = target;
-  await assert.rejects(migrateLargeDocumentOpening(retry), /settings write failed/);
-  assert.equal((target === 1 ? retry.globalState : retry.workspaceState).values.size, 0);
-  failTarget = undefined;
-  await migrateLargeDocumentOpening(retry);
-  assert.deepEqual([globalValue, workspaceValue, writes], [false, false, [1, 2]], 'failed writes retry without repeating completed scopes');
-}
-const schema = JSON.parse(fs.readFileSync('package.json', 'utf8')).contributes.configuration.properties['meoEnhanced.performance.largeDocumentOptimization'];
-assert.equal(schema.default, false); assert.equal(schema.scope, 'window');
-const extension = fs.readFileSync('src/extension.ts', 'utf8');
-assert.ok(extension.indexOf('await migrateLargeDocumentOpening(context)') < extension.indexOf('const provider = new MarkdownWebviewProvider'), 'migration completes before the provider accepts panels');
-console.log('Large-document opening: default off, one-time profile/workspace migration, later choices and retries passed');
+console.log('Large-document opening: old settings ignored, files untouched, explicit native opt-in and workspace precedence passed');

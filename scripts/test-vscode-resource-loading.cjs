@@ -27,7 +27,7 @@ exports.run = async () => {
         result.errors.push(args.join(' '));
       });
     }
-    await vscode.workspace.getConfiguration('meoEnhanced').update('performance.largeDocumentOptimization', true, vscode.ConfigurationTarget.Global);
+    await vscode.workspace.getConfiguration('meoEnhanced').update('performance.preferSourceForLargeDocuments', true, vscode.ConfigurationTarget.Global);
     const colorsReady = () => {
       const colors = [...document.querySelectorAll('.editor-host span[style]')]
         .filter(span => ['const', 'fixtureAlpha', '"fixture value"'].includes(span.textContent))

@@ -1,4 +1,5 @@
 import { decodeDiagnosticsChangedEvent, type SerializedDiagnostic } from './diagnostics';
+import { isDocumentCheckGroup, type DocumentCheckGroup } from '../foundation/documentIssues';
 import { DEFAULT_EDITOR_CONTENT_WIDTH, isEditorContentWidth } from '../foundation/editorContentWidth';
 import { decodeImageIntrinsicSizes } from './imageDimensions';
 import type { ImageIntrinsicSize } from '../foundation/imageDimensions';
@@ -94,7 +95,6 @@ export type InitMessage = {
   readonly fixedBaselineUpdatedAt?: number | null;
   readonly contentMaxWidthEnabled: boolean;
   readonly contentMaxWidth: number;
-  readonly largeDocumentOptimizationEnabled: boolean;
   readonly tableStickyHeaderEnabled: boolean;
   readonly latexDelimiters?: boolean;
   readonly boldHeadingsEnabled: boolean;
@@ -105,6 +105,7 @@ export type InitMessage = {
   readonly outlinePosition: 'left' | 'right';
   readonly outlineVisible: boolean;
   readonly outlineWidth: number;
+  readonly documentCheckGroup?: DocumentCheckGroup;
   readonly vscodeTheme: CodeThemeDto | null;
 };
 
@@ -225,11 +226,6 @@ export function decodeInitMessage(value: unknown): InitMessage | null {
     : isRecord(value) && typeof value.boldHeadingsEnabled === 'boolean'
       ? value.boldHeadingsEnabled
       : null;
-  const largeDocumentOptimizationEnabled = isRecord(value) && value.largeDocumentOptimizationEnabled === undefined
-    ? false
-    : isRecord(value) && typeof value.largeDocumentOptimizationEnabled === 'boolean'
-      ? value.largeDocumentOptimizationEnabled
-      : null;
   const liveStrongColoring = isRecord(value) && value.liveStrongColoring === undefined
     ? false
     : isRecord(value) && typeof value.liveStrongColoring === 'boolean'
@@ -294,7 +290,6 @@ export function decodeInitMessage(value: unknown): InitMessage | null {
     || (value.contentMaxWidth !== undefined && !isEditorContentWidth(value.contentMaxWidth))
     || (value.editingPreferencesRevision !== undefined && (!Number.isSafeInteger(value.editingPreferencesRevision) || Number(value.editingPreferencesRevision) < 0))
     || (value.editingPreferences !== undefined && !isEditingPreferences(value.editingPreferences))
-    || largeDocumentOptimizationEnabled === null
     || tableStickyHeaderEnabled === null
     || boldHeadingsEnabled === null
     || restoreReadingPositionOnOpen === null
@@ -309,6 +304,7 @@ export function decodeInitMessage(value: unknown): InitMessage | null {
     || typeof value.outlineWidth !== 'number'
     || !Number.isFinite(value.outlineWidth)
     || value.outlineWidth <= 0
+    || (value.documentCheckGroup !== undefined && !isDocumentCheckGroup(value.documentCheckGroup))
     || decodeCodeTheme(value.vscodeTheme) === false
     || decodeCodeTheme(value.vscodeTheme) === undefined) {
     return null;
@@ -333,7 +329,6 @@ export function decodeInitMessage(value: unknown): InitMessage | null {
     editorFontSizeMode,
     editorFontSize,
     editorLineHeight: value.editorLineHeight === undefined ? DEFAULT_EDITOR_LINE_HEIGHT : value.editorLineHeight as number,
-    largeDocumentOptimizationEnabled,
     tableStickyHeaderEnabled,
     latexDelimiters: value.latexDelimiters === true,
     boldHeadingsEnabled,

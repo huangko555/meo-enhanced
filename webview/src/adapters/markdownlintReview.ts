@@ -3,27 +3,20 @@ import type { UiLanguage } from '../../../src/foundation/uiLanguage';
 import type { LintTarget } from '../../../src/foundation/documentIssues';
 import { groupFixes } from '../application/markdownlintRules';
 import { settingsText } from '../application/settingsCatalog';
-import { createReviewDialog, reviewButton } from './reviewDialog';
+import { createSelectionReviewDialog } from './reviewDialog';
 
 export function chooseFixes(items: readonly (LintTarget & { message: string })[], language: UiLanguage,
   finish: (selection?: LintTarget[]) => void) {
   const t = (zh: string, en: string) => settingsText(language, zh, en);
   const cancel = () => close();
-  const modal = createReviewDialog('meo-lint-review', ListChecks, t('选择修复项', 'Select fixes'), t('取消', 'Cancel'), cancel);
+  const modal = createSelectionReviewDialog('meo-lint-review', ListChecks, cancel);
+  modal.setLabels({
+    title: t('选择修复项', 'Select fixes'),
+    note: t('按规则选择要修复的问题，仅处理当前页列出的结果。', 'Select rules to fix only the findings on this page.'),
+    selectAll: t('全选', 'Select all'), cancel: t('取消', 'Cancel'), confirm: t('修复选中项', 'Fix selected')
+  });
+  const { all, confirm } = modal;
   const groups = groupFixes(items, language);
-  const back = reviewButton(t('取消', 'Cancel'));
-  const total = document.createElement('small');
-  total.setAttribute('role', 'status');
-  const confirm = reviewButton(t('修复选中项', 'Fix selected'), 'meo-review-primary');
-  const note = document.createElement('p');
-  note.textContent = t('按规则选择要修复的问题，仅处理当前页列出的结果。',
-    'Select rules to fix only the findings on this page.');
-  modal.body.append(note);
-  const allLabel = document.createElement('label');
-  allLabel.className = 'meo-lint-review-all';
-  const all = document.createElement('input');
-  all.type = 'checkbox';
-  allLabel.append(all, t('全选', 'Select all'));
   const rules = [...groups].map(([code, group]) => {
     const row = document.createElement('label');
     const check = document.createElement('input');
@@ -40,10 +33,7 @@ export function chooseFixes(items: readonly (LintTarget & { message: string })[]
   const selected = () => rules.flatMap(({ check, targets }) => check.checked ? targets : []);
   function update() {
     const n = selected().length;
-    all.checked = n > 0 && n === items.length;
-    all.indeterminate = n > 0 && !all.checked;
-    total.textContent = t('已选 ' + n + ' 处', n + ' selected');
-    confirm.disabled = n === 0;
+    modal.updateSelection(n, items.length, t('已选 ' + n + ' 处', n + ' selected'));
   }
   all.addEventListener('change', () => {
     for (const { check } of rules) check.checked = all.checked;
@@ -54,11 +44,8 @@ export function chooseFixes(items: readonly (LintTarget & { message: string })[]
     modal.dispose();
     finish(selection);
   }
-  back.addEventListener('click', cancel);
   confirm.addEventListener('click', () => { if (!confirm.disabled) close(selected()); });
-  modal.footer.append(allLabel, total, back, confirm);
   update();
   modal.show();
-  all.focus({ preventScroll: true });
   return cancel;
 }

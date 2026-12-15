@@ -66,7 +66,7 @@ try {
       diagnostics: [], mode: 'source', uiLanguage: 'en', sourceLineNumbers: 'on', previewAppearance: 'dark',
       previewFontFamily: '', previewSourceColoring: false, editorAppearance: 'dark', gitChangesGutter: false,
       gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false,
-      fixedBaselineActive: false, contentMaxWidthEnabled: false, largeDocumentOptimizationEnabled: true,
+      fixedBaselineActive: false, contentMaxWidthEnabled: false,
       findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: true, outlineWidth: 240,
       restoreReadingPositionOnOpen: false, vscodeTheme: null
     } })), text);

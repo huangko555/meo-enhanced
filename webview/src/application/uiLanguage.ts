@@ -103,9 +103,6 @@ export type UiStrings = Readonly<{
   showLineNumbers: string;
   foldLongCodeBlocks: string;
   foldLongCodeBlocksDescription: string;
-  largeDocumentStartup: string;
-  largeDocumentStartupDescription: string;
-  largeDocumentStartupHint: string;
   stickyTableHeader: string;
   findAndReplacePanel: string;
   find: string;
@@ -123,7 +120,8 @@ export type UiStrings = Readonly<{
   reviewReplacements: string;
   closeReplacementReview: string;
   selectAllReplacements: string;
-  clearAllReplacements: string;
+  cancelReplacementReview: string;
+  replacementReviewNote: (replacement: string, regex: boolean) => string;
   replacementReviewSelection: (selected: number, total: number) => string;
   replacementReviewLine: (line: number) => string;
   replacementReviewStale: string;
@@ -404,7 +402,6 @@ export type UiStrings = Readonly<{
   comparedWith: (baseline: string) => string;
   changesComparedWith: (summary: string, baseline: string) => string;
   dismissNotification: string;
-  dismissNotificationButton: string;
   commentSelectionBlocked: string;
   tablePasteLimit: string;
   noticeInfoTitle: string;
@@ -493,10 +490,8 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     editorAppearance: 'UI theme', editorFontSize: 'Font size',
     custom: 'Custom', decreaseFontSize: 'Decrease font size', increaseFontSize: 'Increase font size',
     interfaceLanguage: 'Language', showLineNumbers: 'Show line numbers',
-    foldLongCodeBlocks: 'Fold long code blocks', largeDocumentStartup: 'Large document opening: prefer Source',
+    foldLongCodeBlocks: 'Fold long code blocks',
     foldLongCodeBlocksDescription: 'In Live mode, code blocks longer than 18 lines show only the first 10 lines by default. Expand them to see the rest.',
-    largeDocumentStartupDescription: 'When enabled, open large documents in Source mode. When disabled, remember your last mode. You can always switch modes; automatic performance optimizations remain active.',
-    largeDocumentStartupHint: 'Only changes how large documents open. When off, use your last mode; automatic performance optimizations remain active.',
     stickyTableHeader: 'Keep table headers visible',
     findAndReplacePanel: 'Find and replace', find: 'Find', replace: 'Replace',
     regex: { label: 'Regular expression', pending: 'Searching…', preview: 'Regular expressions are available in Live and Source.',
@@ -508,7 +503,9 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     closeFind: 'Close Find', replaceCurrentMatch: 'Replace current match',
     replaceAllMatches: 'Replace all matches', noMatches: 'No matches', enterText: 'Enter text',
     reviewReplacements: 'Review replacements', closeReplacementReview: 'Close review',
-    selectAllReplacements: 'Select all', clearAllReplacements: 'Deselect all',
+    selectAllReplacements: 'Select all', cancelReplacementReview: 'Cancel',
+    replacementReviewNote: (replacement: string, regex: boolean) => !replacement ? 'Delete the selected matches.'
+      : regex ? 'Review the replacement shown after each arrow.' : 'Replace the selected matches with “' + replacement + '”.',
     replacementReviewSelection: (selected: number, total: number) => `${selected} of ${total} selected`,
     replacementReviewLine: (line: number) => `Line ${line}`, replacementReviewStale: 'The document changed. Review the matches again.',
     replaced: 'Replaced', findMatches: (count: number) => `${count} matches`,
@@ -682,7 +679,6 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     comparedWith: (baseline: string) => `vs. ${baseline}`,
     changesComparedWith: (summary: string, baseline: string) => `${summary} · Compared with ${baseline}`,
     dismissNotification: 'Dismiss notification',
-    dismissNotificationButton: 'Dismiss',
     tablePasteLimit: 'Paste canceled. The resulting table can have up to 10,000 cells and the clipboard up to 5,000,000 characters. Split the table or paste as plain text.',
     commentSelectionBlocked: 'The selection contains a comment or code. Narrow the selection and try again.',
     noticeInfoTitle: 'Status',
@@ -776,10 +772,8 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     editorAppearance: '界面主题', editorFontSize: '字号大小', custom: '自定义',
     decreaseFontSize: '减小字号', increaseFontSize: '增大字号',
     interfaceLanguage: '界面语言', showLineNumbers: '显示行号',
-    foldLongCodeBlocks: '折叠长代码块', largeDocumentStartup: '大文档打开方式：优先源码',
+    foldLongCodeBlocks: '折叠长代码块',
     foldLongCodeBlocksDescription: '实时模式下，超过 18 行的代码块默认只显示前 10 行，可手动展开。',
-    largeDocumentStartupDescription: '开启后，大文档优先以源码模式打开；关闭后，沿用上次选择的模式。仍可随时切换模式，各模式的自动性能优化照常启用。',
-    largeDocumentStartupHint: '只影响大文档的打开方式。关闭后沿用上次选择，自动性能优化照常启用。',
     stickyTableHeader: '表格浮动表头',
     findAndReplacePanel: '查找和替换', find: '查找',
     replace: '替换', clearFind: '清除查找内容', clearReplace: '清除替换内容',
@@ -791,7 +785,9 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     nextMatch: '下一个匹配项', closeFind: '关闭查找', replaceCurrentMatch: '替换当前匹配项',
     replaceAllMatches: '替换全部匹配项', noMatches: '无匹配项', enterText: '请输入文本',
     reviewReplacements: '审阅替换', closeReplacementReview: '关闭审阅',
-    selectAllReplacements: '全选', clearAllReplacements: '全部取消',
+    selectAllReplacements: '全选', cancelReplacementReview: '取消',
+    replacementReviewNote: (replacement: string, regex: boolean) => !replacement ? '将删除选中的匹配内容。'
+      : regex ? '请核对每一项箭头右侧的替换结果。' : '将选中的匹配内容替换为“' + replacement + '”。',
     replacementReviewSelection: (selected: number, total: number) => `已选 ${selected} 项，共 ${total} 项`,
     replacementReviewLine: (line: number) => `第 ${line} 行`, replacementReviewStale: '文档已更改，请重新审阅匹配项。',
     replaced: '已替换', findMatches: (count: number) => `${count} 个匹配项`,
@@ -977,7 +973,6 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     comparedWith: (baseline: string) => `与${baseline}对比`,
     changesComparedWith: (summary: string, baseline: string) => `${summary} · 与${baseline}对比`,
     dismissNotification: '关闭通知',
-    dismissNotificationButton: '关闭',
     tablePasteLimit: '未粘贴。粘贴后的表格最多可有 10,000 个单元格，剪贴板内容最多 5,000,000 个字符。请拆分表格或粘贴为纯文本。',
     commentSelectionBlocked: '选区包含已有注释或代码，请缩小选区后重试。',
     noticeInfoTitle: '状态',

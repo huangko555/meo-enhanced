@@ -3,7 +3,7 @@ import {
   createElement, CircleAlert, Heading, ImageOff, Lightbulb, Link2Off, MessageSquareText,
   RotateCw, TriangleAlert, X, Ellipsis, Settings, ChevronLeft, ChevronRight
 } from 'lucide';
-import { maxCheckCharacters, maxDocumentIssues, type DocumentIssue, type LintTarget } from '../../../src/foundation/documentIssues';
+import { documentCheckGroups, maxCheckCharacters, maxDocumentIssues, type DocumentCheckGroup, type DocumentIssue, type LintTarget } from '../../../src/foundation/documentIssues';
 import type { ExportFileFormat } from '../../../src/protocol/exportSnapshot';
 import { askBeforeExport } from './exportReview';
 import type { UiLanguage } from '../../../src/foundation/uiLanguage';
@@ -40,6 +40,7 @@ export function createDocumentCheck(options: {
   openRules(): void;
   ruleMenu(code: string, trigger: HTMLButtonElement): void;
   language(): UiLanguage;
+  saveGroup(group: DocumentCheckGroup): void;
   document(): Text;
   known(): Finding[];
   bounded(): boolean;
@@ -68,10 +69,14 @@ export function createDocumentCheck(options: {
   const quick = createCheckSettings(settings, options);
   header.append(title, count, retry, settings, dismiss, quick.box);
   const status = document.createElement('div'); status.className = 'meo-check-status'; status.setAttribute('role', 'status');
+  let preferredGroup: DocumentCheckGroup | undefined;
   const navigation = createCheckGroups(options.language, () => {
     initialGroup = false;
     body.scrollTop = 0;
     summary();
+  }, group => {
+    preferredGroup = group;
+    options.saveGroup(group);
   });
   const { list, content: body } = navigation;
   let repair: { state: 'working' | 'applied' | 'failed'; doc: Text; trigger?: HTMLButtonElement } | undefined;
@@ -630,7 +635,13 @@ export function createDocumentCheck(options: {
     }
   });
   return {
-    open() { showPanel(); void refresh(true); },
+    setPreferredGroup(group: DocumentCheckGroup | undefined) { preferredGroup = group; },
+    open() {
+      const opening = panel.hidden;
+      showPanel();
+      if (opening && preferredGroup) navigation.select(documentCheckGroups.indexOf(preferredGroup));
+      void refresh(true);
+    },
     presentSettings: quick.present,
     setWriting(value: boolean) {
       if (value === writing) return;

@@ -17,9 +17,9 @@ async function checkReplacementReview(page: Page): Promise<void> {
   const row = (index: number) => `${dialog} li[data-match-index="${index}"]`;
   const checkbox = (index: number) => `${row(index)} input`;
   const rowBackground = (index: number) => page.$eval(row(index), node => getComputedStyle(node).backgroundColor);
-  const clearAll = `${dialog} .replace-review-clear-all`;
-  const selectAll = `${dialog} .replace-review-select-all`;
-  const apply = `${dialog} .settings-primary`;
+  const selectAll = `${dialog} .meo-review-all input`;
+  const cancel = `${dialog} footer button:not([data-emphasis])`;
+  const apply = `${dialog} [data-emphasis="primary"]`;
   await page.click('button[data-mode="source"]');
   await page.waitForFunction(() => document.querySelector('.cm-editor.meo-mode-source')
     && !document.querySelector<HTMLElement>('.editor-host')!.inert);
@@ -44,6 +44,25 @@ async function checkReplacementReview(page: Page): Promise<void> {
   await page.click(button);
   await page.waitForSelector(`${dialog}[open]`);
   assert.equal(await read(), original);
+  const buttonState = async (role: string) => page.$eval(apply, (button, role) => {
+    const style = getComputedStyle(button);
+    const channels = (color: string) => color.match(/\d+/g)?.join(',');
+    return { fill: channels(style.backgroundColor), expected: channels(style.getPropertyValue('--meo-ui-' + role)),
+      ink: channels(style.color), expectedInk: channels(style.getPropertyValue('--meo-ui-on-accent')) };
+  }, role);
+  const normal = await buttonState('accent');
+  await page.hover(apply);
+  const hover = await buttonState('accent-hover');
+  await page.mouse.down();
+  const pressed = await buttonState('accent-pressed');
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+  for (const state of [normal, hover, pressed]) {
+    assert.ok(state.expected && state.expectedInk);
+    assert.equal(state.fill, state.expected);
+    assert.equal(state.ink, state.expectedInk);
+  }
+  assert.equal(new Set([normal.fill, hover.fill, pressed.fill]).size, 3, 'pointer states remain distinct');
   assert.equal(await page.$eval(`${dialog} h2`, node => node.textContent), '审阅替换');
   assert.equal(await page.$eval(`${dialog} .replace-review-text`, node => node.textContent), 'First needle');
   assert.equal(await page.$eval(`${dialog} mark.meo-search-match`, node => node.textContent), 'needle');
@@ -58,24 +77,31 @@ async function checkReplacementReview(page: Page): Promise<void> {
   const firstRowBackground = await rowBackground(0);
   const secondRowBackground = await rowBackground(1);
   assert.notEqual(firstRowBackground, secondRowBackground);
-  assert.equal(await page.$eval(selectAll, node => node.textContent), '全选');
-  assert.equal(await page.$eval(clearAll, node => node.textContent), '全部取消');
+  assert.ok(await page.$(dialog + '.meo-selection-review header > svg'));
+  assert.equal(await page.$eval(selectAll, node => node.parentElement!.textContent), '全选');
+  assert.ok(await page.$(selectAll + ':checked:focus'));
+  assert.equal(await page.$eval(cancel, node => node.textContent), '取消');
+  assert.equal(await page.$eval(dialog + ' .meo-review-body p', node => node.textContent), '将选中的匹配内容替换为“thread”。');
+  await page.click(checkbox(0));
+  assert.ok(await page.$(selectAll + ':indeterminate'));
+  await page.click(selectAll);
+  assert.ok(await page.$(selectAll + ':checked:not(:indeterminate)'));
   if (process.env.MEO_TEST_SCREENSHOTS) {
     fs.mkdirSync(process.env.MEO_TEST_SCREENSHOTS, { recursive: true });
     await page.screenshot({ path: path.join(process.env.MEO_TEST_SCREENSHOTS, 'replacement-review.png') });
   }
-  await page.keyboard.press('Escape');
+  await page.click(cancel);
   assert.equal(await page.$(dialog), null);
   assert.equal(await read(), original);
   await page.click(button);
   await page.click(`${dialog} li:nth-child(2) input`);
-  await page.click(`${dialog} .settings-primary`);
+  await page.click(`${dialog} [data-emphasis="primary"]`);
   const first = original.indexOf('needle');
   assert.equal(await read(), original.slice(0, first) + 'thread' + original.slice(first + 'needle'.length));
   await undo(original);
   await page.click(button);
   await page.evaluate(() => (window as any).__viewportTestView().dispatch({ changes: { from: 0, insert: 'Changed ' } }));
-  await page.click(`${dialog} .settings-primary`);
+  await page.click(`${dialog} [data-emphasis="primary"]`);
   assert.equal(await read(), 'Changed ' + original, 'stale offsets must not apply');
   assert.match(await page.$eval('.find-status', node => node.textContent ?? ''), /文档已更改/);
 
@@ -89,8 +115,11 @@ async function checkReplacementReview(page: Page): Promise<void> {
   assert.ok((await page.$$(`${dialog} li`)).length < 25, 'mount only the visible rows and their overscan');
   assert.equal(await page.$(checkbox(74)), null);
   assert.equal(await page.$eval(viewport, node => node.clientHeight > innerHeight * 0.48), true);
-  await page.click(clearAll);
+  await page.click(selectAll);
   assert.equal(await page.$eval(apply, node => (node as HTMLButtonElement).disabled), true);
+  const disabled = await buttonState('surface-field');
+  assert.equal(disabled.fill, disabled.expected);
+  assert.notEqual(disabled.ink, disabled.expectedInk);
   await page.hover(viewport);
   await page.mouse.wheel({ deltaY: 10_000 });
   await page.waitForFunction(selector => {
@@ -103,7 +132,7 @@ async function checkReplacementReview(page: Page): Promise<void> {
   assert.equal(await page.$eval(checkbox(74), node => (node as HTMLInputElement).checked), false);
   await page.click(selectAll);
   assert.equal(await page.$eval(checkbox(74), node => (node as HTMLInputElement).checked), true);
-  await page.click(clearAll);
+  await page.click(selectAll);
   await page.click(checkbox(74));
   await page.keyboard.press('Home');
   assert.equal(await page.$eval(checkbox(0), node => document.activeElement === node && !(node as HTMLInputElement).checked), true);
@@ -122,8 +151,8 @@ async function checkReplacementReview(page: Page): Promise<void> {
   });
   await page.click(button);
   assert.equal(await page.$eval(`${dialog} h2`, node => node.textContent), 'Review replacements');
-  assert.equal(await page.$eval(clearAll, node => node.textContent), 'Deselect all');
-  assert.equal(await page.$eval(selectAll, node => node.textContent), 'Select all');
+  assert.equal(await page.$eval(cancel, node => node.textContent), 'Cancel');
+  assert.equal(await page.$eval(selectAll, node => node.parentElement!.textContent), 'Select all');
   assert.notEqual(await rowBackground(0), await rowBackground(1));
   assert.equal(await page.$eval(dialog, node => {
     const bounds = node.getBoundingClientRect();
@@ -136,12 +165,75 @@ async function checkReplacementReview(page: Page): Promise<void> {
   await page.evaluate(() => {
     const view = (window as any).__viewportTestView();
     const context = 'W'.repeat(50);
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: `${context} needle ${context}\n\n`.repeat(75) } });
+    const lines = Array.from({ length: 75 }, (_, i) => i === 4 ? `${context} needle ${context}`
+      : i === 2 ? 'Short needle' : '核对本次变更时，请逐行确认搜索到的 needle 是否需要替换，并保留示例和引用中的原始写法。');
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: lines.join('\n\n') } });
   });
   await page.click(button);
   await page.hover(`${dialog} [data-match-index="4"] .replace-review-text`);
   const excerpt = await page.waitForSelector(`${dialog} .meo-tooltip.is-visible`);
   assert.equal(await excerpt?.evaluate(node => node.textContent?.trim()), `${'W'.repeat(50)} needle ${'W'.repeat(50)}`);
+  const checkHint = async (index: number, side: 'right' | 'left' | 'top' | 'bottom') => {
+    const hint = await page.waitForSelector(`${dialog} .meo-tooltip.is-visible[data-side="${side}"]`, { timeout: 2500 });
+    const geometry = await hint!.evaluate((el, selector) => {
+      const box = el.getBoundingClientRect();
+      const modal = el.closest('dialog')!.getBoundingClientRect();
+      const target = document.querySelector(selector)!.getBoundingClientRect();
+      return {
+        left: box.left, top: box.top, rightGap: box.left - modal.right, leftGap: modal.left - box.right,
+        centered: Math.abs((box.top + box.bottom - target.top - target.bottom) / 2) <= 1,
+        visible: box.left >= 4 && box.top >= 4 && box.right <= innerWidth - 4 && box.bottom <= innerHeight - 4,
+        clear: box.bottom <= target.top || box.top >= target.bottom || box.left >= modal.right || box.right <= modal.left
+      };
+    }, row(index));
+    assert.ok(geometry.visible && geometry.clear, JSON.stringify(geometry));
+    if (side === 'left' || side === 'right') {
+      assert.ok(geometry.centered, JSON.stringify(geometry));
+      assert.equal(side === 'right' ? geometry.rightGap : geometry.leftGap, 6);
+    }
+    return geometry;
+  };
+  await checkHint(4, 'top');
+  await page.hover(`${row(2)} .replace-review-text`);
+  assert.equal(await page.$(`${row(2)} [data-tooltip]`), null, 'fully visible excerpts need no hint');
+  await page.hover(`${row(0)} .replace-review-text`);
+  await checkHint(0, 'bottom');
+  await page.mouse.move(1, 1);
+  await page.setViewport({ width: 1060, height: 680 });
+  await page.hover(`${row(4)} .replace-review-text`);
+  const initial = await checkHint(4, 'right');
+  const textBox = await page.$eval(`${row(4)} .replace-review-text`, el => el.getBoundingClientRect().toJSON());
+  await page.mouse.move(textBox.left + 16, textBox.top + 4);
+  assert.deepEqual(await checkHint(4, 'right'), initial, 'moving along a row keeps the excerpt stationary');
+  if (process.env.MEO_TEST_SCREENSHOTS) {
+    await page.screenshot({ path: path.join(process.env.MEO_TEST_SCREENSHOTS, 'replacement-review-side.png') });
+  }
+  await page.mouse.move(1, 1);
+  await page.$eval(dialog, el => { (el as HTMLElement).style.marginRight = '12px'; });
+  await page.hover(`${row(4)} .replace-review-text`);
+  await checkHint(4, 'left');
+  await page.mouse.move(1, 1);
+  await page.$eval(dialog, el => { (el as HTMLElement).style.marginRight = ''; });
+  await page.click(`${dialog} header button`);
+  await page.setViewport({ width: 1380, height: 700 });
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('[data-editor-appearance="dark"]')!.click();
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'uiLanguageChanged', uiLanguage: 'zh-CN', uiLanguagePreference: 'zh-CN', automaticUiLanguage: 'zh-CN'
+    } }));
+  });
+  await page.click(button);
+  assert.equal(await page.$eval(`${dialog} h2`, el => el.textContent), '审阅替换');
+  await page.hover(`${row(5)} .replace-review-text`);
+  await checkHint(5, 'right');
+  if (process.env.MEO_TEST_SCREENSHOTS) {
+    await page.screenshot({ path: path.join(process.env.MEO_TEST_SCREENSHOTS, 'replacement-review-side-dark.png') });
+  }
+  await page.mouse.move(1, 1);
+  await page.focus(viewport);
+  await page.keyboard.press('Tab');
+  assert.ok(await page.$(checkbox(0) + ':focus-visible'));
+  await checkHint(0, 'right');
   await page.keyboard.press('Escape');
 }
 

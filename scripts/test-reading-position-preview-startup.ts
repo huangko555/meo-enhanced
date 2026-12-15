@@ -110,7 +110,6 @@ async function main(): Promise<void> {
           fixedBaselineActive: false,
           fixedBaselineUpdatedAt: null,
           contentMaxWidthEnabled: false,
-          largeDocumentOptimizationEnabled: true,
           tableStickyHeaderEnabled: true,
           restoreReadingPositionOnOpen: restore,
           readingPositionRestore: { line, lineOffset: 0 },

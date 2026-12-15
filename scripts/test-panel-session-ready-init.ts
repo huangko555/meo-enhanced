@@ -19,6 +19,7 @@ const pageId = 'page_panel_ready';
 let emitSaveStateChange: () => void = () => undefined;
 let emitSave: () => void = () => undefined;
 let latexSetting = false, failLatexWrite = false, folderLatexOverride = false;
+let preferSource = false;
 const latexWrites: unknown[] = [];
 const workbenchCommands: string[] = [];
 const previewSources: string[] = [];
@@ -40,7 +41,8 @@ Object.assign(mocked.ConfigurationTarget, { Workspace: 2, WorkspaceFolder: 3 });
 Object.assign(mocked.workspace, {
   workspaceFolders: [{}],
   getConfiguration: (_section: string, _resource: unknown) => ({
-    get: <T>(key: string, fallback: T): T | boolean => key === 'math.latexDelimiters' ? latexSetting : fallback,
+    get: <T>(key: string, fallback: T): T | boolean => key === 'math.latexDelimiters' ? latexSetting
+      : key === 'performance.preferSourceForLargeDocuments' ? preferSource : fallback,
     inspect: (key: string) => key === 'math.latexDelimiters' && folderLatexOverride ? { workspaceFolderValue: latexSetting } : undefined,
     update: async (key: string, value: boolean, target: number) => {
       if (key !== 'math.latexDelimiters') return;
@@ -58,6 +60,12 @@ const [{ createPanelSessionController }, { createPendingDraftRecovery }] = await
 ]);
 
 const messages: Array<Record<string, unknown>> = [];
+const stored = new Map<string, unknown>([['documentCheckGroup', 'obsolete']]);
+const groupChanges: string[] = [];
+const globalState = {
+  get: (key: string, fallback?: unknown) => stored.get(key) ?? fallback,
+  update: async (key: string, value: unknown) => { stored.set(key, value); }
+};
 let receiveMessage: ((value: unknown) => void) | undefined;
 let colors: UiColors = { light: {}, dark: { accent: '#2277CC' } };
 let failColors = false;
@@ -108,12 +116,9 @@ const controller = createPanelSessionController(createPanelSessionControllerPara
       if (failColors) throw new Error('fixture color write failure');
       colors = concurrentColors ?? next; return next;
     },
-    context: {
-      globalState: {
-        get: <T>(key: string, fallback?: T): T | undefined => (key === 'editorMode' ? 'preview' : fallback) as T | undefined,
-        update: async () => undefined
-      }
-    },
+    context: { globalState: { ...globalState, get: (key: string, fallback?: unknown) =>
+      key === 'editorMode' ? 'preview' : globalState.get(key, fallback) } },
+    onDocumentCheckGroupChanged: (group: string) => groupChanges.push(group),
     savedRevisionFile: {
       read: async () => {
         await diskRead;
@@ -165,6 +170,10 @@ await controller.handleMessage({ type: 'ready', pageId });
 const initMessages = messages.filter((message) => message.type === 'init');
 assert.equal(initMessages.length, 2, 'a later ready must retry an init lost during Webview startup');
 assert.equal(initMessages[0]?.mode, 'preview');
+assert.equal(initMessages[0]?.documentCheckGroup, undefined, 'unknown stored groups fall back to automatic selection');
+await controller.handleMessage({ type: 'setDocumentCheckGroup', group: 'writing' });
+await controller.handleMessage({ type: 'setDocumentCheckGroup', group: 'writing' });
+assert.deepEqual(groupChanges, ['writing'], 'only a changed preference is broadcast to other editors');
 assert.deepEqual(initMessages[0]?.imageIntrinsicSizes, dimensions, 'available headers travel with Init without waiting for the catalog');
 releaseImageHeaders();
 await Bun.sleep(0);
@@ -242,6 +251,7 @@ const refreshedController = createPanelSessionController(createPanelSessionContr
   }),
   readDiskText: () => document.text,
   overrides: {
+    context: { globalState },
     savedRevisionFile: { read: async () => {
       diskReads++;
       await openingRead;
@@ -260,6 +270,7 @@ assert.equal(diskReads, 1, 'refresh-first init must reuse the populated Saved Re
 const refreshedInit = refreshedMessages.find(message => message.type === 'init');
 assert.ok(refreshedInit);
 const decodedRefreshedInit = decodeInitMessage(refreshedInit);
+assert.equal(decodedRefreshedInit?.documentCheckGroup, 'writing', 'a new editor restores the chosen group from global state');
 assert.equal(decodedRefreshedInit?.latexDelimiters, true, 'reopened editors read the saved syntax preference');
 assert.notEqual(decodedRefreshedInit, null, 'refresh-first CRLF init must cross the actual Protocol decoder');
 assert.deepEqual(decodedRefreshedInit?.savedRevision, { version: document.version, text: '# Preview startup\n\nBody' });
@@ -367,6 +378,7 @@ for (const outcome of ['ready', 'stale', 'pending', 'failure', 'wiki', 'style'] 
 // Production prepares only the first page. An equally long replacement
 // between preparation and ready must invalidate the earlier text and bytes.
 for (const variant of ['wide', 'ascii', 'stale', 'receipt', 'wrong-receipt'] as const) {
+  preferSource = variant === 'receipt';
   const body = (variant === 'ascii' ? 'line' : '中文📚').repeat(1_050_000);
   const book = createPanelSessionTestDocument(document.uri, '# A\r\n' + body, 7, false);
   const pages: Record<string, unknown>[] = [];
@@ -413,6 +425,8 @@ for (const variant of ['wide', 'ascii', 'stale', 'receipt', 'wrong-receipt'] as 
       : variant === 'receipt' || variant === 'stale' ? test.openingTextId : undefined;
     await test.handleMessage({ type: 'ready', pageId, openingTextId });
     const first = pages[0]!;
+    assert.equal(buffers[0]!.mode, preferSource ? 'source' : 'live', 'staging respects the current Source preference');
+    assert.equal(first.mode, buffers[0]!.mode, 'init and staged text must agree on the opening mode');
     if (variant === 'receipt') {
       assert.equal(first.openingTextId, test.openingTextId);
       assert.equal(decodeInitMessage(first), null, 'unresolved byte references are never accepted');

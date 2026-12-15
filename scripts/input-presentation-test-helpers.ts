@@ -209,7 +209,7 @@ async function open(page: Page, text: string, coldPreview = false, initialMode: 
         diagnostics: [], mode: initialMode, uiLanguage: testOptions.uiLanguage ?? 'en', sourceLineNumbers: 'on', previewAppearance: 'dark',
         previewFontFamily: '', previewSourceColoring: true, editorAppearance: 'dark', editorFontSizeMode: 'auto', editorFontSize: 14,
         gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit',
-        fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false, largeDocumentOptimizationEnabled: true,
+        fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false,
         latexDelimiters: testOptions.latexDelimiters ?? false,
         scrollBeyondLastLine: testOptions.scrollBeyondLastLine,
         findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: testOptions.outlineVisible ?? false, outlineWidth: 260,

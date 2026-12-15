@@ -113,6 +113,20 @@ try {
   await page.mouse.move(0, 0);
   await page.$eval('#added-native-title', element => element.remove());
 
+  await page.evaluate(() => {
+    const modal = document.createElement('dialog');
+    modal.id = 'hint-boundary';
+    modal.style.cssText = 'width:280px;height:140px;padding:8px';
+    const button = document.createElement('button');
+    button.textContent = 'Details';
+    button.dataset.tooltip = 'Ordinary dialog hint';
+    modal.append(button);
+    document.body.append(modal);
+    modal.showModal();
+  });
+  assert.equal((await show('#hint-boundary button')).side, 'bottom', 'ordinary modal hints stay inside the dialog');
+  await page.$eval('#hint-boundary', dialog => dialog.remove());
+
   const encodedAnchor = '.meo-md-link-open-btn[data-tooltip="#%E5%AE%89%E8%A3%85%E8%AF%B4%E6%98%8E"]';
   assert.equal((await show(encodedAnchor)).text, 'Go to: #安装说明', 'encoded Chinese anchors display readable text');
   assert.equal(await page.$eval(encodedAnchor, element => (element as HTMLElement).dataset.tooltipLinkHref), '#%E5%AE%89%E8%A3%85%E8%AF%B4%E6%98%8E', 'display formatting preserves the navigation target');

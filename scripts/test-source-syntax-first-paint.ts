@@ -244,7 +244,7 @@ try {
       mode: 'source', uiLanguage: 'en', sourceLineNumbers: 'on', editorAppearance: 'auto', previewAppearance: 'auto',
       previewFontFamily: '', previewSourceColoring: true, gitChangesGutter: false, gitDiffLineHighlights: false,
       gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
-      contentMaxWidthEnabled: false, largeDocumentOptimizationEnabled: true, findOptions: { wholeWord: false, caseSensitive: false },
+      contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false },
       outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, restoreReadingPositionOnOpen: false, vscodeTheme: theme
     } })), { text: headingFixture + '\n'.repeat(large ? 8000 : 150), theme: headingTheme });
     if (!large) {

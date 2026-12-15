@@ -44,7 +44,6 @@ import {
   CONTENT_MAX_WIDTH_SETTING_KEY,
   CONTENT_MAX_WIDTH_VALUE_SETTING_KEY,
   getContentMaxWidth,
-  LARGE_DOCUMENT_OPTIMIZATION_SETTING_KEY,
   TABLE_STICKY_HEADER_SETTING_KEY,
   LATEX_DELIMITERS_SETTING_KEY,
   getLatexDelimitersEnabled,
@@ -59,7 +58,7 @@ import {
   getGitDiffDetailsVisible,
   getGitDiffLineHighlightsEnabled,
   getDiffBaselineMode,
-  getLargeDocumentOptimizationEnabled,
+  getPreferSourceForLargeDocuments,
   getOutlinePosition,
   getOutlineVisible,
   getOutlineWidth,
@@ -125,6 +124,7 @@ import type { DocumentRevisionDto, DocumentRevisionResolution } from '../protoco
 import type { HostEditorEvent } from '../protocol/hostEditorEvents';
 import type { DiagnosticsChangedEvent, SerializedDiagnostic } from '../protocol/diagnostics';
 import { decodeWebviewToHostMessage, type WebviewToHostMessage } from '../protocol/messages';
+import { isDocumentCheckGroup, type DocumentCheckGroup } from '../foundation/documentIssues';
 import { normalizeUiLanguagePreference, resolveUiLanguage } from '../foundation/uiLanguage';
 import { defaultInputAssistance } from '../foundation/editingPreferences';
 import type { createEditingPreferencesHost } from '../host/editingPreferences';
@@ -136,6 +136,7 @@ export type ExportOptions = Readonly<{
 }>;
 
 const EDITOR_MODE_STATE_KEY = 'editorMode';
+const DOCUMENT_CHECK_GROUP_KEY = 'documentCheckGroup';
 
 function isEditorMode(value: unknown): value is EditorMode {
   return value === 'live' || value === 'source' || value === 'preview';
@@ -228,6 +229,7 @@ type PanelSessionControllerParams = {
   getEditorMouseWheelZoom?: () => boolean;
   setEditorMouseWheelZoom?: (enabled: boolean) => Promise<void>;
   setOutlineVisible: (visible: boolean) => Promise<void>;
+  onDocumentCheckGroupChanged: (group: DocumentCheckGroup) => void;
   onPanelActivated: (panel: vscode.WebviewPanel) => void;
   onPanelViewStateChanged: () => void;
   onPanelDisposed: (panel: vscode.WebviewPanel) => void;
@@ -306,6 +308,9 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   const saveAsViewState = params.saveAsViewStateHandoff?.take(documentKey, () => document.getText()) ?? null;
   const persistedMode = context.globalState.get(EDITOR_MODE_STATE_KEY);
   const persistedEditorMode: EditorMode | null = isEditorMode(persistedMode) ? persistedMode : null;
+  const openingModeFor = (text: string) => saveAsViewState?.mode ?? selectInitialEditorMode({
+    text, persistedMode: persistedEditorMode, optimizationEnabled: getPreferSourceForLargeDocuments()
+  });
   // Only remember style inputs, never a previous document or its HTML. Use
   // the otherwise idle worker while the new page loads. A different page,
   // version or set of options cannot consume the result.
@@ -320,7 +325,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       && !params.getDisabledPreviewPresets?.().includes(stored) ? stored : stored === undefined ? undefined : 'default';
   };
   if (persistedEditorMode === 'preview' && hint && !saveAsViewState && openingRevision
-    && openingRevision.text.length >= 1_000_000 && !getLargeDocumentOptimizationEnabled()) {
+    && openingRevision.text.length >= 1_000_000 && !getPreferSourceForLargeDocuments()) {
     const section = openingPreviewSection(normalizeDocumentText(openingRevision.text));
     if (section) {
       preparingPreview = Promise.all([openingPreviewKey(section, hint), renderPreview({
@@ -644,9 +649,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         const { bytes, encoding, repeat, text } = preparedText;
         await postToWebview({ type: 'openingText', id: openingTextId, bytes, encoding, repeat,
           textLength: text.length, latexDelimiters: getLatexDelimitersEnabled(documentUri),
-          mode: saveAsViewState?.mode ?? selectInitialEditorMode({
-            text, persistedMode: persistedEditorMode, optimizationEnabled: getLargeDocumentOptimizationEnabled()
-          }) });
+          mode: openingModeFor(text) });
       }
     }), 'prepareInitText');
   }
@@ -678,16 +681,13 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     const savedRevision = savedText === null ? null : {
       version: savedText === initialText ? document.version : null, text: savedText
     };
-    const initialMode = saveAsViewState?.mode ?? selectInitialEditorMode({
-      text: initialText,
-      persistedMode: persistedEditorMode,
-      optimizationEnabled: getLargeDocumentOptimizationEnabled()
-    });
+    const initialMode = openingModeFor(initialText);
     const restoreReadingPositionOnOpen = getRestoreReadingPositionOnOpen();
     const readingPositionRestore = restoreReadingPositionOnOpen
       && !viewNavigation.hasPendingExplicitNavigation()
       ? readingPosition.readInitial()
       : null;
+    const documentCheckGroup = context.globalState.get(DOCUMENT_CHECK_GROUP_KEY);
     const message: InitMessage = {
       type: 'init',
       ...(initialText.length >= 262_144 && activePageRecovery?.pageId === pageId
@@ -737,7 +737,6 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       fixedBaselineUpdatedAt: diffBaselineState.fixedUpdatedAt,
       contentMaxWidthEnabled: getContentMaxWidthEnabled(context),
       contentMaxWidth: getContentMaxWidth(),
-      largeDocumentOptimizationEnabled: getLargeDocumentOptimizationEnabled(),
       tableStickyHeaderEnabled: getTableStickyHeaderEnabled(),
       latexDelimiters: getLatexDelimitersEnabled(documentUri),
       boldHeadingsEnabled: getBoldHeadingsEnabled(),
@@ -748,6 +747,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       outlinePosition: getOutlinePosition(),
       outlineVisible: getOutlineVisible(context),
       outlineWidth: getOutlineWidth(context),
+      ...(isDocumentCheckGroup(documentCheckGroup) ? { documentCheckGroup } : {}),
       vscodeTheme: getCurrentVscodeCodeTheme(),
     };
     if (disposed || activePageId !== pageId) return false;
@@ -1123,6 +1123,12 @@ export function createPanelSessionController(params: PanelSessionControllerParam
           .getConfiguration(EXTENSION_CONFIG_SECTION)
           .update('outline.position', raw.position === 'left' ? 'left' : 'right', vscode.ConfigurationTarget.Global);
         return;
+      case 'setDocumentCheckGroup':
+        if (context.globalState.get(DOCUMENT_CHECK_GROUP_KEY) !== raw.group) {
+          await context.globalState.update(DOCUMENT_CHECK_GROUP_KEY, raw.group);
+          if (context.globalState.get(DOCUMENT_CHECK_GROUP_KEY) === raw.group) params.onDocumentCheckGroupChanged(raw.group);
+        }
+        return;
       case 'setOutlineWidth':
         if (Number.isFinite(raw.width)) {
           await context.globalState.update(OUTLINE_WIDTH_KEY, normalizeOutlineWidth(raw.width));
@@ -1145,11 +1151,6 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         await contentWidthSaveQueue;
         return;
       }
-      case 'setLargeDocumentOptimization':
-        await vscode.workspace
-          .getConfiguration(EXTENSION_CONFIG_SECTION)
-          .update(LARGE_DOCUMENT_OPTIMIZATION_SETTING_KEY, raw.enabled === true, vscode.ConfigurationTarget.Global);
-        return;
       case 'setLatexDelimiters': {
         const configuration = vscode.workspace.getConfiguration(EXTENSION_CONFIG_SECTION, documentUri);
         const inspected = configuration.inspect(LATEX_DELIMITERS_SETTING_KEY);
@@ -1761,7 +1762,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   };
 
   const openingText = openingRevision?.text ?? '';
-  const optimization = !saveAsViewState && getLargeDocumentOptimizationEnabled();
+  const optimization = !saveAsViewState && getPreferSourceForLargeDocuments();
   const hints = openingMermaidHints(openingText, saveAsViewState?.mode ?? persistedEditorMode, optimization);
   return {
     session,

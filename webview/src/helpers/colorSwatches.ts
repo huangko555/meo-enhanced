@@ -202,6 +202,7 @@ function createHexColorAdjustmentPanel(view: EditorView, active: ActiveHexColorA
   const applyButton = document.createElement('button');
   applyButton.type = 'button';
   applyButton.className = 'meo-hex-color-adjustment-apply';
+  applyButton.dataset.emphasis = 'primary';
   applyButton.textContent = strings.applyColorAdjustment;
   actions.append(cancelButton, applyButton);
   dom.append(header, controls, actions);

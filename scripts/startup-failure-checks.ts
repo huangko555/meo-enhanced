@@ -53,7 +53,7 @@ export async function checkStartupFailureRecovery(browser: Browser): Promise<voi
             diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
             contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false },
             outlineVisible: false, outlinePosition: 'right', outlineWidth: 260,
-            restoreReadingPositionOnOpen: false, largeDocumentOptimizationEnabled: true, vscodeTheme: null
+            restoreReadingPositionOnOpen: false, vscodeTheme: null
           };
           if (message.type === 'requestPreviewRender') {
             renders++;

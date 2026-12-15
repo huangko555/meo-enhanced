@@ -174,6 +174,7 @@ export const createPanelSessionControllerParams = (
   getEditorFontSizePreference: () => ({ mode: 'auto', value: 14 }),
   setEditorFontSizePreference: async () => undefined,
   setOutlineVisible: async () => undefined,
+  onDocumentCheckGroupChanged: () => undefined,
   onPanelActivated: () => undefined,
   onPanelViewStateChanged: () => undefined,
   onPanelDisposed: () => undefined,

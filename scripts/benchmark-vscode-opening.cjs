@@ -266,12 +266,9 @@ exports.run = async () => {
   const extension = vscode.extensions.getExtension('huangko555.meo-enhanced');
   await vscode.workspace.getConfiguration('files').update('autoSave', 'off', vscode.ConfigurationTarget.Workspace);
   const preferSource = process.env.MEO_OPENING_MODE === 'source' && !rememberSource;
-  // A fresh workspace migrates a pre-existing true value to false during
-  // activation. Apply the probe's explicit choice after that migration.
-  if (preferSource) await extension.activate();
   const performanceSettings = vscode.workspace.getConfiguration('meoEnhanced.performance');
-  await performanceSettings.update('largeDocumentOptimization', preferSource, vscode.ConfigurationTarget.Workspace);
-  assert.equal(vscode.workspace.getConfiguration('meoEnhanced.performance').get('largeDocumentOptimization'), preferSource);
+  await performanceSettings.update('preferSourceForLargeDocuments', preferSource, vscode.ConfigurationTarget.Workspace);
+  assert.equal(vscode.workspace.getConfiguration('meoEnhanced.performance').get('preferSourceForLargeDocuments'), preferSource);
   async function perform(action, file) {
     if (action === 'active') return extension.isActive;
     if (action === 'save') return vscode.commands.executeCommand('workbench.action.files.save');
