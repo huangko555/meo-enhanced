@@ -55,7 +55,7 @@ try {
         previewSourceColoring: true, editorAppearance: 'light', editorFontSizeMode: 'custom',
         editorFontSize: fontSize, gitChangesGutter: false, gitDiffLineHighlights: false,
         gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false,
-        fixedBaselineActive: false, contentMaxWidthEnabled: false, largeDocumentOptimizationEnabled: true,
+        fixedBaselineActive: false, contentMaxWidthEnabled: false,
         findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right',
         outlineVisible: false, outlineWidth: 260, vscodeTheme: null
       } })), testCase);

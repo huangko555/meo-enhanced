@@ -34,7 +34,6 @@ const init = (pageId: string, mode: 'live' | 'source', documentText = text) => (
   fixedBaselinePinned: false,
   fixedBaselineActive: false,
   contentMaxWidthEnabled: false,
-  largeDocumentOptimizationEnabled: true,
   findOptions: { wholeWord: false, caseSensitive: false },
   outlinePosition: 'right',
   outlineVisible: false,

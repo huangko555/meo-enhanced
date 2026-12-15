@@ -724,12 +724,18 @@
           "order": 5,
           "description": "%config.readingPosition.restoreOnOpen%"
         },
-        "meoEnhanced.performance.largeDocumentOptimization": {
+        "meoEnhanced.performance.preferSourceForLargeDocuments": {
           "type": "boolean",
           "default": false,
           "scope": "window",
           "order": 6,
-          "description": "%config.performance.largeDocumentOptimization%"
+          "description": "%config.performance.preferSourceForLargeDocuments%"
+        },
+        "meoEnhanced.performance.largeDocumentOptimization": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "deprecationMessage": "%config.performance.largeDocumentOptimizationDeprecated%"
         },
         "meoEnhanced.gitChanges.visible": {
           "type": "boolean",

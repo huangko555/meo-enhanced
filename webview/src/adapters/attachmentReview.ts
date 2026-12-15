@@ -107,7 +107,8 @@ export function createAttachmentReview(initial: AttachmentReview, textLength: nu
   dismiss.autofocus = true;
   footer.append(dismiss);
   const organize = t('整理附件', 'Organize');
-  const confirm = reviewButton(organize, 'meo-attachment-confirm meo-review-primary');
+  const confirm = reviewButton(organize, 'meo-attachment-confirm');
+  confirm.dataset.emphasis = 'primary';
   if (items.length) {
     const note = document.createElement('p');
     note.textContent = t('复制附件并改用相对路径，保留原文件。更改目录仅对本次整理生效。', 'Copy files and use relative links. Originals stay in place. Folder changes apply only this time.');
@@ -200,7 +201,7 @@ export function showAttachmentWarning(modal: ReturnType<typeof createReviewDialo
   detail.textContent = warning;
   body.replaceChildren(result, detail);
   body.scrollTop = 0;
-  const done = reviewButton(closeLabel, 'meo-review-primary');
+  const done = reviewButton(closeLabel);
   footer.replaceChildren(done);
   if (!dialog.open) modal.show();
   done.focus({ preventScroll: true });

@@ -51,7 +51,8 @@ export function askBeforeExport(options: {
     }
     const target = format.toUpperCase();
     const edit = reviewButton(count ? t('去修改', 'Review issues') : t('查看检查结果', 'Review check'), 'meo-export-edit');
-    const proceed = reviewButton(t('继续导出 ' + target, 'Export ' + target + ' anyway'), 'meo-export-continue meo-review-primary');
+    const proceed = reviewButton(t('继续导出 ' + target, 'Export ' + target + ' anyway'), 'meo-export-continue');
+    proceed.dataset.emphasis = 'primary';
     edit.autofocus = true;
     footer.append(edit, proceed);
     function cancel() { finish('cancel'); }

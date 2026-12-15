@@ -158,7 +158,7 @@ export async function checkHtmlStyleRendering(): Promise<void> {
             mode:surface === 'source-preview' ? 'source' : surface,uiLanguage:appearance === 'dark' ? 'zh-CN' : 'en',
             editorAppearance:appearance,previewAppearance:appearance,sourceLineNumbers:'on',previewSourceColoring:false,previewFontFamily:'',previewShowComments:false,
             gitChangesGutter:false,gitDiffLineHighlights:false,gitDiffDetailsVisible:false,diffBaselineMode:'current-edit',
-            fixedBaselinePinned:false,fixedBaselineActive:false,contentMaxWidthEnabled:false,largeDocumentOptimizationEnabled:true,
+            fixedBaselinePinned:false,fixedBaselineActive:false,contentMaxWidthEnabled:false,
             findOptions:{wholeWord:false,caseSensitive:false},outlinePosition:'right',outlineVisible:false,outlineWidth:260,
             restoreReadingPositionOnOpen:false,vscodeTheme:null
           };

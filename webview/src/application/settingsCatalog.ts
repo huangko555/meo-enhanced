@@ -174,7 +174,6 @@ export const generalSearchKeywords = {
   boldHeadings: ['标题加粗 标题字重 标题粗细', 'heading bold weight title thickness'],
   stickyHeader: ['表头固定 冻结表头 表头吸顶 表格滚动', 'sticky header freeze pin table header scrolling'],
   restorePosition: ['恢复位置 记住位置 继续阅读 阅读进度 上次位置', 'restore remember position resume reading progress last location'],
-  largeDocument: ['大文档优化 快速打开大文档 大文件 长文档 启动速度 打开速度 性能 源码优先', 'large file long document startup performance optimization faster speed source first'],
   language: ['语言 中文 英文 英语 简体 翻译 本地化 自动', 'language Chinese English translation localization locale automatic'],
 } as const satisfies Record<string, SearchKeywords>;
 export const typingSearchKeywords: Readonly<Record<keyof InputAssistance, SearchKeywords>> = {
@@ -289,7 +288,7 @@ export const shortcutSearchKeywords: Readonly<Record<EditorCommandId, SearchKeyw
   preview: ['阅读模式 预览模式 查看渲染', 'reading preview rendered view mode'],
   quickActions: ['命令面板 操作 搜索', 'command palette actions'],
   navigateBack: ['上一个位置 后退', 'previous position history'], navigateForward: ['下一个位置 前进', 'next position history'],
-  lastEdit: ['上次修改', 'previous change'], checkDocument: ['文档健康 检查 诊断', 'health diagnostic issues'],
+  lastEdit: ['上次修改', 'previous change'], checkDocument: ['文档健康 检查 诊断 格式检查', 'health diagnostic issues markdownlint lint'],
   openFileTree: ['文件树 资源管理器 工作区 侧栏', 'file tree explorer workspace sidebar'],
   resetWindowZoom: ['实际大小 窗口缩放 重置 缩放比例', 'actual size reset window zoom scale'],
   enter: ['回车 新行 继续列表', 'return enter new line continue list'],

@@ -40,7 +40,7 @@ import { createAttachmentOrganizer } from './adapters/organizeAttachments';
 import { createEditorToast } from './adapters/editorToast';
 import { CODE_COPY_FAILED_EVENT } from './helpers/codeBlockControls';
 import { defaultInputAssistance, isEditorCommandId, type EditingPreferences, type EditingPreferencesChange, type ViewCommandId } from '../../src/foundation/editingPreferences';
-import { createElement, Command, FileCheck2, FileWarning, PanelTop, Heading, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, List, ListOrdered, SquareCheck, ListTree, Hash, Code, SquareCode, Terminal, Quote, Minus, Plus, Table2, Link, Unlink, Brackets, Sigma, Image, Bold, Italic, Strikethrough, Search, FileCode2, Undo2, Redo2, RotateCcw, Settings, Settings2, Check, ChevronRight, ChevronDown, Ellipsis, Sun, Moon, SunMoon, Languages, Type, SlidersHorizontal, CircleQuestionMark, Heart, History, Info } from 'lucide';
+import { createElement, Command, FileCheck2, FileWarning, PanelTop, Heading, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, List, ListOrdered, SquareCheck, ListTree, Hash, Code, SquareCode, Terminal, Quote, Minus, Plus, Table2, Link, Unlink, Brackets, Sigma, Image, Bold, Italic, Strikethrough, Search, Undo2, Redo2, RotateCcw, Settings, Settings2, Check, ChevronRight, ChevronDown, Ellipsis, Sun, Moon, SunMoon, Languages, Type, SlidersHorizontal, CircleQuestionMark, Heart, History, Info } from 'lucide';
 import { createCodicon } from './helpers/codicons';
 import { DocumentWidth } from './helpers/documentWidthIcon';
 import { createSupportLinkIcon } from './helpers/supportLinkIcon';
@@ -268,7 +268,6 @@ let changesReviewMode: 'live' | 'source' | 'preview' = 'live';
 let contentMaxWidthEnabled = false;
 let contentMaxWidth = DEFAULT_EDITOR_CONTENT_WIDTH;
 let boldHeadingsEnabled = true;
-let largeDocumentOptimizationEnabled = false;
 let tableStickyHeaderEnabled = true;
 let latexDelimiters = false;
 let restoreReadingPositionOnOpen = true;
@@ -373,19 +372,6 @@ longCodeBlockFoldingBtn.className = 'more-tools-option more-tools-toggle-option 
 longCodeBlockFoldingBtn.dataset.action = 'longCodeBlockFolding';
 longCodeBlockFoldingBtn.setAttribute('role', 'menuitemcheckbox');
 appendMoreToolsOptionContent(longCodeBlockFoldingBtn, Code, activeUiStrings.foldLongCodeBlocks);
-
-const largeDocumentOptimizationBtn = document.createElement('button');
-largeDocumentOptimizationBtn.type = 'button';
-largeDocumentOptimizationBtn.className = 'more-tools-option more-tools-toggle-option';
-largeDocumentOptimizationBtn.dataset.action = 'largeDocumentOptimization';
-largeDocumentOptimizationBtn.setAttribute('role', 'menuitemcheckbox');
-largeDocumentOptimizationBtn.setAttribute('aria-checked', 'false');
-const largeDocumentTooltip = appendMoreToolsOptionContent(
-  largeDocumentOptimizationBtn,
-  FileCode2,
-  activeUiStrings.largeDocumentStartup,
-  { id: 'large-document-startup-tooltip', text: activeUiStrings.largeDocumentStartupHint }
-);
 
 const restoreReadingPositionBtn = document.createElement('button');
 restoreReadingPositionBtn.type = 'button';
@@ -513,20 +499,6 @@ const setBoldHeadingsEnabled = (enabled: boolean, { post = true }: PostUpdateOpt
     mutate();
   }
   if (post && changed) vscode.postMessage({ type: 'setBoldHeadings', enabled: nextEnabled });
-};
-
-const setLargeDocumentOptimizationEnabled = (
-  enabled: boolean,
-  { post = true }: PostUpdateOptions = {}
-) => {
-  const nextEnabled = enabled === true;
-  const changed = nextEnabled !== largeDocumentOptimizationEnabled;
-  largeDocumentOptimizationEnabled = nextEnabled;
-  largeDocumentOptimizationBtn.classList.toggle('is-active', nextEnabled);
-  largeDocumentOptimizationBtn.setAttribute('aria-checked', nextEnabled ? 'true' : 'false');
-  if (post && changed) {
-    vscode.postMessage({ type: 'setLargeDocumentOptimization', enabled: nextEnabled });
-  }
 };
 
 const updateRestoreReadingPositionUI = () => {
@@ -1330,8 +1302,6 @@ const applyUiLanguage = (language: UiLanguage): void => {
   latexDelimitersBtn.querySelector<HTMLElement>('.more-tools-option-label')!.textContent = strings.latexMathDelimitersShort;
   latexDelimitersTooltip?.setContent({ text: strings.latexMathDelimitersDescription, kind: 'description' });
   longCodeBlockFoldingBtn.querySelector<HTMLElement>('.more-tools-option-label')!.textContent = strings.foldLongCodeBlocks;
-  largeDocumentOptimizationBtn.querySelector<HTMLElement>('.more-tools-option-label')!.textContent = strings.largeDocumentStartup;
-  largeDocumentTooltip?.setContent({ text: strings.largeDocumentStartupHint, kind: 'description' });
   restoreReadingPositionBtn.querySelector<HTMLElement>('.more-tools-option-label')!.textContent = strings.resumeReadingPositionLabel;
   changesReviewControl.setUiLanguage(language);
   updateGitChangesGutterUI();
@@ -3964,7 +3934,6 @@ const handleInit = (message: InitMessage) => {
   setTableStickyHeaderEnabled(message.tableStickyHeaderEnabled, { post: false });
   setLatexDelimiters(message.latexDelimiters === true, { post: false });
   setBoldHeadingsEnabled(message.boldHeadingsEnabled, { post: false });
-  setLargeDocumentOptimizationEnabled(message.largeDocumentOptimizationEnabled, { post: false });
   setRestoreReadingPositionOnOpen(message.restoreReadingPositionOnOpen, { post: false });
   readingPositionLifecycle?.start({
     enabled: message.restoreReadingPositionOnOpen,
@@ -4141,6 +4110,7 @@ const ruleSettings = createRuleSettings({
 });
 const documentCheck = createDocumentCheck({
   markdownlint,
+  saveGroup: group => vscode.postMessage({ type: 'setDocumentCheckGroup', group }),
   // The check sidebar can overlay the editor surface in a narrow split.
   toast: (message, kind) => editorToast.show(message, kind, root),
   openRules: () => getSettingsWindow().openRules(), ruleMenu: ruleSettings.menu,
@@ -4296,7 +4266,6 @@ function getSettingsWindow(): ReturnType<typeof createSettingsWindow> {
         { id: 'widthValue', parent: 'width', section: 'display', title: strings.contentMaxWidthLabel, description: strings.contentMaxWidthDescription,
           control: { kind: 'contentWidth', get: () => contentMaxWidth, set: setContentMaxWidthValue, enabled: () => contentMaxWidthEnabled } },
         switchItem('restorePosition', 'opening', strings.resumeReadingPositionLabel, () => restoreReadingPositionOnOpen, setRestoreReadingPositionOnOpen),
-        switchItem('largeDocument', 'opening', strings.largeDocumentStartup, () => largeDocumentOptimizationEnabled, setLargeDocumentOptimizationEnabled, strings.largeDocumentStartupDescription),
         switchItem('latexDelimiters', 'math', strings.latexMathDelimiters, () => latexDelimiters, setLatexDelimiters, strings.latexMathDelimitersDescription),
         ...checkSettings(language, markdownlint, async change => {
           const saved = await markdownlint.configure(change);
@@ -4416,6 +4385,7 @@ function receiveHostMessage(rawMessage: unknown): void {
     // Host retries must not reset a mode change or an in-flight Preview render.
     if (initReceived) return;
     initReceived = true;
+    documentCheck.setPreferredGroup(message.documentCheckGroup);
     performance.mark('meo.open.init');
     acknowledgeReadyHandshake();
     const restoredPresetState = (vscode.getState() as WebviewUiState | undefined)?.previewPresetState;
@@ -4669,11 +4639,6 @@ function receiveHostMessage(rawMessage: unknown): void {
     return;
   }
 
-  if (message.type === 'largeDocumentOptimizationChanged') {
-    setLargeDocumentOptimizationEnabled(message.enabled, { post: false });
-    return;
-  }
-
   if (message.type === 'restoreReadingPositionOnOpenChanged') {
     setRestoreReadingPositionOnOpen(message.enabled, { post: false });
     return;
@@ -4712,6 +4677,10 @@ function receiveHostMessage(rawMessage: unknown): void {
     return;
   }
 
+  if (message.type === 'documentCheckGroupChanged') {
+    documentCheck.setPreferredGroup(message.group);
+    return;
+  }
   if (message.type === 'markdownlintChanged') {
     markdownlint.accept(message);
     ruleSettings.refresh();
@@ -4899,7 +4868,6 @@ const terminateWebviewSession = () => {
   contentMaxWidthControl.dispose();
   contentMaxWidthTooltip?.dispose();
   feedbackVersionPopover?.dispose();
-  largeDocumentTooltip?.dispose();
   tooltipBinding.dispose();
   imageLocationSettings.dispose();
   imageStorageTransport.dispose();
@@ -5192,9 +5160,6 @@ longCodeBlockFoldingBtn.addEventListener('click', () => {
   longCodeBlockFoldingBtn.classList.toggle('is-active', longCodeBlockFoldingEnabled);
   longCodeBlockFoldingBtn.setAttribute('aria-checked', longCodeBlockFoldingEnabled ? 'true' : 'false');
   editor?.setLongCodeBlockFolding(longCodeBlockFoldingEnabled);
-});
-largeDocumentOptimizationBtn.addEventListener('click', () => {
-  setLargeDocumentOptimizationEnabled(!largeDocumentOptimizationEnabled);
 });
 restoreReadingPositionBtn.addEventListener('click', () => {
   setRestoreReadingPositionOnOpen(!restoreReadingPositionOnOpen);

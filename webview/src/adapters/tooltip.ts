@@ -11,7 +11,7 @@ export type TooltipContent =
       readonly error?: { readonly title: string; readonly text: string } };
 
 export type TooltipPlacement = 'top' | 'bottom' | 'left' | 'right';
-export type TooltipPositioning = 'element' | 'pointer';
+export type TooltipPositioning = 'element' | 'pointer' | 'dialog-side';
 
 type Bounds = { left: number; top: number; right: number; bottom: number };
 type Point = { x: number; y: number };
@@ -114,6 +114,7 @@ function fitTooltipText(text: HTMLElement, minimumLineHeight: number): number {
  * Optional placement prefers that side, then its opposite, while keeping the hint visible.
  * Side alignment can match the anchor's top edge; other hints stay centered.
  * List full-text hints prefer right/left outside the list, aligned with the target row.
+ * Dialog-side hints use the dialog's outer edges and the anchor's vertical position.
  * Pointer positioning defaults right; keyboard focus uses the element. Forwarded
  * input uses ownerDocument client coordinates in show / setPointerPosition.
  * Live updates retain a stateful control's hint and reveal changed content immediately
@@ -216,11 +217,15 @@ export function createTooltip(anchor: HTMLElement, options: {
     const owner = modal ?? doc.fullscreenElement ?? doc.body;
     if (tooltip.parentElement !== owner) owner.append(tooltip);
     tooltip.classList.toggle('meo-tooltip--window', !!anchor.closest('.mode-toolbar, .find-panel, .source-preview-toolbar, .preview-dropdown-panel, .preview-options-panel, .source-preview-more-panel, dialog'));
-    const container = modal?.getBoundingClientRect();
+    // Keep the hint in the modal's top layer even when positioning outside its edges.
+    const modalBounds = modal?.getBoundingClientRect();
+    const dialogSide = (options.positioning ?? anchor.dataset.tooltipPositioning) === 'dialog-side' ? modalBounds : undefined;
+    const container = dialogSide ? undefined : modalBounds;
     const margin = 4, gap = 6;
     const area: Bounds = { left: Math.max(viewport.left, container?.left ?? viewport.left) + margin, top: Math.max(viewport.top, container?.top ?? viewport.top) + margin,
       right: Math.min(viewport.right, container?.right ?? viewport.right) - margin, bottom: Math.min(viewport.bottom, container?.bottom ?? viewport.bottom) - margin };
-    const bounds = visibleBounds(anchor, area);
+    const target = dialogSide ? anchor.closest('label') ?? anchor : anchor;
+    const bounds = visibleBounds(target, area);
     if (!bounds) { hide(); return; }
     const point = pointerPositioning() ? pointer : undefined;
     // Scrolling can move a large hit surface away from a stationary pointer.
@@ -232,6 +237,18 @@ export function createTooltip(anchor: HTMLElement, options: {
     tooltip.classList.toggle('meo-tooltip--link', content.kind === 'link');
     if (content.shortcut && ((content.kind && content.kind !== 'hint') || /[\r\n]/.test(content.text))) { reportConflict(); return; }
     let hint = tooltip.getBoundingClientRect();
+    if (dialogSide) {
+      const available = Math.floor(Math.max(area.right - dialogSide.right, dialogSide.left - area.left) - gap);
+      // Wrap into a usable side column, but avoid a tall sliver in narrow editors.
+      if (available >= 200 && available < hint.width) {
+        tooltip.style.maxWidth = available + 'px';
+        hint = tooltip.getBoundingClientRect();
+        if (hint.height > area.bottom - area.top) {
+          tooltip.style.maxWidth = '';
+          hint = tooltip.getBoundingClientRect();
+        }
+      }
+    }
     if (hint.width > area.right - area.left) {
       if (content.shortcut) { reportConflict(); return; }
       tooltip.classList.add('meo-tooltip--wrap');
@@ -257,8 +274,8 @@ export function createTooltip(anchor: HTMLElement, options: {
     const menus = [...doc.querySelectorAll<HTMLElement>(menuSelector)].filter(element => painted(element));
     const requested = options.placement ?? anchor.dataset.tooltipPlacement;
     const placement = requested === 'top' || requested === 'bottom' || requested === 'left' || requested === 'right' ? requested : undefined;
-    const list = !placement && !point && content.kind === 'fulltext'
-      ? anchor.closest('.outline-sidebar, .meo-input-suggestions')?.getBoundingClientRect() : undefined;
+    const list = dialogSide ?? (!placement && !point && content.kind === 'fulltext'
+      ? anchor.closest('.outline-sidebar, .meo-input-suggestions')?.getBoundingClientRect() : undefined);
     // Explicit menu-item hints belong to the small control, not its containing menu.
     const obstacles: Bounds[] = menus.filter(menu => (!placement && !point) || !menu.contains(anchor)).map(menu => menu.getBoundingClientRect());
     const menuOwner = anchor.closest('.heading-wrapper, .table-wrapper, .preview-export-control, .preview-select-control, .changes-review-control, [data-hover-menu]') ?? anchor.parentElement;
@@ -293,7 +310,8 @@ export function createTooltip(anchor: HTMLElement, options: {
       right: { left: outer.right + gap, top: y },
       left: { left: outer.left - hint.width - gap, top: y }
     };
-    const sides: readonly TooltipPlacement[] = ['top', 'bottom', 'right', 'left'];
+    const sides: readonly TooltipPlacement[] = dialogSide && area.bottom - outer.bottom > outer.top - area.top
+      ? ['bottom', 'top', 'right', 'left'] : ['top', 'bottom', 'right', 'left'];
     const opposite: Record<TooltipPlacement, TooltipPlacement> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
     const preferred = placement ?? (point || list ? 'right' : undefined);
     const ordered: readonly TooltipPlacement[] = preferred ? [preferred, opposite[preferred], ...sides.filter(side => side !== preferred && side !== opposite[preferred])] : sides;
@@ -490,7 +508,7 @@ export function createTooltip(anchor: HTMLElement, options: {
 /**
  * Bootstrap-owned binding for data-tooltip, optional data-tooltip-command / data-tooltip-shortcut and
  * data-tooltip-kind="fulltext|description", data-tooltip-placement="top|bottom|left|right",
- * data-tooltip-positioning="element|pointer" (element by default),
+ * data-tooltip-positioning="element|pointer|dialog-side" (element by default),
  * and data-tooltip-live-update="true" for stateful controls.
  * Explicit placement uses the control's own anchor. Full-text reveals only clipped text.
  * Generated controls supply metadata; links show their destination and any authored title.
@@ -511,7 +529,7 @@ export function bindTooltips(root: HTMLElement, options: {
   const conflicts = new WeakSet<HTMLElement>();
   let pointer: { x: number; y: number } | undefined;
   let linkModifier = false;
-  const ignored = '.find-clear-button, .find-close-button, .line-jump-input:focus, .outline-close-button, .editor-notice-close, .meo-hex-color-adjustment-close, .settings-about-platform';
+  const ignored = '.find-clear-button, .find-close-button, .line-jump-input:focus, .outline-close-button, .meo-hex-color-adjustment-close, .settings-about-platform';
 
   function prepare(element: HTMLElement) {
     // Normalize authored titles before hover: a title on an outer wrapper can

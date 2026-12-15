@@ -49,14 +49,14 @@ export function createEditorNoticeController(
   const closeButton = document.createElement('button');
   closeButton.type = 'button';
   closeButton.className = 'editor-notice-button editor-notice-close';
+  closeButton.dataset.tooltipPlacement = 'bottom';
+
+  closeButton.append(createElement(X, { width: 16, height: 16, 'aria-hidden': 'true' }));
 
   const updateCloseButton = (): void => {
-    const strings = getUiStrings(activeLanguage);
-    closeButton.setAttribute('aria-label', strings.dismissNotification);
-    closeButton.replaceChildren(
-      createElement(X, { width: 14, height: 14, 'stroke-width': 2, 'aria-hidden': 'true' }),
-      document.createTextNode(strings.dismissNotificationButton)
-    );
+    const label = getUiStrings(activeLanguage).dismissNotification;
+    closeButton.setAttribute('aria-label', label);
+    closeButton.dataset.tooltip = label;
   };
 
   const defaultTitle = (kind: EditorNoticeKind): string => {

@@ -526,7 +526,7 @@ export const createFindPanelController = (
     if (!options) return;
     const review: ReplaceReview | undefined = editor?.reviewReplacements?.(query, elements.replaceInput.value, options);
     if (!review?.count) { setFindStatus(uiStrings.noMatches, true); return; }
-    replacementReview.open(review);
+    replacementReview.open(review, elements.replaceInput.value, !!options.regex);
   });
 
   const clearFind = (): void => {

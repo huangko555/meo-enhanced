@@ -263,7 +263,7 @@ exports.run = async () => {
   assert.equal(vscode.workspace.workspaceFolders[0].uri.fsPath.toLowerCase(), workspace.toLowerCase());
   const extension = vscode.extensions.getExtension('huangko555.meo-enhanced');
   await vscode.workspace.getConfiguration('files').update('autoSave', 'off', vscode.ConfigurationTarget.Workspace);
-  await vscode.workspace.getConfiguration('meoEnhanced.performance').update('largeDocumentOptimization',
+  await vscode.workspace.getConfiguration('meoEnhanced.performance').update('preferSourceForLargeDocuments',
     process.env.MEO_OPENING_MODE === 'source' && !rememberSource, vscode.ConfigurationTarget.Workspace);
   async function perform(action, file) {
     if (action === 'active') return extension.isActive;

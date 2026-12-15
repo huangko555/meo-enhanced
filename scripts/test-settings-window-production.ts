@@ -13,6 +13,7 @@ import { createEditingPreferencesHost } from '../src/host/editingPreferences';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
 import { version as productVersion } from '../package.json';
 import { checkDocument } from '../src/application/documentCheck';
+import type { DocumentCheckGroup } from '../src/foundation/documentIssues';
 import { renderPreviewDocument } from '../src/export/runtime';
 import type { PreviewPresetId } from '../src/foundation/previewPresets';
 import { darkDefaultLiveStrongForeground } from '../src/shared/markdownContentStyles';
@@ -30,6 +31,24 @@ const luminance = (color: string) => channels(color).reduce((total, value, index
   return total + linear * [0.2126, 0.7152, 0.0722][index];
 }, 0);
 const contrast = (a: string, b: string) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+async function assertActionPalette(scope: string, emphasis: 'primary' | 'danger' = 'primary') {
+  // The dialog may open underneath the pointer left by a preceding action.
+  await page.mouse.move(0, 0);
+  const actions = await page.$$eval(scope + ' button:is([data-emphasis="primary"], [data-emphasis="danger"])', buttons =>
+    buttons.map(button => {
+      const style = getComputedStyle(button);
+      const role = button.getAttribute('data-emphasis') === 'danger' ? 'danger-emphasis' : 'accent';
+      return { emphasis: button.getAttribute('data-emphasis'), background: style.backgroundColor,
+        expected: style.getPropertyValue('--meo-ui-' + role), text: style.color,
+        height: style.height, radius: style.borderRadius, weight: style.fontWeight };
+    }));
+  assert.equal(actions.length, 1, scope);
+  const action = actions[0]!;
+  assert.equal(action.emphasis, emphasis);
+  assert.deepEqual(channels(action.background), channels(action.expected));
+  assert.ok(contrast(action.text, action.background) >= 4.5);
+  assert.deepEqual([action.height, action.radius, action.weight], ['30px', '6px', '500']);
+}
 async function assertToastAppearance() {
   const style = await page.$eval('.meo-editor-toast > span', node => {
     const card = getComputedStyle(node);
@@ -107,7 +126,7 @@ try {
   });
   const imagePages = new WeakSet<object>();
   const chord = async (key: string) => { await page.keyboard.down('Control'); await page.keyboard.press(key); await page.keyboard.up('Control'); };
-  const openFixture = async (text = 'hello\n\n# Heading\n\ntext', mode: 'source' | 'live' = 'source', stubMermaid = false, outline: 'left' | 'right' | 'hidden' = 'hidden', legacyStrongColoring = false, largeDocumentOptimizationEnabled = false) => {
+  const openFixture = async (text = 'hello\n\n# Heading\n\ntext', mode: 'source' | 'live' = 'source', stubMermaid = false, outline: 'left' | 'right' | 'hidden' = 'hidden', legacyStrongColoring = false, documentCheckGroup?: DocumentCheckGroup) => {
     if (!imagePages.has(page)) {
       await page.exposeFunction('__checkDocumentHost', (text: string, writing: boolean) => checkDocument(text, writing, async () => false));
       await page.exposeFunction('__imageLocationHost', (request: ImageLocationRequest) => imageHost.handle(request, 'settings-document'));
@@ -297,15 +316,15 @@ try {
     if (stubMermaid) await page.evaluate(() => { (window as any).mermaid = { initialize() {}, async render() { return { svg: '<svg viewBox="0 0 120 60"><text x="4" y="20">diagram</text></svg>' }; } }; });
     await page.addScriptTag({ content: await build.outputs[0].text() });
     assert.equal(await page.$('.settings-window'), null, 'The production shell must defer the closed settings window');
-    await page.evaluate(({ text, mode, outline, legacyStrongColoring, largeDocumentOptimizationEnabled }) => {
+    await page.evaluate(({ text, mode, outline, legacyStrongColoring, documentCheckGroup }) => {
       const global = window as any; global.__preferences = { input: { ...global.EditingSettingsHarness.defaultInputAssistance }, shortcuts: {} };
       global.__initMessage = { type: 'init', documentId: 'file:///settings.md', text, version: 1, savedRevision: { version: 1, text }, diagnostics: [], mode, uiLanguage: 'zh-CN', uiLanguagePreference: 'zh-CN', automaticUiLanguage: 'zh-CN', sourceLineNumbers: 'on', previewAppearance: 'light', previewFontFamily: '', previewSourceColoring: true, previewShowComments: false, editorAppearance: 'dark', gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null, editingPreferences: global.__preferences, editingPreferencesRevision: 0 };
       global.__initMessage.outlinePosition = outline === 'left' ? 'left' : 'right';
       global.__initMessage.outlineVisible = outline !== 'hidden';
       global.__initMessage.liveStrongColoring = legacyStrongColoring;
-      global.__initMessage.largeDocumentOptimizationEnabled = largeDocumentOptimizationEnabled;
+      global.__initMessage.documentCheckGroup = documentCheckGroup;
       window.dispatchEvent(new MessageEvent('message', { data: global.__initMessage }));
-    }, { text, mode, outline, legacyStrongColoring, largeDocumentOptimizationEnabled });
+    }, { text, mode, outline, legacyStrongColoring, documentCheckGroup });
   };
   if (process.argv.includes('--clipboard-feedback-only') || process.argv.length === 2) {
     const table = '| Name | Value |\n| --- | --- |\n| A | 42 |';
@@ -325,7 +344,7 @@ try {
       const text = large ? fixture + '\n\nParagraph.\n'.repeat(9000) : fixture;
       await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: large ? 'no-preference' : 'reduce' }]);
       assert.equal(assessLargeDocument(text).boundedEditorWork, large);
-      await openFixture(text, 'source', false, 'hidden', false, large);
+      await openFixture(text, 'source');
       await page.waitForSelector('.cm-editor.meo-mode-source .cm-line');
       await page.waitForFunction(() => !document.querySelector('.editor-host')?.hasAttribute('inert'));
       assert.equal(await page.evaluate(() => {
@@ -373,7 +392,7 @@ try {
       await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
       await page.exposeFunction('__renderLatexPreview', (request: { text: string }) =>
         renderPreviewDocument({ markdownText: request.text, uiLanguage: 'zh-CN', sourceDocumentPath: '' }));
-      await openFixture(text, 'live', false, 'hidden', false, large);
+      await openFixture(text, 'live');
       await page.evaluate(() => {
         Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {
           if ((window as any).__denyWrite) throw new Error('Clipboard denied');
@@ -677,7 +696,7 @@ try {
     await page.waitForSelector('.replace-review-dialog[open] mark', { timeout: 2800 });
     assert.match(await page.$eval('.replace-review-dialog mark', el => el.textContent), /发布计划 → 计划 · 发布/);
     await capture('review');
-    await page.click('.replace-review-dialog .settings-primary');
+    await page.click('.replace-review-dialog [data-emphasis="primary"]');
     await page.waitForFunction(() => !document.querySelector('.replace-review-dialog[open]'));
     assert.equal((await editor()).text, source.replaceAll('发布计划', '计划 · 发布'));
     await page.click('.find-close-button');
@@ -725,6 +744,9 @@ try {
     await page.click('.find-close-button');
     const checkButton = '[data-action=checkDocument]';
     const groupTab = (index: number) => '#meo-check-tab-' + index;
+    const activeGroup = () => page.$eval('.meo-check-heading[aria-expanded=true]', el => '#' + el.id);
+    const groupWrites = () => page.evaluate(() => (window as any).__messages
+      .filter((m: any) => m.type === 'setDocumentCheckGroup').map((m: any) => m.group));
     const checkButtonVisible = () => page.$eval(checkButton, el => !!el.getClientRects().length);
     assert.equal(await checkButtonVisible(), false, 'no standalone button before enabling markdownlint');
     await action('检查文档');
@@ -732,7 +754,22 @@ try {
     assert.equal(await page.$$eval('.meo-check-issue', rows => rows.length), 3);
     assert.equal(await page.$eval(checkButton, el => el.getAttribute('aria-pressed')), 'true');
     assert.deepEqual(await page.$$eval('.meo-check-heading > span', nodes => nodes.map(n => n.textContent)), ['文档问题', 'markdownlint', '写作建议']);
+    assert.equal(await activeGroup(), groupTab(0));
+    assert.deepEqual(await groupWrites(), [], 'automatic selection does not create a preference');
     await page.click(groupTab(1));
+    await page.keyboard.press('ArrowDown');
+    await page.click(groupTab(2));
+    assert.deepEqual(await groupWrites(), ['markdownlint', 'writing'], 'collapse does not replace a keyboard choice');
+    await page.click('.meo-check-close');
+    await page.evaluate(() => { (window as any).__holdCheck = true; });
+    await action('检查文档');
+    await page.waitForFunction(() => !!(window as any).__finishCheck);
+    assert.equal(await activeGroup(), groupTab(2), 'reopen expands the saved group before results arrive');
+    assert.ok(await page.$('.meo-check-empty:not([hidden]) button:not([hidden])'), 'a disabled group keeps its settings shortcut');
+    await page.click(groupTab(1));
+    await page.evaluate(() => (window as any).__finishCheck());
+    await page.waitForSelector('.meo-check[aria-busy=false]');
+    assert.equal(await activeGroup(), groupTab(1), 'late results respect the latest choice');
     assert.ok(await page.$('.meo-check-empty:not([hidden]) button:not([hidden])'));
     await capture('checks-disabled');
     const scansBeforeRules = await checkRequests();
@@ -823,7 +860,7 @@ try {
           assert.equal(await page.$$eval('dialog[open]', nodes => nodes.length), 1);
           assert.deepEqual(await page.$eval('.settings-window[open]', el => [el === (window as any).__settingsOwner, el.clientWidth, el.clientHeight]),
             [true, ...windowBefore.slice(0, 2)]);
-          assert.equal(await page.$('.meo-rules .meo-review-primary'), null);
+          assert.equal(await page.$('.meo-rules [data-emphasis="primary"]'), null);
           assert.ok(await page.$eval('.settings-main > .meo-rules', rules => {
             const nav = rules.closest('dialog')!.querySelector('.settings-navigation')!;
             const rect = rules.getBoundingClientRect();
@@ -854,6 +891,50 @@ try {
           const hintFor = (code: string) => page.$eval('[data-rule=' + code + '] .meo-rule-hint', el => el.textContent);
           assert.equal(await hintFor('MD013'), '不检查行长。');
           assert.equal(await hintFor('MD024'), '只检查同一父标题下的同级标题。');
+          const backgroundOf = (selector: string) => page.$eval(selector, el => getComputedStyle(el).backgroundColor);
+          const borderOf = (selector: string) => page.$eval(selector, el => getComputedStyle(el).borderTopColor);
+          const heading = '[data-rule=MD007] .meo-rule-heading';
+          const title = heading + ' .meo-rule-name';
+          const toggle = heading + ' [role=switch]';
+          await page.mouse.move(0, 0);
+          const idleHeader = await backgroundOf(heading);
+          const idleTitle = await backgroundOf(title);
+          const idleToggle = await backgroundOf(toggle);
+          await page.hover(toggle);
+          assert.notEqual(await backgroundOf(toggle), idleToggle);
+          assert.equal(await backgroundOf(heading), idleHeader);
+          assert.equal(await backgroundOf(title), idleTitle);
+          await page.hover(title);
+          assert.notEqual(await backgroundOf(title), idleTitle);
+          assert.equal(await backgroundOf(heading), idleHeader);
+          assert.equal(await backgroundOf(toggle), idleToggle);
+          await page.click(title);
+          const indent = '[data-rule=MD007] input';
+          const indentLabel = '[data-rule=MD007] label:has(input)';
+          const flag = '[data-rule=MD007] .meo-rule-flag';
+          const idleField = await backgroundOf(indentLabel);
+          const idleBorder = await borderOf(indent);
+          await page.hover(indent);
+          assert.notEqual(await borderOf(indent), idleBorder);
+          assert.equal(await backgroundOf(indentLabel), idleField);
+          await page.click(indentLabel, { offset: { x: 10, y: 12 } });
+          assert.ok(await page.$(indent + ':focus-visible'));
+          assert.equal(await backgroundOf(indentLabel), idleField);
+          const idleFlag = await backgroundOf(flag);
+          await page.hover(flag + ' > span');
+          assert.notEqual(await backgroundOf(flag), idleFlag);
+          await page.click(title);
+          await page.click('[data-rule=MD004] .meo-rule-name');
+          const dropdown = '[data-rule=MD004] .preview-select-control';
+          const idleDropdown = await backgroundOf(dropdown);
+          await page.hover(dropdown + ' .preview-select-label');
+          assert.equal(await backgroundOf(dropdown), idleDropdown);
+          const trigger = dropdown + ' [role=combobox]';
+          const idleTrigger = await borderOf(trigger);
+          await page.hover(trigger);
+          assert.notEqual(await borderOf(trigger), idleTrigger);
+          assert.equal(await backgroundOf(dropdown), idleDropdown);
+          await page.click('[data-rule=MD004] .meo-rule-name');
           await page.click('[data-rule=MD024] .meo-rule-name');
           assert.ok(await page.$('[data-rule=MD024] .meo-rule-fields [aria-checked=true]'));
           await page.click('[data-rule=MD024] .meo-rule-name');
@@ -1002,6 +1083,10 @@ try {
     const section = '.meo-check-section:has(.meo-check-batch)';
     const sectionColor = () => page.$eval(section, node => getComputedStyle(node).backgroundColor);
     const restingColor = await sectionColor();
+    const idleBatch = await page.$eval(batch, node => getComputedStyle(node).backgroundColor);
+    await page.hover(batch);
+    assert.equal(await sectionColor(), restingColor, 'bulk fix must not highlight the collapse action');
+    assert.notEqual(await page.$eval(batch, node => getComputedStyle(node).backgroundColor), idleBatch);
     await page.hover(groupTab(1));
     const hoverColor = await sectionColor();
     assert.notEqual(hoverColor, restingColor);
@@ -1053,17 +1138,18 @@ try {
     assert.equal(await page.$eval(batch, node => node.textContent), '批量修复…');
     await page.click(batch);
     await page.waitForSelector(modal);
-    assert.equal(await page.$eval(modal + ' .meo-review-primary', node => node.textContent), '修复选中项');
+    assert.equal(await page.$eval(modal + ' [data-emphasis="primary"]', node => node.textContent), '修复选中项');
+    await assertActionPalette(modal);
     assert.ok(!await page.$eval(modal, node => node.textContent?.includes('撤销')));
     assert.equal(await page.$eval(modal + ' [role=status]', node => node.textContent), '已选 2 处');
     assert.equal((await editor()).text, beforeBatch);
     assert.ok(await page.$(modal + ' input[value=MD012]:checked'));
     assert.ok(await page.$(modal + ' input[value=MD009]:not(:checked)'));
-    const all = modal + ' footer .meo-lint-review-all input';
+    const all = modal + ' footer .meo-review-all input';
     const ruleChecks = modal + ' input[value]';
     assert.equal(await page.$$eval(modal + ' .meo-review-body input', items => items.length), 2, 'only rules take up rows in the list');
     assert.equal(await page.$$eval(ruleChecks, items => items.length), 2, 'one checkbox per rule');
-    assert.equal(await page.$eval(modal + ' .meo-lint-review-all', node => node.textContent), '全选');
+    assert.equal(await page.$eval(modal + ' .meo-review-all', node => node.textContent), '全选');
     assert.ok(await page.$(all + ':indeterminate:focus'));
     await capture('check-batch');
     await page.keyboard.press('Space');
@@ -1073,7 +1159,7 @@ try {
     assert.equal((await editor()).text, beforeBatch, 'selecting all does not edit the draft');
     await page.click(all);
     assert.equal(await page.$$eval(ruleChecks + ':checked', items => items.length), 0);
-    assert.ok(await page.$(modal + ' .meo-review-primary:disabled'));
+    assert.ok(await page.$(modal + ' [data-emphasis="primary"]:disabled'));
     await page.click(modal + ' input[value=MD012]');
     assert.ok(await page.$(all + ':indeterminate'));
     await page.click(modal + ' input[value=MD009]');
@@ -1081,14 +1167,14 @@ try {
     await page.click(modal + ' input[value=MD009]');
     await page.click(modal + ' input[value=MD012]');
     assert.ok(await page.$(all + ':not(:checked):not(:indeterminate)'));
-    assert.ok(await page.$(modal + ' .meo-review-primary:disabled'));
+    assert.ok(await page.$(modal + ' [data-emphasis="primary"]:disabled'));
     assert.equal(await page.$eval(modal + ' [role=status]', node => node.textContent), '已选 0 处');
     await page.keyboard.press('Escape');
     assert.equal((await editor()).text, beforeBatch);
     await page.click(batch);
     assert.ok(await page.$(all + ':indeterminate'), 'reopening restores the default rule selection');
     await page.evaluate(() => { (window as any).__holdFix = true; });
-    await page.click(modal + ' .meo-review-primary');
+    await page.click(modal + ' [data-emphasis="primary"]');
     await page.waitForFunction(() => !document.querySelector('.meo-lint-review[open]'));
     await page.waitForSelector(batch + '[aria-busy=true]:disabled', { visible: true });
     assert.equal(await page.$eval(batch, el => el.textContent), '正在修复…');
@@ -1204,6 +1290,10 @@ try {
     await page.click(groupTab(2));
     await page.waitForSelector('.meo-check-issue[data-kind=spacing]', { visible: true });
     await capture('check');
+    await page.click('.meo-check-close');
+    await action('检查文档');
+    await page.waitForSelector('.meo-check-issue[data-kind=spacing]', { visible: true, timeout: 3000 });
+    assert.equal(await activeGroup(), groupTab(2), 'writing stays selected when document issues also exist');
     await page.click(groupTab(0));
     await holdCheck();
     await page.click('.meo-check-close');
@@ -1216,6 +1306,11 @@ try {
     await page.click('[data-action=quickActions]');
     assert.equal(await page.$eval('.meo-quick-actions', el => el.matches(':modal')), true);
     assert.equal(await page.$('[data-action=quickActions][data-issues], .meo-actions-findings'), null);
+    assert.equal(await page.$eval('.meo-quick-actions [data-command=checkDocument] small', el => el.textContent), 'markdownlint');
+    for (const query of ['markdownlint', 'lint', '格式检查']) {
+      await page.locator('.meo-quick-actions input').fill(query);
+      assert.equal(await page.$eval('.meo-quick-actions [aria-selected=true]', el => el.getAttribute('data-command')), 'checkDocument', query);
+    }
     await page.click('[data-command=checkDocument]');
     await page.waitForSelector('.meo-check[aria-busy=false]:not([hidden])');
     const selectedText = () => page.evaluate(() => {
@@ -1338,6 +1433,7 @@ try {
       await page.setViewport({ width: 1060, height: 630 });
       await page.waitForSelector('.right-group > [data-action=quickActions]', { visible: true, timeout: 2500 });
     }
+    const beforeExportGroups = await groupWrites();
     const beforeChecks = await checkRequests();
     for (const format of ['zip', 'html', 'pdf', 'docx']) {
       if (format === 'html') await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
@@ -1354,6 +1450,7 @@ try {
       await waitExportReply(request, 'pending');
       assert.ok(await page.$eval('.meo-export-review', (el, format) => el.matches(':modal') &&
         el.textContent!.includes(format.toUpperCase()) && el.querySelectorAll('.meo-export-review-row').length > 0, format));
+      await assertActionPalette('.meo-export-review');
       await capture('export-review-' + format);
       if (format === 'zip') {
         await page.setViewport({ width: 320, height: 370 });
@@ -1376,6 +1473,7 @@ try {
       assert.equal(await page.$('.meo-export-review[open]'), null);
     }
     assert.equal(await checkRequests(), beforeChecks + 4, 'each export checks once, including the edit path');
+    assert.deepEqual(await groupWrites(), beforeExportGroups, 'export issue navigation never saves a group');
     assert.equal(await page.evaluate(() => (window as any).__messages.some((m: any) =>
       m.type === 'exportSnapshotResult' && ['check-zip', 'check-docx'].includes(m.requestId))), false);
     const attachmentText = (body: string) => '[First](docs/manual.pdf)\n\n' + body + '[Last](docs/manual.pdf#page=2)';
@@ -1409,6 +1507,7 @@ try {
       assert.ok(await page.$eval(modal, el => el.matches(':modal') && !el.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked &&
         !el.querySelector('details')!.open && el.querySelector('.meo-attachment-stats')!.textContent!.includes('7')));
       assert.equal(await page.$eval('.meo-attachment-in-place', el => el.textContent), large ? 'Already in folder: 2' : '已在目标目录 2');
+      await assertActionPalette(modal);
       await capture(large ? 'attachments-light' : 'attachments-dark');
       await page.click(check);
       await page.click(modal + ' summary');
@@ -1490,6 +1589,7 @@ try {
         await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 3200)));
         assert.equal(await page.$(toast), null);
         assert.match(await page.$eval(modal, el => el.textContent!), /report\.pdf/);
+        assert.equal(await page.$(modal + ' footer [data-emphasis]'), null, 'Closing the result is neutral');
         await capture('attachments-warning');
         await page.click(modal + ' footer button');
         await page.waitForSelector(modal, { hidden: true });
@@ -1557,7 +1657,7 @@ try {
     const largeSource = attachmentText('Toolbar layout and selection.\n\n'.repeat(9000));
     assert.equal(assessLargeDocument(largeSource).boundedEditorWork, true);
     await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
-    await openFixture(largeSource, 'source', false, 'hidden', false, true);
+    await openFixture(largeSource, 'source');
     await page.waitForSelector('.editor-host .meo-mode-source .cm-line');
     await page.waitForFunction(() => !document.querySelector('.editor-host')?.hasAttribute('inert'));
     await page.locator('.more-tools-wrapper > .format-button').click();
@@ -1589,7 +1689,7 @@ try {
       await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
       const text = '# Test\n\n' + 'A line   \n'.repeat(55) + (large ? 'Paragraph.\n'.repeat(9000) : 'End');
       assert.equal(assessLargeDocument(text).boundedEditorWork, large);
-      await openFixture(text, 'source', false, 'hidden', false, large);
+      await openFixture(text, 'source');
       await page.setViewport({width: large ? 628 : 1060, height: 650});
       await page.waitForSelector('.cm-editor.meo-mode-source .cm-line');
       await page.waitForFunction(() => !document.querySelector('.editor-host')?.hasAttribute('inert'));
@@ -1679,7 +1779,7 @@ try {
         await page.waitForFunction(() => document.querySelector('.editor-wrapper')!.getBoundingClientRect().right === innerWidth);
       }
       await page.click('.meo-check-batch');
-      const selectAll = '.meo-lint-review[open] .meo-lint-review-all input';
+      const selectAll = '.meo-lint-review[open] .meo-review-all input';
       assert.ok(await page.$(selectAll + ':not(:checked):not(:indeterminate)'));
       await page.click(selectAll);
       assert.equal(await page.$eval('.meo-lint-review[open] [role=status]', el => el.textContent), '已选 55 处');
@@ -1722,7 +1822,7 @@ try {
         assert.equal(await page.$eval('.meo-check-list', list => list.scrollTop), scroll);
         await page.click('.meo-check-batch');
         await page.click(selectAll);
-        assert.equal(await page.$eval('.meo-lint-review-all', el => el.textContent), language === 'en' ? 'Select all' : '全选');
+        assert.equal(await page.$eval('.meo-review-all', el => el.textContent), language === 'en' ? 'Select all' : '全选');
         assert.ok(await page.$eval('.meo-lint-review footer', footer => {
           const boxes = Array.from(footer.children, el => el.getBoundingClientRect());
           const middle = boxes[0].top + boxes[0].height / 2;
@@ -1761,24 +1861,37 @@ try {
       assert.equal((await editor()).text, text);
     }
     await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
-    await openFixture('# Title\n\nbefore\n## 两侧空行\nafter\n', 'source', false, 'hidden', false, false);
+    await openFixture('# Title\n\nbefore\n## 两侧空行\nafter\n', 'source', false, 'hidden', false, 'document');
     await page.setViewport({ width: 1060, height: 650 });
     await page.waitForSelector('.cm-editor.meo-mode-source .cm-line');
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'markdownlintChanged', reason: 'settings', run: 'manual', writing: false, fixOnSave: false
     } })));
     await page.click(checkButton);
+    await page.waitForSelector('.meo-check[aria-busy=false]:not([hidden]) .meo-lint-fix');
+    assert.equal(await activeGroup(), groupTab(0), 'an empty saved group takes priority over markdownlint findings');
+    assert.ok(await page.$('.meo-check-empty:not([hidden])'));
+    await page.click(groupTab(1));
     await page.waitForSelector('.meo-lint-fix', { visible: true });
     assert.deepEqual(await page.$$eval('.meo-lint-row .meo-check-label', labels => labels.map(el => el.textContent)),
       ['标题上方缺少空行', '标题下方缺少空行']);
     await page.hover('.cm-content .meo-diagnostic');
     await expectHint('markdownlint：标题上方缺少空行（MD022）\n用空行隔开标题和相邻内容。\n\nmarkdownlint：标题下方缺少空行（MD022）\n用空行隔开标题和相邻内容。');
     await page.click('.meo-lint-row .meo-check-issue');
+    await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'documentCheckGroupChanged', group: 'writing' }
+    })));
+    assert.equal(await activeGroup(), groupTab(1), 'a choice in another tab does not disrupt an open panel');
     await page.keyboard.press('F8');
     assert.ok(await page.$('.meo-lint-row:nth-child(2) [aria-current=true]'));
     await page.keyboard.down('Control'); await page.keyboard.press('.'); await page.keyboard.up('Control');
     assert.ok(await page.$('.meo-lint-row:nth-child(2) .meo-lint-fix:focus'));
     await capture('checks-pair');
+    assert.deepEqual(await groupWrites(), ['markdownlint'], 'F8 and rule actions do not change the saved preference');
+    await page.click('.meo-check-close');
+    await page.click(checkButton);
+    await page.waitForSelector('.meo-check[aria-busy=false]:not([hidden])');
+    assert.equal(await activeGroup(), groupTab(2), 'the next open uses the latest choice from another tab');
 
     await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
     const tableText = '# Test\n\n| Name | Value |\n| --- | --- |\n| javascript | 42 |';
@@ -1846,7 +1959,7 @@ try {
       const before = (await editor()).text;
       await page.click(batch);
       await page.click(all);
-      await page.click(modal + ' .meo-review-primary');
+      await page.click(modal + ' [data-emphasis="primary"]');
       await checkToast('success', '已修复 5 个问题');
       await page.waitForSelector('.meo-check-pages[hidden]');
       assert.equal((await editor()).text, before.replace('A line   \n'.repeat(5) + tail, 'A line\n'.repeat(5) + tail));
@@ -1940,7 +2053,7 @@ try {
       await page.evaluate(() => Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' }));
       const text = 'keep this\n\nstrike me\n\n| First | Second |\n| --- | --- |\n| alpha | one |\n| beta | omega |\n\nend'
         + (large ? '\n\nOrdinary paragraph in the rest of the document.'.repeat(4_200) : '');
-      await openFixture(text, mode, false, 'hidden', false, large);
+      await openFixture(text, mode);
       await page.waitForFunction(() => document.querySelector('.cm-content') && document.querySelector('.editor-loading')?.hasAttribute('hidden')
         && !document.querySelector('.editor-host')?.hasAttribute('inert'));
       const optimized = await page.evaluate(() => {
@@ -2047,7 +2160,7 @@ try {
         const sourceCell = `cell-${sourceRow - 1}`;
         const fixture = 'Intro\n\n' + table + '\n\n' + 'After the table.\n\n'.repeat(large ? 4300 : 50);
         await page.evaluate(() => Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' }));
-        await openFixture(fixture, mode, false, 'hidden', false, large);
+        await openFixture(fixture, mode);
         await page.setViewport({ width: 1080, height: 340 });
         await page.waitForFunction(() => document.querySelector('.cm-content') && document.querySelector('.editor-loading')?.hasAttribute('hidden')
           && !document.querySelector('.editor-host')?.hasAttribute('inert'));
@@ -2478,8 +2591,14 @@ try {
       [row, ...row.querySelectorAll('button')].map(element => element.getBoundingClientRect().toJSON()));
     const initialRuleLayout = await ruleLayout();
     await page.locator(removeRule).click();
-    assert.deepEqual(await originalRemove.evaluate(button => [button.isConnected, button.getAttribute('aria-label'), getComputedStyle(button).backgroundColor]),
-      [true, '确认删除', 'rgb(188, 75, 66)'], 'The same icon becomes the red confirmation control');
+    const armed = await originalRemove.evaluate(button => {
+      const style = getComputedStyle(button);
+      return { connected: button.isConnected, label: button.getAttribute('aria-label'), fill: style.backgroundColor,
+        text: style.color, danger: style.getPropertyValue(button.matches(':hover') ? '--meo-ui-danger-hover' : '--meo-ui-danger-emphasis') };
+    });
+    assert.ok(armed.connected && armed.label === '确认删除');
+    assert.deepEqual(channels(armed.fill), channels(armed.danger), 'The same icon uses the theme danger fill for confirmation');
+    assert.ok(contrast(armed.text, armed.fill) >= 4.5);
     assert.deepEqual(await ruleLayout(), initialRuleLayout, 'Arming deletion keeps the row and both controls in place');
     assert.deepEqual(await page.evaluate(() => (window as any).__preferences.customShortcuts), saved.customShortcuts);
     await page.screenshot({ path: screenshots + '/shortcut-delete-confirm.png' });
@@ -2637,7 +2756,8 @@ try {
     });
     await page.locator('.settings-footer > .settings-button').click();
     assert.match(await page.$eval('.settings-reset-description', element => element.textContent ?? ''), /Custom keybindings are cleared/);
-    await page.locator('.settings-reset-popover .settings-primary').click();
+    await assertActionPalette('.settings-reset-popover', 'danger');
+    await page.locator('.settings-reset-popover [data-emphasis="danger"]').click();
     await page.waitForSelector('[data-custom-shortcut] .settings-unassigned');
     assert.deepEqual(await page.evaluate(() => (window as any).__preferences.shortcuts), {});
     assert.deepEqual(await page.evaluate(() => (window as any).__preferences.customShortcuts),
@@ -2651,7 +2771,7 @@ try {
     await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
     const largeText = 'target\n\n' + 'A paragraph for the large document shortcut test.\n\n'.repeat(4600);
     assert.equal(assessLargeDocument(largeText).boundedEditorWork, true);
-    await openFixture(largeText, 'live', false, 'hidden', false, true);
+    await openFixture(largeText, 'live');
     await ready();
     await page.evaluate(preferences => {
       const global = window as any;
@@ -2793,7 +2913,7 @@ try {
         text += '\n' + largeText;
         assert.equal(assessLargeDocument(text).boundedEditorWork, true);
         await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
-        await openFixture(text, 'live', false, 'hidden', false, true);
+        await openFixture(text, 'live');
       } else {
         await page.locator('button[data-mode="source"]').click();
       }
@@ -3837,7 +3957,7 @@ try {
   await page.click('.settings-tab[data-tab="general"]');
   assert.equal(await page.$eval('.settings-window', element => (element as HTMLDialogElement).open), true);
   const generalSettingIds = ['language', 'toolbarLayout', 'lineNumbers', 'foldCode', 'stickyHeader', 'boldHeadings',
-    'width', 'widthValue', 'restorePosition', 'largeDocument', 'latexDelimiters',
+    'width', 'widthValue', 'restorePosition', 'latexDelimiters',
     'markdownlint', 'lintTrigger', 'lintOnSave', 'lintRules', 'writingSuggestions'];
   assert.equal(await page.$eval('.settings-content > :first-child', group => group.id), 'meo-settings-interface');
   assert.ok(await page.$eval('[data-setting="language"]', row => {
@@ -4234,7 +4354,7 @@ try {
   assert.equal(await page.$eval('.settings-window', element => element.getBoundingClientRect().height), beforeReset);
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), '取消');
   await page.keyboard.press('Escape'); assert.equal(await page.$eval('.settings-reset-popover', element => (element as HTMLElement).hidden), true);
-  await page.click('.settings-footer > .settings-button'); await page.click('.settings-reset-popover .settings-primary');
+  await page.click('.settings-footer > .settings-button'); await page.click('.settings-reset-popover [data-emphasis="danger"]');
   await page.waitForFunction(() => Object.keys((window as any).__preferences.shortcuts).length === 0);
   assert.equal(await page.evaluate(() => (window as any).__preferences.input.wrapSelection), false, 'reset must preserve input preferences');
   await page.click('[data-edit-command="saveAs"]');
@@ -4252,7 +4372,7 @@ try {
   await page.click('[data-command="saveAs"] .settings-subtle');
   await page.waitForFunction(() => (window as any).__preferences.shortcuts.saveAs?.length === 0);
   assert.equal(await page.$eval('[data-action="saveAs"]', e => (e as HTMLElement).dataset.tooltipShortcut), undefined);
-  await page.click('.settings-footer > .settings-button'); await page.click('.settings-reset-popover .settings-primary');
+  await page.click('.settings-footer > .settings-button'); await page.click('.settings-reset-popover [data-emphasis="danger"]');
   await page.waitForFunction(() => Object.keys((window as any).__preferences.shortcuts).length === 0);
   assert.equal(await page.$eval('[data-action="saveAs"]', e => (e as HTMLElement).dataset.tooltipShortcut), 'Ctrl + Shift + S');
   await page.click('.settings-search'); await page.keyboard.type('  ');
@@ -4504,7 +4624,7 @@ try {
     ['general', 'lineNumbers', '边栏', 'gutter'], ['general', 'foldCode', '收起代码', 'collapse'],
     ['general', 'width', '版心', 'reading width'], ['general', 'widthValue', '像素', 'pixels'],
     ['general', 'boldHeadings', '标题字重', 'heading weight'], ['general', 'stickyHeader', '冻结表头', 'freeze header'],
-    ['general', 'restorePosition', '上次位置', 'remember position'], ['general', 'largeDocument', '启动速度', 'large file'],
+    ['general', 'restorePosition', '上次位置', 'remember position'],
     ['appearance', 'caret', '插入点', 'insertion point'],
     ['appearance', 'mode', '夜间', 'night'], ['appearance', 'surface', '底色', 'surface'], ['appearance', 'documentBackground', '画布', 'canvas'], ['appearance', 'textEmphasis', '圆点', 'bullet'], ['appearance', 'link', '脚注', 'footnote'], ['general', 'language', '本地化', 'locale'], ['appearance', 'fontSize', '文字大小', 'zoom'], ['appearance', 'lineHeight', '行高', 'leading'], ['appearance', 'lineHeight', '未完善', 'Beta'], ['appearance', 'mouseWheelZoom', '鼠标 滚轮', 'mouse wheel'],
     ['typing', 'selectionToolbar', '浮动工具栏', 'floating toolbar'], ['typing', 'wrapSelection', '环绕选区', 'surround selection'],

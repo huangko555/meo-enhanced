@@ -58,6 +58,12 @@ const [{ createPanelSessionController }, { createPendingDraftRecovery }] = await
 ]);
 
 const messages: Array<Record<string, unknown>> = [];
+const stored = new Map<string, unknown>([['documentCheckGroup', 'obsolete']]);
+const groupChanges: string[] = [];
+const globalState = {
+  get: (key: string, fallback?: unknown) => stored.get(key) ?? fallback,
+  update: async (key: string, value: unknown) => { stored.set(key, value); }
+};
 let receiveMessage: ((value: unknown) => void) | undefined;
 let colors: UiColors = { light: {}, dark: { accent: '#2277CC' } };
 let failColors = false;
@@ -108,12 +114,9 @@ const controller = createPanelSessionController(createPanelSessionControllerPara
       if (failColors) throw new Error('fixture color write failure');
       colors = concurrentColors ?? next; return next;
     },
-    context: {
-      globalState: {
-        get: <T>(key: string, fallback?: T): T | undefined => (key === 'editorMode' ? 'preview' : fallback) as T | undefined,
-        update: async () => undefined
-      }
-    },
+    context: { globalState: { ...globalState, get: (key: string, fallback?: unknown) =>
+      key === 'editorMode' ? 'preview' : globalState.get(key, fallback) } },
+    onDocumentCheckGroupChanged: (group: string) => groupChanges.push(group),
     savedRevisionFile: {
       read: async () => {
         await diskRead;
@@ -165,6 +168,10 @@ await controller.handleMessage({ type: 'ready', pageId });
 const initMessages = messages.filter((message) => message.type === 'init');
 assert.equal(initMessages.length, 2, 'a later ready must retry an init lost during Webview startup');
 assert.equal(initMessages[0]?.mode, 'preview');
+assert.equal(initMessages[0]?.documentCheckGroup, undefined, 'unknown stored groups fall back to automatic selection');
+await controller.handleMessage({ type: 'setDocumentCheckGroup', group: 'writing' });
+await controller.handleMessage({ type: 'setDocumentCheckGroup', group: 'writing' });
+assert.deepEqual(groupChanges, ['writing'], 'only a changed preference is broadcast to other editors');
 assert.deepEqual(initMessages[0]?.imageIntrinsicSizes, dimensions, 'available headers travel with Init without waiting for the catalog');
 releaseImageHeaders();
 await Bun.sleep(0);
@@ -241,6 +248,7 @@ const refreshedController = createPanelSessionController(createPanelSessionContr
   }),
   readDiskText: () => document.text,
   overrides: {
+    context: { globalState },
     savedRevisionFile: { read: async () => { diskReads += 1; return { ok: true, text: document.text }; } },
     savedRevisionRefreshTimer: {
       schedule: (_delay: number, task: () => void) => { refresh = task; return { cancel: () => undefined }; }
@@ -255,6 +263,7 @@ assert.equal(diskReads, 1, 'refresh-first init must reuse the populated Saved Re
 const refreshedInit = refreshedMessages.find(message => message.type === 'init');
 assert.ok(refreshedInit);
 const decodedRefreshedInit = decodeInitMessage(refreshedInit);
+assert.equal(decodedRefreshedInit?.documentCheckGroup, 'writing', 'a new editor restores the chosen group from global state');
 assert.equal(decodedRefreshedInit?.latexDelimiters, true, 'reopened editors read the saved syntax preference');
 assert.notEqual(decodedRefreshedInit, null, 'refresh-first CRLF init must cross the actual Protocol decoder');
 assert.deepEqual(decodedRefreshedInit?.savedRevision, { version: document.version, text: '# Preview startup\n\nBody' });

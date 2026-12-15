@@ -289,8 +289,16 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
       const separator = nativeBorder ?? fit(raised, [raised], tint === white ? 1.5 : 1.17);
       const floatBorder = nativeBorder ?? fit(mix(raised, tint, appearance === 'light' ? 0.20 : 0.19), [surface, raised], 1.3);
       const controlBorder = nativeBorder ?? fit(mix(raised, tint, appearance === 'light' ? 0.35 : 0.30), [surface, raised, field], 3.05);
-      const accentHover = fit(mix(accent, endpoint([accent]), appearance === 'light' ? 0.08 : 0.06), [endpoint([accent])], 4.55);
-      const onAccent = fit(endpoint([accent, accentHover]), [accent, accentHover], 4.55);
+      // All filled actions keep the same readable foreground through pointer states.
+      const actionColors = (fill: Rgb) => {
+        const ink = endpoint([fill]);
+        // If moving toward the text would clip both states to the same color,
+        // move away from it instead. This matters for mid-tone theme accents.
+        const tint = contrast(mix(fill, ink, 0.14), ink) >= 4.55 ? ink : ink === white ? black : white;
+        const state = (amount: number) => fit(mix(fill, tint, amount), [ink], 4.55);
+        return { ink, hover: state(appearance === 'light' ? 0.08 : 0.06), pressed: state(0.14) };
+      };
+      const primary = actionColors(accent);
       const accentText = fit(accent, surfaces, 4.55);
       const feedbackAction = fit(highContrast ? link : sample(appearance === 'light' ? '#0069CC' : '#58A6FF'), [raised, hover, pressed], 4.55);
       const selectedText = fit(custom.text ? text : neutral(nativeSelectionText ?? text), [selected], 4.55);
@@ -318,6 +326,8 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
         // A saturated hue can still miss the target at the lightness limit.
         return fit(shift(upper), carriers, 4.55);
       };
+      const dangerFill = semanticColor(danger, custom.danger, [surface, raised, hover]);
+      const destructive = actionColors(dangerFill);
       const roles: Record<string, string> = Object.fromEntries(Object.entries({
         surface, 'document-background': documentSurface, 'surface-raised': raised, 'surface-field': field, 'surface-hover': hover,
         'surface-pressed': pressed, 'surface-selected': selected, 'segmented-track': track,
@@ -327,7 +337,7 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
         'text-selected': selectedText, separator, 'border-float': floatBorder, 'border-control': controlBorder,
         focus: nativeFocus ?? fit(accent, [surface, raised, field], 3.05),
         'selection-border': nativeActiveBorder ?? selected,
-        accent, 'accent-hover': accentHover, 'on-accent': onAccent, 'accent-text': accentText,
+        accent, 'accent-hover': primary.hover, 'accent-pressed': primary.pressed, 'on-accent': primary.ink, 'accent-text': accentText,
         'feedback-action': feedbackAction,
         'text-emphasis': fit(contentEmphasis, highContrast ? [raised, hover] : [raised, hover, selected], 4.55),
         'text-emphasis-content': contentEmphasis,
@@ -335,7 +345,8 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
         'text-emphasis-selected': fit(contentEmphasis, [selected], 4.55),
         success: semanticColor(success, custom.success), warning: semanticColor(warning, custom.warning), danger: semanticColor(danger, custom.danger),
         'success-emphasis': semanticColor(success, custom.success, [surface, raised, hover]),
-        'danger-emphasis': semanticColor(danger, custom.danger, [surface, raised, hover])
+        'danger-emphasis': dangerFill, 'on-danger': destructive.ink,
+        'danger-hover': destructive.hover, 'danger-pressed': destructive.pressed
       }).map(([role, value]) => [role, rgb(value)]));
       roles['link-background'] = footnoteBackground;
       roles.shadow = appearance === 'light' ? '0 4px 12px rgb(0 0 0 / 14%)' : '0 4px 14px rgb(0 0 0 / 38%)';
@@ -407,8 +418,7 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
   // Notifications keep their existing component contract, backed by the same
   // roles as menus and controls rather than a second native color mapping.
   for (const [property, role] of Object.entries({
-    'notice-surface': 'surface-raised', 'notice-foreground': 'text', 'notice-action-surface': 'accent',
-    'notice-action-foreground': 'on-accent', 'notice-action-hover-surface': 'accent-hover',
+    'notice-surface': 'surface-raised', 'notice-foreground': 'text',
     'notice-info': 'accent-text', 'notice-warning': 'warning', 'notice-error': 'danger',
     'fixed-baseline-active-background': 'surface-selected', 'fixed-baseline-active-foreground': 'text-selected',
     'fixed-baseline-standby-foreground': 'text-muted'

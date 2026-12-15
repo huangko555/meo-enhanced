@@ -21,7 +21,7 @@ $extensions=Join-Path $output 'extensions'
 $settingsDirectory=Join-Path $profileDirectory 'User'
 New-Item -ItemType Directory -Force $settingsDirectory,$workspace,$extensions | Out-Null
 $settings=@{
-  'meoEnhanced.performance.largeDocumentOptimization'=[bool]$config.optimization
+  'meoEnhanced.performance.preferSourceForLargeDocuments'=[bool]$config.optimization
   'meoEnhanced.readingPosition.restoreOnOpen'=[bool]$config.restore
   'window.restoreWindows'='none'
   'workbench.startupEditor'='none'

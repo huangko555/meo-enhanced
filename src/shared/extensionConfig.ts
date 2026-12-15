@@ -3,7 +3,6 @@ import { normalizeEditorContentWidth } from '../foundation/editorContentWidth';
 import { getActiveVscodeRawTheme, type RawVscodeTheme } from './vscodeTheme';
 import { DEFAULT_OUTLINE_WIDTH, normalizeOutlineWidth } from './outlineWidth';
 import { markdownFileExtensions } from '../foundation/markdownFileExtensions';
-import { LARGE_DOCUMENT_SOURCE_OPENING_SETTING_KEY } from '../host/vscodeLargeDocumentOpening';
 export { normalizeOutlineWidth } from './outlineWidth';
 
 export const EXTENSION_CONFIG_SECTION = 'meoEnhanced';
@@ -18,7 +17,6 @@ export const TABLE_STICKY_HEADER_SETTING_KEY = 'table.stickyHeader';
 export const LATEX_DELIMITERS_SETTING_KEY = 'math.latexDelimiters';
 export const BOLD_HEADINGS_SETTING_KEY = 'appearance.boldHeadings';
 export const RESTORE_READING_POSITION_SETTING_KEY = 'readingPosition.restoreOnOpen';
-export const LARGE_DOCUMENT_OPTIMIZATION_SETTING_KEY = LARGE_DOCUMENT_SOURCE_OPENING_SETTING_KEY;
 export const GIT_CHANGES_GUTTER_LEGACY_VISIBLE_SETTING_KEY = 'gitChanges.visibility';
 export const GIT_CHANGES_GUTTER_LEGACY_VISIBILITY_SETTING_KEY = 'gitChangesGutter.visibility';
 export const GIT_CHANGES_GUTTER_LEGACY_SETTING_KEY = 'gitChangesGutter.enabled';
@@ -107,10 +105,10 @@ export function getRestoreReadingPositionOnOpen(): boolean {
     .get<boolean>(RESTORE_READING_POSITION_SETTING_KEY, true);
 }
 
-export function getLargeDocumentOptimizationEnabled(): boolean {
+export function getPreferSourceForLargeDocuments(): boolean {
   return vscode.workspace
     .getConfiguration(EXTENSION_CONFIG_SECTION)
-    .get<boolean>(LARGE_DOCUMENT_OPTIMIZATION_SETTING_KEY, false);
+    .get('performance.preferSourceForLargeDocuments') === true;
 }
 
 export function getExportEditorFontEnvironment(): { editorFontFamily?: string; editorFontWeight?: string; editorFontSizePx?: number } {

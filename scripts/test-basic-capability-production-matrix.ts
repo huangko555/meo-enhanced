@@ -13,7 +13,7 @@ const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'meo-basic-capability-index-'
 const target = 'format target';
 const actions = historyFormatCases(target);
 
-const init = (pageId: string, text: string, mode: 'live' | 'source' | 'preview', sourceLineNumbers: SourceLineNumberMode = 'on') => ({ type: 'init', pageId, documentId: `file:///basic-${mode}.md`, text, version: 1, savedRevision: { version: 1, text }, diagnostics: [], mode, uiLanguage: 'en', sourceLineNumbers, previewAppearance: 'light', previewFontFamily: '', previewSourceColoring: true, editorAppearance: 'light', gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false, largeDocumentOptimizationEnabled: true, findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null });
+const init = (pageId: string, text: string, mode: 'live' | 'source' | 'preview', sourceLineNumbers: SourceLineNumberMode = 'on') => ({ type: 'init', pageId, documentId: `file:///basic-${mode}.md`, text, version: 1, savedRevision: { version: 1, text }, diagnostics: [], mode, uiLanguage: 'en', sourceLineNumbers, previewAppearance: 'light', previewFontFamily: '', previewSourceColoring: true, editorAppearance: 'light', gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null });
 
 async function open(browser: Browser, text: string, mode: 'live' | 'source' | 'preview', sourceLineNumbers: SourceLineNumberMode = 'on', observeStartup = false, persistedMode?: 'live' | 'source' | 'preview', stallPreviewPaint = false): Promise<Page> {
   const page = await browser.newPage();
@@ -572,47 +572,27 @@ async function headingWeightPreference(browser: Browser): Promise<void> {
   }
 }
 
-async function largeDocumentStartupPreference(browser: Browser): Promise<void> {
+async function openingSettings(browser: Browser): Promise<void> {
   const page = await open(browser, 'settings fixture', 'live');
-  const option = '[data-setting="largeDocument"]';
-  const toggle = option + ' [role="switch"]';
-  const openPreferences = async () => {
+  try {
     await page.click('[data-action="settings"]');
     await page.click('.more-tools-settings-button');
-    await page.waitForSelector('.settings-window');
-  };
-  try {
-    await openPreferences();
-    assert.equal(await page.$eval(option + ' .settings-item-title', element => element.textContent),
-      'Large document opening: prefer Source');
-    assert.equal(await page.$eval(toggle, element => element.getAttribute('aria-checked')), 'true');
-    const description = option + ' .settings-description';
-    await page.$eval(description, element => element.scrollIntoView({ block: 'center' }));
-    const descriptionState = await page.$eval(description, element => {
-      const rect = element.getBoundingClientRect();
-      return { text: element.textContent ?? '', top: rect.top, right: rect.right,
-        bottom: rect.bottom, left: rect.left, visible: getComputedStyle(element).visibility };
-    });
-    assert.match(descriptionState.text, /Source mode/);
-    assert.match(descriptionState.text, /last mode/);
-    assert.match(descriptionState.text, /automatic performance optimizations remain active/);
-    assert.equal(descriptionState.visible, 'visible');
-    assert.ok(descriptionState.top >= 8 && descriptionState.right <= 992
-      && descriptionState.bottom <= 692 && descriptionState.left >= 8,
-      `Large-document description was clipped by the viewport: ${JSON.stringify(descriptionState)}`);
+    const restore = '[data-setting="restorePosition"] [role="switch"]';
+    await page.waitForSelector(restore);
+    await page.$eval(restore, element => element.scrollIntoView({ block: 'center' }));
+    assert.equal(await page.$('[data-setting="largeDocument"], [data-action="largeDocumentOptimization"]'), null);
     if (process.env.MEO_TEST_SCREENSHOT) await page.screenshot({ path: process.env.MEO_TEST_SCREENSHOT });
-    await page.click(toggle);
-    assert.equal(await page.$eval(toggle, element => element.getAttribute('aria-checked')), 'false');
-    const posted = await page.evaluate(() => (window as any).__hostMessages.filter(
-      (message: any) => message.type === 'setLargeDocumentOptimization'
-    ));
-    assert.deepEqual(posted, [{ type: 'setLargeDocumentOptimization', enabled: false }]);
-    await page.click('.settings-close');
-    await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
-      data: { type: 'largeDocumentOptimizationChanged', enabled: true }
-    })));
-    await openPreferences();
-    assert.equal(await page.$eval(toggle, element => element.getAttribute('aria-checked')), 'true');
+    for (const query of ['large file', '启动速度']) {
+      await page.locator('.settings-navigation .settings-search').fill(query);
+      assert.equal(await page.$('[data-setting="largeDocument"]'), null);
+    }
+    await page.click('.settings-navigation .settings-search-clear');
+    const wasEnabled = await page.$eval(restore, el => el.getAttribute('aria-checked'));
+    await page.locator(restore).click();
+    assert.equal(await page.$eval(restore, el => el.getAttribute('aria-checked')), String(wasEnabled !== 'true'));
+    assert.deepEqual(await page.evaluate(() => (window as any).__hostMessages.filter(
+      (message: any) => message.type === 'setRestoreReadingPositionOnOpen' || message.type === 'setLargeDocumentOptimization'
+    )), [{ type: 'setRestoreReadingPositionOnOpen', enabled: wasEnabled !== 'true' }]);
   } finally {
     await page.close();
   }
@@ -1385,5 +1365,5 @@ async function pendingTablePresentationBoundaries(browser: Browser): Promise<voi
   }
 }
 
-async function main() { const build = await Bun.build({ entrypoints: [path.join(root, 'scripts', 'test-basic-capability-index-entry.ts')], outdir: temp, target: 'browser', format: 'iife', naming: 'bundle.js' }); if (!build.success) throw new Error(build.logs.map(String).join('\n')); const browser = await launchTestBrowser(); try { if (process.argv.includes('--unload-only')) { await pendingTableUnload(browser); await pendingTablePresentationBoundaries(browser); } else if (process.argv.includes('--history-only')) { await matrix(browser); } else { await pendingTableUnload(browser); await pendingTablePresentationBoundaries(browser); await startupModeVisibility(browser); await reopenedPreviewMode(browser); await blockquotePressLayout(browser); await alertPressLayout(browser); await blockquoteEnterFirstFrame(browser); await matrix(browser); await resolveMergeConflicts(browser); await preview(browser); await alerts(browser); await sourceLineNumberPreference(browser); await headingWeightPreference(browser); await largeDocumentStartupPreference(browser); } } finally { await browser.close(); } console.log('Basic capability production matrix passed'); }
+async function main() { const build = await Bun.build({ entrypoints: [path.join(root, 'scripts', 'test-basic-capability-index-entry.ts')], outdir: temp, target: 'browser', format: 'iife', naming: 'bundle.js' }); if (!build.success) throw new Error(build.logs.map(String).join('\n')); const browser = await launchTestBrowser(); try { if (process.argv.includes('--unload-only')) { await pendingTableUnload(browser); await pendingTablePresentationBoundaries(browser); } else if (process.argv.includes('--history-only')) { await matrix(browser); } else { await pendingTableUnload(browser); await pendingTablePresentationBoundaries(browser); await startupModeVisibility(browser); await reopenedPreviewMode(browser); await blockquotePressLayout(browser); await alertPressLayout(browser); await blockquoteEnterFirstFrame(browser); await matrix(browser); await resolveMergeConflicts(browser); await preview(browser); await alerts(browser); await sourceLineNumberPreference(browser); await headingWeightPreference(browser); await openingSettings(browser); } } finally { await browser.close(); } console.log('Basic capability production matrix passed'); }
 main().finally(() => fs.rmSync(temp, { recursive: true, force: true })).catch((e) => { console.error(e instanceof Error ? e.stack : e); process.exitCode = 1; });
