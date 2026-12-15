@@ -9,6 +9,10 @@ export const markdownInlineSourceNodeNames = new Set([
 ]);
 
 const completeOuterMarkdown = new NodeProp<number>({ perNode: true });
+export function headingLevelFromName(name: string): number | null {
+  const match = /^(?:ATXHeading([1-6])|SetextHeading([12]))$/.exec(name);
+  return match ? Number(match[1] ?? match[2]) : null;
+}
 const outerMarkdownIdentity = new NodeProp<Tree>({ perNode: true });
 const preparedDocuments = new WeakMap<Text, Parser>();
 const preparedStructures = new WeakMap<Text, { parser: Parser; tree: Tree }>();

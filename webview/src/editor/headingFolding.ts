@@ -1,0 +1,267 @@
+import { EditorSelection, Prec, StateEffect, StateField, Transaction, type EditorState } from '@codemirror/state';
+import { Decoration, EditorView, GutterMarker, WidgetType, gutter } from '@codemirror/view';
+import { collectChapters, coveringFold, visibleFolds, type Chapter, type ChapterBlock, type HeadingFolds } from '../application/headingFolds';
+import { syntaxTree } from '@codemirror/language';
+import { headingLevelFromName, isCompleteMarkdownStructure, preparedMarkdownStructure } from './markdownStructure';
+import { completedBackgroundMarkdownStructure, resolveMarkdownStructureAt } from './backgroundMarkdownStructure';
+import { uiLanguageFacet } from './uiLanguage';
+import { getUiStrings } from '../application/uiLanguage';
+
+const setFolds = StateEffect.define<readonly Chapter[]>();
+const treeFor = (state: EditorState) => completedBackgroundMarkdownStructure(state) ?? preparedMarkdownStructure(state) ?? syntaxTree(state);
+function* blocks(state: EditorState, tree: ReturnType<typeof treeFor>, frontEnd: number): Iterable<ChapterBlock> {
+  // Only the final body block before a heading determines the chapter boundary.
+  let bodyEnd = -1;
+  for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
+    if (node.from < frontEnd) continue;
+    const level = headingLevelFromName(node.name);
+    if (!level) { bodyEnd = node.to; continue; }
+    if (bodyEnd >= 0) {
+      const last = state.doc.lineAt(bodyEnd).number;
+      yield { line: last, last, level: 0 };
+      bodyEnd = -1;
+    }
+    yield { line: state.doc.lineAt(node.from).number, last: state.doc.lineAt(node.to).number, level };
+  }
+  if (bodyEnd >= 0) {
+    const last = state.doc.lineAt(bodyEnd).number;
+    yield { line: last, last, level: 0 };
+  }
+}
+
+class FoldEnd extends WidgetType {
+  constructor(readonly line: number, readonly label: string) { super(); }
+  eq(other: FoldEnd) { return this.line === other.line && this.label === other.label; }
+  toDOM() {
+    const end = document.createElement('span');
+    end.className = 'meo-section-end';
+    end.dataset.foldLine = String(this.line);
+    end.title = this.label;
+    end.setAttribute('aria-hidden', 'true');
+    return end;
+  }
+}
+
+function projection(state: EditorState, folds: readonly Chapter[], touched: number[] = []) {
+  const visible = visibleFolds(folds);
+  const label = getUiStrings(state.facet(uiLanguageFacet)).outlineExpand;
+  const decorations = Decoration.set(visible.map(item =>
+    Decoration.replace({ widget: new FoldEnd(item.line, label), inclusive: false })
+      .range(state.doc.line(item.last).to, state.doc.line(item.end).to)));
+  return { folds, visible, decorations, touched };
+}
+
+class Arrow extends GutterMarker {
+  constructor(readonly line: number, readonly closed: boolean, readonly level: number) { super(); }
+  eq(other: Arrow) { return this.line === other.line && this.closed === other.closed && this.level === other.level; }
+  toDOM(view: EditorView) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'meo-section-arrow';
+    button.dataset.foldLine = String(this.line);
+    button.style.setProperty('--meo-section-size', 'var(--meo-heading-' + this.level + '-size)');
+    button.setAttribute('aria-expanded', String(!this.closed));
+    localizeArrow(button, view.state);
+    return button;
+  }
+}
+
+function localizeArrow(button: HTMLElement, state: EditorState) {
+  const strings = getUiStrings(state.facet(uiLanguageFacet));
+  const label = button.getAttribute('aria-expanded') === 'false' ? strings.outlineExpand : strings.outlineCollapse;
+  button.dataset.tooltip = label;
+  button.setAttribute('aria-label', label);
+}
+
+export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: EditorState) => number, beforeToggle: () => boolean,
+  preserve: (pos: number, change: () => void) => void) {
+  let cache: { doc: EditorState['doc']; chapters: Chapter[] } | undefined;
+  function chapters(state: EditorState) {
+    if (cache?.doc === state.doc) return cache.chapters;
+    const tree = preparedMarkdownStructure(state) ?? resolveMarkdownStructureAt(state, state.doc.length, 8);
+    if (!isCompleteMarkdownStructure(tree, state.doc.length)) return null;
+    cache = { doc: state.doc, chapters: collectChapters(blocks(state, tree, frontEnd(state))) };
+    return cache.chapters;
+  }
+
+  const field = StateField.define<ReturnType<typeof projection>>({
+    create: state => projection(state, session.folds.filter(item => item.end <= state.doc.lines)),
+    update(value, tr) {
+      for (const effect of tr.effects) if (effect.is(setFolds)) return projection(tr.state, effect.value);
+      if (!value.folds.length || !tr.docChanged && !tr.selection) return value;
+      let folds = value.folds;
+      // Typing within one line leaves all chapter line numbers intact. Let
+      // CodeMirror move the range set without rebuilding every folded widget.
+      let remap = false;
+      if (tr.docChanged) tr.changes.iterChanges((from, to, _a, _b, insert) => {
+        if (insert.lines > 1 || tr.startState.doc.lineAt(from).to < to) remap = true;
+      });
+      if (remap) {
+        const old = tr.startState.doc;
+        const mapped: Chapter[] = [];
+        for (const item of folds) {
+          const from = old.line(item.line).from, to = old.line(item.end).to;
+          if (tr.changes.touchesRange(from, to) === 'cover') continue;
+          const line = tr.newDoc.lineAt(tr.changes.mapPos(from, 1)).number;
+          const last = tr.newDoc.lineAt(tr.changes.mapPos(old.line(item.last).to, -1)).number;
+          const end = tr.newDoc.lineAt(tr.changes.mapPos(to, -1)).number;
+          if (line <= last && end > last) mapped.push({ line, last, end, level: item.level });
+        }
+        folds = mapped;
+      }
+      const touched: number[] = [];
+      if (tr.selection) {
+        const ranges = tr.newSelection.ranges.map(range => ({
+          from: tr.newDoc.lineAt(range.from).number, to: tr.newDoc.lineAt(range.to).number
+        }));
+        const visible = remap ? visibleFolds(folds) : value.visible;
+        if (ranges.some(r => r.from !== r.to || coveringFold(visible, r.to))) {
+          folds = folds.filter(item => {
+            if (!ranges.some(r => r.to > item.last && r.from <= item.end)) return true;
+            touched.push(item.line);
+            return false;
+          });
+        }
+      }
+      if (folds !== value.folds) return projection(tr.state, folds, touched);
+      return tr.docChanged ? { ...value, decorations: value.decorations.map(tr.changes), touched } : value;
+    },
+    provide: f => EditorView.decorations.from(f, value => value.decorations)
+  });
+  let hovered: HTMLElement | undefined;
+  function hover(view: EditorView, event?: MouseEvent) {
+    const target = event?.target instanceof Element ? event.target : null;
+    const row = target?.closest('.cm-line');
+    let next = target?.closest<HTMLElement>('.meo-section-arrow') ?? undefined;
+    if (row && view.contentDOM.contains(row)) {
+      const number = view.state.doc.lineAt(view.posAtDOM(row)).number;
+      next = view.dom.querySelector<HTMLElement>('.meo-section-arrow[data-fold-line="' + number + '"]') ?? undefined;
+    }
+    if (hovered === next) return;
+    hovered?.classList.remove('is-hovered');
+    next?.classList.add('is-hovered');
+    hovered = next;
+  }
+  const arrows = gutter({
+    class: 'meo-section-gutter',
+    renderEmptyElements: false,
+    lineMarkerChange: u => u.startState.field(field) !== u.state.field(field)
+      || syntaxTree(u.state) !== syntaxTree(u.startState),
+    lineMarker(view, block) {
+      const state = view.state;
+      const row = state.doc.lineAt(block.from);
+      if (!row.length || row.from !== block.from) return null;
+      const tree = treeFor(state);
+      let node = tree.resolve(row.from, 1);
+      while (node.parent && node.parent.name !== 'Document') node = node.parent;
+      if (node.name === 'Document') node = node.childAfter(row.from) ?? node;
+      const level = headingLevelFromName(node.name);
+      if (!level || node.from > row.to || node.from < row.from || node.from < frontEnd(state)) return null;
+      const next = node.nextSibling;
+      if (!next || (headingLevelFromName(next.name) ?? 7) <= level) return null;
+      const closed = !!coveringFold(state.field(field).visible, state.doc.lineAt(node.to).number + 1);
+      return new Arrow(row.number, closed, level);
+    }
+  });
+
+  function attach(view: EditorView) {
+    let pending = 0;
+    const controls = new AbortController();
+    const signal = controls.signal;
+    const toggle = (line: number, attempts = 0) => {
+      const item = chapters(view.state)?.find(candidate => candidate.line === line);
+      if (item) session.toggle(item);
+      else if (attempts < 40 && cache?.doc !== view.state.doc) {
+        const doc = view.state.doc;
+        pending = window.setTimeout(() => { if (!signal.aborted && view.state.doc === doc) toggle(line, attempts + 1); }, 50);
+      }
+    };
+    const target = (event: Event) => event.target instanceof Element
+      && event.target.closest<HTMLElement>('.meo-section-gutter .meo-section-arrow[data-fold-line],.cm-line .meo-section-end[data-fold-line]');
+    view.dom.addEventListener('mousedown', event => { if (target(event)) { event.preventDefault(); event.stopPropagation(); } }, { capture: true, signal });
+    view.dom.addEventListener('click', event => {
+      const button = target(event);
+      if (!button) return;
+      event.preventDefault(); event.stopPropagation();
+      if (view.composing || !beforeToggle()) return;
+      clearTimeout(pending);
+      toggle(Number(button.dataset.foldLine));
+    }, { capture: true, signal });
+    view.dom.addEventListener('mouseover', event => hover(view, event), { signal });
+    view.dom.addEventListener('mouseleave', () => hover(view), { signal });
+    view.dom.addEventListener('keydown', event => {
+      if (event.isComposing || event.defaultPrevented || !['Backspace', 'Delete', 'Enter'].includes(event.key)
+        || event.target !== view.contentDOM) return;
+      const { state } = view;
+      const { visible } = state.field(field);
+      if (!visible.length) return;
+      for (const range of state.selection.ranges) {
+        if (!range.empty) continue;
+        const line = state.doc.lineAt(range.head);
+        const back = event.key === 'Backspace';
+        if (range.head !== (back ? line.from : line.to)) continue;
+        const item = coveringFold(visible, line.number + (back ? -1 : 1));
+        if (!item) continue;
+        event.preventDefault(); event.stopPropagation();
+        session.toggle(item);
+        return;
+      }
+    }, { capture: true, signal });
+    const unsubscribe = session.subscribe(({ folds, touched }, origin) => {
+      if (origin === field) return;
+      const state = view.state;
+      const usable = folds.filter(item => item.end <= state.doc.lines);
+      const hidden = visibleFolds(usable);
+      const adjust = (pos: number) => {
+        const item = coveringFold(hidden, state.doc.lineAt(pos).number);
+        return item ? state.doc.line(item.last).to : pos;
+      };
+      const next = EditorSelection.create(state.selection.ranges.map(range =>
+        EditorSelection.range(adjust(range.anchor), adjust(range.head))), state.selection.mainIndex);
+      const apply = () => view.dispatch({ effects: setFolds.of(usable),
+        ...(!next.eq(state.selection) ? { selection: next } : {}), annotations: Transaction.addToHistory.of(false) });
+      const anchor = touched === 'all' ? undefined : touched[0];
+      if (anchor && anchor <= state.doc.lines && view.inView) preserve(state.doc.line(anchor).from, apply);
+      else apply();
+    });
+    return () => {
+      controls.abort();
+      unsubscribe();
+      if (pending) clearTimeout(pending);
+      if (check) clearTimeout(check);
+    };
+  }
+
+  let check = 0;
+  const listener = EditorView.updateListener.of(update => {
+    if (update.startState.facet(uiLanguageFacet) !== update.state.facet(uiLanguageFacet)) {
+      for (const button of update.view.dom.querySelectorAll<HTMLElement>('.meo-section-gutter .meo-section-arrow')) {
+        localizeArrow(button, update.state);
+      }
+    }
+    if (update.docChanged) cache = undefined;
+    const value = update.state.field(field);
+    if (value === update.startState.field(field) || update.transactions.some(tr => tr.effects.some(e => e.is(setFolds)))) return;
+    if (value.folds !== update.startState.field(field).folds) session.publish(value.folds, value.touched, field);
+    if (!update.docChanged || !value.folds.length) return;
+    const view = update.view;
+    clearTimeout(check);
+    const validate = (attempts = 0) => {
+      const previous = view.state.field(field).folds;
+      if (!previous.length) return;
+      const current = chapters(view.state);
+      if (!current) {
+        if (attempts < 50) check = window.setTimeout(() => validate(attempts + 1), 100);
+        else session.publish([], 'all');
+        return;
+      }
+      const lines = new Set(previous.map(item => item.line));
+      const next = current.filter(item => lines.has(item.line) && !view.state.selection.ranges.some(range =>
+        range.to > view.state.doc.line(item.last).to && range.from <= view.state.doc.line(item.end).to));
+      if (next.length !== previous.length || next.some((item, i) => item.end !== previous[i]!.end
+        || item.level !== previous[i]!.level || item.last !== previous[i]!.last)) session.publish(next, []);
+    };
+    check = window.setTimeout(validate, 120);
+  });
+  return { extension: [Prec.highest(field), arrows, listener], attach, chapters };
+}

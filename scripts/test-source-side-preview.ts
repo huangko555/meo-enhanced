@@ -1851,10 +1851,17 @@ try {
     0,
     `Source-driven Preview must remain monotonic through compact complex blocks: ${JSON.stringify(sourceDrivenFrames)}`
   );
-  await page.mouse.click(
-    sourceBounds.x + sourceBounds.width / 2,
-    sourceBounds.y + sourceBounds.height / 2
-  );
+  // Aim at the text of the center row. A fixed screen x can land inside
+  // the closing HTML tag when the gutter or the font changes.
+  const editPoint = await page.evaluate(({ x, y }) => {
+    const view = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
+    const row = view.state.doc.lineAt(view.posAtCoords({ x, y }));
+    const offset = row.text.indexOf('source row');
+    if (offset < 0) throw new Error('Missing collapsed HTML row in the reading band: ' + row.text);
+    const rect = view.coordsAtPos(row.from + offset);
+    return { x: rect.left, y: (rect.top + rect.bottom) / 2 };
+  }, { x: sourceBounds.x + sourceBounds.width / 2, y: sourceBounds.y + sourceBounds.height / 2 });
+  await page.mouse.click(editPoint.x, editPoint.y);
   await new Promise(resolve => setTimeout(resolve, 40));
   const continuityScrollTop = await page.$eval('.cm-scroller', element => element.scrollTop);
   await page.evaluate(() => {

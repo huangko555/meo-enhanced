@@ -1,4 +1,6 @@
 import { editorSearch, type SearchOptions, type SearchMatchRange } from './editor/searchPresentation';
+import { HeadingFolds } from './application/headingFolds';
+import { createHeadingFolding } from './editor/headingFolding';
 import { batchPositionMapper } from './editor/changePositions';
 import { readDocumentTextProjection } from './application/documentTextProjection';
 import type { SourceSelection } from '../../src/protocol/sourceSelection';
@@ -251,6 +253,7 @@ type SourcePositionChange = {
 };
 
 type CreateEditorOptions = {
+  headingFolds?: HeadingFolds;
   initialScrollBeyondLastLine?: boolean;
   parent: HTMLElement;
   text: string | Text;
@@ -334,6 +337,7 @@ export function prepareEditor(options: CreateEditorOptions) {
 }
 
 function* createEditorSteps({
+  headingFolds = new HeadingFolds(),
   parent,
   text: initialDocument,
   onApplyTransaction,
@@ -2529,6 +2533,11 @@ function* createEditorSteps({
         receive: (doc, tree, tabSize, part) => adoptMarkdownDocumentContext(doc, tree, tabSize, part, language.language.parser, delimiters)
       }, delimiters);
   };
+  const folding = createHeadingFolding(headingFolds, state => parseFrontmatter(state)?.to ?? 0, () => {
+    if (imeCompositionActive || historyCompositionActive) return false;
+    commitActiveTableInput();
+    return true;
+  }, (pos, change) => viewportController.preservePositionWhileMutation(pos, change, 'immediate'));
   const state = EditorState.create({
     doc: initialDocument,
     selection: { anchor: initialCursorPos },
@@ -2660,6 +2669,7 @@ function* createEditorSteps({
       tablePendingDraftProjectionReporterFacet.of(() => publishPendingTableRecovery(view.state.doc)),
       ...gitDiffGutterBaselineExtensions(initialGitBaseline),
       gitGutterCompartment.of(startMode === 'live' ? gitDiffGutterLiveRenderExtensions() : gitDiffGutterRenderExtensions()),
+      folding.extension,
       highlightActiveLine(),
       EditorView.lineWrapping,
       scrollPastEndCompartment.of(scrollBeyondLastLine ? scrollPastEnd() : []),
@@ -3240,6 +3250,7 @@ function* createEditorSteps({
     hasAppendInputAnchor: () => interactionContinuity?.hasAppendInputAnchor() === true,
     previewSurface: previewViewportSurface
   });
+  const detachHeadingFolds = folding.attach(view);
   const isReadingPreparationActive = () => {
     const host = view.dom.closest<HTMLElement>('.editor-host');
     return !editorDestroyed && currentMode === 'live' && view.inView && !host?.hidden && !host?.inert
@@ -4359,6 +4370,7 @@ function* createEditorSteps({
     },
     destroy() {
       editorDestroyed = true;
+      detachHeadingFolds();
       pendingImageDrops.clear();
       pendingNativeCaretHit = null;
       if (onWindowMouseUp) {
@@ -4931,6 +4943,8 @@ function* createEditorSteps({
       }
 
     },
+    getChapters: () => folding.chapters(view.state) ?? [],
+    getChapterLine: () => view.state.doc.lineAt(navigationOrigin()).number,
     getHeadings() {
       const state = view.state, tree = resolvedSyntaxTree(state, 8);
       outlinePending = state.doc.length > 0 && !isCompleteMarkdownStructure(tree, state.doc.length);
@@ -4990,6 +5004,7 @@ function* createEditorSteps({
       return view.state.doc.lineAt(target).number;
     },
     scrollToLine(lineNumber: number, align: RevealOptions['align'] = 'center') {
+      headingFolds.reveal(lineNumber);
       const line = view.state.doc.line(Math.min(lineNumber, view.state.doc.lines));
       navigation.jump(navigationOrigin(), line.from);
       if (align === 'upper' && revealRenderedTableLine(line.number)) {

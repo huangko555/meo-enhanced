@@ -376,17 +376,17 @@ async function main() {
     })), initialText.indexOf('stable line 83'));
     await waitForFrames(page);
     const liveHeadingFolding = await page.evaluate(() => ({
-      gutterCount: document.querySelectorAll('.meo-md-fold-gutter').length,
-      toggleCount: document.querySelectorAll('.meo-md-fold-toggle').length,
+      gutterCount: document.querySelectorAll('.meo-section-gutter').length,
+      collapsedCount: document.querySelectorAll('.meo-section-arrow[aria-expanded="false"]').length,
       sectionContentVisible: Array.from(document.querySelectorAll<HTMLElement>('.cm-line'))
         .some((line) => line.textContent?.includes('stable line 83'))
     }));
     if (
-      liveHeadingFolding.gutterCount !== 0 ||
-      liveHeadingFolding.toggleCount !== 0 ||
+      liveHeadingFolding.gutterCount !== 1 ||
+      liveHeadingFolding.collapsedCount !== 0 ||
       !liveHeadingFolding.sectionContentVisible
     ) {
-      throw new Error(`Live exposed custom heading folding: ${JSON.stringify(liveHeadingFolding)}`);
+      throw new Error(`Live must open with all sections expanded: ${JSON.stringify(liveHeadingFolding)}`);
     }
     await page.evaluate((position) => window.dispatchEvent(new MessageEvent('message', {
       data: { type: 'revealSelection', anchor: position, head: position, focus: false }
@@ -1683,11 +1683,11 @@ async function main() {
         throw new Error(`${mode} heading weight did not follow the setting: ${JSON.stringify(headingWeights)}`);
       }
       const headingFoldControls = await page.evaluate(() => ({
-        gutterCount: document.querySelectorAll('.meo-md-fold-gutter').length,
-        toggleCount: document.querySelectorAll('.meo-md-fold-toggle').length
+        gutterCount: document.querySelectorAll('.meo-section-gutter').length,
+        toggleCount: document.querySelectorAll('.meo-section-arrow[data-fold-line="78"][aria-expanded="true"]').length
       }));
-      if (headingFoldControls.gutterCount !== 0 || headingFoldControls.toggleCount !== 0) {
-        throw new Error(`${mode} exposed custom heading folding: ${JSON.stringify(headingFoldControls)}`);
+      if (headingFoldControls.gutterCount !== 1 || headingFoldControls.toggleCount !== 1) {
+        throw new Error(`${mode} must show one expanded heading control: ${JSON.stringify(headingFoldControls)}`);
       }
     }
     const editorScrollTopBeforePreview = await page.$eval<HTMLElement, number>(
@@ -1704,13 +1704,13 @@ async function main() {
     const previewHeadingFoldControls = await page.evaluate(() => {
       const frameDocument = document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument;
       return {
-        mainGutterCount: document.querySelectorAll('.meo-md-fold-gutter').length,
-        mainToggleCount: document.querySelectorAll('.meo-md-fold-toggle').length,
-        frameToggleCount: frameDocument?.querySelectorAll('.meo-md-fold-toggle, [data-heading-fold]').length ?? 0
+        mainGutterCount: document.querySelectorAll('.meo-section-gutter').length,
+        mainCollapsed: document.querySelectorAll('.meo-section-arrow[aria-expanded="false"]').length,
+        frameCollapsed: frameDocument?.querySelectorAll('.meo-section-arrow[aria-expanded="false"], [data-meo-fold-hidden]').length ?? 0
       };
     });
-    if (Object.values(previewHeadingFoldControls).some((count) => count !== 0)) {
-      throw new Error(`Preview exposed custom heading folding: ${JSON.stringify(previewHeadingFoldControls)}`);
+    if (previewHeadingFoldControls.mainGutterCount !== 1 || previewHeadingFoldControls.mainCollapsed || previewHeadingFoldControls.frameCollapsed) {
+      throw new Error(`Preview switch changed heading folds: ${JSON.stringify(previewHeadingFoldControls)}`);
     }
     await page.setViewport({ width: 600, height: 520, deviceScaleFactor: 1 });
     await page.waitForFunction(() => (

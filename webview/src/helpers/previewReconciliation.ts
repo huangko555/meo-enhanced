@@ -280,6 +280,14 @@ function morphPreviewMain(
         return node !== retainedPositionMarker;
       },
       onBeforeElUpdated(fromElement, toElement) {
+        // The host sends rendered Markdown without the reading controls. Pair
+        // them with the existing heading before comparing unchanged subtrees.
+        if (fromElement.hasAttribute('data-meo-fold-heading') && fromElement.tagName === toElement.tagName) {
+          toElement.setAttribute('data-meo-fold-heading', '');
+          for (const control of fromElement.querySelectorAll(':scope > .meo-section-arrow, :scope > .meo-section-end')) {
+            toElement.append(control.cloneNode(true));
+          }
+        }
         if (hasBoundedPreviewResources(frameDocument)
           && fromElement.matches(previewCopyBlockSelector) && toElement.matches(previewCopyBlockSelector)
           && previewCopyBlockKind(fromElement) === previewCopyBlockKind(toElement)) {

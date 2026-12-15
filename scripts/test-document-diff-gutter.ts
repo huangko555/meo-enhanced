@@ -31,7 +31,9 @@ async function assertCompactMarkerPlacement(page: Page, mode: 'source' | 'live')
     const stripeRect = stripe.getBoundingClientRect();
     const contentRect = content.getBoundingClientRect();
     const marker = stripe.parentElement!;
+    const fold = document.querySelector('.meo-section-gutter')!.getBoundingClientRect();
     return {
+      foldLeft: fold.left, foldRight: fold.right, foldWidth: fold.width,
       lineNumberTextRight: lineNumber ? lineNumberRange.getBoundingClientRect().right : null,
       stripeLeft: stripeRect.left,
       stripeRight: stripeRect.right,
@@ -44,7 +46,8 @@ async function assertCompactMarkerPlacement(page: Page, mode: 'source' | 'live')
     geometry.stripeLeft < 0 ||
     geometry.markerPointerEvents !== 'none' ||
     (geometry.lineNumberTextRight !== null && geometry.stripeLeft - geometry.lineNumberTextRight < 4) ||
-    Math.abs(geometry.contentLeft - geometry.stripeRight - (mode === 'source' ? 7 : 5)) > 1
+    geometry.foldWidth !== 14 || Math.abs(geometry.foldLeft - geometry.stripeRight - 3) > 1 ||
+    Math.abs(geometry.contentLeft - geometry.foldRight - (mode === 'source' ? 2 : 0)) > 1
   ) {
     throw new Error(`${mode} compact change marker was not separated from both line numbers and content: ${JSON.stringify(geometry)}`);
   }
@@ -678,6 +681,7 @@ async function main() {
       const originalRow = original.closest<HTMLElement>('.meo-git-diff-original-line')!;
       const signGutter = document.querySelector<HTMLElement>('.cm-gutter.meo-git-diff-sign-gutter')!;
       const gutterRight = signGutter.getBoundingClientRect().right;
+      const foldRight = document.querySelector('.meo-section-gutter')!.getBoundingClientRect().right;
       const shadowOffset = (element: HTMLElement): number => {
         const match = getComputedStyle(element).boxShadow.match(/(-?\d+(?:\.\d+)?)px 0px/);
         return Math.abs(Number(match?.[1] ?? 0));
@@ -694,8 +698,8 @@ async function main() {
         currentRight: currentRow.right,
         originalLeft: original.getBoundingClientRect().left,
         originalRight: original.getBoundingClientRect().right,
-        currentBackgroundGap: currentRow.left - gutterRight,
-        originalBackgroundGap: originalRow.getBoundingClientRect().left - gutterRight,
+        currentBackgroundGap: currentRow.left - foldRight,
+        originalBackgroundGap: originalRow.getBoundingClientRect().left - foldRight,
         gutterRight,
         currentTop: currentRow.top,
         currentHeight: currentRow.height,
@@ -1008,7 +1012,7 @@ async function main() {
     if (
       Math.abs(narrowViewportGutterGeometry.offset) > 0.1 ||
       narrowViewportGutterGeometry.transform !== 'none' ||
-      narrowViewportGutterGeometry.lineNumberPaddingRight !== '10px'
+      narrowViewportGutterGeometry.lineNumberPaddingRight !== '8px'
     ) {
       throw new Error(`Narrow-view gutter reintroduced a composited offset: ${JSON.stringify(narrowViewportGutterGeometry)}`);
     }
@@ -1411,10 +1415,12 @@ async function main() {
             const style = getComputedStyle(marker, '::after');
             const left = rect.left + Number.parseFloat(style.left);
             const right = left + Number.parseFloat(style.borderLeftWidth);
-            return { left, right, y: rect.top,
-              gap: document.querySelector('.cm-line')!.getBoundingClientRect().left - right };
+            const fold = document.querySelector('.meo-section-gutter')!.getBoundingClientRect();
+            return { left, right, y: rect.top, foldWidth: fold.width, gap: fold.left - right,
+              inset: document.querySelector('.cm-line')!.getBoundingClientRect().left - fold.right };
           });
-          if (triangle.left < 0 || Math.abs(triangle.gap - (mode === 'source' ? 6 : 4)) > 1) {
+          if (triangle.left < 0 || triangle.foldWidth !== 14 || Math.abs(triangle.gap - 2) > 1 ||
+            Math.abs(triangle.inset - (mode === 'source' ? 2 : 0)) > 1) {
             throw new Error(`${mode}, numbers ${numbers}, limited ${limited}: deletion marker misplaced: ${JSON.stringify(triangle)}`);
           }
         }

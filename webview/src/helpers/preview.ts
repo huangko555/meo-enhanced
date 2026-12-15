@@ -5,6 +5,8 @@ import { previewReconciliation, type PreviewCodeBlockUpdate } from './previewRec
 import { createLoadingPresentation } from '../adapters/loadingPresentation';
 import { createPreviewSearchController, previewSearchStyles } from './previewSearch';
 import { createPreviewViewport, preparePreviewWindow, previewWindowProjection } from './previewViewport';
+import { bindPreviewHeadingFolds, previewHeadingStyles } from './previewHeadingFolds';
+import { HeadingFolds } from '../application/headingFolds';
 import { scrollEndProgress, scrollEndRange, scrollEndTop } from './scrollEndRange';
 import { previewSourceLineMapper, type PreviewSourceLineMapper } from './previewSourceIdentity';
 import { createPreviewTableColumnPreferences } from './previewTableColumns';
@@ -79,6 +81,7 @@ import {
 } from './previewTableLayout';
 
 type PreviewControllerOptions = {
+  headingFolds?: HeadingFolds;
   getLatexDelimiters?: () => boolean;
   refreshDocumentBlocks?: (document: Document) => void;
   vscode: { postMessage: (message: WebviewMessage) => void };
@@ -191,6 +194,7 @@ const previewCodeCopyStyles = `
 `;
 
 const previewLayoutStyles = `
+${previewHeadingStyles}
 html[data-meo-preview-large-document="true"]:not([data-meo-preview-windowed="true"]),
 html[data-meo-preview-large-document="true"]:not([data-meo-preview-windowed="true"]) body {
   overflow-anchor: auto;
@@ -409,6 +413,7 @@ function collectPreviewKatexStyles(katexHref: string): string {
 }
 
 export function createPreviewController({
+  headingFolds = new HeadingFolds(),
   getLatexDelimiters,
   refreshDocumentBlocks,
   vscode,
@@ -443,6 +448,7 @@ export function createPreviewController({
   mermaidRenderResources
 }: PreviewControllerOptions) {
   let uiLanguage = initialUiLanguage;
+  let chapterView: ReturnType<typeof bindPreviewHeadingFolds> | undefined;
   let uiStrings = getUiStrings(uiLanguage);
   const host = document.createElement('div');
   host.className = 'preview-host';
@@ -710,6 +716,7 @@ export function createPreviewController({
     if (language !== uiLanguage) closePreviewBlockFullscreen(frame.contentDocument);
     if (language !== uiLanguage) previewImageActions?.closeFullscreen();
     uiLanguage = language;
+    queueMicrotask(() => chapterView?.renderControls());
     uiStrings = getUiStrings(language);
     loadingPresentation.setLabel(uiStrings.previewGenerating);
     frame.title = uiStrings.previewTitle;
@@ -2075,6 +2082,7 @@ export function createPreviewController({
     searchAnchor = searchAdapter.getSearchAnchor();
     previewDocumentSearch?.dispose(); previewDocumentSearch = null;
     previewViewport?.dispose(); previewViewport = null;
+    chapterView = undefined;
     previewDocumentTransport.cancel();
     frameEvents?.abort();
     frameEvents = null;
@@ -2151,12 +2159,14 @@ export function createPreviewController({
       if (payload.document) {
         let constructing = true;
         previewViewport = createPreviewViewport(mappedRoot, payload.document, {
+          revealFold: line => headingFolds.reveal(line),
           request: requestPreviewDocument,
           mutate: run => { if (constructing) run(); else withViewportTransaction(() => run()); },
           hasScrollEnd: () => scrollEndHeight > 0,
           prepare: () => previewTableLayout?.refresh(),
           changed: () => {
             if (constructing || disposed || activeFrameDocument !== frameDocument) return;
+            chapterView?.renderControls();
             updateScrollEnd(frameDocument);
             sourceMapDirty = true; localGeometryViewport = null;
             localSourceGeometry = createPreviewSourceGeometry(frameDocument);
@@ -2181,6 +2191,17 @@ export function createPreviewController({
         });
         constructing = false;
         connectDocumentSearch();
+      }
+      if (!showingOpeningSection()) {
+        chapterView = bindPreviewHeadingFolds(mappedRoot, headingFolds, previewViewport, signal, () => uiStrings,
+          () => activeFrameDocument === frameDocument && isCurrentText?.(renderedText) !== false,
+          () => {
+            sourceMapDirty = true; localGeometryViewport = null;
+            if (localSourceGeometry) localSourceGeometry = createPreviewSourceGeometry(frameDocument);
+            updateScrollEnd(frameDocument);
+            previewViewportResources?.refresh();
+            onGeometryChanged?.();
+          });
       }
       updateScrollEnd(frameDocument);
       frameDocument.defaultView?.addEventListener('resize', () => {
@@ -3692,6 +3713,8 @@ export function createPreviewController({
   };
 
   const revealPreviewElement = (element: HTMLElement, block: ScrollLogicalPosition): void => {
+    const line = Number(element.closest<HTMLElement>('[data-source-line]')?.dataset.sourceLine);
+    if (line) headingFolds.reveal(line);
     cancelElementReveal();
     if (!localSourceGeometry) { revealPreviewDocumentElement(element, block); return; }
     const generation = elementRevealGeneration, document = activeFrameDocument;
@@ -3823,6 +3846,7 @@ export function createPreviewController({
         if (index >= 0) pendingOutlineJump = { text: pendingText, headings, index };
         return;
       }
+      headingFolds.reveal(line);
       if (previewViewport) {
         notifyViewportInteraction();
         revealWindowNavigation({ line });
@@ -3837,6 +3861,7 @@ export function createPreviewController({
 
   return {
     host,
+    getChapters: () => chapterView?.chapters ?? [],
     isReadingSurfaceReady: () => !disposed && !host.hidden && !loadingPresentation.pending
       && (activeFrameDocument !== null || !status.hidden),
     beginLoadingPresentation,
@@ -4019,6 +4044,7 @@ export function createPreviewController({
       && getFrameDocument()?.documentElement.dataset.meoPreviewLayout === previewLayout,
     revealSourcePosition: (line: number, isCurrent: () => boolean, align: 'nearest' | 'upper' | 'end-edit' | 'navigation' = 'nearest') => {
       if (!isCurrent()) return;
+      if (align === 'navigation' || align === 'upper') headingFolds.reveal(line);
       // Workspace and history jumps in full Preview have no linked Source
       // cursor. A newer navigation or user gesture owns their cancellation.
       const navigation = align === 'navigation';

@@ -5,6 +5,7 @@ import type { HeadingInlineSegment } from './markdownSyntax';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { applyOutlinePalette, type OutlinePaletteInput } from './uiTheme';
 import { bindPanelResize } from '../adapters/panelResize';
+import type { FoldUpdate } from '../application/headingFolds';
 
 export interface OutlineHeading {
   text: string;
@@ -55,6 +56,7 @@ export interface OutlineTreeNode {
 }
 
 interface OutlineController {
+  syncFolds(update: FoldUpdate): void;
   sidebar: HTMLElement;
   setVisible: (nextVisible: boolean) => void;
   setCoveredByCheck: (covered: boolean) => void;
@@ -187,6 +189,21 @@ export function createOutlineController({
   let currentTreeRoots: OutlineTreeNode[] = [];
   let currentNodeByIndex = new Map<number, OutlineTreeNode>();
   let collapsedKeys = new Set<string>();
+  const pendingFolds = new Map<number, boolean>();
+  let resetFolds = false;
+  function applyFolds() {
+    if (!resetFolds && !pendingFolds.size) return false;
+    if (resetFolds) collapsedKeys.clear();
+    for (const node of currentNodeByIndex.values()) {
+      const closed = pendingFolds.get(node.heading.line);
+      if (closed === undefined) continue;
+      if (closed && node.children.length) collapsedKeys.add(node.key);
+      else collapsedKeys.delete(node.key);
+    }
+    pendingFolds.clear();
+    resetFolds = false;
+    return true;
+  }
   let activeHeadingIndex = -1;
   let visibleHeadingIndexes = new Set<number>();
   let boundScrollElement: EventTarget | null = null;
@@ -620,7 +637,10 @@ export function createOutlineController({
     const metadataChanged = headings !== currentOutlineHeadings && (!pending || headings.length > 0);
     const publish = () => {
       if (!pending) hasCompletedOutline = true;
-      if (!(metadataChanged || !pending && wasPending)) return;
+      if (!(metadataChanged || !pending && wasPending)) {
+        if (!pending && applyFolds()) renderTree({ followContent: false, preserveScroll: true });
+        return;
+      }
       const reuseRows = headings.length > 0 && sameOutlinePresentation(currentOutlineHeadings, headings);
       currentOutlineHeadings = headings;
       headingLines = headings.map(heading => heading.line);
@@ -644,7 +664,8 @@ export function createOutlineController({
       }
       bindScroll();
       updateActiveHeadings();
-      if (reuseRows) highlightVisibleHeadings();
+      if (!pending && applyFolds()) renderTree({ followContent: false, preserveScroll: true });
+      else if (reuseRows) highlightVisibleHeadings();
       else renderTree();
     };
     // Complete metadata discovery can itself consume a frame in a huge file.
@@ -881,6 +902,16 @@ export function createOutlineController({
 
   return {
     sidebar: outlineSidebar,
+    syncFolds({ folds, touched }) {
+      if (!touched.length) return;
+      const closed = new Set(folds.map(item => item.line));
+      if (touched === 'all') {
+        pendingFolds.clear();
+        resetFolds = true;
+        for (const line of closed) pendingFolds.set(line, true);
+      } else for (const line of touched) pendingFolds.set(line, closed.has(line));
+      if (visible) refresh();
+    },
     setVisible,
     setCoveredByCheck(covered) {
       if (coveredByCheck === covered) return;

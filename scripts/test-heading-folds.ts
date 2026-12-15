@@ -1,0 +1,327 @@
+import assert from 'node:assert/strict';
+import { browser, server, open, frames } from './input-presentation-test-helpers';
+import { closeTestBrowser } from './browser-test-helpers';
+import { documentWorkLimits } from '../src/foundation/largeDocument';
+
+const sample = [
+  '# Alpha', '', 'Introduction', '', '## Bravo', '', 'Needle words', '',
+  '| First | Second |', '| --- | --- |', '| a | b |', '', '```md', '# Literal', '```', '',
+  '# Charlie', '', 'Independent', '', 'Setext', '------', '', 'Last words', '', '## Empty', '## Final'
+].join('\n');
+const arrow = (line: number) => '.meo-section-arrow[data-fold-line="' + line + '"]';
+const long = '# Alpha\n\n' + ('Long content ' + 'x'.repeat(110) + '\n\n').repeat(3000)
+  + '## Bravo\n\nNeedle words\n\n# Charlie\n\nTail';
+
+async function exerciseDocument(text: string, mode: 'source' | 'live' | 'preview') {
+  const large = text === long;
+  const policy = documentWorkLimits(text);
+  assert.equal(policy.lightweightSourceSyntax, large);
+  assert.equal(policy.windowedPreview, large);
+  const page = await browser.newPage();
+  const host = await open(page, text, false, mode);
+  try {
+    const preview = mode === 'preview';
+    const surface = preview ? (await (await page.$('.preview-frame'))!.contentFrame())! : page;
+    const control = preview ? '#alpha .meo-section-arrow' : arrow(1);
+    const expanded = control + '[aria-expanded="true"]', closed = control + '[aria-expanded="false"]';
+    await surface.waitForSelector(expanded);
+    if (preview) assert.equal(await surface.evaluate(() => document.documentElement.dataset.meoPreviewWindowed), String(large));
+    const height = () => surface.evaluate(() => document.querySelector('.cm-scroller')?.scrollHeight ?? document.documentElement.scrollHeight);
+    const before = await height();
+    await surface.click(control);
+    await surface.waitForSelector(closed);
+    await surface.waitForFunction(() => (document.querySelector('.cm-content') ?? document.querySelector('main'))?.textContent?.includes('Charlie'));
+    if (large) assert.ok(await height() < before / 10, 'hidden virtual rows must stop occupying space');
+    await surface.click('.meo-section-end');
+    await surface.waitForSelector(expanded);
+    if (large) await surface.waitForFunction(() => (document.querySelector('.cm-scroller')?.scrollHeight ?? document.documentElement.scrollHeight) > 50000);
+    await surface.click(control);
+    await surface.waitForSelector(closed);
+    if (!preview) {
+      await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'revealSelection', anchor: 7, head: 7, focus: true }
+      })));
+      await frames(page);
+      await page.keyboard.press('Delete');
+      await surface.waitForSelector(expanded);
+      await page.keyboard.type('!');
+      await frames(page, 10);
+      assert.equal(host.readHost(), text.replace('Alpha', 'Alpha!'), 'Delete at a fold edge only reveals the body');
+      await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+      await frames(page, 10);
+      assert.equal(host.readHost(), text, 'fold changes do not enter undo history');
+      await surface.waitForSelector(expanded);
+      await surface.click(control);
+    }
+    await page.click('[data-action="find"]');
+    await page.type('.find-input', 'Needle');
+    if (preview && large) await page.waitForFunction(() => document.querySelector('.find-status')?.textContent?.includes('1'));
+    await page.keyboard.press('Enter');
+    await surface.waitForFunction(() => Array.from(document.querySelectorAll('p,.cm-line'))
+      .some(el => el.textContent?.includes('Needle') && el.getClientRects().length && el.getBoundingClientRect().top < innerHeight));
+    assert.equal(host.readHost(), text);
+    assert.deepEqual(host.errors, []);
+    console.log('Heading fold navigation and history passed:', mode, large ? 'optimized' : 'ordinary');
+  } finally { host.dispose(); await page.close(); }
+}
+const heading = '# Alpha with a long heading that wraps when the editor is narrow';
+const content = [heading, '', 'Current paragraph', '', '## Child', '', 'Current child', '', '# Charlie', '', 'Outside'].join('\n');
+const baseline = content.replace('Alpha', 'Earlier').replace('Current paragraph', 'Previous paragraph')
+  .replace('Current child', 'Previous child').replace('Outside', 'Previous outside');
+
+async function exerciseGutters(mode: 'source' | 'live' | 'preview') {
+  const page = await browser.newPage();
+  const host = await open(page, content, false, mode);
+  try {
+    const preview = mode === 'preview';
+    const surface = preview ? (await (await page.$('.preview-frame'))!.contentFrame())! : page;
+    const control = preview ? 'h1[data-source-line="1"] .meo-section-arrow' : '.meo-section-arrow[data-fold-line="1"]';
+    await surface.waitForSelector(control);
+    const read = () => surface.evaluate(selector => {
+      const button = document.querySelector<HTMLElement>(selector)!;
+      const box = button.getBoundingClientRect();
+      const line = button.closest('h1') ?? Array.from(document.querySelectorAll('.cm-line')).find(el => el.textContent?.includes('Alpha'))!;
+      const rect = line.getBoundingClientRect();
+      const centerX = box.x + box.width / 2, centerY = box.y + box.height / 2;
+      const stripe = document.querySelector<HTMLElement>('.meo-git-gutter-marker.is-modified .meo-git-gutter-stripe');
+      const numberGutter = document.querySelector('.cm-lineNumbers');
+      const firstText = document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode();
+      const range = document.createRange();
+      if (firstText) range.selectNodeContents(firstText);
+      const first = range.getClientRects()[0] ?? rect;
+      return {
+        hit: document.elementFromPoint(centerX, centerY) === button,
+        touchesText: document.elementFromPoint(rect.left - 1, centerY) === button,
+        x: box.x, width: box.width, right: box.right, left: rect.left, centerY,
+        firstY: first.top + first.height / 2, textLeft: first.left,
+        numberRight: numberGutter?.getBoundingClientRect().right,
+        stripeRight: stripe && getComputedStyle(stripe).visibility === 'visible' ? stripe.getBoundingClientRect().right : null,
+        lineNumbers: !!numberGutter,
+        details: !!document.querySelector('.meo-git-diff-details-visible'),
+        original: Array.from(document.querySelectorAll('.meo-git-diff-original-content'), el => el.textContent),
+        visibleText: (document.querySelector<HTMLElement>('.cm-content,main.meo-export-doc'))!.innerText,
+        opacity: getComputedStyle(button).opacity, expanded: button.getAttribute('aria-expanded'),
+        overflow: (document.querySelector('.cm-scroller') ?? document.documentElement).scrollWidth
+          - (document.querySelector('.cm-scroller') ?? document.documentElement).clientWidth
+      };
+    }, control);
+    const toggleBeforeContent = async () => {
+      await page.evaluate(() => {
+        document.querySelector<HTMLButtonElement>('.changes-review-trigger')!.click();
+        document.querySelector<HTMLButtonElement>('[data-toggle="before-content"]')!.click();
+      });
+      await page.keyboard.press('Escape');
+    };
+    for (const width of [1440, 360]) {
+      await page.setViewport({ width, height: 860 });
+      for (const numbers of preview ? [false] : [true, false]) {
+        if (!preview) await page.evaluate(enabled => {
+          if (Boolean(document.querySelector('.cm-lineNumbers')) !== enabled)
+            document.querySelector<HTMLButtonElement>('[data-action="sourceLineNumbers"]')!.click();
+        }, numbers);
+        for (const markers of preview ? [false] : [false, true]) {
+          if (!preview) await page.evaluate(({ enabled, baseText }) => {
+            window.dispatchEvent(new MessageEvent('message', { data: { type: 'gitChangesGutterChanged', enabled } }));
+            if (enabled) window.dispatchEvent(new MessageEvent('message', { data: { type: 'gitBaselineChanged', version: 1,
+              payload: { available: true, tracked: true, mode: 'current-edit', generation: 1, baseText } } }));
+          }, { enabled: markers, baseText: baseline });
+          if (markers) await page.waitForSelector('.meo-git-gutter-marker.is-modified');
+          for (const details of mode === 'source' && markers ? [false, true] : [false]) {
+            const label = JSON.stringify({ mode, width, numbers, markers, details });
+            if (details) {
+              await toggleBeforeContent();
+              await page.waitForSelector('.meo-git-diff-original-content');
+            }
+            await page.mouse.move(0, 0);
+            await frames(page, 5);
+            const before = await read();
+            assert.equal(before.expanded, 'true', label);
+            assert.equal(before.opacity, '0', label);
+            assert.ok(before.hit && !before.touchesText && before.x >= -0.5 && before.right <= before.left - 3, label);
+            assert.equal(before.width, 12, label);
+            assert.ok(Math.abs(before.centerY - before.firstY) < 5, label);
+            assert.equal(before.lineNumbers, numbers, label);
+            assert.equal(before.details, details, label);
+            assert.equal(before.stripeRight !== null, markers && !details, label);
+            if (before.stripeRight !== null) assert.ok(before.stripeRight <= before.x, label);
+            if (numbers) assert.ok(before.numberRight! <= before.x, label);
+            assert.ok(before.overflow <= 1, label);
+            if (details) assert.deepEqual(before.original, [heading.replace('Alpha','Earlier'), 'Previous paragraph','Previous child','Previous outside'], label);
+            if (!preview) {
+              await page.mouse.click(before.left + 0.5, before.firstY);
+              const cursor = await page.$eval('.editor-host .cm-content', el => (el as any).cmTile.root.view.state.selection.main.head as number);
+              assert.ok(cursor === 0 || mode === 'live' && cursor === 2, label + ': title start ' + cursor);
+              assert.equal((await read()).expanded, 'true', label);
+            }
+            await surface.click(control);
+            await page.mouse.move(0, 0);
+            await frames(page, 4);
+            const folded = await read();
+            assert.equal(folded.expanded, 'false', label);
+            assert.ok(Number(folded.opacity) > 0 && folded.hit, label);
+            assert.equal(folded.textLeft, before.textLeft, label);
+            assert.doesNotMatch(folded.visibleText, /Current paragraph|Current child|Previous paragraph|Previous child/, label);
+            assert.match(folded.visibleText, /Charlie/, label);
+            if (details) assert.deepEqual(folded.original, [heading.replace('Alpha','Earlier'), 'Previous outside'], label);
+            if (!preview) {
+              await page.mouse.click(folded.left + 0.5, folded.firstY);
+              assert.equal((await read()).expanded, 'false', label);
+            }
+            await surface.click(control);
+            await frames(page, 4);
+            const restored = await read();
+            assert.equal(restored.textLeft, before.textLeft, label);
+            assert.equal(restored.visibleText, before.visibleText, label);
+            assert.deepEqual(restored.original, before.original, label);
+            if (details) {
+              await toggleBeforeContent();
+            }
+          }
+        }
+      }
+    }
+    assert.deepEqual(host.errors, []);
+    assert.equal(host.readHost(), content);
+    console.log('Heading fold gutter combinations passed:', mode);
+  } finally { host.dispose(); await page.close(); }
+}
+
+async function exerciseLongLineNumbers(count: number) {
+  const page = await browser.newPage();
+  const prefix = 'x\n\n'.repeat(count / 2);
+  const text = prefix + '# Alpha\n\nBody';
+  const host = await open(page, text, false, 'source');
+  try {
+    await page.setViewport({ width: 360, height: 560 });
+    await page.evaluate(({ baseText, anchor }) => {
+      for (const data of [
+        { type: 'gitChangesGutterChanged', enabled: true },
+        { type: 'gitBaselineChanged', version: 1,
+          payload: { available: true, tracked: true, mode: 'current-edit', generation: 1, baseText } },
+        { type: 'revealSelection', anchor, head: anchor, focus: true }
+      ]) window.dispatchEvent(new MessageEvent('message', { data }));
+    }, { baseText: text.replace('Alpha', 'Earlier'), anchor: prefix.length });
+    await page.waitForSelector('.meo-git-gutter-marker.is-modified');
+    await page.evaluate(() => {
+      document.querySelector<HTMLButtonElement>('.changes-review-trigger')!.click();
+      document.querySelector<HTMLButtonElement>('[data-toggle="before-content"]')!.click();
+    });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.meo-git-diff-original-content');
+    await page.waitForSelector('.meo-section-arrow');
+    await frames(page, 6);
+    const gaps = await page.evaluate(() => ['current','original'].map(kind => {
+      const sign = document.querySelector('.meo-git-diff-sign.is-' + kind)!;
+      const cell = document.querySelector('.cm-lineNumbers .meo-git-diff-' + kind + '-gutter-row')!;
+      const r = document.createRange();
+      r.selectNodeContents(cell.firstChild!);
+      const num = r.getBoundingClientRect();
+      const arrow = document.querySelector('.meo-section-arrow')!.getBoundingClientRect();
+      return { digits: cell.textContent,
+        gap: num.left - sign.getBoundingClientRect().right, arrowGap: arrow.left - num.right };
+    }));
+    for (const row of gaps) {
+      assert.equal(row.digits, String(count + 1));
+      assert.ok(row.gap >= 4 && row.arrowGap >= 4, JSON.stringify(row));
+    }
+    const control = arrow(count + 1);
+    await page.click(control);
+    await page.waitForSelector(control + '[aria-expanded="false"]');
+    assert.equal(host.readHost(), text);
+    assert.deepEqual(host.errors, []);
+    console.log('Heading fold and before-content gutter passed at line', count + 1);
+  } finally { host.dispose(); await page.close(); }
+}
+
+let failed = false, failure: unknown;
+try {
+  for (const mode of ['live', 'source', 'preview'] as const) {
+    const page = await browser.newPage();
+    const host = await open(page, sample, false, mode, { outlineVisible: true });
+    const switchTo = async (mode: string) => {
+      await page.click('button[data-mode="' + mode + '"]');
+      await page.waitForFunction(mode => document.querySelector<HTMLElement>('#app')?.dataset.mode === mode
+        && !document.querySelector('.mode-group [aria-busy="true"]'), {}, mode);
+      await frames(page);
+    };
+    const query = async (text: string) => {
+      await page.click('[data-action="quickActions"]');
+      await page.type('.meo-actions-search input', text);
+      await frames(page, 2);
+    };
+    const choose = async (text: string) => {
+      await query(text);
+      await page.keyboard.press('Enter');
+      await frames(page);
+    };
+    try {
+      await page.waitForSelector('.outline-item[data-tooltip="Bravo"]');
+      if (mode !== 'preview') {
+        await page.waitForSelector(arrow(1));
+        assert.deepEqual(await page.$$eval('.meo-section-arrow', els => els.map(el => el.getAttribute('data-fold-line'))),
+          ['1', '5', '17', '21'], 'only nonempty Markdown chapters');
+        assert.equal(await page.$eval(arrow(1), el => getComputedStyle(el).opacity), '0');
+        await page.hover('.editor-host .cm-line');
+        assert.equal(await page.$eval(arrow(1), el => getComputedStyle(el).opacity), '1');
+        await page.click(arrow(5));
+        await page.click(arrow(1));
+        await frames(page);
+        assert.equal(await page.$('.outline-item[data-tooltip="Bravo"]'), null);
+        assert.doesNotMatch(await page.$eval('.cm-content', el => el.textContent!), /Needle|Introduction|First|Literal/);
+        await page.click('.outline-fold-button:not(:disabled)');
+        assert.ok(await page.$('.outline-item[data-tooltip="Bravo"]'));
+        assert.ok(await page.$(arrow(1) + '[aria-expanded="false"]'));
+        await page.click('.outline-item[data-tooltip="Bravo"]');
+        await page.waitForSelector(arrow(5) + '[aria-expanded="false"]');
+        await switchTo(mode === 'live' ? 'source' : 'live');
+        await page.waitForSelector(arrow(5) + '[aria-expanded="false"]');
+        await switchTo('preview');
+      }
+      await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('h1 .meo-section-arrow'));
+      const frame = (await (await page.$('.preview-frame'))!.contentFrame())!;
+      assert.equal(await frame.$eval('#bravo .meo-section-arrow', el => el.getAttribute('aria-expanded')), String(mode === 'preview'));
+      await frame.click('#alpha .meo-section-arrow');
+      assert.equal(await frame.$eval('#bravo', el => el.getClientRects().length), 0);
+      await switchTo('source');
+      await page.waitForSelector(arrow(1) + '[aria-expanded="false"]');
+      await page.click('.source-preview-button');
+      await page.waitForFunction(() => document.querySelector('.editor-surface')?.hasAttribute('data-source-preview')
+        && document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('#alpha [aria-expanded="false"]'));
+      await page.click(arrow(1));
+      await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('#bravo')?.getClientRects().length);
+      await page.click('.source-preview-button');
+      await choose('Fold all sections');
+      assert.ok(await page.$(arrow(1) + '[aria-expanded="false"]'));
+      await page.click('[data-action="find"]');
+      await page.type('.find-input', 'Needle');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelector('.cm-content')?.textContent?.includes('Needle'));
+      await page.keyboard.press('Escape');
+      assert.ok(await page.$(arrow(17) + '[aria-expanded="false"]'), 'search must not open other sections');
+      await choose('Expand all sections');
+      await query('Fold by heading level');
+      await page.keyboard.press('Enter');
+      assert.equal(await page.$$eval('.meo-actions-list [role=option]', els => els.length), 2);
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector(arrow(5) + '[aria-expanded="false"]');
+      assert.ok(await page.$(arrow(1) + '[aria-expanded="true"]'));
+      assert.equal(host.readHost(), sample);
+      assert.deepEqual(host.errors, []);
+      console.log('Heading folds passed:', mode);
+    } catch (error) {
+      console.error(mode, host.errors, await page.$$eval('.meo-section-arrow', els => els.map(el => el.outerHTML)));
+      await page.screenshot({ path: 'tmp/heading-fold-failure.png' });
+      throw error;
+    } finally { host.dispose(); await page.close(); }
+  }
+  for (const text of [sample, long]) for (const mode of ['source', 'live', 'preview'] as const) await exerciseDocument(text, mode);
+  for (const mode of ['source', 'live', 'preview'] as const) await exerciseGutters(mode);
+  for (const count of [10000, 100000]) await exerciseLongLineNumbers(count);
+} catch (error) { failed = true; failure = error; }
+finally {
+  server.stop(true);
+  if (failed) await closeTestBrowser(browser, failure);
+  else await closeTestBrowser(browser);
+}
+if (failed) throw failure;

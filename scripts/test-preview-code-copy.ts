@@ -276,6 +276,12 @@ try {
   await page.mouse.move(0, 0);
   await frame.evaluate(() => document.body.focus());
   await page.keyboard.press('Tab');
+  assert.equal(await frame.$eval('h1 .meo-section-arrow', node => node.matches(':focus-visible')), true);
+  await page.keyboard.press('Enter');
+  await frame.waitForSelector('h1 .meo-section-arrow[aria-expanded="false"]');
+  await page.keyboard.press('Space');
+  await frame.waitForSelector('h1 .meo-section-arrow[aria-expanded="true"]');
+  await page.keyboard.press('Tab');
   await frame.waitForFunction(() => getComputedStyle(document.querySelector('.meo-preview-code-actions')!).opacity === '1', { polling: 50 });
   assert.equal(await frame.$eval(buttonSelector, node => node.matches(':focus-visible')), true);
   await page.keyboard.press('Enter');

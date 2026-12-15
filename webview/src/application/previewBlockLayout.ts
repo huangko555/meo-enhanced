@@ -18,6 +18,8 @@ export function createPreviewBlockLayout(blocks: readonly PreviewDocumentBlock[]
   let heights = reusable ? saved.heights : new Float64Array(blocks.length);
   let sums = reusable ? saved.sums : new Float64Array(blocks.length + 1);
   let shared = reusable;
+  let hidden: Uint8Array | undefined;
+  let lastVisible = blocks.length - 1;
   const add = (index: number, delta: number) => {
     for (let cursor = index + 1; cursor < sums.length; cursor += cursor & -cursor) sums[cursor]! += delta;
   };
@@ -54,11 +56,24 @@ export function createPreviewBlockLayout(blocks: readonly PreviewDocumentBlock[]
       const next = index + step;
       if (next <= blocks.length && sum + sums[next]! <= offset) { sum += sums[next]!; index = next; }
     }
-    return Math.min(blocks.length - 1, index);
+    return Math.max(0, Math.min(lastVisible, index));
   };
   return {
     top,
     at,
+    setHidden(next: Uint8Array | undefined) {
+      if (!next && !hidden) return;
+      hidden = next;
+      // Keep measured heights for reopening. Build a private prefix index once
+      // for the whole action, without modifying estimates shared by other views.
+      sums = new Float64Array(blocks.length + 1);
+      lastVisible = 0;
+      for (let i = 0; i < blocks.length; i++) {
+        const cursor = i + 1, parent = cursor + (cursor & -cursor);
+        if (!hidden?.[i]) { sums[cursor]! += heights[i]!; lastVisible = i; }
+        if (parent < sums.length) sums[parent]! += sums[cursor]!;
+      }
+    },
     height: (index: number) => heights[index] ?? 0,
     total: () => top(blocks.length),
     /** Only omitted ranges can shrink. Mounted rows (including disjoint selection
@@ -94,7 +109,7 @@ export function createPreviewBlockLayout(blocks: readonly PreviewDocumentBlock[]
       return { toDOM: (offset: number) => map(offset, false), fromDOM: (offset: number) => map(offset, true) };
     },
     measure(index: number, height: number) {
-      if (index < 0 || index >= blocks.length || !Number.isFinite(height) || height < 0) return false;
+      if (index < 0 || index >= blocks.length || hidden?.[index] || !Number.isFinite(height) || height < 0) return false;
       height = Math.max(1, height);
       const delta = height - heights[index]!;
       if (Math.abs(delta) < 0.5) return false;

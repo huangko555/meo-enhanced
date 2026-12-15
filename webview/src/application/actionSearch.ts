@@ -21,7 +21,8 @@ for (const group of [
   'tai态 ti替体题提 tian添 tiao跳 tie贴 tong同 tu图 tui退 wan完 wei位为尾 wen文 wu五无务误',
   'xia下 xian线显 xiang相向像箱 xiao小销消 xie写斜 xin新 xu序续 xuan选 yang样 yi一移义 yin引隐 ying英应',
   'yong用 you右有邮游 yu与语预 yuan元源 yue月 zai载 ze择则 zhan粘展 zhang章 zhao找 zheng整正 zhi置制址',
-  'zhong中 zhou周 zhu注 zhuan转专 zhuang状 zi字自 zui最 zuo作做左'
+  'zhong中 zhou周 zhu注 zhuan转专 zhuang状 zi字自 zui最 zuo作做左',
+  'zhe折 die叠 zhi至'
 ]) {
   for (const word of group.split(' ')) {
     const spelling = /^[a-z]+/.exec(word)![0];

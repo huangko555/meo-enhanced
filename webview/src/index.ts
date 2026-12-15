@@ -5,7 +5,8 @@ import { checkSettings } from './adapters/documentCheckSettings';
 import { createMarkdownlint } from './adapters/markdownlint';
 import { createDocumentCheck } from './adapters/documentCheck';
 import { bindInsertMenu } from './adapters/insertMenu';
-import { createQuickActions } from './adapters/quickActions';
+import { createQuickActions, type QuickAction } from './adapters/quickActions';
+import { HeadingFolds, currentChapter, type Chapter } from './application/headingFolds';
 import { createExtensionFeatureSettings } from './adapters/extensionFeatureSettings';
 import { createVersionInformation, createVersionInformationSource } from './adapters/versionInformation';
 import { createFeedbackVersionPopover } from './adapters/feedbackVersionPopover';
@@ -1952,7 +1953,9 @@ const acceptImageIntrinsicSizes = (entries: readonly ImageIntrinsicSize[]) => {
 };
 let documentViews: ReturnType<typeof mountDocumentViews> | null = null;
 let openingPreview: InitMessage['openingPreview'];
+const headingFolds = new HeadingFolds();
 const previewController = createPreviewController({
+  headingFolds,
   takeOpeningPreview: () => { const prepared = openingPreview; openingPreview = undefined; return prepared; },
   refreshDocumentBlocks: documentBlocks.refreshPreview,
   getImageIntrinsicSize: src => imageIntrinsicSizes.get(imageDimensionSourceKey(src)) ?? null,
@@ -2122,6 +2125,7 @@ outlineController = createOutlineController({
     }
   }
 });
+headingFolds.subscribe(update => outlineController.syncFolds(update));
 sidebarOutline = createSidebarOutlineReporter(
   () => getActiveEditorMode() === 'preview' ? previewController.getOutlineAdapter() : editor,
   message => vscode.postMessage(message)
@@ -3388,6 +3392,34 @@ root.addEventListener('mousedown', event => {
 function availableCustomActions() {
   return (editingPreferences.customShortcuts ?? []).filter(rule => canRunAction(rule, shortcutHandlerContext));
 }
+function chapterActions(): QuickAction[] {
+  const preview = getActiveEditorMode() === 'preview';
+  const chapters: Chapter[] = preview ? previewController.getChapters() : editor?.getChapters() ?? [];
+  if (!chapters.length) return [];
+  const line = preview ? previewController.getOutlineAdapter().getViewportAnchorOffset() : editor?.getChapterLine();
+  const current = line && currentChapter(chapters, line);
+  const actions: QuickAction[] = [];
+  if (current) {
+    const closed = headingFolds.folds.some(item => item.line === current.line);
+    actions.push({
+      titles: closed ? ['展开当前章节', 'Expand current section'] : ['折叠当前章节', 'Fold current section'],
+      keywords: ['切换折叠', 'toggle fold'], run: () => headingFolds.toggle(current)
+    });
+  }
+  const apply = (level: number) => headingFolds.setLevel(chapters, level);
+  const levels = Array.from(new Set(chapters.map(item => item.level))).sort();
+  const choices: QuickAction[] = levels.map(level => {
+    const name = '一二三四五六'[level - 1];
+    return { titles: [`折叠至${name}级标题`, `Fold to heading level ${level}`],
+      keywords: [`折叠${name}级`, `${name}级折叠`, `折叠${level}`, `H${level}`, `fold ${level}`], run: () => apply(level) };
+  });
+  actions.push(
+    { titles: ['折叠所有章节', 'Fold all sections'], keywords: ['全部折叠', '折叠全部'], run: () => apply(1) },
+    { titles: ['展开所有章节', 'Expand all sections'], keywords: ['全部展开', '展开全部', 'unfold all'], run: () => apply(7) },
+    { titles: ['按标题级别折叠…', 'Fold by heading level…'], choices, run: () => {} }
+  );
+  return actions;
+}
 const quickActions = createQuickActions({
   trigger: quickActionsButton, menuLabel: quickActionsMenuLabel,
   language: () => activeUiLanguage, hints: () => shortcutHints,
@@ -3402,6 +3434,7 @@ const quickActions = createQuickActions({
   extra: () => [
     ...(canOrganizeAttachments() ? [attachmentOrganizer.action] : []),
     { icon: ListTree, titles: ['文档目录', 'Document outline'], run: () => setOutlineVisible(!outlineController.isVisible()) },
+    ...chapterActions(),
     ...(getActiveEditorMode() !== 'preview' ? [{ icon: Hash, titles: ['跳转到行', 'Go to line'] as const, run: () => lineJumpInput.focus() }] : []),
     { icon: PanelTop, titles: editingPreferences.toolbarLayout === 'compact' ? fullToolbarTitles : ['显示精简工具栏', 'Use compact toolbar'],
       run: () => changeDisplayPreference({ type: 'toolbarLayout', value: editingPreferences.toolbarLayout === 'compact' ? 'full' : 'compact' }) },
@@ -3463,6 +3496,7 @@ const mountEditorForMode = async (mode: 'live' | 'source', signal: AbortSignal):
   if (initialDocument === null) throw new Error('Document Session is not initialized');
 
   const options: Parameters<typeof createEditor>[0] = {
+    headingFolds,
     documentBlocks: documentBlocks.port,
     parent: editorHost,
     text: codeMirrorDocumentText(initialDocument),

@@ -131,16 +131,20 @@ const gitDiffOriginalGutterRowClass = gutterWidgetClass.of((_view, widget) => (
 
 function buildGitDiffDetails(state: EditorState, visible: boolean): Pick<
   GitDiffDetailsState,
-  'decorations' | 'currentGutterRows' | 'currentSignMarkers'
+  'decorations' | 'currentGutterRows' | 'currentSignMarkers' | 'numberDigits'
 > {
   if (!visible) {
     return {
+      numberDigits: 0,
       decorations: Decoration.none,
       currentGutterRows: RangeSet.empty,
       currentSignMarkers: RangeSet.empty
     };
   }
-  const ranges: Range<Decoration>[] = getGitDiffOriginalBlocks(state).flatMap((block) => block.lines.map((line, index) => (
+  const originals = getGitDiffOriginalBlocks(state);
+  let maxNumber = state.doc.lines;
+  for (const block of originals) maxNumber = Math.max(maxNumber, block.lines.at(-1)?.number ?? 0);
+  const ranges: Range<Decoration>[] = originals.flatMap((block) => block.lines.map((line, index) => (
     Decoration.widget({
       widget: new GitDiffOriginalLineWidget(line),
       block: true,
@@ -161,6 +165,7 @@ function buildGitDiffDetails(state: EditorState, visible: boolean): Pick<
     }
   }
   return {
+    numberDigits: String(maxNumber).length,
     decorations: Decoration.set(ranges, true),
     currentGutterRows: RangeSet.of(gutterRows, true),
     currentSignMarkers: RangeSet.of(signMarkers, true)
@@ -168,6 +173,7 @@ function buildGitDiffDetails(state: EditorState, visible: boolean): Pick<
 }
 
 type GitDiffDetailsState = {
+  readonly numberDigits: number;
   readonly decorations: DecorationSet;
   readonly currentGutterRows: RangeSet<GutterMarker>;
   readonly currentSignMarkers: RangeSet<GutterMarker>;
@@ -203,7 +209,7 @@ const gitDiffDetailsField = StateField.define<GitDiffDetailsState>({
     EditorView.decorations.from(field, (details) => details.decorations),
     gutterLineClass.from(field, (details) => details.currentGutterRows),
     EditorView.editorAttributes.from(field, (details): Record<string, string> => (
-      details.visible ? { class: 'meo-git-diff-details-visible' } : {}
+      details.visible ? { class: 'meo-git-diff-details-visible', style: `--meo-diff-digits:${details.numberDigits}ch;` } : {}
     ))
   ]
 });

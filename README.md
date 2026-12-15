@@ -27,6 +27,8 @@ Write, preview, and review complex Markdown in VS Code. Move freely between Live
 
 All three modes use the same content and preserve your reading position when switching. The Explorer's **MEO Outline** navigates headings in every mode. The status bar shows line and word counts, including selected words in Live and Source.
 
+Hover over a heading and click the arrow on its left to fold the section. Click the arrow or the ellipsis to expand it. **Quick Actions** lets you toggle the current section, fold or expand all sections, or fold to a heading level. All modes and the split preview share folds until you close the document. The built-in outline follows section folds, and you can expand or collapse its branches independently.
+
 ![A vertical comparison of Live table editing, raw Markdown in Source, and the fully rendered Preview](docs/readme/en/display-modes.png)
 
 Press **Alt+/** to search for commands and custom actions. In General settings, choose the full toolbar or a compact one with a single-column **Insert** menu. Click **# Line**, enter a line number, and press Enter to jump. Choose **Check document** in Quick actions. The right sidebar groups document issues, markdownlint results and writing suggestions. Select a finding to edit the corresponding text. Live and Source also support regular expressions and replacement review in Find.

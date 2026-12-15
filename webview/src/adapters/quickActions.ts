@@ -37,6 +37,7 @@ function keycap(key: string) {
 }
 
 export type QuickAction = {
+  choices?: readonly QuickAction[];
   icon?: typeof Search;
   titles: readonly [string, string];
   keywords?: readonly string[];
@@ -81,6 +82,9 @@ export function createQuickActions(options: {
   let entries: Entry[] = [], matches: Entry[] = [];
   let previous: HTMLElement | null = null;
   let selected = 0, composing = false;
+  let choices: Entry[] | undefined;
+  let allChoices: Entry[] = [];
+  let mainPlaceholder = '';
   const text = (zh: string, en: string) => settingsText(options.language(), zh, en);
   function localize() {
     const name = commandTitle('quickActions', options.language());
@@ -99,11 +103,18 @@ export function createQuickActions(options: {
       if (previous?.isConnected && previous !== document.body && !previous.matches('.cm-content')) previous.focus({ preventScroll: true });
       else options.focusEditor();
     }
-    previous = null; entries = []; matches = []; list.replaceChildren();
+    previous = null; entries = []; matches = []; choices = undefined; allChoices = []; list.replaceChildren();
   }
   function accept() {
     const item = matches[selected];
     if (!item || composing) return;
+    if (item.choices) {
+      choices = allChoices.filter(choice => choice.group === text(...item.titles));
+      input.value = '';
+      input.placeholder = text(...item.titles);
+      render();
+      return;
+    }
     close();
     item.run();
   }
@@ -131,10 +142,11 @@ export function createQuickActions(options: {
   }
   function render() {
     const query = input.value.trim();
-    matches = query ? entries.flatMap(entry => {
+    const pool = choices ?? (/[一二三四五六1-6]/.test(query) ? [...entries, ...allChoices] : entries);
+    matches = query ? pool.flatMap(entry => {
       const rank = actionRank(query, entry.fields);
       return rank === null ? [] : [{ entry, rank }];
-    }).sort((a, b) => a.rank - b.rank).map(match => match.entry) : entries;
+    }).sort((a, b) => a.rank - b.rank).map(match => match.entry) : pool;
     const fragment = document.createDocumentFragment();
     let group = '';
     for (const [index, entry] of matches.entries()) {
@@ -173,6 +185,10 @@ export function createQuickActions(options: {
       const fields = [...entry.titles, ...actionSpellings(entry.titles[0]), ...(entry.keywords ?? [])];
       if (entry.shortcut) fields.push(entry.shortcut);
       entries.push({ ...entry, group, fields, id });
+      for (const choice of entry.choices ?? []) {
+        allChoices.push({ ...choice, group: text(...entry.titles),
+          fields: [...choice.titles, ...actionSpellings(choice.titles[0]), ...(choice.keywords ?? [])] });
+      }
     };
     const builtIn = (group: string, id: EditorCommandId) => {
       if (!canBindCommand(id) || !options.canRun(id)) return;
@@ -196,6 +212,7 @@ export function createQuickActions(options: {
     const title = commandTitle('quickActions', options.language());
     dialog.setAttribute('aria-label', title); input.setAttribute('aria-label', title);
     input.placeholder = text('搜索操作、拼音或快捷键…', 'Search actions or shortcuts…');
+    mainPlaceholder = input.placeholder;
     dismiss.setAttribute('aria-label', text('关闭快捷操作', 'Close quick actions'));
     input.value = ''; composing = false; render();
     trigger.setAttribute('aria-expanded', 'true');
@@ -208,7 +225,9 @@ export function createQuickActions(options: {
     if (composing || event.isComposing || event.keyCode === 229) return;
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') select(selected + (event.key === 'ArrowDown' ? 1 : -1), true);
     else if (event.key === 'Enter') accept();
-    else if (event.key === 'Escape') close();
+    else if (event.key === 'Escape' && choices) {
+      choices = undefined; input.value = ''; input.placeholder = mainPlaceholder; render();
+    } else if (event.key === 'Escape') close();
     else return;
     event.preventDefault(); event.stopPropagation();
   });

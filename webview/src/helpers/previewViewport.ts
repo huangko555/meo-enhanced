@@ -85,6 +85,7 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
   hasScrollEnd?(): boolean;
   /** Fit newly attached tables before committing their logical heights. */
   prepare?(): void;
+  revealFold?(line: number): void;
   changed(): void;
   error(error: unknown): void;
   reveal(element: HTMLElement, align: ScrollLogicalPosition): void;
@@ -114,6 +115,7 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
   let documentGeneration = 0;
   let navigationGeneration = 0;
   let leadingGapOffset = 0;
+  let hidden: Uint8Array | undefined;
   let layout = createLayout();
   let limit = scrollHeightLimit(window);
   let projection = layout.project([], limit);
@@ -123,8 +125,10 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
     const style = window.getComputedStyle(root);
     const fontSize = Number.parseFloat(style.fontSize) || 16;
     geometrySignature = `${root.clientWidth}:${style.fontFamily}:${style.fontSize}:${style.lineHeight}:${style.fontWeight}`;
-    return createPreviewBlockLayout(manifest.blocks, { width: root.clientWidth || window.innerWidth,
+    const next = createPreviewBlockLayout(manifest.blocks, { width: root.clientWidth || window.innerWidth,
       fontSize, lineHeight: Number.parseFloat(style.lineHeight) || fontSize * 1.6 });
+    next.setHidden(hidden);
+    return next;
   }
   const origin = () => root.getBoundingClientRect().top + scroll.scrollTop + leadingGapOffset;
   const logicalOffset = (viewportOffset = 0) =>
@@ -199,7 +203,7 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
     const height = window.innerHeight;
     const band = layout.window(offset, height);
     const indices = new Set(forced.keys());
-    for (let index = band.from; index < band.to; index += 1) indices.add(index);
+    for (const index of visibleBand(band)) indices.add(index);
     if (retainMounted) {
       // Measuring new blocks can move the overscan edge back during a forward
       // scroll. Keep a few nearby roots connected so media can finish loading.
@@ -209,8 +213,19 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
     }
     const selected = selection();
     if (selected && !logicalAll) { indices.add(selected.from.block); indices.add(selected.to.block); }
-    return [...indices].filter(index => index >= 0 && index < manifest.blocks.length).sort((left, right) => left - right);
+    return [...indices].filter(index => index >= 0 && index < manifest.blocks.length && !hidden?.[index]).sort((left, right) => left - right);
   };
+  function visibleBand(band: { from: number; to: number }) {
+    const indices: number[] = [];
+    for (let i = band.from; i < band.to; i++) {
+      if (hidden?.[i]) {
+        const next = layout.at(layout.top(i));
+        if (next <= i) break;
+        i = next - 1;
+      } else indices.push(i);
+    }
+    return indices;
+  }
   const minimumLeadingGapOffset = () => -Math.max(0, Number.parseFloat(window.getComputedStyle(root).paddingTop) || 0);
   const addGap = (from: number, to: number, before: Node | null) => {
     if (from === 0 && to === 0) {
@@ -222,6 +237,7 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
       root.insertBefore(gap, before); gaps.add(gap);
     }
     for (const range of gapRanges(manifest.blocks, from, to)) {
+    if (hidden && layout.top(range.from) === layout.top(range.to)) continue;
     const gap = document.createElement('div');
     gap.className = 'meo-preview-viewport-gap';
     gap.dataset.meoPreviewGap = 'true';
@@ -378,10 +394,14 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
       index = result.block;
     }
     if (index < 0 || index >= manifest.blocks.length || disposed) return null;
+    if (hidden?.[index]) {
+      if (target.scroll !== false || target.anchor !== undefined) dependencies.revealFold?.(manifest.blocks[index]!.sourceLine);
+      if (hidden?.[index]) return null;
+    }
     // Navigation keeps the old window until a bounded destination band is ready.
     // A lone destination block otherwise paints above an unloaded viewport gap.
     const band = layout.window(layout.top(index), window.innerHeight);
-    const indices = Array.from({ length: band.to - band.from }, (_, offset) => band.from + offset);
+    const indices = visibleBand(band);
     if (!indices.includes(index)) indices.push(index);
     for (const requested of indices) pin(requested);
     try {
@@ -431,14 +451,14 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
       const end = event.key === 'End';
       const intent = navigationGeneration, revision = documentGeneration;
       const isCurrent = () => !disposed && active && intent === navigationGeneration && revision === documentGeneration;
-      void ensure({ block: end ? manifest.blocks.length - 1 : 0, scroll: false, isCurrent }).then(() => {
+      void ensure({ block: end ? layout.at(layout.total()) : 0, scroll: false, isCurrent }).then(() => {
         if (!isCurrent()) return;
         scroll.scrollTo({ top: end ? scroll.scrollHeight : 0, behavior: 'instant' });
         refresh();
       }).catch(dependencies.error);
     } else if ((event.ctrlKey || event.metaKey) && ['Home', 'End'].includes(event.key)) {
       event.preventDefault(); logicalAll = false;
-      const index = event.key === 'Home' ? 0 : manifest.blocks.length - 1;
+      const index = event.key === 'Home' ? 0 : layout.at(layout.total());
       const intent = navigationGeneration;
       void ensure({ block: index, align: event.key === 'Home' ? 'start' : 'end', isCurrent: () => intent === navigationGeneration }).then(element => {
         if (!element || !event.shiftKey || intent !== navigationGeneration) return;
@@ -540,7 +560,16 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
   refresh();
   return {
     get manifest() { return manifest; },
-    isEndMounted: () => manifest.blocks.length === 0 || mounted.has(manifest.blocks.length - 1),
+    isEndMounted: () => manifest.blocks.length === 0 || mounted.has(layout.at(layout.total())),
+    setFoldedBlocks(next: Uint8Array | undefined) {
+      if (!next && !hidden) return;
+      hidden = next;
+      layout.setHidden(next);
+      projectedLayout = undefined;
+      geometryDirty = true;
+      commit();
+      refresh();
+    },
     /** Read a bounded cache window without mounting it or displacing foreground
      * chunk requests. Source/SVG consumers still own their resource budgets. */
     async prepareReadingCache(isCurrent: () => boolean, content?: { prepared(chunk: PreviewDocumentChunk): boolean }): Promise<readonly PreviewDocumentChunk[]> {

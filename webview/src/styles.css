@@ -2641,8 +2641,12 @@ html[data-editor-appearance='dark'] .cm-editor.meo-mode-live {
 
 .cm-editor .cm-gutters {
   width: auto;
-  min-width: 23px;
-  max-width: 89px;
+  --meo-section-width: 14px;
+  /* Details need room for the sign plus the widest old or current number.
+     Base the width on the document, never on whichever rows are mounted. */
+  --meo-number-width: max(calc(68px - var(--meo-section-width)), calc(30px + var(--meo-diff-digits, 0ch)));
+  min-width: calc(23px + var(--meo-section-width));
+  max-width: calc(89px + var(--meo-section-width));
   background: var(--meo-background);
   /* Line numbers and change markers are visual context, not pointer targets. */
   pointer-events: none;
@@ -2657,7 +2661,7 @@ html[data-editor-appearance='dark'] .cm-editor.meo-mode-live {
 }
 
 .editor-host > .cm-editor > .cm-scroller > .cm-gutters > .cm-lineNumbers > .cm-gutterElement {
-  padding-right: 10px;
+  padding-right: 8px;
 }
 
 .editor-host > .cm-editor > .cm-scroller > .cm-gutters > .cm-lineNumbers > .meo-md-heading-line-number {
@@ -2688,16 +2692,58 @@ html[data-editor-appearance='dark'] .cm-editor.meo-mode-live {
   padding-top: 0.075em;
 }
 
+.cm-editor .cm-gutter.meo-section-gutter {
+  order: 2;
+  width: var(--meo-section-width);
+  min-width: var(--meo-section-width);
+}
+.cm-editor.meo-git-diff-details-visible[data-meo-source-line-numbers='off'] .meo-section-gutter {
+  /* The two remaining pixels belong to the sign column's background. */
+  margin-left: auto;
+}
+.meo-section-gutter .cm-gutterElement { padding: 0; width: var(--meo-section-width); }
+.cm-editor.meo-mode-live .meo-section-arrow { font-size: var(--meo-section-size); }
+.cm-editor .meo-section-arrow {
+  display: grid;
+  place-items: center;
+  width: 12px;
+  margin-left: -1px;
+  height: 100%;
+  max-height: calc(1em * var(--meo-active-editor-line-height));
+  font: inherit;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--meo-ui-text-muted);
+  pointer-events: auto;
+  cursor: pointer;
+  opacity: 0;
+}
+.meo-section-arrow::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.meo-section-arrow[aria-expanded='false']::before { transform: translateX(-1px) rotate(-45deg); }
+.cm-editor .meo-section-arrow:is(:hover, :focus-visible, .is-hovered, [aria-expanded='false']) { opacity: 1; }
+.cm-editor .meo-section-arrow:hover { color: var(--meo-ui-text); }
+.cm-editor .meo-section-arrow:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
+.meo-section-end::after { content: '…'; padding-inline: 0.35em; color: var(--meo-ui-text-muted); cursor: pointer; }
+
 .cm-editor .cm-gutter.cm-lineNumbers {
   user-select: none;
   -webkit-user-select: none;
-  width: 68px;
-  min-width: 68px;
-  max-width: 68px;
+  /* Reuse the left inset. Letting the invisible number spacer choose the
+     width changes wrapping as the virtual viewport moves or changes mode. */
+  width: var(--meo-number-width);
+  min-width: var(--meo-number-width);
+  max-width: var(--meo-number-width);
 }
 
 .cm-lineNumbers {
-  width: 100%;
   box-sizing: border-box;
   color: var(--meo-line-number-foreground, var(--meo-content-editorLineNumber-foreground));
 }
@@ -2708,10 +2754,7 @@ html[data-editor-appearance='dark'] .cm-editor.meo-mode-live {
   justify-content: flex-end;
   text-align: right;
   box-sizing: border-box;
-  width: 68px;
-  min-width: 68px;
-  max-width: 68px;
-  padding: 0 5px 0 4px;
+  padding: 0 8px 0 4px;
 }
 
 .cm-editor .meo-md-details-summary {
@@ -6207,7 +6250,7 @@ body:is(.outline-resizing, .check-width-resizing) .preview-frame {
 
 .cm-editor .meo-git-gutter-stripe {
   position: absolute;
-  left: -5px;
+  left: -3px;
   top: 0;
   width: 3px;
   height: 100%;
@@ -6227,7 +6270,7 @@ body:is(.outline-resizing, .check-width-resizing) .preview-frame {
   content: '';
   position: absolute;
   z-index: 2;
-  left: -6px;
+  left: -4px;
   top: -3px;
   width: 0;
   height: 0;
@@ -6310,18 +6353,16 @@ body:is(.outline-resizing, .check-width-resizing) .preview-frame {
 .cm-editor.meo-git-diff-details-visible .cm-lineNumbers .meo-git-diff-current-gutter-row {
   background: linear-gradient(
     to right,
-    transparent 0 7px,
-    var(--git-added) 7px 10px,
-    color-mix(in srgb, var(--git-added) 12%, transparent) 10px 100%
+    var(--git-added) 0 3px,
+    color-mix(in srgb, var(--git-added) 12%, transparent) 3px 100%
   ) !important;
 }
 
 .cm-editor.meo-git-diff-details-visible .cm-lineNumbers .meo-git-diff-original-gutter-row {
   background: linear-gradient(
     to right,
-    transparent 0 7px,
-    var(--git-deleted) 7px 10px,
-    color-mix(in srgb, var(--git-deleted) 12%, transparent) 10px 100%
+    var(--git-deleted) 0 3px,
+    color-mix(in srgb, var(--git-deleted) 12%, transparent) 3px 100%
   ) !important;
 }
 
@@ -6332,7 +6373,7 @@ body:is(.outline-resizing, .check-width-resizing) .preview-frame {
 .cm-editor .meo-git-diff-sign {
   position: absolute;
   top: 0;
-  right: 47px;
+  right: calc(var(--meo-number-width) - 14px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -8123,6 +8164,9 @@ html[data-meo-ui-contrast='high'] .cm-editor :is(.meo-md-html-table-context-trig
 
 .cm-editor > .cm-scroller > .cm-cursorLayer > .cm-cursor-primary {
   margin-left: 0;
+  /* Keep the one-pixel caret sharp at fractional display scales even when
+     the adjacent sticky gutter has independently composited controls. */
+  transform: translateZ(0);
   border: 0;
   width: 1px;
   background-color: var(--meo-caret-color);

@@ -3,7 +3,8 @@ import { EditorState, type Transaction } from '@codemirror/state';
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { IterMode, type SyntaxNode, type Tree } from '@lezer/common';
 import { isInsideFrontmatter, parseFrontmatter } from './frontmatter';
-import { markdownStructureIdentity } from '../editor/markdownStructure';
+import { headingLevelFromName, markdownStructureIdentity } from '../editor/markdownStructure';
+export { headingLevelFromName };
 import { resolveMarkdownStructureAt } from '../editor/backgroundMarkdownStructure';
 import type { MarkdownDetailsBlock } from '../../../src/foundation/markdownDocumentContext';
 
@@ -102,10 +103,6 @@ export function resolvedSyntaxTree(state: EditorState, timeout: number = 50): Tr
 
 export function resolvedSyntaxTreeAt(state: EditorState, upto: number, timeout: number = 50): Tree {
   return syntaxSnapshots.get(state) ?? resolveMarkdownStructureAt(state, upto, timeout);
-}
-export function headingLevelFromName(name: string): number | null {
-  const match = /^(?:ATXHeading([1-6])|SetextHeading([12]))$/.exec(name);
-  return match ? Number(match[1] ?? match[2]) : null;
 }
 
 /** Block-only walks need not visit individual styles, cells or code tokens. */
