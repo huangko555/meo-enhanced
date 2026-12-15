@@ -705,25 +705,29 @@ try {
     `ARCH018 missed removed Mermaid colon capabilities: ${missedMermaidColonCapabilities.join(', ')}`
   );
 
-  const removedHeadingFoldAndOutlineReorderFixtures = [
+  const headingFoldAndOutlineReorderFixtures = [
     {
       label: 'heading collapsed state owner',
       path: 'webview/src/editor/heading.ts',
+      allowed: true,
       contents: 'export const headingCollapsedState = new Map();\n'
     },
     {
       label: 'heading folded state owner',
       path: 'webview/src/editor/heading.ts',
+      allowed: true,
       contents: 'export const headingFoldedState = new Map();\n'
     },
     {
       label: 'heading expanded state owner',
       path: 'webview/src/editor/heading.ts',
+      allowed: true,
       contents: 'export const headingExpandedState = new Map();\n'
     },
     {
       label: 'Markdown section folded state owner',
       path: 'webview/src/editor/markdown.ts',
+      allowed: true,
       contents: 'export const markdownSectionFoldedState = new Map();\n'
     },
     {
@@ -739,13 +743,15 @@ try {
       contents: "export const capability = 'markdown-section-folded-state';\n"
     },
     {
-      label: 'retained outline collapse with removed Markdown section fold',
+      label: 'retained outline collapse with session Markdown section fold',
       path: 'webview/src/editor/outline.ts',
+      allowed: true,
       contents: "export const capabilities = ['outline-heading-collapse', markdownSectionFoldedState];\n"
     },
     {
-      label: 'retained outline collapse with removed heading fold',
+      label: 'retained outline collapse with session heading fold',
       path: 'webview/src/editor/outline.ts',
+      allowed: true,
       contents: "export const capabilities = ['outline-heading-collapse', headingFoldedState];\n"
     },
     {
@@ -795,16 +801,19 @@ try {
     {
       label: 'bare heading folding owner',
       path: 'webview/src/editor/heading.ts',
+      allowed: true,
       contents: 'export const headingFolding = new Map();\n'
     },
     {
       label: 'heading folding path owner',
       path: 'webview/src/helpers/headingFolding.ts',
+      allowed: true,
       contents: 'export const state = new Map();\n'
     },
     {
       label: 'heading folding owner suffix',
       path: 'webview/src/editor/heading.ts',
+      allowed: true,
       contents: 'export const headingFoldingController = {};\n'
     },
     {
@@ -817,6 +826,7 @@ try {
     {
       label: 'kebab heading folding alias',
       path: 'webview/src/editor/heading.ts',
+      allowed: true,
       contents: "export const capability = 'heading-folding-controller';\n"
     },
     {
@@ -827,11 +837,13 @@ try {
     {
       label: 'heading folding documentation',
       path: 'docs/editor.md',
+      allowed: true,
       contents: 'Use heading folding in the editor.\n'
     },
     {
       label: 'camel Markdown section fold action',
       path: 'webview/src/editor/markdown.ts',
+      allowed: true,
       contents: 'export const foldMarkdownSection = () => undefined;\n'
     },
     {
@@ -891,16 +903,19 @@ try {
     {
       label: 'heading collapse state owner',
       path: 'webview/src/helpers/headingCollapse.ts',
+      allowed: true,
       contents: 'export const headingCollapseState = new Map();\n'
     },
     {
       label: 'heading fold effect alias',
       path: 'webview/src/editor/heading.ts',
+      allowed: true,
       contents: 'export const toggleHeadingFoldEffect = {};\n'
     },
     {
       label: 'heading fold gutter CSS',
       path: 'webview/src/styles.css',
+      allowed: true,
       contents: '.meo-md-fold-gutter { display: block; }\n'
     },
     {
@@ -913,6 +928,7 @@ try {
     {
       label: 'kebab heading fold alias',
       path: 'webview/src/editor/heading.ts',
+      allowed: true,
       contents: "export const capability = 'toggle-heading-fold';\n"
     },
     {
@@ -928,6 +944,7 @@ try {
     {
       label: 'heading fold documentation',
       path: 'docs/editor.md',
+      allowed: true,
       contents: 'Click the heading fold button to collapse a Markdown section.\n'
     },
     {
@@ -974,10 +991,10 @@ try {
     }
   ];
   const missedHeadingFoldAndOutlineReorderCapabilities: string[] = [];
-  for (const fixture of removedHeadingFoldAndOutlineReorderFixtures) {
+  for (const fixture of headingFoldAndOutlineReorderFixtures) {
     write(fixture.path, fixture.contents);
     const outcome = runCheck();
-    if (outcome.ok || !/ARCH019/.test(outcome.output)) {
+    if (fixture.allowed ? !outcome.ok : outcome.ok || !/ARCH019/.test(outcome.output)) {
       missedHeadingFoldAndOutlineReorderCapabilities.push(fixture.label);
     }
     rmSync(join(fixtureRoot, ...fixture.path.split('/')));
@@ -985,7 +1002,7 @@ try {
   assert.deepEqual(
     missedHeadingFoldAndOutlineReorderCapabilities,
     [],
-    `ARCH019 missed removed heading fold/outline reorder capabilities: ${missedHeadingFoldAndOutlineReorderCapabilities.join(', ')}`
+    `ARCH019 violated Webview folding or outline reordering boundaries: ${missedHeadingFoldAndOutlineReorderCapabilities.join(', ')}`
   );
 
   write('webview/src/editor/retainedFolding.ts', [

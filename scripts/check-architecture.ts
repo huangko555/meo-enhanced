@@ -1983,7 +1983,7 @@ export function inspectArchitecture(repoRoot: string, staged = false): { ok: boo
     }
   }
 
-  // Product deletion guard: Markdown heading folding and outline-driven section reordering stay absent.
+  // Folding is a Webview-only interaction. Keep it out of settings, Host and Protocol.
   // HTML details, long code block folding, outline tree expansion/collapse and unrelated drag interactions remain valid.
   const headingFoldAndOutlineReorderScope = capabilityFiles.filter((path) => (
     path === 'package.json' ||
@@ -1991,16 +1991,18 @@ export function inspectArchitecture(repoRoot: string, staged = false): { ok: boo
     /^docs\/.*\.md$/i.test(path) ||
     isProductText(path)
   ));
-  const removedHeadingFoldAndOutlineReorderTokens = [
+  const externalHeadingFoldTokens = [
     /\b(?:heading(?:Fold|Collapse|Expand)|(?:fold|collapse|expand)Heading)(?:\b|[A-Z0-9_])|\bheading(?:Folded|Collapsed|Expanded)(?:State|Effect|Gutter|Toggle|Controller|Button)(?:\b|[A-Z0-9_])/,
     /\b(?:fold|collapse|expand)MarkdownSections?(?:\b|[A-Z0-9_])|\bmarkdownSections?(?:Fold|Collapse|Expand)(?:\b|[A-Z0-9_])|\bmarkdownSections?(?:Folded|Collapsed|Expanded)(?:State|Effect|Gutter|Toggle|Controller|Button)(?:\b|[A-Z0-9_])/,
-    /\b(?:Outline|outline)(?:Heading|Section|Item|Node)(?:Drag|Dragging|Dragged|Drop|Dropping|Dropped|Move|Moving|Moved|Reorder|Reordering|Reordered)(?:\b|[A-Z0-9_])/,
-    /\b(?:drag|dragging|dragged|drop|dropping|dropped|move|moving|moved|reorder|reordering|reordered)Outline(?:Heading|Section|Item|Node)(?:\b|[A-Z0-9_])/,
     /\b(?:toggle|expand|restore|get|set)[-_.](?:markdown[-_.])?heading[-_.](?:collapse|fold)(?:[-_.](?:state|effect|gutter|button|sections?))?\b/i,
     /\b(?:heading[-_.](?:collapse|expand|fold|folding)|(?:collapse|expand|fold)[-_.]heading)(?:[-_.](?:enabled|state|effect|gutter|button|controller|sections?))?\b|\b(?:heading[-_.](?:collapsed|expanded|folded)|(?:collapsed|expanded|folded)[-_.]heading)[-_.](?:state|effect|gutter|button|controller)\b/i,
     /\b(?:markdown[-_.]sections?[-_.](?:collapse|expand|fold)|(?:collapse|expand|fold)[-_.]markdown[-_.]sections?)(?:[-_.](?:enabled|state|effect|button|controller))?\b|\b(?:markdown[-_.]sections?[-_.](?:collapsed|expanded|folded)|(?:collapsed|expanded|folded)[-_.]markdown[-_.]sections?)[-_.](?:state|effect|gutter|button|controller)\b/i,
+    /meo-[A-Za-z0-9_-]*heading[-_]?fold[A-Za-z0-9_-]*|meo-md-fold-(?:gutter|toggle|chevron)/i
+  ];
+  const outlineReorderTokens = [
+    /\b(?:Outline|outline)(?:Heading|Section|Item|Node)(?:Drag|Dragging|Dragged|Drop|Dropping|Dropped|Move|Moving|Moved|Reorder|Reordering|Reordered)(?:\b|[A-Z0-9_])/,
+    /\b(?:drag|dragging|dragged|drop|dropping|dropped|move|moving|moved|reorder|reordering|reordered)Outline(?:Heading|Section|Item|Node)(?:\b|[A-Z0-9_])/,
     /\b(?:outline[-_.](?:headings?|sections?|items?|nodes?)[-_.](?:drag|dragging|dragged|drop|dropping|dropped|move|moving|moved|reorder|reordering|reordered)|(?:drag|dragging|dragged|drop|dropping|dropped|move|moving|moved|reorder|reordering|reordered)[-_.]outline[-_.](?:headings?|sections?|items?|nodes?))(?:[-_.](?:enabled|state|effect|indicator))?\b/i,
-    /meo-[A-Za-z0-9_-]*heading[-_]?fold[A-Za-z0-9_-]*|meo-md-fold-(?:gutter|toggle|chevron)/i,
     /\b(?:moveHeadingSection|reorderOutlineHeading|outlineDragState|outlineDropCandidate|outlineHeadingMove|applyOutlineHeadingMove)(?:\b|[A-Z0-9_])/,
     /\b(?:move|reorder|drag|drop)[-_.]outline[-_.]headings?(?:[-_.]sections?)?\b/i,
     /\boutline[-_.]headings?[-_.](?:move|reorder|drag|drop)(?:[-_.]sections?)?\b/i,
@@ -2013,6 +2015,7 @@ export function inspectArchitecture(repoRoot: string, staged = false): { ok: boo
     /\boutline[-_.](?:headings?|sections?|nodes?|tree|children|keys?)[-_.](?:collapse|collapsed|expand|expanded|fold|folding|folded)\b/gi;
   const hasRemovedHeadingFoldOrOutlineReorderCapability = (text: string, path: string): boolean => {
     if (path === 'package.json' && /^\s*"test(?::[^"]*)?"\s*:/.test(text)) return false;
+    const external = path === 'package.json' || path.startsWith('src/');
     const words = normalizeCapabilityWords(text);
     for (let anchor = 0; anchor < words.length; anchor += 1) {
       if (!['heading', 'headings', 'markdown', 'outline'].includes(words[anchor])) continue;
@@ -2047,21 +2050,22 @@ export function inspectArchitecture(repoRoot: string, staged = false): { ok: boo
       const hasOutlineSubject = hasHeading || ['section', 'sections', 'item', 'items', 'node', 'nodes']
         .some((word) => wordSet.has(word));
       const hasOutlineReorder = hasOutline && hasOutlineSubject && hasOutlineDocumentAction;
-      if (hasHeadingFold || hasMarkdownSectionFold || hasOutlineReorder) return true;
+      if (hasOutlineReorder || external && (hasHeadingFold || hasMarkdownSectionFold)) return true;
     }
     const directScanText = text.replace(retainedOutlineTreeFoldSeparatorSegment, (segment) => ' '.repeat(segment.length));
-    if (removedHeadingFoldAndOutlineReorderTokens.some((pattern) => pattern.test(directScanText))) return true;
+    if (external && externalHeadingFoldTokens.some(pattern => pattern.test(directScanText))) return true;
+    if (outlineReorderTokens.some((pattern) => pattern.test(directScanText))) return true;
     return false;
   };
   for (const path of headingFoldAndOutlineReorderScope) {
     if (/^(?:src|webview\/src)\//.test(path) && hasRemovedHeadingFoldOrOutlineReorderCapability(path, path)) {
-      failures.push(`ARCH019 已删除的 Markdown 标题折叠或目录章节拖拽重排重新出现: ${path}:1`);
+      failures.push(`ARCH019 标题折叠越过 Webview 边界或目录章节拖拽重排重新出现: ${path}:1`);
       continue;
     }
     const lines = readTrackedProjectFile(path).split(/\r?\n/);
     for (let index = 0; index < lines.length; index += 1) {
       if (hasRemovedHeadingFoldOrOutlineReorderCapability(lines[index], path)) {
-        failures.push(`ARCH019 已删除的 Markdown 标题折叠或目录章节拖拽重排重新出现: ${path}:${index + 1}`);
+        failures.push(`ARCH019 标题折叠越过 Webview 边界或目录章节拖拽重排重新出现: ${path}:${index + 1}`);
       }
     }
   }
