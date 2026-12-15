@@ -73,7 +73,11 @@ try {
     const channels = selected.color.match(/[\d.]+/g)?.map(Number);
     assert.ok(channels && channels.length >= 3 && (channels[3] ?? 1) > 0, `${label}: transparent caret ${selected.color}`);
     const rgb = channels.slice(0, 3);
-    const { data, info } = await sharp(await page.screenshot({ clip: selected.clip })).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    // Capturing beyond the viewport can transiently resize Chromium to 1×1.
+    // That reflows the virtual document between measuring and sampling the caret.
+    const { data, info } = await sharp(await page.screenshot({
+      clip: selected.clip, captureBeyondViewport: false
+    })).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     let bestColumn = 0;
     for (let x = 0; x < info.width; x++) {
       let count = 0;

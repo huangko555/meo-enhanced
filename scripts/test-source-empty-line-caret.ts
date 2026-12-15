@@ -68,7 +68,7 @@ try {
       assert.equal(selected.nativeHead, selected.head, label + ': native caret disagrees with document');
       assert.ok(selected.gutterClearance === null || selected.gutterClearance >= 1,
         label + ': sticky gutter overlaps the line-start caret ' + JSON.stringify(selected));
-      const png = await page.screenshot({ clip: selected.clip });
+      const png = await page.screenshot({ clip: selected.clip, captureBeyondViewport: false });
       const pixels = await sharp(png).removeAlpha().raw().toBuffer();
       let painted = 0;
       for (let i = 0; i < pixels.length; i += 3) if (pixels[i]! > 180 && pixels[i + 1]! < 90 && pixels[i + 2]! > 180) painted++;

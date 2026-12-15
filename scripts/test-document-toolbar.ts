@@ -61,7 +61,7 @@ try {
         findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: false,
         outlineWidth: 260, restoreReadingPositionOnOpen: false, vscodeTheme: null
       } })), { original, theme, language });
-      await page.waitForFunction(() => !document.querySelector('.meo-preload-toolbar') && !!document.querySelector('.cm-editor')
+      await page.waitForFunction(() => !document.querySelector('.meo-preload-toolbar, .meo-startup-loading') && !!document.querySelector('.cm-editor')
         && !document.querySelector<HTMLButtonElement>('[data-action="saveAs"]')?.disabled);
       const read = () => page.evaluate(() => (window as any).EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor')).state.doc.toString());
       const edit = (insert: string) => page.evaluate(insert => {
