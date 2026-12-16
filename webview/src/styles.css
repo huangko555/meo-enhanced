@@ -2570,6 +2570,7 @@ html[data-editor-appearance='dark'] .cm-editor.meo-mode-live {
 .cm-editor .cm-gutters {
   width: auto;
   --meo-section-width: 14px;
+  --meo-number-inset: 8px;
   /* Details need room for the sign plus the widest old or current number.
      Base the width on the document, never on whichever rows are mounted. */
   --meo-number-width: max(calc(68px - var(--meo-section-width)), calc(30px + var(--meo-diff-digits, 0ch)));
@@ -2589,7 +2590,7 @@ html[data-editor-appearance='dark'] .cm-editor.meo-mode-live {
 }
 
 .editor-host > .cm-editor > .cm-scroller > .cm-gutters > .cm-lineNumbers > .cm-gutterElement {
-  padding-right: 8px;
+  padding-right: var(--meo-number-inset);
 }
 
 .editor-host > .cm-editor > .cm-scroller > .cm-gutters > .cm-lineNumbers > .meo-md-heading-line-number {
@@ -2693,7 +2694,7 @@ html[data-editor-appearance='dark'] .cm-editor.meo-mode-live {
   justify-content: flex-end;
   text-align: right;
   box-sizing: border-box;
-  padding: 0 8px 0 4px;
+  padding: 0 var(--meo-number-inset) 0 4px;
 }
 
 .cm-editor .meo-md-details-summary {
@@ -6633,7 +6634,7 @@ body:is(.outline-resizing, .check-width-resizing) .preview-frame {
 }
 
 .editor-host > .cm-editor .meo-md-html-table-line-number {
-  right: 10px;
+  right: var(--meo-number-inset);
 }
 
 .cm-editor .meo-md-html-table-diff-markers {

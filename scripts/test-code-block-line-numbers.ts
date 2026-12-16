@@ -199,8 +199,8 @@ async function main() {
     if (result.mermaidNumbered) {
       throw new Error('Rendered Mermaid source received code line numbers');
     }
-    if (result.outerGutterTransform !== 'none' || result.outerLineNumberPaddingRight !== '10px') {
-      throw new Error(`Outer gutter still uses a composited transform offset: ${JSON.stringify(result)}`);
+    if (result.outerGutterTransform !== 'none' || result.outerLineNumberPaddingRight !== '8px') {
+      throw new Error(`Outer gutter transform or line-number inset differs from the folding gutter: ${JSON.stringify(result)}`);
     }
 
     const renderedBlockGutters = await page.evaluate(() => {
