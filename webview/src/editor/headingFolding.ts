@@ -1,4 +1,4 @@
-import { EditorSelection, Prec, StateEffect, StateField, Transaction, type EditorState } from '@codemirror/state';
+import { EditorSelection, Prec, StateEffect, StateField, Transaction, type EditorState, type SelectionRange, type Text } from '@codemirror/state';
 import { Decoration, EditorView, GutterMarker, WidgetType, gutter } from '@codemirror/view';
 import { collectChapters, coveringFold, visibleFolds, type Chapter, type ChapterBlock, type HeadingFolds } from '../application/headingFolds';
 import { syntaxTree } from '@codemirror/language';
@@ -43,12 +43,25 @@ class FoldEnd extends WidgetType {
   }
 }
 
+// A visible selection can contain the whole replacement, including one at
+// EOF. Only an endpoint inside its body needs to reveal the original text.
+function needsReveal(doc: Text, item: Chapter, range: SelectionRange, search = false) {
+  const start = doc.line(item.last).to, end = doc.line(item.end).to;
+  if (range.empty) return range.head > start && range.head <= end;
+  return range.to > start && range.from < end && (search || range.from > start || range.to < end);
+}
+
 function projection(state: EditorState, folds: readonly Chapter[], touched: number[] = []) {
   const visible = visibleFolds(folds);
   const label = getUiStrings(state.facet(uiLanguageFacet)).outlineExpand;
-  const decorations = Decoration.set(visible.map(item =>
-    Decoration.replace({ widget: new FoldEnd(item.line, label), inclusive: false })
-      .range(state.doc.line(item.last).to, state.doc.line(item.end).to)));
+  const ranges = [];
+  for (const item of visible) {
+    // Setext keeps the underline on a separate row from the title.
+    if (item.line !== item.last) ranges.push(Decoration.line({ class: 'meo-folded-title' }).range(state.doc.line(item.line).from));
+    ranges.push(Decoration.replace({ widget: new FoldEnd(item.line, label), inclusive: false })
+      .range(state.doc.line(item.last).to, state.doc.line(item.end).to));
+  }
+  const decorations = Decoration.set(ranges);
   return { folds, visible, decorations, touched };
 }
 
@@ -116,13 +129,16 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
       }
       const touched: number[] = [];
       if (tr.selection) {
-        const ranges = tr.newSelection.ranges.map(range => ({
-          from: tr.newDoc.lineAt(range.from).number, to: tr.newDoc.lineAt(range.to).number
-        }));
+        const ranges = tr.newSelection.ranges;
         const visible = remap ? visibleFolds(folds) : value.visible;
-        if (ranges.some(r => r.from !== r.to || coveringFold(visible, r.to))) {
+        const search = tr.annotation(Transaction.userEvent) === 'select.search';
+        const inside = (pos: number, range: SelectionRange) => {
+          const item = coveringFold(visible, tr.newDoc.lineAt(pos).number);
+          return item && needsReveal(tr.newDoc, item, range);
+        };
+        if (search || ranges.some(r => inside(r.from, r) || !r.empty && inside(r.to, r))) {
           folds = folds.filter(item => {
-            if (!ranges.some(r => r.to > item.last && r.from <= item.end)) return true;
+            if (!ranges.some(r => needsReveal(tr.newDoc, item, r, search))) return true;
             touched.push(item.line);
             return false;
           });
@@ -131,7 +147,10 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
       if (folds !== value.folds) return projection(tr.state, folds, touched);
       return tr.docChanged ? { ...value, decorations: value.decorations.map(tr.changes), touched } : value;
     },
-    provide: f => EditorView.decorations.from(f, value => value.decorations)
+    provide: f => [
+      EditorView.decorations.from(f, value => value.decorations),
+      EditorView.atomicRanges.of(view => view.state.field(f).decorations)
+    ]
   });
   let hovered: HTMLElement | undefined;
   function hover(view: EditorView, event?: MouseEvent) {
@@ -217,12 +236,12 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
       const state = view.state;
       const usable = folds.filter(item => item.end <= state.doc.lines);
       const hidden = visibleFolds(usable);
-      const adjust = (pos: number) => {
+      const adjust = (pos: number, range: SelectionRange) => {
         const item = coveringFold(hidden, state.doc.lineAt(pos).number);
-        return item ? state.doc.line(item.last).to : pos;
+        return item && needsReveal(state.doc, item, range) ? state.doc.line(item.last).to : pos;
       };
       const next = EditorSelection.create(state.selection.ranges.map(range =>
-        EditorSelection.range(adjust(range.anchor), adjust(range.head))), state.selection.mainIndex);
+        EditorSelection.range(adjust(range.anchor, range), adjust(range.head, range))), state.selection.mainIndex);
       const apply = () => view.dispatch({ effects: setFolds.of(usable),
         ...(!next.eq(state.selection) ? { selection: next } : {}), annotations: Transaction.addToHistory.of(false) });
       const anchor = touched === 'all' ? undefined : touched[0];
@@ -246,6 +265,14 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
     }
     if (update.docChanged) cache = undefined;
     const value = update.state.field(field);
+    if (value.folds.length && (update.selectionSet || update.viewportChanged || value !== update.startState.field(field))
+      && (update.state.selection.ranges.some(range => !range.empty)
+        || update.startState.selection.ranges.some(range => !range.empty))) {
+      for (const end of update.view.contentDOM.querySelectorAll<HTMLElement>('.meo-section-end')) {
+        const pos = update.view.posAtDOM(end);
+        end.classList.toggle('is-selected', update.state.selection.ranges.some(range => range.from <= pos && pos < range.to));
+      }
+    }
     if (value === update.startState.field(field) || update.transactions.some(tr => tr.effects.some(e => e.is(setFolds)))) return;
     if (value.folds !== update.startState.field(field).folds) session.publish(value.folds, value.touched, field);
     if (!update.docChanged || !value.folds.length) return;
@@ -262,7 +289,7 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
       }
       const lines = new Set(previous.map(item => item.line));
       const next = current.filter(item => lines.has(item.line) && !view.state.selection.ranges.some(range =>
-        range.to > view.state.doc.line(item.last).to && range.from <= view.state.doc.line(item.end).to));
+        needsReveal(view.state.doc, item, range)));
       if (next.length !== previous.length || next.some((item, i) => item.end !== previous[i]!.end
         || item.level !== previous[i]!.level || item.last !== previous[i]!.last)) session.publish(next, []);
     };

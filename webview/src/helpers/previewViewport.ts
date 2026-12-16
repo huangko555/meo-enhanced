@@ -8,6 +8,19 @@ type MountedBlock = { start: Comment; end: Comment };
 type CopyValue = { text: string; html: string };
 const ignoredText = 'script,style,noscript,svg,.meo-preview-code-actions,.meo-preview-search-overview-ruler';
 
+/** Clipboard fragments must carry the document, without reading controls or
+ * the display:none attributes of the live view. Never mutate the selection. */
+export function previewCopyContent(fragment: DocumentFragment) {
+  for (const control of fragment.querySelectorAll('script,style,noscript,.meo-preview-code-actions,.meo-preview-search-overview-ruler,.meo-section-arrow,.meo-section-end')) control.remove();
+  for (const node of fragment.querySelectorAll('[data-meo-fold-heading],[data-meo-fold-hidden]')) {
+    node.removeAttribute('data-meo-fold-heading');
+    node.removeAttribute('data-meo-fold-hidden');
+  }
+  const wrapper = fragment.ownerDocument.createElement('div');
+  wrapper.append(fragment);
+  return wrapper;
+}
+
 // Keep physical coordinates below the single-pixel precision limit (2^24),
 // with space for page padding, margins and the optional editor scroll end.
 const scrollHeightLimit = (window: Window) => 16_000_000 / Math.max(1, window.devicePixelRatio);
@@ -498,9 +511,7 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
       return result;
     };
     const endpoint = (range: Range): CopyValue => {
-      const content = range.cloneContents();
-      for (const control of content.querySelectorAll('script,style,noscript,.meo-preview-code-actions,.meo-preview-search-overview-ruler')) control.remove();
-      const wrapper = document.createElement('div'); wrapper.append(content);
+      const wrapper = previewCopyContent(range.cloneContents());
       return { html: wrapper.innerHTML, text: textNodes(wrapper).map(node => node.data).join('') };
     };
     // Endpoint offsets belong to hydrated DOM. Math/diagram source placeholders

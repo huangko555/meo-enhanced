@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { browser, server, open, frames } from './input-presentation-test-helpers';
+import { browser, server, open, frames, captureResult } from './input-presentation-test-helpers';
 import { closeTestBrowser } from './browser-test-helpers';
 import { documentWorkLimits } from '../src/foundation/largeDocument';
 
@@ -11,6 +11,155 @@ const sample = [
 const arrow = (line: number) => '.meo-section-arrow[data-fold-line="' + line + '"]';
 const long = '# Alpha\n\n' + ('Long content ' + 'x'.repeat(110) + '\n\n').repeat(3000)
   + '## Bravo\n\nNeedle words\n\n# Charlie\n\nTail';
+
+async function exerciseSelection(large: boolean, mode: 'source' | 'live' | 'preview') {
+  const text = 'Start here\n\n' + (large ? long : '# Alpha\n\n## Bravo\n\nNeedle words\n\n# Charlie\n\nTail');
+  const policy = documentWorkLimits(text);
+  assert.equal(policy.lightweightSourceSyntax, large);
+  assert.equal(policy.windowedPreview, large);
+  const page = await browser.newPage();
+  const host = await open(page, text, false, mode);
+  try {
+    const preview = mode === 'preview';
+    const surface = preview ? (await (await page.$('.preview-frame'))!.contentFrame())! : page;
+    const control = preview ? '#alpha .meo-section-arrow' : arrow(3);
+    const closed = control + '[aria-expanded="false"]';
+    await surface.waitForSelector(control);
+    await surface.click(control);
+    await surface.waitForSelector(closed);
+    await frames(page);
+    if (!preview) {
+      const start = text.indexOf('Alpha') + 'Alpha'.length;
+      await page.evaluate(anchor => window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'revealSelection', anchor, head: anchor, focus: true }
+      })), start);
+      await page.keyboard.down('Shift');
+      await page.keyboard.press('ArrowRight');
+      await frames(page);
+      const readSelection = () => page.$eval('.editor-host .cm-content', el => {
+        const { anchor, head } = (el as any).cmTile.root.view.state.selection.main;
+        return { anchor, head };
+      });
+      assert.ok(await surface.$(closed), 'Shift+Right crosses a single placeholder');
+      assert.deepEqual(await readSelection(), { anchor: start, head: text.indexOf('\n\n# Charlie') });
+      await page.keyboard.press('ArrowLeft');
+      await page.keyboard.up('Shift');
+      await frames(page);
+      assert.deepEqual(await readSelection(), { anchor: start, head: start });
+      assert.equal(await surface.$('.meo-section-end.is-selected'), null);
+      const tail = arrow(text.split('\n').length - 2);
+      await surface.click(tail);
+      await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
+      await frames(page);
+      assert.deepEqual(await readSelection(), { anchor: 0, head: text.length });
+      assert.equal(await page.$$eval('.meo-section-end.is-selected', ends => ends.length), 2, 'select all includes a folded EOF');
+      await page.keyboard.press('ArrowLeft');
+      assert.deepEqual(await readSelection(), { anchor: 0, head: 0 });
+      await surface.click(tail);
+      await frames(page);
+    }
+    if (!large) {
+      await captureResult(page, 'fold-tint-' + mode);
+      if (preview) {
+        await page.click('[data-preview-appearance-choice="light"]');
+      } else {
+        await page.click('.more-tools-wrapper > .format-button');
+        await page.locator('.editor-appearance-button[data-editor-appearance=light]').click();
+        await page.click('.more-tools-wrapper > .format-button');
+        await page.waitForSelector('.more-tools-panel[hidden]');
+      }
+      await frames(page);
+      await surface.waitForSelector(closed);
+      await captureResult(page, 'fold-light-' + mode);
+    }
+    const ends = await surface.evaluate(() => {
+      function point(word: string) {
+        const walker = document.createTreeWalker(document.querySelector('.cm-content,main.meo-export-doc')!, NodeFilter.SHOW_TEXT);
+        for (let n; (n = walker.nextNode());) {
+          const index = n.textContent!.indexOf(word);
+          if (index < 0) continue;
+          const r = document.createRange();
+          r.setStart(n, index + 1); r.collapse(true);
+          const rect = r.getBoundingClientRect();
+          if (rect.height) return { x: rect.left, y: rect.top + rect.height / 2 };
+        }
+        throw new Error('Missing visible text ' + word);
+      }
+      return [point('Start'), point('Charlie')];
+    });
+    const offset = preview ? (await (await page.$('.preview-frame'))!.boundingBox())! : { x: 0, y: 0 };
+    for (const [start, finish] of [ends, [...ends].reverse()]) {
+      await page.mouse.move(start.x + offset.x, start.y + offset.y);
+      await page.mouse.down();
+      await page.mouse.move(finish.x + offset.x, finish.y + offset.y, { steps: 10 });
+      await frames(page, 2);
+      assert.ok(await surface.$(closed), mode + ' drag must not unfold');
+      await page.mouse.up();
+      await frames(page);
+      assert.ok(await surface.$(closed), mode + ' release must not unfold');
+      const appearance = await surface.$eval('.meo-section-end', end => {
+        const row = end.closest('.cm-line,h1')!;
+        return { tint: getComputedStyle(row).backgroundImage, selected: getComputedStyle(end).backgroundColor,
+          color: getComputedStyle(end, '::after').color, heading: getComputedStyle(row).color };
+      });
+      assert.notEqual(appearance.tint, 'none');
+      assert.notEqual(appearance.selected, 'rgba(0, 0, 0, 0)', mode + ' selected placeholder');
+      if (preview) assert.notEqual(appearance.color, appearance.heading);
+    }
+    if (!large) await captureResult(page, 'fold-selection-' + mode);
+    // Capture writes without modifying the system clipboard.
+    if (preview && large) await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        async write(items: ClipboardItem[]) {
+          const html = await (await items[0].getType('text/html')).text();
+          if (/meo-section-(arrow|end)|data-meo-fold-/.test(html)) throw new Error('Copied folding controls');
+          (window as any).copied = await (await items[0].getType('text/plain')).text();
+        },
+        async writeText(value: string) { (window as any).copied = value; }
+      } });
+    });
+    const copy = (type: 'copy' | 'cut' = 'copy') => surface.evaluate(type => {
+      const data = new DataTransfer();
+      const target = document.querySelector('.cm-content,main.meo-export-doc')!;
+      target.dispatchEvent(new ClipboardEvent(type, { bubbles: true, cancelable: true, clipboardData: data }));
+      if (/meo-section-(arrow|end)|data-meo-fold-/.test(data.getData('text/html'))) throw new Error('Copied folding controls');
+      return data.getData('text/plain');
+    }, type);
+    if (preview) {
+      assert.equal(await surface.evaluate(() => document.documentElement.dataset.meoPreviewWindowed), String(large));
+      const copied = await copy();
+      if (large) await page.waitForFunction(() => !!(window as any).copied);
+      const value = large ? await page.evaluate(() => (window as any).copied) : copied;
+      assert.match(value, /^tart here[\s\S]*Needle words[\s\S]*C$/);
+      await surface.click('#charlie .meo-section-arrow');
+      await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
+      await frames(page);
+      assert.equal(await surface.$$eval('.meo-section-end.is-selected', els => els.length), 2, 'Preview select all includes a folded EOF');
+      await page.evaluate(() => { (window as any).copied = ''; });
+      const all = await copy();
+      if (large) await page.waitForFunction(() => !!(window as any).copied);
+      assert.match(large ? await page.evaluate(() => (window as any).copied) : all, /Start here[\s\S]*Needle words[\s\S]*Tail/);
+    } else {
+      const end = text.indexOf('Charlie') + 1;
+      assert.equal(await copy(), text.slice(1, end));
+      if (mode === 'live' && !large) assert.equal(await copy('cut'), text.slice(1, end));
+      else if (large) await page.keyboard.type('!');
+      else await page.keyboard.press('Delete');
+      await frames(page, 10);
+      const changed = text.slice(0, 1) + (large ? '!' : '') + text.slice(end);
+      assert.equal(host.readHost(), changed);
+      await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+      await frames(page, 10);
+      assert.equal(host.readHost(), text);
+      assert.equal(await copy(), text.slice(1, end));
+      await page.keyboard.down('Control'); await page.keyboard.press('y'); await page.keyboard.up('Control');
+      await frames(page, 10);
+      assert.equal(host.readHost(), changed);
+    }
+    assert.deepEqual(host.errors, []);
+    console.log('Folded drag and copy passed:', mode, large ? 'optimized' : 'ordinary');
+  } finally { host.dispose(); await page.close(); }
+}
 
 async function exerciseDocument(text: string, mode: 'source' | 'live' | 'preview') {
   const large = text === long;
@@ -235,6 +384,7 @@ async function exerciseLongLineNumbers(count: number) {
 
 let failed = false, failure: unknown;
 try {
+  for (const large of [false, true]) for (const mode of ['source', 'live', 'preview'] as const) await exerciseSelection(large, mode);
   for (const mode of ['live', 'source', 'preview'] as const) {
     const page = await browser.newPage();
     const host = await open(page, sample, false, mode, { outlineVisible: true });
@@ -287,6 +437,12 @@ try {
       await page.click('.source-preview-button');
       await page.waitForFunction(() => document.querySelector('.editor-surface')?.hasAttribute('data-source-preview')
         && document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('#alpha [aria-expanded="false"]'));
+      assert.ok(await page.evaluate(() => {
+        const frame = document.querySelector<HTMLIFrameElement>('.preview-frame')!;
+        const h = frame.contentDocument!.querySelector('#alpha')!;
+        const css = frame.contentWindow!.getComputedStyle(h);
+        return css.backgroundImage !== 'none' && frame.contentWindow!.getComputedStyle(h.querySelector('.meo-section-end')!, '::after').color !== css.color;
+      }), 'split preview uses the same folded tint and neutral placeholder');
       await page.click(arrow(1));
       await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('#bravo')?.getClientRects().length);
       await page.click('.source-preview-button');

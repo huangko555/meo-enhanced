@@ -1,6 +1,6 @@
 import { collectChapters, coveringFold, visibleFolds, type ChapterBlock, type HeadingFolds } from '../application/headingFolds';
 import type { UiStrings } from '../application/uiLanguage';
-import type { createPreviewViewport } from './previewViewport';
+import { previewCopyContent, type createPreviewViewport } from './previewViewport';
 
 export const previewHeadingStyles = `
 .meo-export-doc [data-meo-fold-hidden] { display:none!important }
@@ -19,7 +19,17 @@ export const previewHeadingStyles = `
   transform:translateY(-1px) rotate(45deg);
 }
 .meo-export-doc button.meo-section-arrow[aria-expanded=false]::before { transform:translateX(-1px) rotate(-45deg) }
-.meo-export-doc .meo-section-end::after { content:'…'; padding-inline:.35em; opacity:.7; cursor:pointer }
+.meo-export-doc [data-meo-fold-heading]:has(> .meo-section-end) {
+  --meo-fold-tint:color-mix(in srgb, var(--meo-link, var(--meo-fg)) 8%, transparent);
+  background-image:linear-gradient(var(--meo-fold-tint), var(--meo-fold-tint));
+}
+.meo-export-doc .meo-section-end::after {
+  content:'…'; padding-inline:.35em; color:var(--meo-muted, var(--meo-preview-foreground)); cursor:pointer;
+  -webkit-text-fill-color:currentColor;
+}
+.meo-export-doc .meo-section-end.is-selected {
+  background-color:color-mix(in srgb, var(--meo-link, var(--meo-fg)) 25%, transparent);
+}
 `;
 
 export function bindPreviewHeadingFolds(root: HTMLElement, session: HeadingFolds,
@@ -48,6 +58,46 @@ export function bindPreviewHeadingFolds(root: HTMLElement, session: HeadingFolds
   const chapters = collectChapters(blocks());
   const byLine = new Map(chapters.map(c => [c.line, c]));
   let closed = new Set<number>();
+  const doc = root.ownerDocument;
+  const markSelection = () => {
+    if (!closed.size) return;
+    const selection = doc.getSelection();
+    const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null;
+    for (const end of root.querySelectorAll('.meo-section-end')) {
+      end.classList.toggle('is-selected', !!range?.intersectsNode(end));
+    }
+  };
+  doc.addEventListener('selectionchange', markSelection, { signal });
+  // Native Select All stops at the last visible text node when the final
+  // section is folded. Select the complete reading root, as the viewport does.
+  if (!viewport) doc.addEventListener('keydown', event => {
+    if (!closed.size || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey
+      || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'a'
+      || (event.target as Element | null)?.closest?.('input,textarea,[contenteditable="true"]')) return;
+    event.preventDefault();
+    doc.getSelection()?.selectAllChildren(root);
+  }, { signal });
+  // Windowed copies already fetch the intervening blocks from the document.
+  // Native copying skips display:none, so include those blocks in a detached
+  // fragment without ever expanding or relaying out the reading surface.
+  if (!viewport) doc.addEventListener('copy', event => {
+    if (!closed.size || !event.clipboardData || event.defaultPrevented || !current()
+      || (event.target as Element | null)?.closest?.('input,textarea,[contenteditable="true"]')) return;
+    const selection = doc.getSelection();
+    if (!selection?.rangeCount || selection.isCollapsed) return;
+    const range = selection.getRangeAt(0);
+    if (!range.intersectsNode(root)) return;
+    const fragment = range.cloneContents();
+    if (!fragment.querySelector('[data-meo-fold-hidden]')) return;
+    const wrapper = previewCopyContent(fragment);
+    event.clipboardData.setData('text/html', wrapper.innerHTML);
+    for (const br of wrapper.querySelectorAll('br')) br.replaceWith('\n');
+    for (const node of wrapper.querySelectorAll('li + li,tr + tr')) node.before('\n');
+    for (const cell of wrapper.querySelectorAll('td + td,th + th')) cell.before('\t');
+    const blocks = Array.from(wrapper.childNodes).filter(node => node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+    event.clipboardData.setData('text/plain', blocks.map(node => node.textContent).join('\n'));
+    event.preventDefault();
+  }, { signal });
   const renderControls = () => {
     for (const el of root.querySelectorAll<HTMLElement>(':scope > :is(h1,h2,h3,h4,h5,h6)[data-source-line]')) {
       const line = lineOf(el);
@@ -80,6 +130,7 @@ export function bindPreviewHeadingFolds(root: HTMLElement, session: HeadingFolds
         el.append(end);
       } else if (!folded) end?.remove();
     }
+    markSelection();
   };
   const update = () => {
     const folds = session.folds.flatMap(item => byLine.get(item.line) ?? []);

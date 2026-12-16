@@ -2659,7 +2659,18 @@ html[data-editor-appearance='dark'] .cm-editor.meo-mode-live {
 .cm-editor .meo-section-arrow:is(:hover, :focus-visible, .is-hovered, [aria-expanded='false']) { opacity: 1; }
 .cm-editor .meo-section-arrow:hover { color: var(--meo-ui-text); }
 .cm-editor .meo-section-arrow:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
-.meo-section-end::after { content: '…'; padding-inline: 0.35em; color: var(--meo-ui-text-muted); cursor: pointer; }
+.cm-editor .cm-line:is(.meo-folded-title, :has(.meo-section-end)) {
+  --meo-fold-tint: color-mix(in srgb, var(--meo-content-editor-selectionBackground) 30%, transparent);
+  background-image: linear-gradient(var(--meo-fold-tint), var(--meo-fold-tint));
+}
+.cm-editor .meo-section-end.is-selected { background-color: var(--meo-selection-bg); }
+.cm-editor .meo-section-end::after {
+  content: '…';
+  padding-inline: 0.35em;
+  color: var(--meo-ui-text-muted);
+  -webkit-text-fill-color: currentColor;
+  cursor: pointer;
+}
 
 .cm-editor .cm-gutter.cm-lineNumbers {
   user-select: none;
