@@ -1,4 +1,5 @@
-import { createElement, X } from 'lucide';
+import { ListFilter } from 'lucide';
+import { createSelectionReviewDialog } from '../adapters/reviewDialog';
 import type { ReplaceReview } from '../application/replaceReview';
 import type { UiStrings } from '../application/uiLanguage';
 
@@ -9,44 +10,17 @@ const maximumUnvirtualizedRows = 32;
 const maximumScrollHeight = 10_000_000;
 
 export function createReplaceReviewDialog(getStrings: () => UiStrings, onApply: (replaced: number | null) => void) {
-  const dialog = document.createElement('dialog');
-  dialog.className = 'replace-review-dialog';
-  dialog.setAttribute('aria-labelledby', 'meo-replace-review-title');
-  const header = document.createElement('header');
-  const title = document.createElement('h2');
-  title.id = 'meo-replace-review-title';
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'format-button';
-  close.autofocus = true;
-  close.append(createElement(X, { width: 16, height: 16, 'aria-hidden': 'true' }));
-  header.append(title, close);
-
+  const modal = createSelectionReviewDialog('replace-review-dialog', ListFilter, closeReview);
+  const { dialog, all, confirm } = modal;
   const viewport = document.createElement('div');
   viewport.className = 'replace-review-viewport';
   viewport.tabIndex = 0;
   viewport.setAttribute('role', 'region');
-  viewport.setAttribute('aria-labelledby', title.id);
+  viewport.setAttribute('aria-labelledby', modal.heading.id);
   const list = document.createElement('ul');
   list.style.setProperty('--replace-review-row-height', `${rowHeight}px`);
   viewport.append(list);
-  const footer = document.createElement('footer');
-  const status = document.createElement('span');
-  status.setAttribute('role', 'status');
-  const actions = document.createElement('div');
-  actions.className = 'replace-review-actions';
-  const selectAll = document.createElement('button');
-  selectAll.type = 'button';
-  selectAll.className = 'settings-button replace-review-select-all';
-  const clearAll = document.createElement('button');
-  clearAll.type = 'button';
-  clearAll.className = 'settings-button replace-review-clear-all';
-  actions.append(selectAll, clearAll, status);
-  const apply = document.createElement('button');
-  apply.type = 'button';
-  apply.className = 'settings-button settings-primary';
-  footer.append(actions, apply);
-  dialog.append(header, viewport, footer);
+  modal.body.append(viewport);
 
   let review: ReplaceReview | null = null;
   let virtual = false;
@@ -58,8 +32,7 @@ export function createReplaceReviewDialog(getStrings: () => UiStrings, onApply: 
   const updateStatus = () => {
     if (!review) return;
     const selected = allSelected ? review.count - exceptions.size : exceptions.size;
-    status.textContent = getStrings().replacementReviewSelection(selected, review.count);
-    apply.disabled = selected === 0;
+    modal.updateSelection(selected, review.count, getStrings().replacementReviewSelection(selected, review.count));
   };
   const setSelection = (selected: boolean) => {
     allSelected = selected;
@@ -129,6 +102,7 @@ export function createReplaceReviewDialog(getStrings: () => UiStrings, onApply: 
         const clipped = [before, matchText, after].some(part => part.scrollWidth > part.clientWidth + 1);
         if (clipped) {
           anchor.dataset.tooltipKind = 'description';
+          anchor.dataset.tooltipPositioning = 'dialog-side';
           anchor.dataset.tooltip = `${match.before}${match.matched}${match.after}`;
         } else delete anchor.dataset.tooltip;
       };
@@ -162,21 +136,18 @@ export function createReplaceReviewDialog(getStrings: () => UiStrings, onApply: 
     rows.get(index)?.checkbox.focus({ preventScroll: true });
   });
 
-  const closeReview = () => {
-    if (dialog.open) dialog.close();
-    dialog.remove();
+  function closeReview() {
+    if (!review) return;
+    modal.dispose();
     resize.disconnect();
     list.replaceChildren();
     rows.clear();
     review = null;
     exceptions.clear();
-  };
+  }
 
-  close.addEventListener('click', closeReview);
-  dialog.addEventListener('cancel', event => { event.preventDefault(); closeReview(); });
-  selectAll.addEventListener('click', () => setSelection(true));
-  clearAll.addEventListener('click', () => setSelection(false));
-  apply.addEventListener('click', () => {
+  all.addEventListener('change', () => setSelection(all.checked));
+  confirm.addEventListener('click', () => {
     if (!review) return;
     const result = review.apply(isSelected);
     closeReview();
@@ -184,22 +155,21 @@ export function createReplaceReviewDialog(getStrings: () => UiStrings, onApply: 
   });
 
   return {
-    open(nextReview: ReplaceReview) {
+    open(nextReview: ReplaceReview, replacement: string, regex: boolean) {
       if (dialog.open) return;
       review = nextReview;
       virtual = review.count > maximumUnvirtualizedRows;
       list.toggleAttribute('data-virtual', virtual);
       allSelected = true;
       const strings = getStrings();
-      title.textContent = strings.reviewReplacements;
-      close.setAttribute('aria-label', strings.closeReplacementReview);
-      selectAll.textContent = strings.selectAllReplacements;
-      clearAll.textContent = strings.clearAllReplacements;
-      apply.textContent = strings.replace;
+      modal.setLabels({
+        title: strings.reviewReplacements, close: strings.closeReplacementReview,
+        note: strings.replacementReviewNote(replacement, regex), selectAll: strings.selectAllReplacements,
+        cancel: strings.cancelReplacementReview, confirm: strings.replace
+      });
       list.style.height = virtual ? `${Math.min(review.count * rowHeight, maximumScrollHeight)}px` : '';
       updateStatus();
-      document.body.append(dialog);
-      dialog.showModal();
+      modal.show();
       viewport.scrollTop = 0;
       renderWindow();
       resize.observe(viewport);

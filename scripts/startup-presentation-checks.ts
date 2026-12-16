@@ -74,7 +74,7 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
             diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
             contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false },
             outlineVisible: true, outlinePosition: 'right', outlineWidth: 280,
-            restoreReadingPositionOnOpen: false, largeDocumentOptimizationEnabled: true, vscodeTheme: null
+            restoreReadingPositionOnOpen: false, vscodeTheme: null
           };
           if (message.type === 'applyChanges') {
             assert.equal(message.baseVersion, version);

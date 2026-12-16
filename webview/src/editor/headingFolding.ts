@@ -4,6 +4,7 @@ import { collectChapters, coveringFold, visibleFolds, type Chapter, type Chapter
 import { syntaxTree } from '@codemirror/language';
 import { headingLevelFromName, isCompleteMarkdownStructure, preparedMarkdownStructure } from './markdownStructure';
 import { completedBackgroundMarkdownStructure, resolveMarkdownStructureAt } from './backgroundMarkdownStructure';
+import { batchChangeMapper } from '../adapters/codeMirrorChangePositions';
 import { uiLanguageFacet } from './uiLanguage';
 import { getUiStrings } from '../application/uiLanguage';
 
@@ -92,19 +93,23 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
       let folds = value.folds;
       // Typing within one line leaves all chapter line numbers intact. Let
       // CodeMirror move the range set without rebuilding every folded widget.
-      let remap = false;
-      if (tr.docChanged) tr.changes.iterChanges((from, to, _a, _b, insert) => {
-        if (insert.lines > 1 || tr.startState.doc.lineAt(from).to < to) remap = true;
-      });
+      // With equal line counts a removed break implies an inserted one.
+      // Inspect inserted text only, without a document seek per replacement.
+      let remap = tr.startState.doc.lines !== tr.newDoc.lines;
+      if (tr.docChanged && !remap) tr.changes.iterChanges((_from, _to, _a, _b, insert) => {
+        if (insert.lines > 1) remap = true;
+      }, true);
       if (remap) {
         const old = tr.startState.doc;
+        const { mapPos: map } = batchChangeMapper(tr.changes, folds.length);
         const mapped: Chapter[] = [];
         for (const item of folds) {
-          const from = old.line(item.line).from, to = old.line(item.end).to;
-          if (tr.changes.touchesRange(from, to) === 'cover') continue;
-          const line = tr.newDoc.lineAt(tr.changes.mapPos(from, 1)).number;
-          const last = tr.newDoc.lineAt(tr.changes.mapPos(old.line(item.last).to, -1)).number;
-          const end = tr.newDoc.lineAt(tr.changes.mapPos(to, -1)).number;
+          const heading = old.line(item.line);
+          const line = tr.newDoc.lineAt(map(heading.from, 1)).number;
+          const last = tr.newDoc.lineAt(map(item.line === item.last ? heading.to : old.line(item.last).to)).number;
+          const end = tr.newDoc.lineAt(map(old.line(item.end).to)).number;
+          // A replacement covering the whole chapter maps its start to the
+          // right edge and its end to the left, so it cannot pass this check.
           if (line <= last && end > last) mapped.push({ line, last, end, level: item.level });
         }
         folds = mapped;

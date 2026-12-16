@@ -1,4 +1,5 @@
 import { mathDelimiterLength } from './math';
+import { denseEditFacts } from '../editor/denseEdit';
 import { readDocumentTextProjection } from '../application/documentTextProjection';
 import {
   Facet,
@@ -117,6 +118,7 @@ function addPendingTokenDecorations(
   decorations: DecorationSet,
   transaction: Transaction
 ): DecorationSet {
+  if (!decorations.size && denseEditFacts(transaction)?.possibleCode === false) return decorations;
   const added: Array<ReturnType<typeof pendingTokenDecoration.range>> = [];
   transaction.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
     if (fromB >= toB) return;

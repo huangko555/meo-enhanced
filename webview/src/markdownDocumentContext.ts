@@ -59,7 +59,7 @@ export function prepareMarkdownDocumentContext(doc: Text, tree: Tree, tabSize: n
 /** Only used while parsing independent root blocks. Discover each shape
  * through the normal readers, then translate local offsets and line numbers.
  * Discard the entire projection if any fact depends on surrounding text. */
-export function independentMarkdownContext(root: Tree['type'], tabSize: number, latex: boolean) {
+export function independentMarkdownContext(root: Tree['type'], tabSize: number, latex: boolean, includeBlocks = true) {
   const facts: Required<MarkdownPresentationContext> = { blocks: [], literals: [], math: [], details: [], htmlStyles: '' };
   const code: MarkdownCodeFence[] = [];
   const footnotes: ParsedFootnotes = { references: [], definitions: [], numberByLabel: new Map(), referencesByContainerKey: new Map() };
@@ -67,10 +67,14 @@ export function independentMarkdownContext(root: Tree['type'], tabSize: number, 
   // Inline code and URLs can outnumber root blocks several times over.
   // Keep only the sample and its origin until syntax has left the worker.
   const literalLayouts: MarkdownPresentationContext['literals'][] = [], origins: number[] = [];
+  let literalCount = 0;
   function blocks() {
+    if (!includeBlocks) throw new Error('Presentation was not requested for this Markdown revision');
+    let next = facts.literals.length;
+    facts.literals.length = literalCount;
     for (let i = 0; i < origins.length; i++) {
       const offset = origins[i]!;
-      for (const range of literalLayouts[i]!) facts.literals.push({ from: range.from + offset, to: range.to + offset });
+      for (const range of literalLayouts[i]!) facts.literals[next++] = { from: range.from + offset, to: range.to + offset };
     }
     literalLayouts.length = origins.length = 0;
     return facts;
@@ -96,23 +100,28 @@ export function independentMarkdownContext(root: Tree['type'], tabSize: number, 
       cache.set(sample, layout = { lines: doc.lines, code: local.code, facts: value, hosts: markdownLanguageHostRanges(sample) });
     }
     for (const range of layout.hosts) hosts.push(offset + range.from, offset + range.to);
+    for (const fence of layout.code) code.push({ ...fence, anchor: fence.anchor + offset, start: fence.start + offset,
+      end: fence.end + offset, endLineFrom: fence.endLineFrom + offset, contentFrom: fence.contentFrom + offset,
+      contentTo: fence.contentTo + offset, contentStartLine: fence.contentStartLine + lines });
+    const precedingLines = lines;
+    lines += layout.lines + 1;
+    // Source and the hidden editor behind Preview only consume syntax,
+    // language hosts and references. Do not accumulate Live-only ranges.
+    if (!includeBlocks) return;
     if (layout.facts.literals.length) {
+      literalCount += layout.facts.literals.length;
       literalLayouts.push(layout.facts.literals);
       origins.push(offset);
     }
     for (const range of layout.facts.math) facts.math.push({ ...range, from: offset, to: offset + text.length,
       raw: text, content: text.slice(3, -3) });
     for (const { block } of layout.facts.blocks) {
-      const hidden = block.lineNumberHiddenFrom <= block.lineNumberHiddenTo ? lines : 0;
-      facts.blocks.push({ block: { ...block, startLine: block.startLine + lines, endLine: block.endLine + lines,
-        delimiterLine: block.delimiterLine === null ? null : block.delimiterLine + lines,
+      const hidden = block.lineNumberHiddenFrom <= block.lineNumberHiddenTo ? precedingLines : 0;
+      facts.blocks.push({ block: { ...block, startLine: block.startLine + precedingLines, endLine: block.endLine + precedingLines,
+        delimiterLine: block.delimiterLine === null ? null : block.delimiterLine + precedingLines,
         lineNumberHiddenFrom: block.lineNumberHiddenFrom + hidden, lineNumberHiddenTo: block.lineNumberHiddenTo + hidden },
         htmlFrom: undefined });
     }
-    for (const fence of layout.code) code.push({ ...fence, anchor: fence.anchor + offset, start: fence.start + offset,
-      end: fence.end + offset, endLineFrom: fence.endLineFrom + offset, contentFrom: fence.contentFrom + offset,
-      contentTo: fence.contentTo + offset, contentStartLine: fence.contentStartLine + lines });
-    lines += layout.lines + 1;
   }
   return { visit, result: () => supported ? { proseOnly: false, code, footnotes, blocks,
     languageHosts: new Float64Array(hosts) } : undefined };

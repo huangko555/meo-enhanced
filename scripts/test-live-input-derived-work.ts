@@ -7,7 +7,7 @@ import { mapStableLiveDecorations, prepareLiveWidgetPositions, replaceLivePresen
 import { editorSearch } from '../webview/src/editor/searchPresentation';
 import { displayMathResultField } from '../webview/src/helpers/displayMathEditing';
 import { diagnosticDataField, setDiagnosticsEffect } from '../webview/src/helpers/diagnostics';
-import { batchPositionMapper } from '../webview/src/editor/changePositions';
+import { batchChangeMapper } from '../webview/src/adapters/codeMirrorChangePositions';
 import {
   createLiveInputDerivedWorkScheduler,
   isLiveInputNestedProjection,
@@ -73,9 +73,12 @@ for (const largeDocument of [false, true]) {
     [{ from: 5, to: 10, insert: 'hi' }, { from: 15, to: source.length - 1, insert: '' }]
   ]) {
     const transaction = state.update({ changes, userEvent: 'input.type' });
-    const map = batchPositionMapper(transaction.changes, hits.length);
+    const { mapPos: map, touchesRange } = batchChangeMapper(transaction.changes, hits.length);
     for (const pos of [source.length, 0, 3, 1, 2, 5, 15, 22, 23, 16, source.length - 1]) {
       for (const assoc of [-1, 1] as const) assert.equal(map(pos, assoc), transaction.changes.mapPos(pos, assoc));
+      for (const to of [pos, Math.min(pos + 2, source.length), source.length]) {
+        assert.equal(touchesRange(pos, to), transaction.changes.touchesRange(pos, to));
+      }
     }
     assert.ok(shouldDeferLiveInputDerivedWork(transaction));
     const actual = editorSearch.matches(transaction.state);

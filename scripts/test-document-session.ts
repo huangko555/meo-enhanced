@@ -22,6 +22,65 @@ import { readDocumentText, type DocumentTextChange } from '../src/foundation/doc
   assert.equal(doc.toString(), source);
 }
 
+// A separator exactly at the leaf boundary must preserve the final empty
+// line. Check positions on either side, including UTF-16 surrogate pairs.
+for (const count of [1, 2, 31, 32, 33, 63, 64, 65, 1024, 1025]) {
+  for (const tail of ['', '末行📚']) {
+    const lines = Array.from({ length: count }, (_, i) =>
+      i === count - 1 ? tail : i % 3 ? `第${i}行 📚` : '');
+    const doc = Text.fromLF(lines.join('\n')), reference = Text.of(lines);
+    assert.deepEqual(doc.toJSON(), lines);
+    assert.equal(doc.length, reference.length);
+    assert.equal(doc.lines, count);
+    for (let i = 1; i <= count; i++) {
+      const line = reference.line(i);
+      assert.deepEqual(doc.lineAt(line.from), line);
+      assert.deepEqual(doc.lineAt(line.to), line);
+    }
+  }
+}
+
+{
+  const head = 'x'.repeat(262_143) + '📚\n\n';
+  const body = Array.from({ length: 65_000 }, (_, i) => `记录 ${i} / ${i * i}\n`).join('');
+  for (const tail of ['', '\n', '文末', 'z'.repeat(300_000)]) {
+    const text = head + body + tail;
+    const doc = markdownText(text), reference = Text.of(text.split('\n'));
+    assert.ok(doc.eq(reference));
+    assert.equal(doc.lines, reference.lines);
+    for (const at of [head.length - 2, text.indexOf('\n', head.length - 1 + 262_144), body.length + head.length - 1]) {
+      assert.deepEqual(doc.lineAt(at), reference.lineAt(at));
+      const edit = ChangeSet.of({ from: at - 1, to: at + 1, insert: '改\n行' }, doc.length);
+      assert.ok(edit.apply(doc).eq(edit.apply(reference)));
+      assert.ok(edit.invert(doc).apply(edit.apply(doc)).eq(reference));
+    }
+  }
+}
+
+// Exercise both sides of the dense ChangeSet threshold. Line separators are
+// document positions, including omitted text across adjacent empty lines.
+for (const count of [2047, 2048, 4097]) {
+  const chunks: string[] = [], expected: string[] = [];
+  const edits: { from: number; to: number; insert: Text }[] = [];
+  let pos = 0;
+  for (let i = 0; i < count; i++) {
+    const removed = ['中文📚', '\n', '', 'end\n\nstart', 'a', '\n\n'][i % 6]!;
+    const insert = ['字', '', '📚\n', '\n\n', 'new\nline', ''][i % 6]!;
+    const tail = i % 3 === 0 ? `段落${i}\n` : `[${i}]`;
+    edits.push({ from: pos, to: pos + removed.length, insert: Text.of(insert.split('\n')) });
+    chunks.push(removed, tail);
+    expected.push(insert, tail);
+    pos += removed.length + tail.length;
+  }
+  const before = Text.of(chunks.join('').split('\n'));
+  const set = ChangeSet.of(edits, before.length);
+  const after = set.apply(before);
+  assert.deepEqual(after.toJSON(), expected.join('').split('\n'));
+  assert.deepEqual(set.invert(before).apply(after).toJSON(), before.toJSON());
+  assert.deepEqual(ChangeSet.fromJSON(set.toJSON()).apply(before).toJSON(), after.toJSON());
+  assert.equal(set.mapPos(edits.at(-1)!.to, 1), after.length - chunks.at(-1)!.length);
+}
+
 function createTransactionEdit(base: string, changes: readonly DocumentTextChange[]) {
   const before = Text.of([base]);
   const transaction = ChangeSet.of(changes, before.length);

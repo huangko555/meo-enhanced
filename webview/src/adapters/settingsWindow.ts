@@ -113,7 +113,8 @@ export function createSettingsWindow(options: {
   const reset = button(''); const resetPopover = element('div', 'settings-reset-popover'); resetPopover.hidden = true;
   resetPopover.setAttribute('role', 'group'); const resetTitle = element('strong', 'settings-reset-title');
   const resetDescription = element('p', 'settings-reset-description'); const resetActions = element('div', 'settings-actions');
-  const cancelReset = button(''); const confirmReset = button('', 'settings-button settings-primary');
+  const cancelReset = button(''); const confirmReset = button('');
+  confirmReset.dataset.emphasis = 'danger';
   resetActions.append(cancelReset, confirmReset); resetPopover.append(resetTitle, resetDescription, resetActions); footer.append(resetPopover, reset);
   const appearanceFooter = element('footer', 'settings-footer'); appearanceFooter.append(appearance.footer); appearanceFooter.hidden = true;
   main.append(titlebar, status, content, footer, appearanceFooter);

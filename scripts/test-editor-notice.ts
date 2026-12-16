@@ -94,6 +94,12 @@ async function main() {
       const message = banner.querySelector<HTMLElement>('.editor-notice-message');
       const bannerStyle = getComputedStyle(banner);
       const retryStyle = retryButton ? getComputedStyle(retryButton) : null;
+      const matchesAccent = () => {
+        if (!retryStyle) return false;
+        const channels = (color: string) => color.match(/\d+/g)?.join(',');
+        return channels(retryStyle.backgroundColor) === channels(retryStyle.getPropertyValue('--meo-ui-accent'))
+          && channels(retryStyle.color) === channels(retryStyle.getPropertyValue('--meo-ui-on-accent'));
+      };
       const titleRect = title?.getBoundingClientRect();
       const messageRect = message?.getBoundingClientRect();
       const bannerRect = banner.getBoundingClientRect();
@@ -102,7 +108,10 @@ async function main() {
         visible: banner.classList.contains('is-visible') && !banner.hidden,
         text: message?.textContent ?? '',
         title: title?.textContent ?? '',
-        closeText: closeButton?.textContent ?? '',
+        closeText: closeButton?.textContent,
+        closeHint: closeButton?.dataset.tooltip,
+        closeIcon: !!closeButton?.querySelector('svg[aria-hidden="true"]'),
+        closeSize: [closeButton?.offsetWidth, closeButton?.offsetHeight],
         closeLabel: closeButton?.getAttribute('aria-label') ?? '',
         closeIsLast: closeButton?.parentElement?.lastElementChild === closeButton,
         role: banner.getAttribute('role'),
@@ -119,6 +128,7 @@ async function main() {
         titleColor: title ? getComputedStyle(title).color : '',
         messageColor: message ? getComputedStyle(message).color : '',
         primaryBackground: retryStyle?.backgroundColor ?? '',
+        matchesAccent: matchesAccent(),
         primaryForeground: retryStyle?.color ?? '',
         primaryBoxShadow: retryStyle?.boxShadow ?? '',
         primaryHeight: retryButton?.getBoundingClientRect().height ?? 0,
@@ -170,6 +180,7 @@ async function main() {
         titleColor: title ? getComputedStyle(title).color : '',
         messageColor: message ? getComputedStyle(message).color : '',
         primaryBackground: retryButton ? getComputedStyle(retryButton).backgroundColor : '',
+        matchesAccent: matchesAccent(),
         primaryForeground: retryButton ? getComputedStyle(retryButton).color : '',
         iconColor: icon ? getComputedStyle(icon).color : ''
       };
@@ -222,7 +233,7 @@ async function main() {
       manager.updateEditorNotice();
       const localizedChrome = {
         title: banner.querySelector('.editor-notice-title')?.textContent ?? '',
-        closeText: banner.querySelector('.editor-notice-close')?.textContent ?? '',
+        closeText: closeButton?.textContent, closeHint: closeButton?.dataset.tooltip,
         closeLabel: banner.querySelector('.editor-notice-close')?.getAttribute('aria-label') ?? ''
       };
       manager.dismissCurrentNotice();
@@ -262,7 +273,9 @@ async function main() {
     });
 
     if (!result.firstState.visible || result.firstState.text !== 'First warning' ||
-      result.firstState.title !== '实时渲染暂时中断' || result.firstState.closeText !== '关闭' ||
+      result.firstState.title !== '实时渲染暂时中断' || result.firstState.closeText !== '' ||
+      !result.firstState.closeIcon || result.firstState.closeHint !== '关闭通知' ||
+      result.firstState.closeSize.join('x') !== '30x30' ||
       result.firstState.closeLabel !== '关闭通知' || !result.firstState.closeIsLast ||
       result.firstState.role !== 'status' || result.firstState.live !== 'polite' ||
       result.firstState.retryText !== '重试') {
@@ -292,7 +305,8 @@ async function main() {
       result.layerState.noticeParent !== 'editor-root') {
       throw new Error(`editor layer ownership was incorrect: ${JSON.stringify(result.layerState)}`);
     }
-    if (result.lightState.appearance !== 'light' ||
+    if (!result.firstState.matchesAccent || !result.lightState.matchesAccent ||
+      result.lightState.appearance !== 'light' ||
       result.lightState.background === result.firstState.background ||
       result.lightState.titleColor === result.firstState.titleColor ||
       result.lightState.messageColor !== result.lightState.titleColor ||
@@ -324,7 +338,8 @@ async function main() {
       !result.dismissedPersistentOccurrenceSuppressed || !result.differentPersistentOccurrenceShown) {
       throw new Error(`keyed notice escalation was incorrect: ${JSON.stringify(result)}`);
     }
-    if (result.localizedChrome.title !== 'Action needed' || result.localizedChrome.closeText !== 'Dismiss' ||
+    if (result.localizedChrome.title !== 'Action needed' || result.localizedChrome.closeText !== '' ||
+      result.localizedChrome.closeHint !== 'Dismiss notification' ||
       result.localizedChrome.closeLabel !== 'Dismiss notification') {
       throw new Error(`notice chrome did not relocalize: ${JSON.stringify(result.localizedChrome)}`);
     }

@@ -22,7 +22,7 @@ function matches(a: string, b: string): boolean {
 
 // Blank lines separate these root blocks unambiguously. Reject containers,
 // unfinished fences, reference definitions and anything with cross-block
-// syntax. Only decimal substitutions of the same width may share a layout.
+// syntax. Marked-up blocks only share layouts across decimal substitutions.
 function independentBlock(text: string): boolean {
   if (text.startsWith('|')) return /^\|[\p{L}\p{N} .:|-]+(?:\n\|[\p{L}\p{N} .:|-]+)+$/u.test(text);
   if (text.startsWith('```')) return /^```[a-zA-Z_-]*\n[^`]+\n```$/.test(text);
@@ -31,6 +31,10 @@ function independentBlock(text: string): boolean {
     && !/[\n\r\\<&@$:^|!~=]|\[\[|www\./.test(text);
 }
 
+// Restrict the cheap layout proof to unmarked Latin and CJK prose. Other
+// scripts and punctuation retain the ordinary grammar and markup checks.
+const plainBlock = /^(?:#{1,6} )?[A-Za-z\u3400-\u9fff][A-Za-z0-9\u3400-\u9fff ,，。、；：！？]*$/;
+
 /** For a dense report, let the grammar parse one representative of each
  * layout. Build the same balanced Document as Lezer, with fresh Tree
  * identities for all text-dependent consumers. On any ambiguous boundary
@@ -38,37 +42,67 @@ function independentBlock(text: string): boolean {
 export function parseIndependentBlocks(parser: MarkdownParser, source: string,
   visit?: (sample: Tree, text: string, offset: number) => void): Tree | undefined {
   const samples: Sample[] = [], children: Tree[] = [], positions: number[] = [];
+  const prose = new Map<number, Tree>();
   let misses = 0;
   for (let from = 0; from < source.length;) {
-    const end = source.indexOf('\n\n', from);
-    if (end < 0 || end === from || end - from > 1024) return;
+    // EOF also closes the final block. An optional newline belongs to the
+    // document, outside the block, just as it does before a blank line.
+    const separator = source.indexOf('\n\n', from);
+    const end = separator >= 0 ? separator : source.length - Number(source.endsWith('\n'));
+    if (end <= from || end - from > 1024) return;
     const text = source.slice(from, end);
     const slot = (text.length * 31 + text.charCodeAt(0) + text.indexOf('*') * 11) & 1023;
     const prior = samples[slot];
-    let block: Tree;
-    if (prior?.block && matches(text, prior.text)) {
-      const p = prior.block, child = p.children[0];
-      block = copyMarkdownLayout(p, child instanceof Tree ? [copyMarkdownLayout(child)] : p.children);
-    } else {
-      if (++misses > 128 + children.length / 32 || !independentBlock(text)) return;
+    let block = prior?.block && matches(text, prior.text) ? prior.block : undefined;
+    // With no inline delimiters, escapes, links or trailing spaces, only
+    // the ATX level and UTF-16 width determine the shape. Keep this separate
+    // from markup so unrelated prose cannot evict a table or code sample.
+    let key = -1;
+    if (!block && !text.endsWith(' ') && plainBlock.test(text)) {
+      const level = text[0] === '#' ? text.indexOf(' ') : 0;
+      key = text.length * 8 + level;
+      block = prose.get(key);
+    }
+    if (!block) {
+      if (key < 0 && (++misses > 128 + children.length / 32 || !independentBlock(text))) return;
       const root = parser.parse(text), node = root.children[0];
       if (root.children.length !== 1 || root.positions[0] !== 0 || !(node instanceof Tree)
         || node.length !== text.length || node.children.length > 1
         || node.children[0] instanceof Tree && node.children[0].children.length
         || !/^(?:Paragraph|Table|ATXHeading[1-6]|FencedCode)$/.test(node.type.name)) return;
-      samples[slot] = { text, block: node };
+      if (key >= 0) prose.set(key, node);
+      else samples[slot] = { text, block: node };
       block = node;
     }
-    visit?.(samples[slot]!.block!, text, from);
     children.push(block);
     positions.push(from);
     from = end + 2;
   }
   if (!children.length) return;
-  const props = children[0]!.propValues;
-  return new Tree(parser.nodeSet.types.find(type => type.isTop)!, children, positions, source.length).balance({
-    makeTree: (nodes, offsets, length) => new Tree(NodeType.none, nodes, offsets, length, props)
-  });
+  // All verified children are named blocks of weight one. Lezer's balance()
+  // groups strictly below ceil(1.5 * weight / 8). Compute those boundaries
+  // directly so each leaf is visited once, after all fallback checks pass.
+  const top = parser.nodeSet.types.find(type => type.isTop)!;
+  const group = new Tree(NodeType.none, [], [], 0, children[0]!.propValues);
+  function build(first: number, end: number, root: boolean): Tree {
+    const start = positions[first]!, last = end - 1;
+    const step = Math.max(1, Math.ceil((end - first) * 1.5 / 8) - 1);
+    const count = Math.ceil((end - first) / step);
+    const nodes = new Array<Tree>(count), offsets = new Array<number>(count);
+    for (let i = first, slot = 0; i < end; i += step, slot++) {
+      const from = positions[i]!, next = Math.min(i + step, end);
+      offsets[slot] = from - start;
+      if (next > i + 1) nodes[slot] = build(i, next, false);
+      else {
+        const sample = children[i]!, child = sample.children[0];
+        visit?.(sample, source.slice(from, from + sample.length), from);
+        nodes[slot] = copyMarkdownLayout(sample, child instanceof Tree ? [copyMarkdownLayout(child)] : sample.children);
+      }
+    }
+    return root ? new Tree(top, nodes, offsets, source.length)
+      : copyMarkdownLayout(group, nodes, offsets, positions[last]! + children[last]!.length - start);
+  }
+  return build(0, children.length, true);
 }
 
 /** Only a complete root block followed by a blank line can borrow a packed

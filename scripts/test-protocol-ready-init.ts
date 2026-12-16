@@ -63,7 +63,6 @@ const completeInit = {
   fixedBaselineUpdatedAt: null,
   contentMaxWidthEnabled: true,
   contentMaxWidth: 800,
-  largeDocumentOptimizationEnabled: true,
   tableStickyHeaderEnabled: true,
   latexDelimiters: false,
   restoreReadingPositionOnOpen: true,
@@ -82,10 +81,25 @@ const completeInit = {
 };
 
 assert.deepEqual(decodeReadyMessage({ type: 'ready', pageId, extra: true }), { type: 'ready', pageId });
+assert.deepEqual(decodeReadyMessage({ type: 'ready', pageId, openingTextId: 'opening_1' }),
+  { type: 'ready', pageId, openingTextId: 'opening_1' });
+assert.deepEqual(decodeReadyMessage({ type: 'ready', pageId, openingTextId: 42 }), { type: 'ready', pageId });
 assert.equal(decodeReadyMessage(null), null);
 assert.deepEqual(decodeReadyMessage({ type: 'ready', pageId, version: 1 }), { type: 'ready', pageId });
 assert.equal(decodeReadyMessage({ type: 'ready' }), null);
 assert.equal(decodeInitMessage({ ...completeInit, pageId: undefined }), null);
+for (const group of ['document', 'markdownlint', 'writing']) {
+  assert.equal(decodeInitMessage({ ...completeInit, documentCheckGroup: group })?.documentCheckGroup, group);
+  const change = { type: 'setDocumentCheckGroup', group };
+  const event = { type: 'documentCheckGroupChanged', group };
+  assert.deepEqual(decodeEditorCommand(change), change);
+  assert.deepEqual(decodeHostConfigurationEvent(event), event);
+}
+for (const group of ['unknown', 1, null]) {
+  assert.equal(decodeInitMessage({ ...completeInit, documentCheckGroup: group }), null);
+  assert.equal(decodeEditorCommand({ type: 'setDocumentCheckGroup', group }), null);
+  assert.equal(decodeHostConfigurationEvent({ type: 'documentCheckGroupChanged', group }), null);
+}
 {
   const text = '标题📖'.repeat(100_000);
   const clean = decodeInitMessage({ ...completeInit, text, savedRevision: { version: completeInit.version, text } })!;
@@ -117,7 +131,8 @@ assert.equal(decodeInitMessage({ ...completeInit, pageId: undefined }), null);
     const section = '## Chapter 📚\n' + 'Repeated prose.\n'.repeat(4096);
     const book = { ...large, text: '\ufeffintro\n' + section.repeat(80) + 'afterword' };
     const compact = encodeInitMessage(book);
-    assert.ok('utf8' in compact && 'repeat' in compact && compact.repeat && compact.utf8.byteLength < 300_000);
+    assert.ok('utf8' in compact && 'repeat' in compact && compact.repeat
+      && compact.utf8 instanceof ArrayBuffer && compact.utf8.byteLength < 300_000);
     assert.deepEqual(decodeInitMessage(structuredClone(compact)), book);
     for (const patch of [{ start: -1 }, { count: 129 }, { count: 1.5 }, { period: 0 }, { start: book.text.length }]) {
       assert.equal(decodeInitMessage({ ...compact, repeat: { ...compact.repeat, ...patch } }), null);
@@ -227,11 +242,6 @@ assert.deepEqual(
   decodeInitMessage({ ...completeInit, editorFontSizeMode: undefined, editorFontSize: undefined }),
   completeInit
 );
-assert.equal(
-  decodeInitMessage({ ...completeInit, largeDocumentOptimizationEnabled: undefined })?.largeDocumentOptimizationEnabled,
-  false
-);
-assert.equal(decodeInitMessage({ ...completeInit, largeDocumentOptimizationEnabled: 'yes' }), null);
 assert.equal(
   decodeInitMessage({ ...completeInit, tableStickyHeaderEnabled: undefined })?.tableStickyHeaderEnabled,
   true
@@ -925,7 +935,6 @@ for (const command of [
   { type: 'setContentMaxWidth', enabled: true },
   { type: 'setTableStickyHeader', enabled: false },
   { type: 'setBoldHeadings', enabled: false },
-  { type: 'setLargeDocumentOptimization', enabled: false },
   { type: 'setRestoreReadingPositionOnOpen', enabled: false },
   { type: 'setFindOptions', findOptions: { wholeWord: true, caseSensitive: false } },
   { type: 'openLink', href: 'docs/readme.md', source: 'preview' },
@@ -1023,10 +1032,8 @@ assert.deepEqual(
   { type: 'developmentStylesChanged', css: '.mode-group { color: red; }' }
 );
 assert.equal(decodeHostToWebviewMessage({ type: 'developmentStylesChanged', css: 42 }), null);
-assert.deepEqual(
-  decodeHostConfigurationEvent({ type: 'largeDocumentOptimizationChanged', enabled: false }),
-  { type: 'largeDocumentOptimizationChanged', enabled: false }
-);
+assert.equal(decodeHostConfigurationEvent({ type: 'largeDocumentOptimizationChanged', enabled: true }), null);
+assert.equal(decodeEditorCommand({ type: 'setLargeDocumentOptimization', enabled: true }), null);
 assert.deepEqual(
   decodeHostConfigurationEvent({ type: 'tableStickyHeaderChanged', enabled: false }),
   { type: 'tableStickyHeaderChanged', enabled: false }

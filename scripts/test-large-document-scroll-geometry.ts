@@ -53,34 +53,66 @@ try {
         },
         provide: (field: any) => EditorView.decorations.from(field)
       });
-      const measure = async (batch: number) => {
-        const view = new EditorView({ parent: document.body, doc: 'one test line\n'.repeat(2000), extensions: [blocks] });
+      const measure = async (batch: number, varied = false) => {
+        const source = varied ? Array.from({ length: 6000 }, (_, i) =>
+          i % 7 === 0 ? '' : 'Row ' + i + ' ' + 'long word '.repeat(i % 29)).join('\n') : 'one test line\n'.repeat(2000);
+        const view = new EditorView({ parent: document.body, doc: source,
+          extensions: varied ? [blocks, EditorView.lineWrapping] : [blocks] });
         try {
           const doc = view.state.doc, center = doc.line(1001).from;
           view.dispatch({ effects: EditorView.scrollIntoView(center, { y: 'center' }) });
           for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
           const measured = view.lineBlockAt(center).height;
           const replacements = [];
-          for (let n = 4; n < 2000; n += 6) {
+          for (let n = 4; n < doc.lines - 1; n += 6) {
             if (Math.abs(n - 1001) < 100) continue;
-            replacements.push(Decoration.replace({ block: true }).range(doc.line(n).from, doc.line(n + 2).to));
+            const span = varied ? n % 5 : 2;
+            if (n + span > doc.lines) break;
+            replacements.push(Decoration.replace({ block: true }).range(doc.line(n).from, doc.line(n + span).to));
           }
-          for (let i = 0; i < replacements.length; i += batch) {
-            view.dispatch({ effects: publish.of(replacements.slice(i, i + batch)) });
+          let lookups = 0;
+          const lineAt = doc.lineAt;
+          doc.lineAt = (pos: number) => { lookups++; return lineAt.call(doc, pos); };
+          try {
+            for (let i = 0; i < replacements.length; i += batch) {
+              view.dispatch({ effects: publish.of(replacements.slice(i, i + batch)) });
+            }
+          } finally {
+            delete doc.lineAt;
+          }
+          // A bulk build needs the boundary rows, not another pair of
+          // document lookups per gap. Allow for the measured viewport.
+          if (varied && batch >= replacements.length && lookups > 3 * replacements.length) {
+            throw new Error(`Bulk height map used ${lookups} line lookups for ${replacements.length} replacements`);
           }
           // Inspect the map before another measurement could repair it.
           const lines = Array.from({ length: doc.lines }, (_, row) => {
             const { from, to, top, height } = view.lineBlockAt(doc.line(row + 1).from);
             return [from, to, Math.round(top * 100), Math.round(height * 100)];
           });
-          return { measured, after: view.lineBlockAt(center).height, lines };
+          const after = view.lineBlockAt(center).height;
+          if (varied) {
+            // Change a measured branch and a distant gap, then force the
+            // oracle to remeasure the whole map at a new line height.
+            view.dispatch({ changes: [{ from: center, insert: 'new row\n' },
+              { from: doc.line(5001).from, insert: 'more text '.repeat(40) }] });
+            view.contentDOM.style.lineHeight = '28px';
+            view.requestMeasure();
+            for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+            for (const row of [1, 1001, 1002, 5002, view.state.doc.lines]) {
+              const { from, to, top, height } = view.lineBlockAt(view.state.doc.line(row).from);
+              lines.push([from, to, Math.round(top * 100), Math.round(height * 100)]);
+            }
+          }
+          return { measured, after, lines };
         } finally { view.destroy(); }
       };
-      return [await measure(32), await measure(1000)];
+      return [await measure(32), await measure(1000), await measure(32, true), await measure(1000, true)];
     });
     assert.equal(geometry[0]!.measured, 123);
     assert.equal(geometry[1]!.after, 123);
     assert.deepEqual(geometry[1], geometry[0], 'Bulk and incremental publication must agree on every line');
+    assert.deepEqual(geometry[3], geometry[2], 'Uneven wrapped gaps and edits must keep identical geometry after refresh');
   } finally { await metricsPage.close(); }
   for (const prefix of [40, 850_000]) {
     const page = await browser.newPage();
@@ -234,6 +266,25 @@ try {
           assert.ok(Math.abs(after.line - beforeResize) < 2,
             `${mode} resize to ${deviceScaleFactor}: reading line changed from ${beforeResize} to ${after.line}`);
           if (initial.scaled) assert.ok(after.height * deviceScaleFactor < 2 ** 24, 'scaled height must follow the display');
+          if (initial.scaled && deviceScaleFactor < dpr) {
+            // A transaction can arrive after a display change but before
+            // CodeMirror's next measurement. Force that ordering in one task
+            // without changing the real viewport checks on either display.
+            const during = await page.evaluate(nextScale => {
+              const { editor, position } = window as any;
+              const original = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+              Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: nextScale });
+              try {
+                editor.view.dispatch({});
+                return { height: editor.view.scrollDOM.scrollHeight, line: position() };
+              } finally {
+                if (original) Object.defineProperty(window, 'devicePixelRatio', original);
+                else Reflect.deleteProperty(window, 'devicePixelRatio');
+              }
+            }, dpr);
+            assert.equal(during.height, after.height, 'a transaction must not shrink the scroll area before anchoring');
+            assert.ok(Math.abs(during.line - beforeResize) < 2, `${mode} lost the reading position before measurement`);
+          }
         }
       }
       const clip = await page.evaluate(async line => {

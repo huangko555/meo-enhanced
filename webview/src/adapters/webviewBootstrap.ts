@@ -59,7 +59,7 @@ export const webviewPageId = `page_${typeof globalThis.crypto?.randomUUID === 'f
 // decoding, page checks and acknowledgements to the regular message handler.
 const pending: unknown[] = [];
 const buffer = (event: MessageEvent) => { pending.push(event.data); };
-function stopBuffering(): void {
+export function stopBuffering(): void {
   pending.length = 0;
   window.removeEventListener('message', buffer);
 }
@@ -67,7 +67,42 @@ window.addEventListener('message', buffer);
 // The module scripts finish before load. Release the buffer even if the
 // main entry failed to load and nobody could claim the document.
 window.addEventListener('load', stopBuffering, { once: true });
-vscode.postMessage({ type: 'ready', pageId: webviewPageId });
+// VS Code flushes queued messages after load. On a staged opening, let
+// the parser claim that first message before evaluating the UI entry.
+// Reloaded frames keep the HTML hint but won't get another opening buffer.
+export function waitForOpeningText(): Promise<unknown> {
+  window.removeEventListener('load', stopBuffering);
+  return new Promise(resolve => {
+    let timer: number | undefined;
+    const finish = (data?: unknown) => {
+      window.removeEventListener('message', receive);
+      window.removeEventListener('load', loaded);
+      window.clearTimeout(timer);
+      resolve(data);
+    };
+    const receive = ({ data }: MessageEvent) => {
+      if (data?.type === 'openingText' && data.id === openingTextId) finish(data);
+    };
+    const loaded = () => { timer = window.setTimeout(finish, 35); };
+    window.addEventListener('message', receive);
+    window.addEventListener('load', loaded, { once: true });
+  });
+}
+// Only the initial load can receive a speculative buffer. On reload or a
+// lost post, the shell's normal ready retries request a self-contained init.
+export const openingTextId = document.querySelector<HTMLMetaElement>('meta[name="meo-opening-text"]')?.content;
+if (openingTextId) {
+  const stage = ({ data }: MessageEvent) => {
+    if (data?.type === 'init' && data.pageId === webviewPageId) {
+      window.removeEventListener('message', stage);
+      return;
+    }
+    if (data?.type !== 'openingText' || data.id !== openingTextId || !(data.bytes instanceof ArrayBuffer)) return;
+    window.removeEventListener('message', stage);
+    vscode.postMessage({ type: 'ready', pageId: webviewPageId, openingTextId });
+  };
+  window.addEventListener('message', stage);
+} else vscode.postMessage({ type: 'ready', pageId: webviewPageId });
 
 export function connectHostMessages(receive: (data: unknown) => void): void {
   // Keep buffering reentrant responses until all earlier messages have run.

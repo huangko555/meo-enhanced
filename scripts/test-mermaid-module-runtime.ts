@@ -6,8 +6,12 @@ import { pathToFileURL } from 'node:url';
 import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
 import { openingMermaidHints } from '../src/extension/webviewResourceHints';
+import { leadingFlowchartFence } from '../src/foundation/mermaidFlowchart';
 
 const topFlowchart = '~~~mermaid\r\nflowchart LR; A-->B\r\n~~~\r\n';
+assert.equal(leadingFlowchartFence(topFlowchart + 'next paragraph'), topFlowchart.slice(0, -1));
+assert.equal(leadingFlowchartFence('# Title\n' + topFlowchart), undefined);
+assert.equal(leadingFlowchartFence('~~~mermaid\nflowchart LR; A-->B\n'.padEnd(2044) + '\n~~~unfinished'), undefined);
 const shouldPrepareOpeningFlowchart = (...args: Parameters<typeof openingMermaidHints>) =>
   openingMermaidHints(...args).prepareOpeningFlowchart;
 assert.equal(openingMermaidHints(topFlowchart, 'source', false).preloadMermaid, false);

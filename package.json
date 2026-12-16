@@ -724,12 +724,18 @@
           "order": 5,
           "description": "%config.readingPosition.restoreOnOpen%"
         },
-        "meoEnhanced.performance.largeDocumentOptimization": {
+        "meoEnhanced.performance.preferSourceForLargeDocuments": {
           "type": "boolean",
           "default": false,
           "scope": "window",
           "order": 6,
-          "description": "%config.performance.largeDocumentOptimization%"
+          "description": "%config.performance.preferSourceForLargeDocuments%"
+        },
+        "meoEnhanced.performance.largeDocumentOptimization": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "deprecationMessage": "%config.performance.largeDocumentOptimizationDeprecated%"
         },
         "meoEnhanced.gitChanges.visible": {
           "type": "boolean",
@@ -938,8 +944,8 @@
     "build:webview": "bun scripts/build-webview.mjs",
     "build:webview:clean": "bun scripts/build-webview.mjs --clean",
     "build:extension": "bun run build:extension:main && bun run build:extension:markdownlint && bun run build:extension:export-runtime && bun run build:extension:docx-runtime && bun run build:extension:puppeteer-runtime",
-    "build:extension:main": "bun build src/extension.ts --target=node --format=cjs --minify --outfile=dist/extension.js -e vscode",
-    "build:extension:main:debug": "bun build src/extension.ts --target=node --format=cjs --minify --outfile=dist/extension.js -e vscode --sourcemap=inline",
+    "build:extension:main": "bun build src/extension.ts src/host/openingSavedRevisionWorker.ts --target=node --format=cjs --minify --outdir=dist -e vscode",
+    "build:extension:main:debug": "bun run build:extension:main --sourcemap=inline",
     "build:extension:markdownlint": "bun scripts/build-markdownlint.mjs",
     "build:extension:export-runtime": "bun scripts/build-export-runtime.mjs",
     "build:extension:docx-runtime": "bun build src/export/docxRuntime.mts --target=node --format=cjs --minify --outfile=dist/docx-runtime.js -e playwright -e sharp",
@@ -1020,6 +1026,7 @@
     "vscode-uri": "3.0.8"
   },
   "patchedDependencies": {
+    "@codemirror/state@6.7.6": "patches/codemirror-state.patch",
     "@shikijs/primitive@4.2.0": "patches/shiki-primitive-empty-lines.patch",
     "@codemirror/view@6.43.15": "patches/codemirror-view.patch"
   }

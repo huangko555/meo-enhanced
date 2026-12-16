@@ -29,8 +29,19 @@ async function checkEditorModulePreload(browser: Awaited<ReturnType<typeof launc
   const modulesRequested = new Promise<void>(resolve => { sawModules = resolve; });
   const requests = new Map<string, number>();
   let replaceDuringPreparation = false;
+  let releaseEntry!: () => void;
+  const entryHeld = new Promise<void>(resolve => { releaseEntry = resolve; });
   const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
     const relative = decodeURIComponent(new URL(request.url).pathname).slice(1);
+    if (new URL(request.url).search === '?early') {
+      if (relative === 'index.js') await entryHeld;
+      if (!relative) return new Response(`<!doctype html><html data-meo-preload-markdown>
+        <meta name="meo-opening-text" content="opening_test">
+        <script type="module" src="/bootstrap.js"></script>
+        <link rel="stylesheet" href="/index.css"><link rel="modulepreload" data-meo-entry href="/index.js?early">
+        <body data-meo-markdown-worker-src="/markdown-parse-worker.js"><div id="app">${getWebviewPreloadShellMarkup()}</div>`,
+      { headers: { 'Content-Type': 'text/html' } });
+    }
     if (replaceDuringPreparation && relative === 'editor.js' && !new URL(request.url).search) {
       return new Response(`
         import { prepareEditor as prepare } from '/editor.js?real';
@@ -50,7 +61,8 @@ async function checkEditorModulePreload(browser: Awaited<ReturnType<typeof launc
       <link rel="stylesheet" href="/katex/katex-embedded.css">
       <script>window.acquireVsCodeApi = () => ({ postMessage() {} })</script>
       <script type="module" src="/bootstrap.js"></script><body></body></html>`, { headers: { 'Content-Type': 'text/html' } });
-    if (!relative) return new Response(`<!doctype html><script type="module" src="/bootstrap.js"></script><style>${getWebviewPreloadShellCss()}</style><link rel="stylesheet" href="/index.css">`
+    const opening = new URL(request.url).search === '?staged' ? '<meta name="meo-opening-text" content="opening_test">' : '';
+    if (!relative) return new Response(`<!doctype html>${opening}<script type="module" src="/bootstrap.js"></script><style>${getWebviewPreloadShellCss()}</style><link rel="stylesheet" href="/index.css">`
       + modules.map(module => `<link rel="modulepreload" href="/${module}">`).join('')
       + `<body class="vscode-dark"><div id="app">${getWebviewPreloadShellMarkup()}</div><script type="module" src="/index.js"></script>`, { headers: { 'Content-Type': 'text/html' } });
     if (modules.includes(relative)) {
@@ -139,6 +151,82 @@ async function checkEditorModulePreload(browser: Awaited<ReturnType<typeof launc
     await mathPage.waitForFunction(() => ['KaTeX_Main', 'KaTeX_Math', 'KaTeX_Size2'].every(name =>
       Array.from(document.fonts).some(face => face.family === name && face.status === 'loaded')), { timeout: 5000 });
     await mathPage.close();
+    // Only the first page receives an opening buffer. Reload must recover
+    // through the ordinary handshake even though the HTML hint survives.
+    const staged = await context.newPage();
+    staged.on('pageerror', error => errors.push(String(error)));
+    await staged.evaluateOnNewDocument(init => {
+      const scope = window as any;
+      const first = !sessionStorage.getItem('opened');
+      sessionStorage.setItem('opened', 'yes');
+      const text = first ? 'Staged opening 中文📚' : 'Reloaded from host';
+      const deliver = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+      if (first) window.addEventListener('DOMContentLoaded', () => setTimeout(() => {
+        const payload = { type: 'openingText', encoding: 'utf-8', textLength: text.length,
+          mode: 'source', latexDelimiters: false, bytes: new TextEncoder().encode(text).buffer };
+        deliver({ ...payload, id: 'wrong_id' });
+        deliver({ ...payload, id: 'opening_test' });
+      }, 180));
+      scope.acquireVsCodeApi = () => ({ postMessage(message: any) {
+        if (message.type !== 'ready') return;
+        scope.receipt = message.openingTextId ?? null;
+        const response = { ...init, pageId: message.pageId, mode: 'source', text,
+          savedRevision: { sameAsDocument: true, version: init.version } };
+        if (message.openingTextId) {
+          Reflect.deleteProperty(response, 'text');
+          Object.assign(response, { openingTextId: message.openingTextId, textLength: text.length });
+        }
+        queueMicrotask(() => deliver(response));
+      } });
+    }, init);
+    await staged.goto(new URL('?staged', server.url).href);
+    await staged.waitForFunction(() => document.querySelector('.cm-content')?.textContent?.includes('Staged opening 中文📚'));
+    assert.equal(await staged.evaluate(() => (window as any).receipt), 'opening_test');
+    await staged.reload();
+    await staged.waitForFunction(() => document.querySelector('.cm-content')?.textContent?.includes('Reloaded from host'));
+    assert.equal(await staged.evaluate(() => (window as any).receipt), null);
+    await staged.close();
+    // The VS Code frame flushes queued messages after load. Hold the UI
+    // entry across that boundary and verify that only the parser starts.
+    const early = await context.newPage();
+    early.on('pageerror', error => errors.push(String(error)));
+    await early.evaluateOnNewDocument(init => {
+      const text = 'Early opening 中文📚\n' + Array.from({ length: 20000 }, (_, i) => 'Paragraph number ' + i).join('\n');
+      const deliver = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+      const scope = window as any;
+      const first = !sessionStorage.getItem('early');
+      sessionStorage.setItem('early', '1');
+      if (first) window.addEventListener('load', () => {
+        const bytes = new TextEncoder().encode(text).buffer;
+        deliver({ type: 'openingText', id: 'opening_test', encoding: 'utf-8', textLength: text.length,
+          mode: 'source', latexDelimiters: false, bytes });
+      });
+      scope.acquireVsCodeApi = () => ({ postMessage(message: any) {
+        if (message.type !== 'ready') return;
+        scope.receipt = message.openingTextId ?? null;
+        const body = message.openingTextId ? { openingTextId: message.openingTextId, textLength: text.length }
+          : { text: 'Fresh revision after reload' };
+        const response = { ...init, pageId: message.pageId, mode: 'source', ...body,
+          savedRevision: { sameAsDocument: true, version: init.version } };
+        if (message.openingTextId) Reflect.deleteProperty(response, 'text');
+        queueMicrotask(() => {
+          deliver(response);
+          deliver({ type: 'editorLineHeightChanged', value: 1.8 });
+        });
+      } });
+    }, init);
+    await early.goto(new URL('?early', server.url).href, { timeout: 10000 });
+    await early.waitForFunction(() => performance.getEntriesByName('meo.open.parse').length === 1, { timeout: 5000 });
+    assert.equal(await early.$('.cm-editor'), null);
+    assert.equal(await early.evaluate(() => (window as any).receipt), 'opening_test');
+    releaseEntry();
+    await early.waitForFunction(() => document.querySelector('.cm-content')?.textContent?.includes('Early opening 中文📚'));
+    assert.equal(await early.evaluate(() => performance.getEntriesByName('meo.open.parse').length), 1);
+    assert.equal(await early.evaluate(() => document.documentElement.style.getPropertyValue('--meo-user-editor-line-height')), '1.8');
+    await early.reload();
+    await early.waitForFunction(() => document.querySelector('.cm-content')?.textContent?.includes('Fresh revision after reload'));
+    assert.equal(await early.evaluate(() => (window as any).receipt), null);
+    await early.close();
     // Deliver a newer Host revision exactly between state creation and DOM
     // attachment. The first diagram remains unresolved throughout the handoff.
     replaceDuringPreparation = true;
@@ -163,7 +251,7 @@ async function checkEditorModulePreload(browser: Awaited<ReturnType<typeof launc
     assert.deepEqual(errors, []);
     await replacement.close();
     console.log('Editor module prepared before shell execution and reused by Source mount');
-  } finally { releaseShell(); await context.close(); server.stop(true); }
+  } finally { releaseEntry(); releaseShell(); await context.close(); server.stop(true); }
 }
 
 const builds = await Promise.all([

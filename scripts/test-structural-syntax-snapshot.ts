@@ -170,6 +170,41 @@ const outerParser = (markdownLanguage.parser as MarkdownParser).configure([...in
   const reportTree = parseIndependentBlocks(optimized, report, collector.visit);
   assert.ok(reportTree);
   assert.deepEqual(reportTree, reference, 'independent layouts preserve the full balanced tree and offsets');
+  // Exercise group boundaries, a one-block remainder, and nested groups.
+  // Exact shape matters when subsequent edits reuse anonymous ancestors.
+  for (const count of [1, 8, 9, 10, 11, 15, 16, 17, 53, 54, 56, 255, 1025, 4097]) {
+    const blocks = Array.from({ length: count }, (_, i) => (i % 3 ? 'Record ' : '## Section ') + i);
+    const source = blocks.join('\n\n') + '\n'.repeat(count % 3);
+    const visited: number[] = [];
+    const result = parseIndependentBlocks(optimized, source, (_block, text, offset) => {
+      assert.equal(text, blocks[visited.length]);
+      visited.push(offset);
+    });
+    assert.deepEqual(result, outerParser.parse(source), `balanced structure for ${count} named roots`);
+    assert.equal(visited.length, count);
+    assert.ok(visited.every((from, i) => i ? from === visited[i - 1]! + blocks[i - 1]!.length + 2 : from === 0));
+  }
+  const varied = Array.from({ length: 300 }, (_, i) => {
+    const word = String.fromCharCode(0x4e00 + i);
+    return '# 城市' + word + '\n\n## 水' + word + '\n\n观测' + word + '，温度变化。\n\n';
+  }).join('');
+  const variedTree = parseIndependentBlocks(optimized, varied);
+  assert.ok(variedTree, 'plain text with different wording can share syntax by width and heading level');
+  assert.deepEqual(variedTree, outerParser.parse(varied));
+  for (const tail of ['文末没有空行', '## 最后一个标题', table, '```js\nlet n = 1;\n```']) {
+    for (const newline of ['', '\n']) {
+      const input = varied + tail + newline;
+      assert.deepEqual(parseIndependentBlocks(optimized, input), outerParser.parse(input),
+        'EOF closes the final block without extending its syntax range');
+    }
+  }
+  assert.notEqual(variedTree.topNode.firstChild!.tree, variedTree.topNode.lastChild!.prevSibling!.prevSibling!.tree);
+  const mixed = varied + 'Reading 12\n\n**bold** x\n\n## Sample\n\n## End ##\n\n';
+  assert.deepEqual(parseIndependentBlocks(optimized, mixed), outerParser.parse(mixed),
+    'equal widths do not erase emphasis or closing heading markers');
+  let speculativeReads = 0;
+  assert.equal(parseIndependentBlocks(optimized, varied + 'See [^note].\n\n', () => speculativeReads++), undefined);
+  assert.equal(speculativeReads, 0, 'a fallback must not build abandoned source indexes');
   const compared = prepareMarkdownDocumentContext(Text.of(report.split('\n')), reference, 4);
   const collected = collector.result();
   assert.ok(collected);
@@ -178,6 +213,14 @@ const outerParser = (markdownLanguage.parser as MarkdownParser).configure([...in
     'cached block layouts must project every embedded language range to its current offset');
   assert.deepEqual(collected.footnotes, compared.footnotes);
   assert.deepEqual(collected.blocks(), compared.blocks(), 'table lines, formula contents and literals use the current values');
+  assert.deepEqual(collected.blocks(), compared.blocks(), 'repeated reads must not duplicate expanded literals');
+  const source = independentMarkdownContext(reference.type, 4, false, false);
+  assert.ok(parseIndependentBlocks(optimized, report, source.visit));
+  const syntax = source.result()!;
+  assert.deepEqual(syntax.code, compared.code);
+  assert.deepEqual(syntax.footnotes, compared.footnotes);
+  assert.deepEqual(syntax.languageHosts, encodeMarkdownLanguageHosts(reference));
+  assert.throws(() => syntax.blocks(), /not requested/, 'a syntax-only revision cannot publish empty Live facts');
   for (const tail of ['> quoted', '- list', '---', '[ref]: link', 'a\n---', '    indented', '<!--',
     '```js\nopen', 'text\ncontinuation', '$$\nx', 'A [^note]', 'A [[page]]', 'A &amp; B']) {
     assert.equal(parseIndependentBlocks(optimized, report + tail + '\n\n'), undefined, tail);
@@ -444,12 +487,15 @@ function sourceContext(source: string, tabSize: number): MarkdownSourceContext {
 }
 const facts = ({ footnotes, code, blocks }: MarkdownSourceContext) => ({ footnotes, code, blocks });
 {
-  const part = 'A `literal` and a [link](page.md).\n\n'.repeat(1030);
-  const source = part + 'Edit this paragraph.\n\n' + part + 'H~2~O and <code>literal</code>.';
+  const part = (start: number) => Array.from({ length: 1030 }, (_, i) => `A \`literal ${start + i}\` and a [link](page-${start + i}.md).\n\n`).join('')
+    + '```js\nconst size = ' + start + ';\n```\n\nBefore $x + ' + start + '$ and after.\n\n';
+  const prefix = part(0);
+  const source = prefix + 'Edit this paragraph.\n\n' + part(1030) + '```math\nx^2\n```\n\nH~2~O and <code>literal</code>.';
   const previous = sourceContext(source, 4);
   assert.ok(previous.blocks!.literals.length >= 4096);
-  const changes = ChangeSet.of([{ from: part.length + 1, insert: '字' },
-    { from: part.length + 6, to: part.length + 8, insert: 'longer' }], source.length);
+  assert.ok(previous.code.length >= 2 && previous.blocks!.math.length >= 2);
+  const changes = ChangeSet.of([{ from: prefix.length + 1, insert: '字' },
+    { from: prefix.length + 6, to: prefix.length + 8, insert: 'longer' }], source.length);
   const doc = changes.apply(previous.doc);
   const expected = sourceContext(doc.toString(), 4);
   const projected = projectMarkdownDocumentContext(previous, doc, expected.tree, 4, changes);

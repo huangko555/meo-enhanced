@@ -389,7 +389,7 @@ try {
     }
   };
   const originalSurface = await role('surface'); const sourceBefore = await source();
-  assert.equal(await page.$('.appearance-footer .settings-primary'), null, 'appearance has no Apply action');
+  assert.equal(await page.$('.appearance-footer [data-emphasis="primary"]'), null, 'appearance has no Apply action');
   assert.equal(await page.$('.appearance-footer .settings-actions'), null, 'appearance has no Cancel action');
   assert.equal(await page.$eval('.appearance-save-retry', el => getComputedStyle(el).display), 'none', 'retry is invisible until a save fails');
   await edit('documentBackground', '#182C38');

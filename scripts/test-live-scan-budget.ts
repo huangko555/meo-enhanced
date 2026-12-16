@@ -19,7 +19,11 @@ import { getLiveRenderedBlocks } from '../webview/src/helpers/liveRenderedBlocks
 import { setLatexMathBlockModeEffect } from '../webview/src/helpers/latexMathEditing';
 import { setHtmlEditingRangeEffect } from '../webview/src/helpers/htmlContent';
 import { mergeConflictSourceExtensions, parseMergeConflicts } from '../webview/src/helpers/mergeConflicts';
-import { rememberDocumentTextProjection } from '../webview/src/application/documentTextProjection';
+import { cachedDocumentTextProjection, rememberDocumentTextProjection } from '../webview/src/application/documentTextProjection';
+import { denseEditFacts } from '../webview/src/editor/denseEdit';
+import { HeadingFolds } from '../webview/src/application/headingFolds';
+import { createHeadingFolding } from '../webview/src/editor/headingFolding';
+import { orderedListRenumberTransactionFilter } from '../webview/src/helpers/listMarkers';
 import { markdownTagField } from '../webview/src/helpers/tags';
 import { getLivePresentationBand, liveViewportPresentationExtensions } from '../webview/src/helpers/liveViewportPresentation';
 import { livePresentationWindow } from '../webview/src/helpers/livePresentationWindow';
@@ -28,6 +32,66 @@ import { renderedBlockPreview } from '../webview/src/helpers/renderedBlockPrevie
 import { collectRenderableHtmlBlocks } from '../webview/src/helpers/htmlContent';
 import { resolvedSyntaxTree } from '../webview/src/helpers/markdownSyntax';
 import { detailsBlockStateExtensions } from '../webview/src/helpers/detailsBlocks';
+
+// Replace-all may add a line to every closed section. Mapping three boundaries
+// per section must not restart a linear scan through every change each time.
+for (const count of [3, 2500]) {
+  const session = new HeadingFolds();
+  const block = '# Chapter\nbody\n';
+  const chapters = Array.from({ length: count }, (_, i) =>
+    ({ line: i * 2 + 1, last: i * 2 + 1, end: i * 2 + 2, level: 1 }));
+  session.setLevel(chapters, 1);
+  const folding = createHeadingFolding(session, () => 0, () => true, (_pos, apply) => apply());
+  const state = EditorState.create({ doc: block.repeat(count), extensions: folding.extension });
+  const edits = chapters.map((_, i) => {
+    const from = i * block.length + block.indexOf('body');
+    return { from, to: from + 4, insert: 'new\nbody' };
+  });
+  const tr = state.update({ changes: edits });
+  assert.equal(!!denseEditFacts(tr), count === 2500);
+  let scans = 0;
+  for (const key of ['mapPos', 'touchesRange'] as const) {
+    Object.defineProperty(tr.changes, key, { configurable: true, value: new Proxy(tr.changes[key], {
+      apply(target, receiver, args) { scans++; return Reflect.apply(target, receiver, args); }
+    }) });
+  }
+  function foldedRanges(next: EditorState) {
+    const ranges: number[][] = [];
+    for (const set of next.facet(EditorView.decorations)) if (typeof set !== 'function') {
+      set.between(0, next.doc.length, (from, to) => { ranges.push([from, to]); });
+    }
+    return ranges;
+  }
+  assert.deepEqual(foldedRanges(tr.state), chapters.map((_, i) => [tr.newDoc.line(i * 3 + 1).to, tr.newDoc.line(i * 3 + 3).to]));
+  assert.ok(scans < 20, `folded replacement restarted the change scan ${scans} times for ${count} sections`);
+  const covered = state.update({ changes: { from: 0, to: state.doc.length, insert: 'plain\ntext' } }).state;
+  assert.deepEqual(foldedRanges(covered), [], 'a complete replacement cannot keep stale folds');
+  const shifted = state.update({ changes: [{ from: 0, insert: '\n' }, { from: state.doc.length - 1, to: state.doc.length }] }).state;
+  assert.equal(shifted.doc.lines, state.doc.lines);
+  assert.deepEqual(foldedRanges(shifted), chapters.map(item => [shifted.doc.line(item.last + 1).to, shifted.doc.line(item.end + 1).to]));
+}
+
+// The last decoration may be exactly at the first unchanged position after
+// a replacement. Old and new coordinates diverge throughout the transaction.
+{
+  const state = EditorState.create({ doc: 'abc'.repeat(4096) });
+  const change = state.update({ changes: Array.from({ length: 4096 }, (_, i) =>
+    ({ from: i * 3, to: i * 3 + 1, insert: 'long' })) });
+  const widget = Decoration.widget({ widget: new class extends WidgetType {
+    toDOM(): HTMLElement { throw new Error('no DOM for range comparison'); }
+  }(), side: 1 });
+  const oldPoint = 2000 * 3 + 1, newPoint = 2000 * 6 + 4;
+  const old = Decoration.set([widget.range(oldPoint)]), next = Decoration.set([widget.range(newPoint)]);
+  for (const [left, right, expected] of [
+    [old, next, []], [old, Decoration.none, [newPoint]], [Decoration.none, next, [newPoint]]
+  ] as const) {
+    const points: number[] = [];
+    RangeSet.compare([left], [right], change.changes, {
+      compareRange() { assert.fail('unexpected mark'); }, comparePoint(from) { points.push(from); }
+    });
+    assert.deepEqual(points, expected, 'dense changes preserve points on the final compared boundary');
+  }
+}
 
 {
   let state = EditorState.create({ doc: Array.from({ length: 2_000 }, (_, index) => `<div>HTML block ${index}</div>\n\n`).join(''),
@@ -353,6 +417,50 @@ import { detailsBlockStateExtensions } from '../webview/src/helpers/detailsBlock
   } finally { Text.prototype.lineAt = lineAt; }
   assert.ok(seeks < 40, `bulk edits must check each touched line once (${seeks} line seeks)`);
   console.log(`Conflict analysis: 1,000 edits on two lines need ${seeks} line seeks`);
+}
+
+{
+  const body = 'needle\n'.repeat(2500);
+  const changes = Array.from({ length: 2500 }, (_, i) => ({ from: i * 7, to: i * 7 + 6, insert: 'done' }));
+  const base = EditorState.create({ doc: body, extensions: [mergeConflictSourceExtensions(),
+    orderedListRenumberTransactionFilter(() => true)] });
+  const empty = parseMergeConflicts(base);
+  const lineAt = Text.prototype.lineAt;
+  let seeks = 0;
+  Text.prototype.lineAt = function(position) { seeks++; return lineAt.call(this, position); };
+  try {
+    const replaced = base.update({ changes });
+    assert.equal(parseMergeConflicts(replaced.state), empty);
+    assert.ok(seeks < 40, `plain dense replacement must not seek every edited line (${seeks} seeks)`);
+    assert.deepEqual(denseEditFacts(replaced), { conflictStart: false, orderedMarker: false, possibleCode: false });
+    assert.equal(cachedDocumentTextProjection(replaced.newDoc), 'done\n'.repeat(2500),
+      'the worker and search can reuse the exact post-edit text');
+    const numbered = base.update({ changes: changes.map((change, i) => ({ ...change, insert: `Result (${i}) in ${i + 2000}.` })) });
+    assert.equal(denseEditFacts(numbered)?.orderedMarker, false);
+    assert.ok(seeks < 80, 'numbers inside prose must not trigger per-line list scans');
+  } finally { Text.prototype.lineAt = lineAt; }
+  for (const item of [' > > 8) entry', '\u300012. item', '3)', '\n'.repeat(4096) + '> 5. more']) {
+    const quoted = base.update({ changes: [...changes, { from: body.length, insert: item }] });
+    assert.equal(denseEditFacts(quoted)?.orderedMarker, true, item);
+  }
+  const plain = EditorState.create({ doc: body });
+  for (const insert of ['<<<<<<< ours', '  <<<<<<< internal', 'year 2026.', '\n> \u00a07) item', '😀\n<<<<<<< side']) {
+    const tr = plain.update({ changes: changes.map((change, i) => i === 0 ? { ...change, insert } : change) });
+    const lines = tr.newDoc.toString().split('\n');
+    assert.equal(denseEditFacts(tr)?.conflictStart, lines.some(line => line.startsWith('<<<<<<<')));
+    assert.equal(denseEditFacts(tr)?.orderedMarker, lines.some(line => /^[\s>]*\d+[.)]/.test(line)));
+  }
+  const tail = '<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n\n1. One\n9. Two\n\n    code';
+  const mixed = base.update({ changes: [...changes, { from: body.length, insert: tail }] });
+  assert.equal(parseMergeConflicts(mixed.state).length, 1);
+  assert.ok(mixed.newDoc.toString().endsWith('1. One\n2. Two\n\n    code'));
+  assert.equal(denseEditFacts(mixed)?.possibleCode, true);
+  for (const fence of ['```js', '~~~', '\tcode', '    code']) {
+    const previous = EditorState.create({ doc: body + fence });
+    const removed = previous.update({ changes: [...changes, { from: body.length, to: previous.doc.length }] });
+    assert.equal(denseEditFacts(removed)?.possibleCode, true, 'the previous revision may still own code styling');
+  }
+  assert.equal(denseEditFacts(base.update({ changes: { from: 0, insert: body } })), null);
 }
 
 {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock } from 'bun:test';
-import { decodeInitMessage } from '../src/protocol/readyInit';
+import { createOpeningTextReceiver, decodeInitMessage } from '../src/protocol/readyInit';
 import { decodePreviewRenderRequest } from '../src/protocol/previewRender';
 import type { UiColors } from '../src/foundation/uiColors';
 import {
@@ -19,6 +19,7 @@ const pageId = 'page_panel_ready';
 let emitSaveStateChange: () => void = () => undefined;
 let emitSave: () => void = () => undefined;
 let latexSetting = false, failLatexWrite = false, folderLatexOverride = false;
+let preferSource = false;
 const latexWrites: unknown[] = [];
 const workbenchCommands: string[] = [];
 const previewSources: string[] = [];
@@ -40,7 +41,8 @@ Object.assign(mocked.ConfigurationTarget, { Workspace: 2, WorkspaceFolder: 3 });
 Object.assign(mocked.workspace, {
   workspaceFolders: [{}],
   getConfiguration: (_section: string, _resource: unknown) => ({
-    get: <T>(key: string, fallback: T): T | boolean => key === 'math.latexDelimiters' ? latexSetting : fallback,
+    get: <T>(key: string, fallback: T): T | boolean => key === 'math.latexDelimiters' ? latexSetting
+      : key === 'performance.preferSourceForLargeDocuments' ? preferSource : fallback,
     inspect: (key: string) => key === 'math.latexDelimiters' && folderLatexOverride ? { workspaceFolderValue: latexSetting } : undefined,
     update: async (key: string, value: boolean, target: number) => {
       if (key !== 'math.latexDelimiters') return;
@@ -58,6 +60,12 @@ const [{ createPanelSessionController }, { createPendingDraftRecovery }] = await
 ]);
 
 const messages: Array<Record<string, unknown>> = [];
+const stored = new Map<string, unknown>([['documentCheckGroup', 'obsolete']]);
+const groupChanges: string[] = [];
+const globalState = {
+  get: (key: string, fallback?: unknown) => stored.get(key) ?? fallback,
+  update: async (key: string, value: unknown) => { stored.set(key, value); }
+};
 let receiveMessage: ((value: unknown) => void) | undefined;
 let colors: UiColors = { light: {}, dark: { accent: '#2277CC' } };
 let failColors = false;
@@ -108,12 +116,9 @@ const controller = createPanelSessionController(createPanelSessionControllerPara
       if (failColors) throw new Error('fixture color write failure');
       colors = concurrentColors ?? next; return next;
     },
-    context: {
-      globalState: {
-        get: <T>(key: string, fallback?: T): T | undefined => (key === 'editorMode' ? 'preview' : fallback) as T | undefined,
-        update: async () => undefined
-      }
-    },
+    context: { globalState: { ...globalState, get: (key: string, fallback?: unknown) =>
+      key === 'editorMode' ? 'preview' : globalState.get(key, fallback) } },
+    onDocumentCheckGroupChanged: (group: string) => groupChanges.push(group),
     savedRevisionFile: {
       read: async () => {
         await diskRead;
@@ -165,6 +170,10 @@ await controller.handleMessage({ type: 'ready', pageId });
 const initMessages = messages.filter((message) => message.type === 'init');
 assert.equal(initMessages.length, 2, 'a later ready must retry an init lost during Webview startup');
 assert.equal(initMessages[0]?.mode, 'preview');
+assert.equal(initMessages[0]?.documentCheckGroup, undefined, 'unknown stored groups fall back to automatic selection');
+await controller.handleMessage({ type: 'setDocumentCheckGroup', group: 'writing' });
+await controller.handleMessage({ type: 'setDocumentCheckGroup', group: 'writing' });
+assert.deepEqual(groupChanges, ['writing'], 'only a changed preference is broadcast to other editors');
 assert.deepEqual(initMessages[0]?.imageIntrinsicSizes, dimensions, 'available headers travel with Init without waiting for the catalog');
 releaseImageHeaders();
 await Bun.sleep(0);
@@ -223,7 +232,8 @@ controller.dispose();
 assert.equal(imageHeadersDisposed, true, 'disposing the panel must retire pending header reads');
 
 const refreshedMessages: Array<Record<string, unknown>> = [];
-let refresh: (() => void) | undefined;
+let finishOpeningRead!: () => void;
+const openingRead = new Promise<void>(resolve => { finishOpeningRead = resolve; });
 let diskReads = 0;
 const refreshedController = createPanelSessionController(createPanelSessionControllerParams({
   panel: {
@@ -241,20 +251,26 @@ const refreshedController = createPanelSessionController(createPanelSessionContr
   }),
   readDiskText: () => document.text,
   overrides: {
-    savedRevisionFile: { read: async () => { diskReads += 1; return { ok: true, text: document.text }; } },
-    savedRevisionRefreshTimer: {
-      schedule: (_delay: number, task: () => void) => { refresh = task; return { cancel: () => undefined }; }
-    }
+    context: { globalState },
+    savedRevisionFile: { read: async () => {
+      diskReads++;
+      await openingRead;
+      return { ok: true, text: document.text };
+    } }
   }
 }) as never);
-assert.ok(refresh, 'startup must schedule the disk refresh');
-refresh();
+assert.equal(diskReads, 1, 'startup must begin reading before the first ready message');
+const openingReady = refreshedController.handleMessage({ type: 'ready', pageId });
 await Bun.sleep(0);
-await refreshedController.handleMessage({ type: 'ready', pageId });
+assert.equal(diskReads, 1, 'ready must join the pending disk read');
+assert.ok(!refreshedMessages.some(message => message.type === 'init'));
+finishOpeningRead();
+await openingReady;
 assert.equal(diskReads, 1, 'refresh-first init must reuse the populated Saved Revision tracker');
 const refreshedInit = refreshedMessages.find(message => message.type === 'init');
 assert.ok(refreshedInit);
 const decodedRefreshedInit = decodeInitMessage(refreshedInit);
+assert.equal(decodedRefreshedInit?.documentCheckGroup, 'writing', 'a new editor restores the chosen group from global state');
 assert.equal(decodedRefreshedInit?.latexDelimiters, true, 'reopened editors read the saved syntax preference');
 assert.notEqual(decodedRefreshedInit, null, 'refresh-first CRLF init must cross the actual Protocol decoder');
 assert.deepEqual(decodedRefreshedInit?.savedRevision, { version: document.version, text: '# Preview startup\n\nBody' });
@@ -361,14 +377,17 @@ for (const outcome of ['ready', 'stale', 'pending', 'failure', 'wiki', 'style'] 
 
 // Production prepares only the first page. An equally long replacement
 // between preparation and ready must invalidate the earlier text and bytes.
-for (const variant of ['wide', 'ascii', 'stale'] as const) {
+for (const variant of ['wide', 'ascii', 'stale', 'receipt', 'wrong-receipt'] as const) {
+  preferSource = variant === 'receipt';
   const body = (variant === 'ascii' ? 'line' : '中文📚').repeat(1_050_000);
   const book = createPanelSessionTestDocument(document.uri, '# A\r\n' + body, 7, false);
   const pages: Record<string, unknown>[] = [];
+  const buffers: Record<string, unknown>[] = [];
   const test = createPanelSessionController(createPanelSessionControllerParams({
     panel: { ...panel, webview: { ...panel.webview,
       postMessage: async (message: Record<string, unknown>) => {
         if (message.type === 'init') pages.push(message);
+        if (message.type === 'openingText') buffers.push(message);
         return true;
       } } },
     document: book,
@@ -379,13 +398,47 @@ for (const variant of ['wide', 'ascii', 'stale'] as const) {
     readDiskText: () => book.text
   }) as never, { version: book.version, text: book.text });
   try {
+    assert.equal(buffers.length, 0, 'the Host must be able to publish the HTML before encoding the document');
+    await new Promise<void>(resolve => process.nextTick(resolve));
+    assert.equal(buffers.length, 1, 'stage the document before unrelated extension activation can occupy the next turn');
     await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(buffers.length, 1);
+    assert.ok(buffers[0]!.bytes instanceof ArrayBuffer);
+    assert.equal(buffers[0]!.id, test.openingTextId);
+    assert.equal(pages.length, 0, 'staging cannot initialize a page');
+    let prepared = 0, discarded = 0;
+    const receive = createOpeningTextReceiver(test.openingTextId, pageId, (text, binary) => {
+      assert.equal(text === book.text.replace('\r\n', '\n'), true);
+      prepared++;
+      structuredClone(binary, { transfer: [binary.bytes] });
+    }, () => { discarded++; });
+    const delivered = structuredClone(buffers[0]!);
+    assert.equal(receive({ ...delivered, id: 'wrong_receipt' }), undefined);
+    assert.equal(receive({ ...delivered, textLength: 1 }), undefined);
+    assert.equal(prepared, 0);
+    assert.equal(receive(delivered), undefined);
+    assert.equal(prepared, 1);
+    receive({ type: 'init', pageId: 'page_previous' });
+    assert.equal(discarded, 0);
     if (variant === 'stale') { book.version++; book.text = '# B\r\n' + body; }
-    await test.handleMessage({ type: 'ready', pageId });
+    const openingTextId = variant === 'wrong-receipt' ? 'wrong_receipt'
+      : variant === 'receipt' || variant === 'stale' ? test.openingTextId : undefined;
+    await test.handleMessage({ type: 'ready', pageId, openingTextId });
     const first = pages[0]!;
-    assert.equal(first.utf16le instanceof ArrayBuffer, variant === 'wide', variant);
-    assert.equal(first.utf8 instanceof ArrayBuffer, variant !== 'wide', variant);
-    assert.equal(decodeInitMessage(first)?.text === book.text.replace('\r\n', '\n'), true);
+    assert.equal(buffers[0]!.mode, preferSource ? 'source' : 'live', 'staging respects the current Source preference');
+    assert.equal(first.mode, buffers[0]!.mode, 'init and staged text must agree on the opening mode');
+    if (variant === 'receipt') {
+      assert.equal(first.openingTextId, test.openingTextId);
+      assert.equal(decodeInitMessage(first), null, 'unresolved byte references are never accepted');
+      assert.ok(!('utf16le' in first || 'utf8' in first || 'text' in first));
+    } else {
+      const wide = variant !== 'ascii' && variant !== 'stale';
+      assert.equal(first.utf16le instanceof ArrayBuffer, wide, variant);
+      assert.equal(first.utf8 instanceof ArrayBuffer, !wide, variant);
+    }
+    assert.equal(decodeInitMessage(receive(first))?.text === book.text.replace('\r\n', '\n'), true);
+    assert.equal(discarded, variant === 'receipt' ? 0 : 1);
+    if (variant === 'receipt') assert.equal(decodeInitMessage(receive(first)), null, 'receipt is single use');
     book.version++;
     book.text = '# C\n' + body;
     await test.handleMessage({ type: 'ready', pageId: 'page_reloaded' });

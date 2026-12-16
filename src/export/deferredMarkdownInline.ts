@@ -4,10 +4,23 @@ import { tableRowRanges } from './markdownTableBands';
 type CoreState = Parameters<MarkdownIt['core']['process']>[0];
 type CoreRule = (state: CoreState) => void;
 
-// A rectangular pipe table ending at a blank line has no definitions, HTML
-// context or continuation outside its rows. Keep only its bounds until the
-// reader requests it. Ambiguous or large tables use the usual parser/bands.
-function deferSmallTables(md: MarkdownIt, root: CoreState, blockRules: CoreRule[]) {
+function deferIsolatedBlocks(md: MarkdownIt, root: CoreState, blockRules: CoreRule[]) {
+  // Only the paragraph fallback remains after all other block rules declined.
+  // A single unindented line followed by a blank needs no continuation scan.
+  // Keep HTML and possible resource markers on the normal discovery path.
+  md.block.ruler.before('paragraph', 'meo-windowed-paragraph', (state, first, end, silent) => {
+    if (silent || state.tokens !== root.tokens || state.level || state.tShift[first]
+      || first + 1 < end && !state.isEmpty(first + 1)) return false;
+    const line = state.src.slice(state.bMarks[first], state.eMarks[first]);
+    if (line.includes('<') || line.includes('![')) return false;
+    const node = state.push('meo_deferred_paragraph', 'p', 0);
+    node.map = [first, first + 1];
+    node.content = line.trim();
+    state.line = first + 1;
+    return true;
+  });
+  // A rectangular pipe table ending at a blank line has no definitions, HTML
+  // context or continuation outside its rows. Ambiguous tables use normal rules.
   md.block.ruler.before('table', 'meo-windowed-table', (state, first, end, silent) => {
     if (silent || state.tokens !== root.tokens || state.level || first + 2 >= end
       || state.src.charCodeAt(state.bMarks[first]!) !== 124) return false;
@@ -34,6 +47,20 @@ function deferSmallTables(md: MarkdownIt, root: CoreState, blockRules: CoreRule[
     return true;
   });
   return (node: CoreState['tokens'][number]) => {
+    if (node.type === 'meo_deferred_paragraph') {
+      // The block parser already classified this line. Re-parsing trimmed
+      // text could turn a non-breaking space followed by '#' into a heading.
+      const open = new root.Token('paragraph_open', 'p', 1);
+      const inline = new root.Token('inline', '', 0);
+      const close = new root.Token('paragraph_close', 'p', -1);
+      open.block = inline.block = close.block = true;
+      open.map = node.map;
+      inline.map = node.map;
+      inline.level = 1;
+      inline.children = [];
+      inline.content = node.content;
+      return [open, inline, close];
+    }
     // Replay the same block and cell rules on the bounded source. References
     // belong to the full document, and source positions use its line numbers.
     const local = new md.core.State(root.src.slice(node.meta.start, node.meta.end), md, root.env);
@@ -61,7 +88,7 @@ export function prepareDeferredMarkdownInline(md: MarkdownIt, source: string, en
   if (boundary < 0) throw new Error('Markdown inline preparation boundary missing');
   const state = new md.core.State(source, md, environment);
   const blockRules = rules.slice(0, boundary);
-  const expand = source.length >= 64_000 ? deferSmallTables(md, state, blockRules) : undefined;
+  const expand = source.length >= 64_000 ? deferIsolatedBlocks(md, state, blockRules) : undefined;
   for (const rule of blockRules) rule(state);
   const tokens = state.tokens;
   const inlineRules = rules.slice(boundary + 1).filter(rule => rule !== anchors.all);
@@ -86,22 +113,23 @@ export function prepareDeferredMarkdownInline(md: MarkdownIt, source: string, en
     const start = boundaries[index]!, end = boundaries[index + 1]!;
     const local = new md.core.State(state.src, md, environment);
     const first = tokens[start]!;
-    const table = expand && first.type === 'meo_deferred_table' ? expand(first) : undefined;
-    local.tokens = table ? table.slice() : tokens.slice(start, end);
+    const expanded = expand && (first.type === 'meo_deferred_table' || first.type === 'meo_deferred_paragraph')
+      ? expand(first) : undefined;
+    local.tokens = expanded ? expanded.slice() : tokens.slice(start, end);
     for (const rule of inlineRules) rule(local);
     // Source attributes belong to rendered groups. Keep them after task/list
     // attributes, as in the eager renderer, without allocating them offscreen.
     anchors.positions(local);
     // These rules transform children/attributes, retaining the parsed roots.
     // A future root-rewriting plugin must join the global block phase instead.
-    if (local.tokens.length !== (table?.length ?? end - start)
-      || local.tokens.some((node, offset) => node !== (table ? table[offset] : tokens[start + offset]))) {
+    if (local.tokens.length !== (expanded?.length ?? end - start)
+      || local.tokens.some((node, offset) => node !== (expanded ? expanded[offset] : tokens[start + offset]))) {
       throw new Error('Inline Markdown rules changed document roots');
     }
-    if (table) first.meta.tokens = table;
+    if (expanded) first.meta = { ...first.meta, tokens: expanded };
     ready[index] = 1;
   };
-  if (expand) md.renderer.rules.meo_deferred_table = (nodes, index, options, env, renderer) =>
+  if (expand) md.renderer.rules.meo_deferred_paragraph = md.renderer.rules.meo_deferred_table = (nodes, index, options, env, renderer) =>
     renderer.render(nodes[index]!.meta.tokens, options, env);
   const contextualHtml = (content: string) => {
     if (!content.includes('<')) return false;

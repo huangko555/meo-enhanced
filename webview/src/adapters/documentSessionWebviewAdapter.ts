@@ -16,6 +16,7 @@ export type DocumentSessionViewPosition = {
 
 export type DocumentSessionWebviewAdapter = {
   readCurrentText(): DocumentText | null;
+  stageOpeningText: DocumentSessionRuntime['stageOpeningText'];
   confirmedRevisionFor: DocumentSessionRuntime['confirmedRevisionFor'];
   start(message: InitMessage): void;
   accept(message: HostToWebviewMessage): boolean;
@@ -219,6 +220,7 @@ export function createDocumentSessionWebviewAdapter(
 
   return {
     readCurrentText: () => disposed ? null : runtime.currentText(),
+    stageOpeningText: runtime.stageOpeningText,
     confirmedRevisionFor: text => disposed ? undefined : runtime.confirmedRevisionFor(text),
     start(message) {
       if (started || disposed) return;

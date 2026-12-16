@@ -55,10 +55,7 @@ assert.deepEqual(
   [english.stickyTableHeader, chinese.stickyTableHeader],
   ['Keep table headers visible', '表格浮动表头']
 );
-assert.deepEqual(
-  [english.largeDocumentStartup, chinese.largeDocumentStartup],
-  ['Large document opening: prefer Source', '大文档打开方式：优先源码']
-);
+for (const strings of [english, chinese]) assert.equal('largeDocumentStartup' in strings, false);
 assert.deepEqual(
   [english.resumeFromLastPosition, chinese.resumeFromLastPosition],
   ['Resume from last position', '打开时恢复上一次阅读位置']
@@ -145,12 +142,12 @@ assert.deepEqual(
 );
 assert.equal(chinese.pasteImageFailure('格式错误'), '无法粘贴图片：格式错误');
 assert.deepEqual(
-  [english.dismissNotificationButton, english.noticeWarningTitle, english.retryLiveMode, english.restartEditor, english.switchToSourceMode],
-  ['Dismiss', 'Action needed', 'Retry', 'Restart Editor', 'Switch to Source']
+  [english.dismissNotification, english.noticeWarningTitle, english.retryLiveMode, english.restartEditor, english.switchToSourceMode],
+  ['Dismiss notification', 'Action needed', 'Retry', 'Restart Editor', 'Switch to Source']
 );
 assert.deepEqual(
-  [chinese.dismissNotificationButton, chinese.noticeWarningTitle, chinese.retryLiveMode, chinese.restartEditor, chinese.switchToSourceMode],
-  ['关闭', '需要处理', '重试', '重启编辑器', '切换到源码']
+  [chinese.dismissNotification, chinese.noticeWarningTitle, chinese.retryLiveMode, chinese.restartEditor, chinese.switchToSourceMode],
+  ['关闭通知', '需要处理', '重试', '重启编辑器', '切换到源码']
 );
 assert.deepEqual(
   [

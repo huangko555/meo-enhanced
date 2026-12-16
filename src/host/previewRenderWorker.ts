@@ -31,7 +31,9 @@ type PreviewWorkerOperation =
   | { readonly kind: 'lists'; readonly text: string }
   | { readonly kind: 'content'; readonly text: string }
   | { readonly kind: 'render'; readonly options: BackgroundPreviewOptions }
-  | { readonly kind: 'prepare'; readonly owner: string; readonly options: BackgroundPreviewOptions }
+  | { readonly kind: 'prepare'; readonly owner: string; readonly preparation: number; readonly options: BackgroundPreviewOptions }
+  | { readonly kind: 'openPrepared'; readonly owner: string; readonly preparation: number; readonly documentId: string;
+      readonly options: Omit<BackgroundPreviewOptions, 'markdownText'>; readonly anchorLine: number }
   | { readonly kind: 'open'; readonly owner: string; readonly documentId: string;
       readonly options: BackgroundPreviewOptions; readonly anchorLine: number }
   | { readonly kind: 'document'; readonly owner: string; readonly documentId: string; readonly operation: PreviewDocumentOperation }
@@ -48,6 +50,16 @@ export function createBackgroundPreviewRenderer(workerPath: string) {
   let worker: Worker | null = null;
   let disposed = false;
   let nextId = 0;
+  let nextPreparation = 0;
+  // Mirror the worker's single unpublished window. Only the first open
+  // can refer to these exact bytes, including while prepare is in flight.
+  let prepared: { owner: string; text: string; id: number; expiry: ReturnType<typeof setTimeout> } | undefined;
+  const takePrepared = () => {
+    const entry = prepared;
+    if (entry) clearTimeout(entry.expiry);
+    prepared = undefined;
+    return entry;
+  };
   let idle: ReturnType<typeof setTimeout> | null = null;
   const owners = new Set<string>();
   const releasingOwners = new Set<string>();
@@ -64,6 +76,7 @@ export function createBackgroundPreviewRenderer(workerPath: string) {
   };
   const stop = (error: Error) => {
     clearIdle();
+    takePrepared();
     const current = worker;
     worker = null;
     for (const request of pending.values()) { clearTimeout(request.timeout); request.reject(error); }
@@ -132,10 +145,27 @@ export function createBackgroundPreviewRenderer(workerPath: string) {
     prepare: async (owner: string, options: BackgroundPreviewOptions) => {
       // Never launch a worker, queue behind a foreground request or compete
       // with a different open reader solely for speculative work.
-      if (!worker || pending.size || owners.size !== 1 || !owners.has(owner) || releasingOwners.size) return;
-      await request<null>({ kind: 'prepare', owner, options });
+      if (!worker || prepared || pending.size || owners.size !== 1 || !owners.has(owner) || releasingOwners.size) return;
+      const id = ++nextPreparation;
+      prepared = { owner, text: options.markdownText, id, expiry: setTimeout(takePrepared, 15_000) };
+      try { await request<null>({ kind: 'prepare', preparation: id, owner, options }); }
+      catch (error) {
+        if (prepared?.id === id) takePrepared();
+        throw error;
+      }
     },
     open: async (owner: string, documentId: string, options: BackgroundPreviewOptions, anchorLine: number) => {
+      const entry = takePrepared();
+      if (entry?.owner === owner && entry.text === options.markdownText) {
+        const current = worker;
+        const { markdownText: _text, ...settings } = options;
+        const result = await request<PreviewRenderPayload | null>({ kind: 'openPrepared', owner,
+          preparation: entry.id, documentId, options: settings, anchorLine });
+        if (result) return result;
+        // A failed or expired preparation cannot authorize a stale open.
+        // In particular, a release queued behind the lookup must win.
+        if (worker !== current || !owners.has(owner)) throw new Error('Preview was closed');
+      }
       const value = await request<PreviewRenderPayload>({ kind: 'open', owner, documentId, options, anchorLine });
       retainOwner(owner);
       return value;
@@ -143,6 +173,7 @@ export function createBackgroundPreviewRenderer(workerPath: string) {
     operate: (owner: string, documentId: string, operation: PreviewDocumentOperation) =>
       request<PreviewDocumentResult>({ kind: 'document', owner, documentId, operation }),
     release: async (owner: string) => {
+      if (prepared?.owner === owner) takePrepared();
       owners.delete(owner);
       if (worker === null) return null;
       releasingOwners.add(owner);

@@ -322,7 +322,7 @@ async function assertScrollContinuityAndAlignment(page: import('puppeteer-core')
       diagnostics: [], mode: 'source', uiLanguage: 'en', sourceLineNumbers: 'on', previewAppearance: 'dark',
       previewFontFamily: '', previewSourceColoring: false, editorAppearance: 'dark', editorFontSizeMode: 'auto', editorFontSize: 14,
       gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit',
-      fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false, largeDocumentOptimizationEnabled: true,
+      fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false,
       findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: false, outlineWidth: 260,
       restoreReadingPositionOnOpen: false, vscodeTheme: null
     } })), text);
@@ -586,7 +586,7 @@ async function assertFootnoteLinkedScroll(page: import('puppeteer-core').Page, b
       diagnostics: [], mode: 'source', uiLanguage: 'en', sourceLineNumbers: 'on', previewAppearance: windowed ? 'light' : 'dark',
       previewFontFamily: '', previewSourceColoring: collapsed, editorAppearance: windowed ? 'light' : 'dark', editorFontSizeMode: 'auto', editorFontSize: 14,
       gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit',
-      fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false, largeDocumentOptimizationEnabled: true,
+      fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false,
       findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: false, outlineWidth: 260,
       restoreReadingPositionOnOpen: false, vscodeTheme: null
     } })), { text, collapsed, windowed });

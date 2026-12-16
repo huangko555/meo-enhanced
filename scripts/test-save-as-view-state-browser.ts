@@ -37,7 +37,7 @@ try {
       sourceLineNumbers: 'on', previewAppearance: 'light', previewFontFamily: '', previewSourceColoring: true,
       editorAppearance: 'light', editorFontSizeMode: 'custom', editorFontSize: 16,
       gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit',
-      fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false, largeDocumentOptimizationEnabled: true,
+      fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false,
       restoreReadingPositionOnOpen: memoryEnabled, readingPositionRestore: null,
       findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null };
     const createPage = async (data: Record<string, unknown>, holdPresentation = false) => {

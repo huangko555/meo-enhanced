@@ -48,6 +48,23 @@ for (const preset of ['default', 'github-readme'] as const) {
 
 let comparisons = 0;
 for (const preset of ['default', 'github-readme'] as const) {
+  // Cross the large-document threshold with distinct, independently addressable roots.
+  const prose = Array.from({ length: 1600 }, (_, i) =>
+    `记录 ${i} 🚲 **value ${i * 13}** and [reference][id] with \`code${i}\`.  `).join('\n\n');
+  const text = [prose, 'Setext\n---', 'First\nsecond', '    code', '> quoted', '- item',
+    '\u00a0# literal', '\u00a0', '\u00a0[id]: ignored', 'a\tb', '![asset](a.png)', '<span>\n\ninside\n\n</span>',
+    '[id]: https://example.test/path', '# Heading', 'final **paragraph**'].join('\n\n');
+  const options = { markdownText: text, sourceDocumentPath: '/fixture/paragraphs.md', uiLanguage: 'en' as const, preset };
+  const lazy = preparePreviewDocument(options, true), eager = preparePreviewDocument(options, false);
+  assert.deepEqual(lazy.blocks, eager.blocks);
+  assert.deepEqual(lazy.headings, eager.headings);
+  for (const index of [lazy.blocks.length - 1, 799, 0, 799]) {
+    assert.equal(lazy.renderBlock(index).html, eager.renderBlock(index).html, `${preset}: paragraph ${index}`);
+  }
+  assert.equal(lazy.renderAll().html, eager.renderAll().html, `${preset}: complete paragraph output`);
+}
+
+for (const preset of ['default', 'github-readme'] as const) {
   for (const before of ['', '<span>\n\n', '<a href="https://example.test">\n\n', '<div>\n\n', '<details>\n\n<summary>Title</summary>\n\n', '<!-- comment -->\n\n',
     '<div title="unfinished\n\n', '<div title="unfinished >\n\n', '<div><!-- unfinished\n\n']) {
     for (const content of ['plain<br>next', 'plain<BR />next', '`<br>` and **strong**', '\\<br>literal',

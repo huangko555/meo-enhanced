@@ -40,7 +40,12 @@ export function mapFootnoteSourcePositions(previous: ParsedFootnotes, changes: P
 export function mapMarkdownContextCoordinates(before: MarkdownSourceFacts, changes: PositionMapping,
   extent?: { start: number; end: number; delta: number }): MarkdownSourceFacts {
   if (changes.empty) return { footnotes: before.footnotes, code: before.code, blocks: before.blocks };
-  const from = (position: number) => changes.mapPos(position, 1), to = (position: number) => changes.mapPos(position, -1);
+  const map = (position: number, side: number) => {
+    if (extent && position < extent.start) return position;
+    if (extent && position > extent.end) return position + extent.delta;
+    return changes.mapPos(position, side);
+  };
+  const from = (position: number) => map(position, 1), to = (position: number) => map(position, -1);
   // The caller has proven membership. Most ranges in a large report are
   // entirely outside the edit. Keep exact association at both boundaries.
   const mapLiteral = (range: MarkdownLiteralRange): MarkdownLiteralRange => {
@@ -59,14 +64,20 @@ export function mapMarkdownContextCoordinates(before: MarkdownSourceFacts, chang
     lineFrom: from(block.lineFrom), lineTo: to(block.lineTo), sectionFrom: from(block.sectionFrom), sectionTo: to(block.sectionTo),
     bodyFrom: from(block.bodyFrom), bodyTo: to(block.bodyTo), closingFrom: from(block.closingFrom), closingTo: to(block.closingTo) });
   return { footnotes: mapFootnoteSourcePositions(before.footnotes, changes),
-    code: before.code.map(fence => ({ ...fence, anchor: from(fence.anchor), start: from(fence.start), end: to(fence.end),
-      endLineFrom: from(fence.endLineFrom), contentFrom: from(fence.contentFrom), contentTo: to(fence.contentTo) })),
+    // Worker messages arrive as structured clones. Construct the common
+    // record directly instead of copying every coordinate and overwriting it.
+    code: before.code.map(fence => ({ anchor: from(fence.anchor), start: from(fence.start), end: to(fence.end),
+      endLineFrom: from(fence.endLineFrom), indentColumns: fence.indentColumns, language: fence.language,
+      contentFrom: from(fence.contentFrom), contentTo: to(fence.contentTo),
+      contentStartLine: fence.contentStartLine, lineCount: fence.lineCount })),
     blocks: before.blocks && {
       htmlStyles: before.blocks.htmlStyles,
       blocks: before.blocks.blocks.map(item => item.htmlFrom === undefined ? item : ({ ...item, htmlFrom: from(item.htmlFrom) })),
       literals: before.blocks.literals.map(mapLiteral),
-      math: before.blocks.math.map(range => ({ ...range, from: from(range.from), to: to(range.to),
-        ...(range.fenceSource ? { fenceSource: { ...range.fenceSource, from: from(range.fenceSource.from) } } : {}) })),
+      math: before.blocks.math.map(range => 'fenceSource' in range || 'fencedDisplay' in range
+        ? { ...range, from: from(range.from), to: to(range.to),
+          ...(range.fenceSource ? { fenceSource: { ...range.fenceSource, from: from(range.fenceSource.from) } } : {}) }
+        : { from: from(range.from), to: to(range.to), mode: range.mode, content: range.content, raw: range.raw }),
       details: before.blocks.details.map(mapDetails)
     } };
 }

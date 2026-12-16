@@ -5,8 +5,40 @@ import { DocInput } from '@codemirror/language';
 import { NodeProp, NodeType, Tree, TreeBuffer, TreeFragment } from '@lezer/common';
 import { inlineMarkdownExtensions } from '../webview/src/helpers/inlineMarkdownParser';
 import { createMarkdownTreeEncoder, createMarkdownTreeReceiver, reuseMarkdownTreeGroups } from '../webview/src/editor/markdownTreeTransfer';
-import { decodeBlockPayload, encodeBlockPayload } from '../webview/src/editor/markdownParseProtocol';
-import type { MarkdownPresentationContext } from '../src/foundation/markdownDocumentContext';
+import { decodeBlockPayload, decodeCodeFences, encodeBlockPayload, encodeCodeFences } from '../webview/src/editor/markdownParseProtocol';
+import type { MarkdownCodeFence, MarkdownPresentationContext } from '../src/foundation/markdownDocumentContext';
+
+{
+  const code: MarkdownCodeFence[] = Array.from({ length: 4096 }, (_, i) => {
+    const start = i * 80;
+    return { anchor: start + i % 3, start, end: start + 72, endLineFrom: start + 69,
+      contentFrom: start + 20, contentTo: start + 68, contentStartLine: 2 + 5 * i, lineCount: 2,
+      language: ['', 'typescript', 'C++', '语言'][i % 4]!, indentColumns: { columns: i % 3, footnoteNumber: null } };
+  });
+  const length = code.length * 80;
+  const payload = encodeCodeFences(code);
+  assert.ok('rows' in payload);
+  const copy = structuredClone(payload, { transfer: [payload.rows.buffer] });
+  assert.equal(payload.rows.byteLength, 0);
+  assert.deepEqual(decodeCodeFences(copy, length), code);
+  assert.deepEqual(copy.languages, ['', 'typescript', 'C++', '语言']);
+  assert.throws(() => decodeCodeFences({ ...copy, rows: copy.rows.subarray(1) }, length), /Invalid Markdown fence/);
+  for (const [field, invalid] of [[0, 30], [2, length + 1], [4, 69], [6, 0], [7, 0], [9, 4]] as const) {
+    const rows = copy.rows.slice();
+    rows[field] = invalid;
+    assert.throws(() => decodeCodeFences({ ...copy, rows }, length), /Invalid Markdown fence/);
+  }
+  const short = code.slice(0, 2);
+  assert.equal(encodeCodeFences(short), short);
+  for (const indentColumns of [2, { columns: 1, footnoteNumber: 3 },
+    { columns: 2, footnoteNumber: null, quoteColumns: [1] },
+    { columns: 4, footnoteNumber: null, taskIndent: { checkboxes: 1, sourceColumns: 3 } }]) {
+    const nested = code.slice();
+    nested[50] = { ...nested[50]!, indentColumns };
+    assert.equal(encodeCodeFences(nested), nested);
+    assert.deepEqual(decodeCodeFences(structuredClone(nested), length), nested);
+  }
+}
 
 {
   const length = 50_000;
@@ -47,6 +79,15 @@ import type { MarkdownPresentationContext } from '../src/foundation/markdownDocu
 }
 
 const parser = markdownLanguage.parser.configure([...inlineMarkdownExtensions, { remove: ['Emoji'] }]);
+{
+  const prose = Array.from({ length: 3000 }, (_, i) => '记录' + String.fromCharCode(0x4e00 + i) + '结束。').join('\n\n');
+  const actual = parser.parse(prose);
+  const packet = createMarkdownTreeEncoder().encode(actual).value;
+  assert.ok(packet.count < 1000, 'unrelated plain paragraphs should not each require a syntax record');
+  const received = createMarkdownTreeReceiver(parser.nodeSet).receive(packet);
+  assert.deepEqual(received, actual);
+  assert.notEqual(received.topNode.firstChild!.tree, received.topNode.lastChild!.tree);
+}
 const encoder = createMarkdownTreeEncoder(), receiver = createMarkdownTreeReceiver(parser.nodeSet);
 let doc = Text.of(('# Heading\n\nParagraph **bold** and [a link](https://example.test).\n\n'
   + '> - quoted item[^note]\n\n| A | B |\n| --- | --- |\n| one | two |\n\n'
@@ -154,6 +195,17 @@ const markedPatch = encoder.encode(marked);
 const markedCopy = receiver.receive(structuredClone(markedPatch.value, { transfer: markedPatch.transfers }));
 assert.equal(markedCopy.prop(NodeProp.contextHash), 123);
 assert.equal(markedCopy.prop(NodeProp.lookAhead), 5);
+{
+  const group = (position: number, hash: number, ahead: number) => new Tree(NodeType.none,
+    [new Tree(first.type, [], [], 1)], [position], position + 1,
+    [[NodeProp.contextHash, hash], [NodeProp.lookAhead, ahead]]);
+  const groups = [group(0, 1, 3), group(2, 1, 3), group(4, 2, 3), group(1, 2, 4), group(1, 2, 4)];
+  const root = new Tree(first.type, groups, [0, 1, 4, 9, 11], 13);
+  const packet = createMarkdownTreeEncoder().encode(root).value;
+  const result = createMarkdownTreeReceiver(parser.nodeSet).receive(packet);
+  assert.deepEqual(result, root, 'group placement and both parser properties survive transfer');
+  assert.notEqual(result.children[3], result.children[4], 'same parser properties do not merge independent groups');
+}
 const sparseRoot = 2 ** 40;
 const sparse = createMarkdownTreeEncoder().encode(new Tree(first.type, [], [], 4,
   [[NodeProp.contextHash, -123], [NodeProp.lookAhead, 5]])).value;
@@ -163,6 +215,34 @@ const sparseTree = sparseReceiver.receive({ ...sparse, root: sparseRoot });
 assert.equal(sparseTree.length, 4);
 assert.equal(sparseTree.prop(NodeProp.contextHash), -123, 'binary metadata preserves signed context hashes and safe IDs above 32 bits');
 sparseReceiver.clear();
+
+// Retire the middle of a consecutive run, keep both of its neighbours,
+// then reuse the hole while an unrelated high ID is still live.
+{
+  const receiver = createMarkdownTreeReceiver(parser.nodeSet);
+  const record = (id: number, ...children: number[]) => [
+    id, 1, first.type.id, children.length, NaN, NaN, ...children.flatMap(child => [child, 0])
+  ];
+  const packet = (root: number, ...rows: number[][]) => ({
+    root, count: rows.length, records: new Float64Array(rows.flat()), buffers: new Uint16Array()
+  });
+  const original = receiver.receive(packet(43, record(40), record(41), record(42), record(43, 40, 41, 42)));
+  const kept = receiver.receive(packet(sparseRoot, record(sparseRoot, 40, 42)));
+  assert.equal(receiver.retainedNodes, 3);
+  assert.equal(kept.children[0], original.children[0]);
+  assert.equal(kept.children[1], original.children[2]);
+  const next = receiver.receive(packet(44, record(41), record(44, sparseRoot, 41)));
+  assert.equal(next.children[0], kept);
+  assert.notEqual(next.children[1], original.children[1]);
+  assert.equal(receiver.retainedNodes, 5);
+  assert.equal(receiver.receive(packet(41)), next.children[1]);
+  assert.equal(receiver.retainedNodes, 1);
+  assert.throws(() => receiver.receive(packet(41, record(41))), /Duplicate Markdown syntax node/);
+  assert.equal(receiver.retainedNodes, 0);
+  receiver.receive(packet(sparseRoot, record(1), record(sparseRoot, 1)));
+  assert.throws(() => receiver.receive(packet(sparseRoot, record(sparseRoot))), /Duplicate Markdown syntax node/);
+  assert.equal(receiver.retainedNodes, 0);
+}
 
 // Packed inline children stay in source order alongside shared named blocks.
 // The parent owns their bytes, without separate graph IDs for every buffer.
@@ -255,6 +335,17 @@ sparseReceiver.clear();
   const broken = createMarkdownTreeReceiver(parser.nodeSet);
   assert.throws(() => broken.receive({ ...packet, records: invalid }), /syntax layout/);
   assert.equal(broken.retainedNodes, 0);
+  // Remove the original paragraph and its group while keeping a group
+  // whose two children were copied from it. That group owns its copies.
+  const surviving = groups[1]!;
+  const standalone = owner.encode(surviving).value;
+  assert.equal(standalone.count, 0);
+  assert.equal(consumer.receive(standalone), copy.children[1]);
+  assert.equal(owner.retainedNodes, 1, 'copied layouts must not pin retired source nodes');
+  assert.equal(consumer.retainedNodes, 1);
+  assert.deepEqual(consumer.receive(owner.encode(root).value), root,
+    'reintroducing the original layout after retirement rebuilds its wire record');
+  assert.equal(owner.retainedNodes, consumer.retainedNodes);
   for (const next of [groups[2]!, root, first]) {
     assert.deepEqual(consumer.receive(owner.encode(next).value), next);
     assert.equal(owner.retainedNodes, consumer.retainedNodes);

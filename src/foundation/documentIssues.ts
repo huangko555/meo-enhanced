@@ -1,3 +1,9 @@
+export const documentCheckGroups = ['document', 'markdownlint', 'writing'] as const;
+export type DocumentCheckGroup = typeof documentCheckGroups[number];
+export function isDocumentCheckGroup(value: unknown): value is DocumentCheckGroup {
+  return documentCheckGroups.some(group => group === value);
+}
+
 export const documentIssueKinds = ['missingImage', 'missingLink', 'fragment', 'headingLevel', 'footnote', 'todo', 'spacing', 'punctuation', 'partial'] as const;
 export type DocumentIssue = {
   kind: typeof documentIssueKinds[number];

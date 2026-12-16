@@ -55,6 +55,35 @@ await adapter.whenIdle();
 assert.deepEqual(presented.at(-1), { text: 'remote', source: 'revision' });
 assert.equal(adapter.readCurrentText()?.toString(), 'remote', 'accepted Host revisions replace the shared read surface');
 
+// Speculative text must not become an editable revision before Init. Count
+// builds to distinguish genuine reuse from rebuilding the same document.
+for (const scenario of ['matched', 'replaced', 'discarded', 'closed'] as const) {
+  const staged = createDocumentSessionWebviewAdapter({
+    pageId, postMessage: () => assert.fail('staging must not publish a draft'),
+    presentText() {}, restoreReloadedView() {}, showNotice() {},
+    reportUnexpectedError: (_context, error) => { throw error; }
+  });
+  const original = Text.of;
+  let builds = 0;
+  try {
+    Text.of = lines => { builds++; return original(lines); };
+    staged.stageOpeningText('one');
+    assert.equal(builds, 1);
+    assert.equal(staged.readCurrentText(), null);
+    staged.start({ ...init, pageId: 'page_other_generation' });
+    if (scenario === 'discarded') staged.stageOpeningText(undefined);
+    if (scenario === 'closed') staged.dispose();
+    const text = scenario === 'replaced' ? 'two' : 'one';
+    staged.start({ ...init, text, savedRevision: null });
+    staged.stageOpeningText('late');
+    assert.equal(staged.readCurrentText()?.toString(), scenario === 'closed' ? undefined : text);
+    assert.equal(builds, scenario === 'matched' || scenario === 'closed' ? 1 : 2, scenario);
+  } finally {
+    Text.of = original;
+    staged.dispose();
+  }
+}
+
 // A delayed Init or recovery snapshot request from another iframe generation
 // must be inert; only the bootstrap page identity owns this adapter.
 {

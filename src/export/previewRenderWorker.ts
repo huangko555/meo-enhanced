@@ -13,7 +13,7 @@ if (!parentPort) throw new Error('Preview renderer requires a worker port');
 const documents = new Map<string, { owner: string; characters: number; document: ReturnType<typeof createPreviewDocument> }>();
 // A speculative index is unpublished. It must not evict another reader or
 // outlive an abandoned opening. The first real open consumes or drops it.
-let pendingWindow: { owner: string; options: BackgroundPreviewOptions; bind: ReturnType<typeof preparePreviewWindow>;
+let pendingWindow: { owner: string; preparation: number; options: BackgroundPreviewOptions; bind: ReturnType<typeof preparePreviewWindow>;
   expiry: ReturnType<typeof setTimeout> } | undefined;
 function takePendingWindow() {
   const entry = pendingWindow;
@@ -39,7 +39,7 @@ parentPort.on('message', async (request: PreviewWorkerRequest) => {
     else if (request.kind === 'prepare') {
       if (!documents.size && !pendingWindow) {
         const bind = preparePreviewWindow(request.options);
-        pendingWindow = { owner: request.owner, options: request.options, bind,
+        pendingWindow = { owner: request.owner, preparation: request.preparation, options: request.options, bind,
           expiry: setTimeout(takePendingWindow, 15_000) };
       }
       response = { id: request.id, value: null };
@@ -49,14 +49,24 @@ parentPort.on('message', async (request: PreviewWorkerRequest) => {
         entry.document.dispose(); documents.delete(key);
       }
       response = { id: request.id, value: null };
-    } else if (request.kind === 'open') {
+    } else if (request.kind === 'open' || request.kind === 'openPrepared') {
+      const pending = takePendingWindow();
+      let options: BackgroundPreviewOptions;
+      if (request.kind === 'openPrepared') {
+        if (!pending || pending.owner !== request.owner || pending.preparation !== request.preparation) {
+          parentPort!.postMessage({ id: request.id, value: null } satisfies PreviewWorkerResponse);
+          return;
+        }
+        // The Host compared the immutable source. This request still owns
+        // all render settings, even if they changed during preparation.
+        options = { ...request.options, markdownText: pending.options.markdownText };
+      } else options = request.options;
       const key = documentKey(request.owner, request.documentId);
       documents.get(key)?.document.dispose(); documents.delete(key);
-      const pending = takePendingWindow();
-      const document = pending?.owner === request.owner && isDeepStrictEqual(pending.options, request.options)
-        ? pending.bind(request.documentId) : createPreviewDocument(request.documentId, request.options);
+      const document = pending?.owner === request.owner && isDeepStrictEqual(pending.options, options)
+        ? pending.bind(request.documentId) : createPreviewDocument(request.documentId, options);
       const value = document.open(request.anchorLine);
-      documents.set(key, { owner: request.owner, characters: request.options.markdownText.length, document });
+      documents.set(key, { owner: request.owner, characters: options.markdownText.length, document });
       let characters = [...documents.values()].reduce((sum, entry) => sum + entry.characters, 0);
       while ((characters > 4 * 1024 * 1024 || documents.size > 4) && documents.size > 1) {
         const oldest = documents.keys().next().value!;

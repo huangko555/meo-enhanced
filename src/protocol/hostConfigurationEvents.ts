@@ -1,4 +1,5 @@
 import { decodeUiColors, type UiColors } from '../foundation/uiColors';
+import { isDocumentCheckGroup, type DocumentCheckGroup } from '../foundation/documentIssues';
 import { normalizeEditorLineHeight } from '../foundation/editorLineHeight';
 import { isUiLanguage, isUiLanguagePreference, type UiLanguage, type UiLanguagePreference } from '../foundation/uiLanguage';
 
@@ -12,6 +13,7 @@ export type CodeThemeDto = {
 };
 
 export type HostConfigurationEvent =
+  | { readonly type: 'documentCheckGroupChanged'; readonly group: DocumentCheckGroup }
   | { readonly type: 'latexDelimitersChanged'; readonly enabled: boolean }
   | { readonly type: 'editorMouseWheelZoomChanged'; readonly enabled: boolean }
   | { readonly type: 'scrollBeyondLastLineChanged'; readonly enabled: boolean }
@@ -20,7 +22,6 @@ export type HostConfigurationEvent =
   | { readonly type: 'uiLanguageChanged'; readonly uiLanguage: UiLanguage; readonly uiLanguagePreference: UiLanguagePreference; readonly automaticUiLanguage: UiLanguage }
   | { readonly type: 'toggleMode' }
   | { readonly type: 'developmentStylesChanged'; readonly css: string }
-  | { readonly type: 'largeDocumentOptimizationChanged'; readonly enabled: boolean }
   | { readonly type: 'tableStickyHeaderChanged'; readonly enabled: boolean }
   | { readonly type: 'boldHeadingsChanged'; readonly enabled: boolean }
   | { readonly type: 'restoreReadingPositionOnOpenChanged'; readonly enabled: boolean }
@@ -59,6 +60,8 @@ export function decodeCodeTheme(value: unknown): CodeThemeDto | null | undefined
 export function decodeHostConfigurationEvent(value: unknown): HostConfigurationEvent | null {
   if (!isRecord(value) || typeof value.type !== 'string') return null;
   switch (value.type) {
+    case 'documentCheckGroupChanged':
+      return isDocumentCheckGroup(value.group) ? { type: value.type, group: value.group } : null;
     case 'uiLanguageChanged':
       return isUiLanguage(value.uiLanguage) && isUiLanguagePreference(value.uiLanguagePreference)
         && isUiLanguage(value.automaticUiLanguage) ? value as HostConfigurationEvent : null;
@@ -72,7 +75,6 @@ export function decodeHostConfigurationEvent(value: unknown): HostConfigurationE
       return typeof value.value === 'number' && Number.isFinite(value.value) && normalizeEditorLineHeight(value.value) === value.value ? value as HostConfigurationEvent : null;
     case 'developmentStylesChanged':
       return typeof value.css === 'string' ? { type: 'developmentStylesChanged', css: value.css } : null;
-    case 'largeDocumentOptimizationChanged':
     case 'latexDelimitersChanged':
     case 'editorMouseWheelZoomChanged':
     case 'scrollBeyondLastLineChanged':

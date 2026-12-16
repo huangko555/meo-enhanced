@@ -17,12 +17,19 @@ try {
     const Module = require('node:module'), threads = require('node:worker_threads');
     const originalLoad = Module._load, originalTimer = global.setTimeout;
     const live = new Set(), readers = [], pause = ms => new Promise(resolve => originalTimer(resolve, ms));
-    let creates = 0, shortTimeout = false, preparations = 0;
+    let creates = 0, shortTimeout = false, preparations = 0, invalidateReceipt = false;
+    const opens = [];
     Module._load = function(name, ...rest) {
       if (name === 'node:worker_threads') return { ...threads, Worker: class extends threads.Worker {
         constructor(...args) { super(...args); creates++; live.add(this); this.once('exit', () => live.delete(this)); }
         postMessage(message, ...args) {
           if (message.kind === 'prepare') preparations++;
+          if (message.kind === 'open' || message.kind === 'openPrepared') {
+            opens.push([message.kind, 'markdownText' in message.options]);
+            if (invalidateReceipt && message.kind === 'openPrepared') {
+              message = { ...message, preparation: message.preparation + 1 };
+            }
+          }
           return super.postMessage(message, ...args);
         }
       } };
@@ -91,7 +98,7 @@ try {
         await reader.release('window'); await waitStopped();
 
         const rich = { ...options, markdownText: '# Earlier\\n\\n' + bracketSource, latexDelimiters: false };
-        for (const variant of ['same', 'edited', 'settings', 'close']) {
+        for (const variant of ['same', 'edited', 'equal-length', 'settings', 'peer', 'expired', 'release-during-miss', 'close']) {
           const warmOwner = 'warm-' + variant;
           const first = reader.render(warmOwner, options);
           const count = preparations;
@@ -105,18 +112,39 @@ try {
             await waitStopped();
             continue;
           }
+          const changed = variant === 'edited' || variant === 'equal-length';
           const request = variant === 'edited' ? { ...rich, markdownText: '# Current' }
+            : variant === 'equal-length' ? { ...rich, markdownText: rich.markdownText.replace('Earlier', 'Current') }
             : variant === 'settings' ? { ...rich, latexDelimiters: true } : rich;
-          const result = await reader.open(warmOwner, 'actual-request', request, 3);
+          opens.length = 0;
+          invalidateReceipt = variant === 'expired' || variant === 'release-during-miss';
+          const owner = variant === 'peer' ? 'other-panel' : warmOwner;
+          const opening = reader.open(owner, 'actual-request', request, 3);
+          if (variant === 'release-during-miss') {
+            await Promise.all([prepare, assert.rejects(opening, /closed/), reader.release(warmOwner)]);
+            assert.deepEqual(opens, [['openPrepared', false]], 'a miss cannot reopen a released reader');
+            await waitStopped();
+            continue;
+          }
+          const result = await opening;
           await prepare;
+          assert.deepEqual(opens, changed || variant === 'peer' ? [['open', true]]
+            : variant === 'expired' ? [['openPrepared', false], ['open', true]] : [['openPrepared', false]],
+            'only a matching one-shot source can elide the second text transfer');
           assert.equal(result.document.id, 'actual-request');
           assert.equal(result.document.anchorLine, 3);
           const html = result.document.chunks.map(chunk => chunk.html).join('');
-          assert.equal(html.includes('Earlier'), variant !== 'edited');
-          assert.equal(html.includes('Current'), variant === 'edited');
+          assert.equal(html.includes('Earlier'), !changed);
+          assert.equal(html.includes('Current'), changed);
           assert.equal(html.includes('class="katex"'), variant === 'settings');
-          const chunks = await reader.operate(warmOwner, result.document.id, { kind: 'blocks', indices: [0] });
+          const chunks = await reader.operate(owner, result.document.id, { kind: 'blocks', indices: [0] });
           assert.equal(chunks.chunks[0].html, result.document.chunks[0].html);
+          if (variant === 'same' || variant === 'peer') {
+            opens.length = 0;
+            await reader.open(warmOwner, 'next-request', rich, 1);
+            assert.deepEqual(opens, [['open', true]], 'the first open must consume or discard the preparation');
+          }
+          if (owner !== warmOwner) await reader.release(owner);
           await reader.release(warmOwner); await waitStopped();
         }
         const pending = reader.render('disposed', options); reader.dispose();

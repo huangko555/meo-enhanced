@@ -17,7 +17,7 @@ const document = createPanelSessionTestDocument(
 let optimizationEnabled = true;
 const vscodeMock = createPanelSessionVscodeMock(document);
 (vscodeMock.workspace as Record<string, unknown>).getConfiguration = () => ({
-  get: <T>(key: string, fallback?: T): T | undefined => key === 'performance.largeDocumentOptimization'
+  get: <T>(key: string, fallback?: T): T | undefined => key === 'performance.preferSourceForLargeDocuments'
     ? optimizationEnabled as T
     : fallback,
   inspect: () => undefined,

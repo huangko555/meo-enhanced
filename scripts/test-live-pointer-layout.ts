@@ -27,6 +27,53 @@ try {
   const failures: string[] = [];
   const only = process.argv.find(arg => arg.startsWith('--only='))?.slice(7);
   let cases = 0, paintedFrames = 0;
+  for (const [fontSize, lineHeight] of [[14, 1.5], [12, 1.25]] as const) {
+    if (only && only !== 'alert') continue;
+    // A scrolled document exposes drift that the top scroll limit can mask.
+    const prefix = Array.from({ length: 60 }, (_, i) => 'Before ' + i).join('\n');
+    const text = prefix + '\n\n> [!NOTE] Title\n\nAfter target\n\n' + prefix;
+    const style = await page.addStyleTag({ content:
+      `:root{--meo-font-live:Consolas,monospace;--meo-font-live-size:${fontSize}px;--meo-line-height-live:${lineHeight}}` });
+    await page.evaluate(text => {
+      const w = window as any;
+      w.ed = w.MermaidEditingHarness.createEditor({ parent: document.getElementById('app'), text,
+        initialMode: 'live', onApplyChanges() {} });
+      w.ed.scrollToLine(w.ed.view.state.doc.lineAt(text.indexOf('After target')).number, 'center');
+    }, text);
+    await frames();
+    const measure = () => page.evaluate(() => {
+      const view = (window as any).ed.view;
+      const title = view.dom.querySelector('.cm-line.meo-md-alert') as HTMLElement;
+      const after = Array.from(document.querySelectorAll<HTMLElement>('.cm-line')).find(line => line.textContent?.includes('After target'))!;
+      const rect = title.getBoundingClientRect();
+      return { top: rect.top, height: rect.height, after: after.getBoundingClientRect().top,
+        scroll: view.scrollDOM.scrollTop as number, rendered: !!title.querySelector('.meo-md-alert-icon') };
+    });
+    const start = await measure();
+    assert.ok(start.rendered && start.scroll > 0 && start.top > 40 && start.after < 740);
+    for (const enter of [true, false, true, false]) {
+      const point = await page.evaluate(enter => {
+        const needle = enter ? 'Title' : 'After target';
+        const view = (window as any).ed.view;
+        const r = view.coordsAtPos(view.state.doc.toString().indexOf(needle) + 2);
+        return { x: r.left, y: (r.top + r.bottom) / 2 };
+      }, enter);
+      await page.mouse.click(point.x, point.y);
+      for (let frame = 0; frame < 5; frame++) {
+        await frames(1);
+        const sample = await measure();
+        for (const key of ['height', 'top', 'after', 'scroll'] as const) {
+          assert.ok(Math.abs(sample[key] - start[key]) < 0.5,
+            `Alert ${fontSize}px ${enter ? 'entry' : 'exit'} frame ${frame} changed ${key}: ${start[key]} -> ${sample[key]}`);
+        }
+        if (frame === 4) assert.equal(sample.rendered, !enter, 'Click must switch the alert between label and source');
+      }
+    }
+    assert.equal(await page.evaluate(() => (window as any).ed.getText()), text);
+    await page.evaluate(() => { (window as any).ed.destroy(); delete (window as any).ed; });
+    await style.evaluate(element => element.remove());
+    cases++;
+  }
   for (const large of [false, true]) for (const kind of ['footnote', 'math'] as const) {
     if (only && only !== kind) continue;
     for (const length of kind === 'footnote' ? [1, 8] : [1, 26]) {

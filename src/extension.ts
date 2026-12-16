@@ -46,7 +46,6 @@ import {
   GIT_CHANGES_GUTTER_LEGACY_VISIBLE_SETTING_KEY,
   GIT_CHANGES_GUTTER_LEGACY_VISIBILITY_SETTING_KEY,
   GIT_CHANGES_GUTTER_SETTING_KEY,
-  LARGE_DOCUMENT_OPTIMIZATION_SETTING_KEY,
   TABLE_STICKY_HEADER_SETTING_KEY,
   LATEX_DELIMITERS_SETTING_KEY,
   getLatexDelimitersEnabled,
@@ -57,7 +56,6 @@ import {
   getGitChangesGutterEnabled,
   getOutlineVisible,
   getContentMaxWidthEnabled,
-  getLargeDocumentOptimizationEnabled,
   getTableStickyHeaderEnabled,
   getBoldHeadingsEnabled,
   getRestoreReadingPositionOnOpen,
@@ -105,7 +103,6 @@ import { normalizeUiLanguagePreference, resolveUiLanguage } from './foundation/u
 import type { ImageStorageChangedEvent } from './protocol/imageStorage';
 import { createVscodeImageStorage, imageStorageDefaults } from './host/vscodeImageStorage';
 import { createVscodeEditingPreferences } from './host/vscodeEditingPreferences';
-import { migrateLargeDocumentOpening } from './host/vscodeLargeDocumentOpening';
 import { EDITING_PREFERENCES_SETTING } from './host/editingPreferences';
 import type { EditingPreferencesChangedEvent } from './protocol/editingPreferences';
 import { createVscodePreviewPresets } from './host/vscodePreviewPresets';
@@ -231,7 +228,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Docume
   });
   void agentReviewOverrides.syncNow();
 
-  await migrateLargeDocumentOpening(context);
   const editingPreferences = await createVscodeEditingPreferences(resolveUiLanguage(
     vscode.workspace.getConfiguration(EXTENSION_CONFIG_SECTION).get('language', 'auto'), vscode.env.language
   ));
@@ -628,12 +624,6 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
     if (event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${EDITING_PREFERENCES_SETTING}`)) {
       this.broadcast({ type: 'editingPreferencesChanged', ...this.editingPreferences.snapshot() });
     }
-    if (event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${LARGE_DOCUMENT_OPTIMIZATION_SETTING_KEY}`)) {
-      this.broadcast({
-        type: 'largeDocumentOptimizationChanged',
-        enabled: getLargeDocumentOptimizationEnabled()
-      });
-    }
 
     if (event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${LATEX_DELIMITERS_SETTING_KEY}`)) {
       for (const session of this.panelSessions.values()) {
@@ -765,7 +755,10 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
         onRecoveryCreated: recovery => this.pendingDraftShutdownRecovery.watch(recovery)
       }),
       gitBaselineRefreshTimer: createGitBaselineRefreshTimerAdapter(),
-      savedRevisionFile: createVscodeSavedRevisionFileAdapter(documentUri),
+      savedRevisionFile: createVscodeSavedRevisionFileAdapter(documentUri, panel.active ? {
+        workerPath: vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'host', 'openingSavedRevisionWorker.js').fsPath,
+        textLength: openingText.length
+      } : undefined),
       savedRevisionRefreshTimer: createSavedRevisionRefreshTimerAdapter(),
       diffBaselineOutput: createDiffBaselineProtocolAdapter({
         readDocumentVersion: () => document.version,
@@ -863,6 +856,7 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
       getEditorMouseWheelZoom: this.appearanceSettings.getEditorMouseWheelZoom,
       setEditorMouseWheelZoom: this.appearanceSettings.setEditorMouseWheelZoom,
       setOutlineVisible: (visible) => this.setOutlineVisible(visible),
+      onDocumentCheckGroupChanged: group => this.broadcast({ type: 'documentCheckGroupChanged', group }),
       onPanelActivated: (activePanel) => {
         this.lastActivePanel = activePanel;
       },
@@ -890,7 +884,7 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
     // second Markdown parser. New diagrams can still load the runtime later.
     panel.webview.html = this.getWebviewHtml(panel.webview, controller.preloadMermaid,
       exceedsLargeDocumentTextBudget(openingText.length, document.lineCount), controller.prepareOpeningFlowchart,
-      controller.prepareOpeningMath);
+      controller.prepareOpeningMath, controller.openingTextId);
     this.panelSessions.set(panel, controller.session);
     if (panel.active) {
       this.lastActivePanel = panel;
@@ -1207,7 +1201,7 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
   }
 
   private getWebviewHtml(webview: vscode.Webview, preloadMermaid: boolean, preloadMarkdown: boolean,
-    prepareFlowchart: boolean, prepareMath: boolean): string {
+    prepareFlowchart: boolean, prepareMath: boolean, openingTextId?: string): string {
     // Development rebuilds change chunk hashes while the Host stays alive.
     if (!this.sharedWebviewModules || this.context.extensionMode === vscode.ExtensionMode.Development) {
       try {
@@ -1280,8 +1274,10 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="meo-logo" content="${logoUri}" />
+        ${openingTextId ? `<meta name="meo-opening-text" content="${openingTextId}" />` : ''}
         <meta http-equiv="Content-Security-Policy" content="${csp};" />
         <title>MEO Enhanced</title>
+        ${openingTextId ? `<link rel="preload" as="fetch" crossorigin="anonymous" href="${markdownWorkerUri}" />` : ''}
         <script type="module" nonce="${nonce}" src="${bootstrapUri}"></script>
         ${prepareFlowchart ? `<link rel="preload" as="script" crossorigin="anonymous" data-meo-elk-preload href="${webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'webview', 'dist', 'mermaid', 'elk-worker-source.js'))}" />` : ''}
         <style>${getWebviewPreloadShellCss()}</style>
@@ -1294,7 +1290,8 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
         <div id="app" class="editor-root">
           ${getWebviewPreloadShellMarkup(this.getUiLanguage())}
         </div>
-        <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
+        ${openingTextId ? `<link rel="modulepreload" data-meo-entry href="${scriptUri}" />`
+          : `<script type="module" nonce="${nonce}" src="${scriptUri}"></script>`}
       </body>
     </html>`;
   }

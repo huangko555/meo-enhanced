@@ -23,6 +23,7 @@ type RemoteDocumentSessionAction = Extract<
 
 export type DocumentSessionRuntime = {
   currentText(): DocumentText | null;
+  stageOpeningText(text: string | undefined): void;
   confirmedRevisionFor: DocumentSessionCoordinator['confirmedRevisionFor'];
   initialize(message: InitMessage): Promise<void>;
   handle(
@@ -56,6 +57,14 @@ export function createDocumentSessionRuntime(
   let actionAdapter: DocumentSessionActionAdapter | null = null;
   let operation: Promise<void> = Promise.resolve();
   let disposed = false;
+  let opening: { source: string; snapshot: ReturnType<typeof documentSnapshotFromString> } | undefined;
+  const takeSnapshot = (text: string) => {
+    // Only the first document of the confirmed Init can use the staged tree.
+    // The coordinator retains this factory for future revisions, not the tree.
+    const staged = opening;
+    opening = undefined;
+    return staged?.source === text ? staged.snapshot : documentSnapshotFromString(text);
+  };
 
   const enqueue = <Result>(task: () => Promise<Result>): Promise<Result> => {
     const result = operation.then(task);
@@ -75,10 +84,14 @@ export function createDocumentSessionRuntime(
 
   return {
     currentText: () => disposed ? null : coordinator?.currentText() ?? null,
+    stageOpeningText(text) {
+      if (disposed || coordinator) return;
+      opening = text === undefined ? undefined : { source: text, snapshot: documentSnapshotFromString(text) };
+    },
     confirmedRevisionFor: text => disposed ? undefined : coordinator?.confirmedRevisionFor(text),
     initialize(message) {
       if (disposed || coordinator !== null) return operation;
-      coordinator = createDocumentSessionCoordinatorFromInit(message, documentSnapshotFromString);
+      coordinator = createDocumentSessionCoordinatorFromInit(message, takeSnapshot);
       actionAdapter = createDocumentSessionActionAdapter({
         ...dependencies,
         pageId: message.pageId,
@@ -118,6 +131,7 @@ export function createDocumentSessionRuntime(
     },
     dispose(pendingInputs = []) {
       if (disposed) return;
+      opening = undefined;
       try {
         // Unload cannot wait for a remote request or microtask queue. Fold the
         // adapter's not-yet-accepted input receipts through the sole

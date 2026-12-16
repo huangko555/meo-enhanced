@@ -59,7 +59,7 @@ async function open(mode: 'live' | 'source' | 'preview') {
       editorAppearance: 'dark', editorFontSizeMode: 'auto', editorFontSize: 14, previewAppearance: 'dark',
       previewFontFamily: '', previewSourceColoring: false, gitChangesGutter: false, gitDiffLineHighlights: false,
       gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
-      contentMaxWidthEnabled: false, largeDocumentOptimizationEnabled: true, findOptions: { wholeWord: false, caseSensitive: false },
+      contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false },
       outlineVisible: false, outlinePosition: 'right', outlineWidth: 260, restoreReadingPositionOnOpen: false, vscodeTheme: null };
     if (message.type === 'requestPreviewRender') return { type: 'previewRenderResult', requestId: message.requestId,
       result: { ok: true, value: exportRuntime.renderPreviewDocument({ markdownText: message.text, sourceDocumentPath: 'C:/fixtures/loading.md',

@@ -1,5 +1,5 @@
 import { mountGraphCanvasPointer } from './graphCanvasPointer';
-import { hasOpeningFlowchart, isDefaultFlowchart as canPrepareMermaidWhileScrolling } from '../../../src/foundation/mermaidFlowchart';
+import { hasOpeningFlowchart, leadingFlowchartFence, isDefaultFlowchart as canPrepareMermaidWhileScrolling } from '../../../src/foundation/mermaidFlowchart';
 import { abandonMermaidRuntimeLoadAttempt, importMermaidRuntime, nextMermaidRuntimeLoadUrl, preloadElkSource } from '../adapters/mermaidOpening';
 import { createGraphBlockControls } from './graphBlockControls';
 import { WidgetType, type EditorView } from '@codemirror/view';
@@ -419,10 +419,9 @@ export function preloadOpeningFlowchart(text: string): void {
  * fence can start layout before the editor loads. A widget joins by exact
  * source/config/theme, never by the resource hint or document position. */
 export function prepareLeadingLiveDiagram(text: string, pool: MermaidDiagramRenderResources): Promise<unknown> | undefined {
-  if (!hasOpeningFlowchart(text, true)) return;
-  const prefix = text.slice(0, 2048);
-  const state = EditorState.create({ doc: text.length > prefix.length
-    ? prefix.slice(0, prefix.lastIndexOf('\n') + 1) : prefix });
+  const fence = leadingFlowchartFence(text);
+  if (!fence) return;
+  const state = EditorState.create({ doc: fence });
   const node = markdownLanguage.parser.parse(state.doc.toString()).topNode.firstChild;
   if (node?.name !== 'FencedCode' || node.from !== 0 || node.lastChild?.name !== 'CodeMark'
     || getFencedCodeInfo(state, node) !== 'mermaid') return;

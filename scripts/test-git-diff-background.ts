@@ -11,6 +11,13 @@ const build = await Bun.build({
   entrypoints: [path.join(root, 'scripts/test-live-decoration-history-entry.ts')],
   target: 'browser', format: 'iife', outdir: directory, naming: 'bundle.js',
   plugins: [{ name: 'observe-main-thread-comparison', setup(builder) {
+    builder.onLoad({ filter: /webview[\\/]src[\\/]helpers[\\/]viewportController\.ts$/ }, async ({ path }) => {
+      const source = await Bun.file(path).text();
+      const marker = 'preserveDocumentAnchorWhileMutation(mutate: () => void, immediateLayout = false): void {';
+      assert.equal(source.split(marker).length, 2);
+      return { loader: 'ts', contents: source.replace(marker, marker
+        + '\n    (globalThis as any).__preserves = ((globalThis as any).__preserves ?? 0) + 1;') };
+    });
     builder.onLoad({ filter: /webview[\\/]src[\\/]liveMode\.ts$/ }, async ({ path }) => {
       const source = await Bun.file(path).text();
       const boundary = 'return buildDecorations(state, fallback, extra.changes);';
@@ -38,6 +45,29 @@ try {
   await page.setContent('<style>html,body,#editor{height:100%;margin:0}</style><div id="editor"></div>');
   await page.addStyleTag({ path: path.join(root, 'webview/src/styles.css') });
   await page.addScriptTag({ path: path.join(directory, 'bundle.js') });
+  for (const initialMode of ['source', 'live']) {
+    const opening = await page.evaluate(mode => {
+      const scope = window as any;
+      const editor = scope.__liveHistory.create({ parent: document.getElementById('editor'),
+        text: 'Opening text\n\nAnother paragraph', initialMode: mode, initialGitGutter: true, onApplyChanges() {} });
+      const text = editor.getText();
+      const steps = [];
+      for (const baseText of [null, text, 'Original text\n\nAnother paragraph', null]) {
+        scope.__preserves = 0;
+        editor.setGitBaseline({ available: baseText !== null, tracked: baseText !== null, mode: 'current-edit',
+          baseText, ...(baseText === null ? { reason: 'too-large' } : {}) });
+        steps.push({ ...scope.__liveHistory.gitSummary(editor), preserves: scope.__preserves });
+      }
+      editor.destroy();
+      return steps;
+    }, initialMode);
+    assert.deepEqual(opening, [
+      { status: 'unavailable', reason: 'too-large', added: 0, deleted: 0, preserves: 0 },
+      { status: 'ready', added: 0, deleted: 0, preserves: 0 },
+      { status: 'ready', added: 1, deleted: 1, preserves: 1 },
+      { status: 'unavailable', reason: 'too-large', added: 0, deleted: 0, preserves: 1 }
+    ], initialMode + ' only changes to visible markers should start anchor retention during opening');
+  }
   await installGitDiffWorker(page, 150);
   await page.evaluate(() => {
     const scope = window as any, NativeWorker = window.Worker;

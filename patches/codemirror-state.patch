@@ -1,0 +1,194 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -119,6 +119,31 @@
+     @internal
+     */
+     constructor() { }
++    // Scan canonical LF text directly into the same leaves as Text.of.
++    // The final line exists even when the last character is a separator.
++    static fromLF(source) {
++        if (!source.length)
++            return Text.empty;
++        let children = [], offset = 0;
++        for (;;) {
++            let start = offset, lines = new Array(32 /* Tree.Branch */);
++            for (let i = 0; i < lines.length; i++) {
++                let end = source.indexOf("\n", offset);
++                if (end < 0) {
++                    lines[i] = source.slice(offset);
++                    lines.length = i + 1;
++                    let last = new TextLeaf(lines, source.length - start);
++                    if (!children.length)
++                        return last;
++                    children.push(last);
++                    return TextNode.from(children, source.length);
++                }
++                lines[i] = source.slice(offset, end);
++                offset = end + 1;
++            }
++            children.push(new TextLeaf(lines, offset - start - 1));
++        }
++    }
+     /**
+     Create a `Text` instance for the given array of lines.
+     */
+@@ -825,6 +850,30 @@
+     apply(doc) {
+         if (this.length != doc.length)
+             throw new RangeError("Applying change set to a document with the wrong length");
++        // Dense replacements can rebuild every leaf thousands of times.
++        // Scan the original lines once when both revisions are bounded by
++        // the number of section pairs. Keep the ChangeSet itself untouched.
++        if (this.sections.length >= 8192 && doc.length <= this.sections.length * 16 && this.newLength <= this.sections.length * 16) {
++            let input = doc.toJSON(), output = [""], line = 0, offset = 0;
++            for (let i = 0; i < this.sections.length; i += 2) {
++                let len = this.sections[i], ins = this.sections[i + 1];
++                while (len > 0) {
++                    let value = input[line], take = Math.min(len, value.length - offset);
++                    if (ins < 0) output[output.length - 1] += value.slice(offset, offset + take);
++                    len -= take;
++                    offset += take;
++                    // A line break occupies exactly one document position.
++                    if (len > 0) {
++                        if (ins < 0) output.push("");
++                        line++;
++                        offset = 0;
++                        len--;
++                    }
++                }
++                if (ins > 0) appendText(this.inserted[i >> 1].toJSON(), output);
++            }
++            return Text.of(output);
++        }
+         iterChanges(this, (fromA, toA, fromB, _toB, text) => doc = doc.replace(fromB, fromB + (toA - fromA), text), false);
+         return doc;
+     }
+@@ -3353,7 +3402,17 @@
+         let sharedChunks = findSharedChunks(a, b, textDiff);
+         let sideA = new SpanCursor(a, sharedChunks, minPointSize);
+         let sideB = new SpanCursor(b, sharedChunks, minPointSize);
+-        textDiff.iterGaps((fromA, fromB, length) => compare(sideA, fromA, sideB, fromB, length, comparator));
++        // Don't restart both cursors for thousands of gaps past the last
++        // decoration. Include equal endpoints for zero-width points.
++        let endA = Infinity, endB = Infinity;
++        if (textDiff.sections.length >= 8192) {
++            endA = a.reduce((end, set) => Math.max(end, set.length), -1);
++            endB = b.reduce((end, set) => Math.max(end, set.length), -1);
++        }
++        textDiff.iterGaps((fromA, fromB, length) => {
++            if (fromA <= endA || fromB <= endB)
++                compare(sideA, fromA, sideB, fromB, length, comparator);
++        });
+         if (textDiff.empty && textDiff.length == 0)
+             compare(sideA, 0, sideB, 0, 0, comparator);
+     }
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -117,6 +117,31 @@
+     @internal
+     */
+     constructor() { }
++    // Scan canonical LF text directly into the same leaves as Text.of.
++    // The final line exists even when the last character is a separator.
++    static fromLF(source) {
++        if (!source.length)
++            return Text.empty;
++        let children = [], offset = 0;
++        for (;;) {
++            let start = offset, lines = new Array(32 /* Tree.Branch */);
++            for (let i = 0; i < lines.length; i++) {
++                let end = source.indexOf("\n", offset);
++                if (end < 0) {
++                    lines[i] = source.slice(offset);
++                    lines.length = i + 1;
++                    let last = new TextLeaf(lines, source.length - start);
++                    if (!children.length)
++                        return last;
++                    children.push(last);
++                    return TextNode.from(children, source.length);
++                }
++                lines[i] = source.slice(offset, end);
++                offset = end + 1;
++            }
++            children.push(new TextLeaf(lines, offset - start - 1));
++        }
++    }
+     /**
+     Create a `Text` instance for the given array of lines.
+     */
+@@ -822,6 +847,30 @@
+     apply(doc) {
+         if (this.length != doc.length)
+             throw new RangeError("Applying change set to a document with the wrong length");
++        // Dense replacements can rebuild every leaf thousands of times.
++        // Scan the original lines once when both revisions are bounded by
++        // the number of section pairs. Keep the ChangeSet itself untouched.
++        if (this.sections.length >= 8192 && doc.length <= this.sections.length * 16 && this.newLength <= this.sections.length * 16) {
++            let input = doc.toJSON(), output = [""], line = 0, offset = 0;
++            for (let i = 0; i < this.sections.length; i += 2) {
++                let len = this.sections[i], ins = this.sections[i + 1];
++                while (len > 0) {
++                    let value = input[line], take = Math.min(len, value.length - offset);
++                    if (ins < 0) output[output.length - 1] += value.slice(offset, offset + take);
++                    len -= take;
++                    offset += take;
++                    // A line break occupies exactly one document position.
++                    if (len > 0) {
++                        if (ins < 0) output.push("");
++                        line++;
++                        offset = 0;
++                        len--;
++                    }
++                }
++                if (ins > 0) appendText(this.inserted[i >> 1].toJSON(), output);
++            }
++            return Text.of(output);
++        }
+         iterChanges(this, (fromA, toA, fromB, _toB, text) => doc = doc.replace(fromB, fromB + (toA - fromA), text), false);
+         return doc;
+     }
+@@ -3349,7 +3398,17 @@
+         let sharedChunks = findSharedChunks(a, b, textDiff);
+         let sideA = new SpanCursor(a, sharedChunks, minPointSize);
+         let sideB = new SpanCursor(b, sharedChunks, minPointSize);
+-        textDiff.iterGaps((fromA, fromB, length) => compare(sideA, fromA, sideB, fromB, length, comparator));
++        // Don't restart both cursors for thousands of gaps past the last
++        // decoration. Include equal endpoints for zero-width points.
++        let endA = Infinity, endB = Infinity;
++        if (textDiff.sections.length >= 8192) {
++            endA = a.reduce((end, set) => Math.max(end, set.length), -1);
++            endB = b.reduce((end, set) => Math.max(end, set.length), -1);
++        }
++        textDiff.iterGaps((fromA, fromB, length) => {
++            if (fromA <= endA || fromB <= endB)
++                compare(sideA, fromA, sideB, fromB, length, comparator);
++        });
+         if (textDiff.empty && textDiff.length == 0)
+             compare(sideA, 0, sideB, 0, 0, comparator);
+     }
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -103,6 +103,8 @@
+     @hide
+     */
+     [Symbol.iterator]: () => Iterator<string>;
++    /** Build a document from LF-separated text, preserving empty lines. */
++    static fromLF(source: string): Text;
+     /**
+     Create a `Text` instance for the given array of lines.
+     */
+diff --git a/dist/index.d.cts b/dist/index.d.cts
+--- a/dist/index.d.cts
++++ b/dist/index.d.cts
+@@ -103,6 +103,8 @@
+     @hide
+     */
+     [Symbol.iterator]: () => Iterator<string>;
++    /** Build a document from LF-separated text, preserving empty lines. */
++    static fromLF(source: string): Text;
+     /**
+     Create a `Text` instance for the given array of lines.
+     */

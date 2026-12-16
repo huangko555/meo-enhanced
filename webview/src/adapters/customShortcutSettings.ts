@@ -582,7 +582,7 @@ export function createCustomShortcutSettings(options: {
     footerNotes.append(skipHint, feedback);
     const buttons = element('div', 'settings-actions');
     const cancel = button(t('取消', 'Cancel'), () => closeEditor(true));
-    const submit = button(t('保存', 'Save'), () => { void commit(); }, 'settings-button settings-primary');
+    const submit = button(t('保存', 'Save'), () => { void commit(); });
     submit.dataset.shortcutSave = '';
     buttons.append(cancel, submit);
     footer.append(footerNotes, buttons);
@@ -627,7 +627,7 @@ export function createCustomShortcutSettings(options: {
       feedback.hidden = !problem;
       submit.textContent = current.saving ? t('保存中…', 'Saving…')
         : conflicts.length && !fixed ? t('替换并保存', 'Replace and save') : t('保存', 'Save');
-      submit.classList.toggle('settings-primary', !conflicts.length || fixed);
+      submit.dataset.emphasis = conflicts.length && !fixed ? 'secondary' : 'primary';
       submit.classList.toggle('settings-warning', !!conflicts.length && !fixed);
       submit.disabled = current.saving || captured !== null || invalidScope || invalidOrder || fixed || !isCustomShortcut(draft);
       back.disabled = cancel.disabled = current.saving;

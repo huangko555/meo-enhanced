@@ -130,6 +130,11 @@ export function createQuickActions(options: {
     const row = document.createElement('div');
     row.setAttribute('role', 'option');
     const label = document.createElement('span'); label.textContent = text(...entry.titles);
+    if (entry.id === 'checkDocument') {
+      const hint = document.createElement('small');
+      hint.textContent = 'markdownlint';
+      label.append(' ', hint);
+    }
     row.append(createElement(entry.icon ?? Command, { width: 16, height: 16, 'aria-hidden': 'true' }), label);
     if (entry.id) row.dataset.command = entry.id;
     if (entry.shortcut) {

@@ -87,7 +87,7 @@ try {
       await notePage.evaluate(({ text, split }) => window.dispatchEvent(new MessageEvent('message', { data: {
         type: 'init', documentId: 'file:///footnote-outline.md', text, version: 1, savedRevision: { version: 1, text },
         diagnostics: [], mode: split ? 'source' : 'preview', uiLanguage: 'en', sourceLineNumbers: 'on', previewAppearance: 'dark',
-        previewFontFamily: 'Arial', previewSourceColoring: false, editorAppearance: 'dark', largeDocumentOptimizationEnabled: true,
+        previewFontFamily: 'Arial', previewSourceColoring: false, editorAppearance: 'dark',
         gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit',
         fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false,
         findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: true, outlineWidth: 260,

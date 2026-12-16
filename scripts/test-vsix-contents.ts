@@ -54,6 +54,7 @@ const requiredFiles = [
   'THIRD_PARTY_NOTICES.md',
   'media/outline.svg',
   'dist/extension.js',
+  'dist/host/openingSavedRevisionWorker.js',
   'dist/markdownlintWorker.js',
   'dist/export-runtime.js',
   'dist/pdf-outline.js',
