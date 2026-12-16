@@ -9,7 +9,7 @@ import {
 } from '../application/mermaidDiagramRenderResources';
 
 export type MermaidDiagramRenderPoolOptions = {
-  readonly initialize: (themeKey: string, configKey: string, signal?: AbortSignal) => Promise<void> | void;
+  readonly initialize: (themeKey: string, configKey: string, signal?: AbortSignal, normalizedSource?: string) => Promise<void> | void;
   readonly render: (renderId: string, normalizedSource: string, signal?: AbortSignal, interactive?: boolean) => Promise<string>;
   readonly cacheLimit?: number;
   readonly heightCacheLimit?: number;
@@ -313,7 +313,7 @@ export function createMermaidDiagramRenderPool(
           const identity = JSON.stringify([request.themeKey, request.configKey]);
           if (initializedIdentity !== identity) {
             await awaitAbortableInitialization(
-              () => options.initialize(request.themeKey, request.configKey, abortController.signal),
+              () => options.initialize(request.themeKey, request.configKey, abortController.signal, request.normalizedSource),
               abortController.signal
             );
             if (!disposed && generation === resourceGeneration) initializedIdentity = identity;

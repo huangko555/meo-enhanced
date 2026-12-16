@@ -364,7 +364,7 @@ type MermaidRuntimeLoader = {
   hasUncancelledWaiter?: boolean;
 };
 type MermaidRuntimeScript = HTMLScriptElement & MermaidRuntimeLoader;
-type MermaidRuntimeModule = HTMLMetaElement & MermaidRuntimeLoader;
+type MermaidRuntimeModule = HTMLMetaElement & MermaidRuntimeLoader & { flowchartCurrent?: () => boolean };
 
 function abortError(signal?: AbortSignal): unknown {
   return signal?.reason ?? new Error('Mermaid runtime load was abandoned');
@@ -432,7 +432,8 @@ export function prepareLeadingLiveDiagram(text: string, pool: MermaidDiagramRend
   return group.createLeaf().render({ ...request, interactive: true }).finally(() => group.end());
 }
 
-export function loadMermaidRuntime(signal?: AbortSignal): Promise<MermaidRuntime> {
+export function loadMermaidRuntime(signal?: AbortSignal,
+  nearby?: { source: () => string; current: () => boolean }): Promise<MermaidRuntime> {
   const existing = getMermaidRuntime();
   if (existing) {
     return Promise.resolve(existing);
@@ -447,6 +448,13 @@ export function loadMermaidRuntime(signal?: AbortSignal): Promise<MermaidRuntime
     const marker: MermaidRuntimeModule = document.createElement('meta');
     marker.dataset.meoMermaidModuleLoader = '';
     marker.content = moduleSrc;
+    // Scope the download hint to this load, never to future documents.
+    const flowchart = nearby && canPrepareMermaidWhileScrolling(nearby.source());
+    if (flowchart) {
+      preloadElkSource(moduleSrc);
+      marker.dataset.meoPrepareFlowchart = '';
+      marker.flowchartCurrent = nearby.current;
+    }
     let rejectAbandoned!: (reason: unknown) => void;
     const abandoned = new Promise<never>((_resolve, reject) => { rejectAbandoned = reject; });
     marker.abandonRuntimeLoad = () => {
@@ -465,11 +473,15 @@ export function loadMermaidRuntime(signal?: AbortSignal): Promise<MermaidRuntime
       }
       // A late abandoned import may still resolve, but it must not replace the
       // runtime selected by a newer load attempt.
-      if (marker.isConnected) window.mermaid = runtime;
+      if (marker.isConnected) {
+        window.mermaid = runtime;
+        if (flowchart && nearby.current()) module.prepareOpeningFlowchart?.();
+      }
       return runtime;
     }).catch(error => {
       throw new Error('Mermaid runtime failed to load', { cause: error });
     }).finally(() => {
+      marker.flowchartCurrent = undefined;
       marker.abandonRuntimeLoad = undefined;
       marker.signalWaiterCount = 0;
       marker.remove();
@@ -532,9 +544,13 @@ export function getMermaidEditorPresentationIdentity(): {
 export async function initializeMermaidEditorRuntime(
   _themeKey: string,
   configKey: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  normalizedSource?: string
 ): Promise<void> {
-  const runtime = await loadMermaidRuntime(signal);
+  const runtime = await loadMermaidRuntime(signal, normalizedSource ? {
+    source: () => normalizedSource,
+    current: () => !signal?.aborted
+  } : undefined);
   signal?.throwIfAborted();
   const config = getMermaidThemeConfig();
   if (configKey !== MERMAID_EDITOR_CONFIG_KEY) throw new Error('Unsupported Mermaid editor config');

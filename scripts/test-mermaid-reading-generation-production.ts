@@ -114,10 +114,17 @@ try {
             const rect = node.getBoundingClientRect();
             return rect.width > .5 && rect.height > .5 && rect.top < viewportBottom - 8 && rect.bottom > viewportTop + 8;
           });
+          const paragraph = mode === 'live' ? undefined
+            : [...doc.querySelectorAll('p')].find(node => node.textContent?.includes('AFTER_GRAPH'));
           const witness = mode === 'live' ? view.documentTop + view.lineBlockAt(after).top + scroll.scrollTop
-            : [...doc.querySelectorAll('p')].find(node => node.textContent?.includes('AFTER_GRAPH'))?.getBoundingClientRect().top! + scroll.scrollTop;
+            : paragraph ? paragraph.getBoundingClientRect().top + scroll.scrollTop : null;
+          // The following paragraph can still be virtualized when a fully
+          // rendered offscreen graph approaches the window. Measure its
+          // actual trailing margin edge before the paragraph is mounted.
+          const trailingEdge = box && svg && !paragraph && mode !== 'live'
+            ? box.bottom + scroll.scrollTop + parseFloat(doc.defaultView!.getComputedStyle(block!).marginBottom) : null;
           probe.samples.push({ time: performance.now(), visible: top !== undefined && top < height - 8 && top + (blockHeight ?? 0) > 8,
-            ready, top: scroll.scrollTop, witness, scrolling: probe.scrolling, boxHeight: box?.height,
+            ready, top: scroll.scrollTop, witness, trailingEdge, scrolling: probe.scrolling, boxHeight: box?.height,
             held: block?.classList.contains('meo-reading-size-held'), scaleX: projection?.a, scaleY: projection?.d,
             svgHeight: svg?.getBoundingClientRect().height,
             overflow: block ? doc.defaultView!.getComputedStyle(block).overflowY : undefined });
@@ -193,7 +200,13 @@ try {
       const firstReadyIndex = result.samples.findIndex((sample: any) => sample.ready);
       if (firstReadyIndex > 0) {
         const before = result.samples[firstReadyIndex - 1], after = result.samples[firstReadyIndex];
-        assert.ok(Math.abs(after.witness - before.witness) <= 2, 'Publishing the completed SVG must retain following reading geometry');
+        if (before.witness === null) {
+          assert.ok(large && mode !== 'live' && !before.visible && before.svgHeight > 0 && Number.isFinite(before.trailingEdge),
+            'Only a previously rendered offscreen graph may precede a virtualized paragraph');
+          assert.ok(Math.abs(before.boxHeight - after.boxHeight) <= 2, 'Entering a window must retain the rendered graph height');
+        }
+        assert.ok(Number.isFinite(after.witness) && Math.abs(after.witness - (before.witness ?? before.trailingEdge)) <= 2,
+          'Publishing the completed SVG must retain following reading geometry');
       }
       assert.equal(settled.held, false, 'The existing reading owner releases temporary geometry after motion');
       assert.ok(projections.length >= 8 && projections.some((sample: any) => !sample.held), 'Observe the actual diagram through geometry release');

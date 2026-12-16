@@ -68,7 +68,12 @@ after settlement. The tall fixture holds the real engine entry request until the
 box enters the viewport, so offscreen preparation cannot bypass the transition;
 dependent chunks load through the browser's normal resource path. The wide fixture
 retains its natural preparation path. Motion and settled screenshots
-accompany per-frame evidence. Use `MEO_MERMAID_READING_REPORT_DIR` to save a
+accompany per-frame evidence. When a windowed Preview already rendered a graph
+offscreen but has yet to mount its following paragraph, compare the graph's
+measured trailing margin edge with that paragraph's actual position at entry.
+Both the graph height and the following position must stay within 2 px. Require
+the original paragraph-to-paragraph measurement for in-view publication.
+Use `MEO_MERMAID_READING_REPORT_DIR` to save a
 focused recheck alongside earlier reports. The packaged
 module/reference parity test separately checks that cooperative DOM work preserves
 the official renderer's complete geometry under CSP and offline loading.

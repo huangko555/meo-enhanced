@@ -53,15 +53,18 @@ type PreviewMermaidReading = {
   readWarmupSources(document: Document, isCurrent: () => boolean): Promise<readonly PreviewMermaidWarmupSource[]>;
 };
 
+function boundedMermaidSource(element: HTMLElement): string {
+  const encoded = element.dataset.sourceB64 ?? '';
+  return encoded.length <= 48_000 ? decodeBase64Utf8(encoded) : '';
+}
+
 /** Read existing indexed resources and a few unmounted chunks, without adding
  * their DOM to the reading surface or maintaining another document model. */
 export function readPreviewMermaidWarmupSources(document: Document, chunks: readonly PreviewDocumentChunk[]): readonly PreviewMermaidWarmupSource[] {
   const height = document.defaultView?.innerHeight ?? 0;
   const sources = new Map<string, PreviewMermaidWarmupSource>();
   const add = (element: HTMLElement, documentIndex: number) => {
-    const encoded = element.dataset.sourceB64 ?? '';
-    if (encoded.length > 48_000) return;
-    const source = decodeBase64Utf8(encoded);
+    const source = boundedMermaidSource(element);
     if (source && source.length <= 32_768) sources.set(`${documentIndex}:${source}`, { documentIndex, source });
   };
   const nearby = (getPreviewViewportResources(document, 'mermaid-cache') ?? []).map(element => ({ element,
@@ -246,7 +249,10 @@ export function createPreviewMermaidRenderer(
           && !previewMermaidSvgCache.has(previewMermaidCacheKey(context, documentIndex, source))).slice(0, 2);
       if (!warmup.length || !requestIsCurrent() || cachedBlocked()) return;
       await withThemeLease(async () => {
-        const mermaid = await loadMermaidRuntime();
+        const mermaid = await loadMermaidRuntime(undefined, {
+          source: () => warmup[0]!.source,
+          current: () => requestIsCurrent() && !cachedBlocked()
+        });
         if (!await waitForPreviewGesture(frameDocument, requestIsCurrent, cachedBlocked)) return;
         initializePreviewMermaid(mermaid, frameDocument, context);
         for (const { documentIndex, source } of warmup) {
@@ -329,7 +335,11 @@ async function renderMermaidBlocks(
     || canPrepareMermaidWhileScrolling(decodeBase64Utf8(block.dataset.sourceB64 ?? '')));
   if (blocks.length === 0) return;
 
-  const mermaid = await loadMermaidRuntime();
+  const nearest = blocks[0]!.block;
+  const mermaid = await loadMermaidRuntime(undefined, {
+    source: () => boundedMermaidSource(nearest),
+    current: () => isCurrent() && nearest.isConnected && !isPointerActive() && isNearPreviewViewport(nearest, frameDocument)
+  });
   if (!await waitForPreviewGesture(frameDocument, isCurrent, isPointerActive)) return;
   initializePreviewMermaid(mermaid, frameDocument, context);
 

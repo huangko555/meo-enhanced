@@ -39,6 +39,7 @@ let delayElkOnce = false;
 let failDependencyOnce = false;
 let failBranchOnce: string | undefined;
 let holdRuntimeModuleOnce = false;
+let coreGate: Promise<void> | undefined;
 let releaseHeldRuntimeModule: (() => void) | null = null;
 let markHeldRuntimeModuleRequest: (() => void) | null = null;
 const moduleRequests = new Map<string, number>();
@@ -50,6 +51,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) 
   if (pathname === '/reference.js') return new Response(Bun.file('node_modules/mermaid/dist/mermaid.min.js'));
   if (pathname.startsWith('/module/') || pathname.startsWith('/mermaid/')) {
     moduleRequests.set(pathname, (moduleRequests.get(pathname) ?? 0) + 1);
+    if (pathname === '/module/core.js' && coreGate) await coreGate;
     if (pathname === failBranchOnce) {
       failBranchOnce = undefined;
       return new Response('Unavailable', { status: 503 });
@@ -281,6 +283,48 @@ try {
       'The opening manifest and the separately preloaded worker must cover exactly the rendered flowchart');
     diagramModule = modules.diagram;
   } finally { await warm.close(); }
+  // A nearby default flowchart can overlap worker startup with parsing.
+  // Merely loading the runtime, or losing the request, must not start work.
+  for (const [source, current, expected] of [
+    ['flowchart TD\nA-->B', true, 1],
+    ['sequenceDiagram\nA->>B: Hi', true, 0],
+    ['flowchart TD\nA-->B', false, 0]
+  ] as const) {
+    const nearby = await browser.newPage();
+    let releaseCore: (() => void) | undefined;
+    try {
+      await nearby.setCacheEnabled(false);
+      await nearby.goto(new URL('?no-preload', server.url).href);
+      if (expected) coreGate = new Promise(resolve => { releaseCore = resolve; });
+      await nearby.evaluate(({ source, current }) => {
+        const scope = window as any, Native = Worker;
+        let workers = 0, jobs = 0;
+        window.Worker = class extends Native {
+          constructor(url: string | URL, options?: WorkerOptions) { super(url, options); workers++; }
+          postMessage(message: any, ...rest: any[]) {
+            if (message.graph?.id) jobs++;
+            super.postMessage(message, ...rest);
+          }
+        };
+        scope.__layoutCounts = () => ({ workers, jobs });
+        scope.__nearbyLoad = scope.__loadMermaidRuntime(undefined, { source: () => source, current: () => current });
+      }, { source, current });
+      if (expected) {
+        await nearby.waitForFunction(() => (window as any).__layoutCounts().workers === 1, { timeout: 5000 });
+        releaseCore!();
+      }
+      const result = await nearby.evaluate(async () => {
+        const scope = window as any;
+        await scope.__nearbyLoad;
+        const loader = scope.__meoMermaidSystem;
+        const workerSource = new URL('/module/elk-worker-source.js', location.href).href;
+        if (loader.has(workerSource)) await loader.import(workerSource);
+        return { ...scope.__layoutCounts(), loaded: loader.has(workerSource) };
+      });
+      assert.deepEqual(result, { workers: expected, jobs: 0, loaded: source.startsWith('flowchart') },
+        'Only current default flowcharts can start a shared worker before rendering');
+    } finally { releaseCore?.(); coreGate = undefined; await nearby.close(); }
+  }
   const opening = await browser.newPage();
   try {
     await opening.goto(server.url.href);

@@ -14,11 +14,11 @@ export async function buildMermaidRuntime(root, dist) {
     path.join(root, 'src/shared/mermaidLabelStyles.ts')
   );
   const build = await Bun.build({
-    entrypoints: [path.join(root, 'webview/src/mermaidRuntime.ts')],
+    entrypoints: [path.join(root, 'webview/src/mermaidRuntime.ts'), elkModule],
     target: 'browser', format: 'esm', splitting: true, minify: true,
     // The browser's native module prefetch would fetch the same dependencies
     // again when SystemJS requests them as classic scripts.
-    modulePreload: false, metafile: true, outdir: directory,
+    modulePreload: false, metafile: true, outdir: directory, naming: { entry: '[name].[ext]' },
     plugins: [cooperative.plugin, labels.plugin, { name: 'mermaid-off-thread-elk', setup(builder) {
       builder.onResolve({ filter: /^elkjs\/lib\/elk\.bundled\.js$/ }, () => ({
         path: elkModule
@@ -172,10 +172,19 @@ export async function buildMermaidRuntime(root, dist) {
   await Bun.write(path.join(directory, 'flowchart-preload.json'), JSON.stringify([...flowchart]));
   await Bun.write(path.join(directory, 'mermaidRuntime.js'),
     `import './loader.js';
-     if (document.documentElement.hasAttribute('data-meo-prepare-flowchart')) {
+     const nearby = document.head.querySelector('meta[data-meo-mermaid-module-loader][data-meo-prepare-flowchart]');
+     if (document.documentElement.hasAttribute('data-meo-prepare-flowchart') || nearby) {
        // Start loading the packaged worker bytes before core evaluation.
        // The shared client still owns worker creation, retries and disposal.
        void globalThis.__meoMermaidSystem.import(new URL('./elk-worker-source.js', import.meta.url).href).catch(() => {});
+     }
+     if (nearby) {
+       // Share the layout client with the renderer, without waiting for the
+       // full parser to evaluate before starting the worker.
+       void globalThis.__meoMermaidSystem.import(new URL('./mermaidElkLayout.js', import.meta.url).href)
+         .then(client => {
+           if (nearby.isConnected && nearby.flowchartCurrent?.()) client.prepareMermaidElkLayoutWorker();
+         }).catch(() => {});
      }
      const module = await globalThis.__meoMermaidSystem.import(new URL('./core.js', import.meta.url).href);
      export function prepareOpeningFlowchart() {

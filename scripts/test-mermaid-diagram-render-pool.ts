@@ -124,9 +124,11 @@ const request = (
 
 const controlledRenderer = createControlledRenderer();
 const initializeCalls: Array<[string, string]> = [];
+const initialSources: Array<string | undefined> = [];
 const pool = createMermaidDiagramRenderPool({
-  initialize(themeKey, configKey) {
+  initialize(themeKey, configKey, _signal, source) {
     initializeCalls.push([themeKey, configKey]);
+    initialSources.push(source);
   },
   render: controlledRenderer.render
 });
@@ -144,6 +146,7 @@ const firstPending = first.render(sharedRequest);
 const secondPending = second.render(sharedRequest);
 const sharedRender = await sharedRenderStarted;
 assert.deepEqual(initializeCalls, [['light', 'default']]);
+assert.deepEqual(initialSources, [sharedRequest.normalizedSource], 'Only the admitted render supplies the initial diagram hint');
 
 first.release();
 first.release();
