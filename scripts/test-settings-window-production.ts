@@ -328,7 +328,7 @@ try {
   };
   if (process.argv.includes('--operations-only') || process.argv.length === 2) {
     const panel = '.meo-quick-actions[open]';
-    const screenshotDir = '.local/operation-review/grouped';
+    const screenshotDir = '.local/operation-review/flat';
     const menuIds = () => page.$$eval(panel + ' [role=option]', rows => rows.map(row => row.getAttribute('data-command')));
     const openActions = async () => {
       await page.click('[data-action="quickActions"]');
@@ -376,23 +376,21 @@ try {
       await openActions();
       const info = await captureActions(large ? 'large-live' : 'live');
       assert.deepEqual(info.first, ['checkDocument', 'organizeAttachments', 'outline', 'toggleSection', 'foldMenu', 'goToLine', 'exportDocument']);
-      const bulkIds = ['foldAll', 'unfoldAll', 'foldLevel'];
+      const bulkIds = ['foldAll', 'unfoldAll', 'foldLevel2'];
       await page.click(panel + ' [data-command=foldMenu]');
       await page.mouse.move(0, 0);
       assert.deepEqual(await menuIds(), bulkIds);
       if (!large) await captureActions('fold-menu');
-      await page.keyboard.press('End');
-      await page.keyboard.press('Enter');
-      assert.deepEqual(await menuIds(), ['foldAll', 'foldLevel2']);
-      await page.keyboard.press('Escape');
-      assert.deepEqual(await menuIds(), bulkIds);
-      assert.ok(await page.$(panel + ' [aria-selected=true][data-command=foldLevel]'));
       await page.keyboard.press('Escape');
       assert.ok(await page.$(panel + ' [aria-selected=true][data-command=foldMenu]'));
       await search('章节折叠', 'foldMenu');
       await search('折叠所有章节', 'foldAll');
       await search('展开所有章节', 'unfoldAll');
       await search('按标题级别折叠', 'foldLevel');
+      await page.keyboard.press('Enter');
+      assert.deepEqual(await menuIds(), ['foldAll', 'foldLevel2']);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.$eval(panel + ' input', input => (input as HTMLInputElement).value), '按标题级别折叠');
       await page.locator(panel + ' input').fill('');
       for (const id of ['save', 'settings', 'toggleToolbar', 'bold', 'sidePreview']) assert.equal(await page.$(panel + ' [data-command=' + id + ']'), null);
       for (const query of ['全部设置', '偏好', 'sz', 'shezhi', 'preferences']) await search(query, 'settings');
@@ -433,12 +431,22 @@ try {
       await page.keyboard.down('Alt'); await chord('j'); await page.keyboard.up('Alt');
       assert.deepEqual(await menuIds(), ['foldAll', 'foldLevel2'], 'The level shortcut bypasses the bulk menu');
       await page.keyboard.press('Escape');
-      assert.deepEqual(await menuIds(), bulkIds);
-      await page.keyboard.press('Escape');
+      assert.ok(await page.$(panel + ' [aria-selected=true][data-command=foldMenu]'));
       await page.keyboard.press('Escape');
       assert.equal(await page.$(panel), null);
       await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
     }
+    await openFixture(source + '\n### 集合时间\n\n提前十分钟到达。\n\n#### 迟到联络\n\n请联系领队。\n\n##### 备用路线\n\n沿河岸步行。\n\n###### 注意事项\n\n保持联络。', 'live');
+    await page.waitForSelector('.editor-host:not([inert]) .cm-editor.meo-mode-live .cm-line');
+    await openActions();
+    await page.click(panel + ' [data-command=foldMenu]');
+    await page.mouse.move(0, 0);
+    assert.deepEqual(await menuIds(), ['foldAll', 'unfoldAll', 'foldLevel2', 'foldLevel3', 'foldLevel4', 'foldLevel5', 'foldLevel6']);
+    await captureActions('fold-menu-all-levels');
+    await page.click(panel + ' [data-command=foldLevel3]');
+    assert.equal(await page.$(panel), null, 'A level applies directly without another submenu');
+    await page.waitForSelector('.meo-section-arrow[data-fold-line="19"][aria-expanded=false]', { timeout: 3000 });
+    await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
     await page.exposeFunction('__renderLatexPreview', (request: { text: string }) =>
       renderPreviewDocument({ markdownText: request.text, uiLanguage: 'zh-CN', sourceDocumentPath: '' }));
     await openFixture(source, 'source');

@@ -6,10 +6,10 @@ export const documentActions: readonly (EditorCommandId | 'foldMenu')[] = [
   'checkDocument', 'navigateBack', 'navigateForward', 'lastEdit', 'organizeAttachments', 'outline',
   'toggleSection', 'foldMenu', 'goToLine', 'sidePreview', 'scrollSync', 'exportDocument'
 ];
-export const bulkFoldActions = ['foldAll', 'unfoldAll', 'foldLevel'] as const;
 export const exportActions = ['exportZip', 'exportHtml', 'exportHtmlWithContents', 'exportPdf', 'exportPdfWithContents',
   'exportDocx', 'exportDocxWithContents'] as const;
 export const foldActions = ['foldAll', 'foldLevel2', 'foldLevel3', 'foldLevel4', 'foldLevel5', 'foldLevel6'] as const;
+export const bulkFoldActions = ['foldAll', 'unfoldAll', ...foldActions.slice(1)] as const;
 export const editorActions: readonly (EditorCommandId | 'tableMenu')[] = [
   'plain', 'headingUp', 'headingDown', 'taskDone', 'formatHtml', 'convert', 'cellBreak', 'tableMenu',
   'copyMarkdown', 'copyCsv', 'editCell', 'expandSelection', 'shrinkSelection', 'nextOccurrence', 'skipOccurrence',

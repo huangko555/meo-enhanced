@@ -14,6 +14,7 @@ import { commandTitle, commandTitles, customShortcutTitle, settingsText, shortcu
 const commandIcons: Partial<Record<EditorCommandId, typeof Search>> = {
   outline: ListTree, goToLine: Hash, settings: Settings, organizeAttachments: FolderInput, toggleToolbar: PanelTop,
   foldAll: ChevronsDownUp, unfoldAll: ChevronsUpDown, toggleSection: ListCollapse, foldLevel: ListFilter,
+  foldLevel2: Heading2, foldLevel3: Heading3, foldLevel4: Heading4, foldLevel5: Heading5, foldLevel6: Heading6,
   shortcutSettings: Keyboard, presetSettings: Settings, exportPdf: FileCheck2, exportPdfWithContents: FileCheck2,
   sidePreview: PanelRight, scrollSync: ArrowLeftRight, exportDocument: ArrowDownToLine, taskDone: ListChecks,
   checkDocument: FileCheck2, navigateBack: ArrowLeft, navigateForward: ArrowRight, lastEdit: FilePenLine,
@@ -108,8 +109,7 @@ export function createQuickActions(options: {
     }
     previous = null; entries = []; matches = []; catalog = []; unavailable = []; stack.length = 0; list.replaceChildren();
   }
-  function accept() {
-    const item = matches[selected];
+  function accept(item = matches[selected]) {
     if (!item || composing) return;
     if (item.unavailable) return;
     if (item.children) {
@@ -239,7 +239,11 @@ export function createQuickActions(options: {
     submenu('exportDocument', items(exportActions).map(item => ({ ...item, group: '' })));
     const allActions = [...custom, ...byId.values()];
     const foldTitles = ['章节折叠…', 'Section folding…'] as const;
-    const bulk = items(bulkFoldActions).map(item => ({ ...item, group: '' }));
+    const bulk = items(bulkFoldActions).map(item => {
+      const titles = item.id === 'foldAll' && snapshot.levels.includes(1)
+        ? ['折叠所有章节（至一级标题）', 'Fold all sections (to level 1)'] as const : item.titles;
+      return { ...item, titles, group: '' };
+    });
     const foldMenu: Entry | undefined = bulk.length ? {
       id: 'foldMenu', titles: foldTitles, group: workspace, icon: ChevronsDownUp,
       fields: [...foldTitles, ...actionSpellings(foldTitles[0])], children: bulk, run() {}
@@ -268,13 +272,11 @@ export function createQuickActions(options: {
     dismiss.setAttribute('aria-label', text('关闭快捷操作', 'Close quick actions'));
     input.value = ''; composing = false; render();
     if (submenuId) {
-      // A bound submenu shortcut opens its target directly, preserving the normal Escape path.
-      if (foldMenu?.children?.some(entry => entry.id === submenuId)) {
-        selected = entries.findIndex(entry => entry.id === 'foldMenu');
-        accept();
-      }
-      const index = entries.findIndex(entry => entry.id === submenuId && entry.children);
-      if (index >= 0) { selected = index; accept(); }
+      // The level picker is still directly bindable. Escape returns to the flat folding menu's launcher.
+      const target = byId.get(submenuId);
+      const launcher = submenuId === 'foldLevel' ? 'foldMenu' : submenuId;
+      const index = entries.findIndex(entry => entry.id === launcher);
+      if (index >= 0 && target?.children) { selected = index; accept(target); }
     }
     trigger.setAttribute('aria-expanded', 'true');
     dialog.showModal(); input.focus({ preventScroll: true });
