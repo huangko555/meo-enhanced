@@ -310,20 +310,61 @@ async function exerciseSelection(large: boolean, mode: 'source' | 'live' | 'prev
     await page.mouse.move(0, 0);
     assert.ok(await visible(), mode + ' folded arrow stays visible');
     await frames(page);
+    const end = (await (await surface.$('.meo-section-end'))!.boundingBox())!;
+    const x = end.x + end.width, y = end.y + end.height / 2;
+    await page.mouse.click(x + 2, y);
+    await frames(page);
+    assert.ok(await surface.$(closed), mode + ' clicking just past the ellipsis must not expand the section');
     if (!preview) {
       const start = text.indexOf('Alpha') + 'Alpha'.length;
+      const readSelection = () => page.$eval('.editor-host .cm-content', el => {
+        const { anchor, head } = (el as any).cmTile.root.view.state.selection.main;
+        return { anchor, head };
+      });
+      assert.deepEqual(await readSelection(), { anchor: start, head: start });
+      await page.mouse.click(x + 80, y, { clickCount: 2 });
+      await frames(page);
+      assert.deepEqual(await readSelection(), { anchor: start, head: start }, 'double-click must not select hidden text');
+      const bodyEnd = text.indexOf('\n\n# Charlie');
+      const pointAt = (head: number) => page.$eval('.cm-content', (el, pos) => {
+        const rect = (el as any).cmTile.root.view.coordsAtPos(pos);
+        return { x: rect.left, y: (rect.top + rect.bottom) / 2 };
+      }, head);
+      for (const [anchor, head] of [[start, start - 3], [bodyEnd, text.indexOf('Charlie') + 1]] as const) {
+        const point = await pointAt(head);
+        await page.mouse.move(x + 80, y);
+        await page.mouse.down();
+        await page.mouse.move(point.x, point.y, { steps: 6 });
+        await page.mouse.up();
+        await frames(page);
+        assert.deepEqual(await readSelection(), { anchor, head }, 'dragging from blank space excludes the hidden body');
+        assert.ok(await surface.$(closed));
+        // Click beyond the floating selection toolbar to retract the drag.
+        await page.keyboard.down('Shift');
+        await page.mouse.click(x + 690, y);
+        await page.keyboard.up('Shift');
+        await frames(page);
+        assert.deepEqual(await readSelection(), { anchor: start, head: start }, 'retracting to blank space returns to the title');
+        assert.ok(await surface.$(closed));
+        // Live may now show the Markdown prefix of the destination heading.
+        const caret = await pointAt(head);
+        await page.mouse.click(caret.x, caret.y);
+        await frames(page);
+        assert.deepEqual(await readSelection(), { anchor: head, head });
+        await page.keyboard.down('Shift');
+        await page.mouse.click(x + 80, y);
+        await page.keyboard.up('Shift');
+        await frames(page);
+        assert.deepEqual(await readSelection(), { anchor: head, head: anchor }, 'Shift+click keeps the original anchor');
+      }
       await page.evaluate(anchor => window.dispatchEvent(new MessageEvent('message', {
         data: { type: 'revealSelection', anchor, head: anchor, focus: true }
       })), start);
       await page.keyboard.down('Shift');
       await page.keyboard.press('ArrowRight');
       await frames(page);
-      const readSelection = () => page.$eval('.editor-host .cm-content', el => {
-        const { anchor, head } = (el as any).cmTile.root.view.state.selection.main;
-        return { anchor, head };
-      });
       assert.ok(await surface.$(closed), 'Shift+Right crosses a single placeholder');
-      assert.deepEqual(await readSelection(), { anchor: start, head: text.indexOf('\n\n# Charlie') });
+      assert.deepEqual(await readSelection(), { anchor: start, head: bodyEnd });
       await page.keyboard.press('ArrowLeft');
       await page.keyboard.up('Shift');
       await frames(page);
@@ -331,6 +372,13 @@ async function exerciseSelection(large: boolean, mode: 'source' | 'live' | 'prev
       assert.equal(await surface.$('.meo-section-end.is-selected'), null);
       const tail = arrow(text.split('\n').length - 2);
       await surface.click(tail);
+      await frames(page);
+      const last = (await (await surface.$$('.meo-section-end'))[1]!.boundingBox())!;
+      await page.mouse.click(last.x + last.width + 80, last.y + last.height / 2);
+      await frames(page);
+      const tailEnd = text.indexOf('\n\nTail');
+      assert.deepEqual(await readSelection(), { anchor: tailEnd, head: tailEnd }, 'blank click after a folded EOF');
+      assert.ok(await surface.$(tail + '[aria-expanded="false"]'));
       await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
       await frames(page);
       assert.deepEqual(await readSelection(), { anchor: 0, head: text.length });

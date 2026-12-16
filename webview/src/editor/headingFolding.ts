@@ -159,6 +159,41 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
       EditorView.atomicRanges.of(view => view.state.field(f).decorations)
     ]
   });
+  // CodeMirror maps the blank space after a replacement to its far edge,
+  // which is the last hidden line. Resolve the press before word selection
+  // or automatic reveal can turn that hit into a selection inside the body.
+  const foldedLineTail = EditorView.mouseSelectionStyle.of((view, event) => {
+    const { state } = view;
+    const { visible } = state.field(field);
+    if (event.button !== 0 || !visible.length) return null;
+    const row = event.target instanceof Element && event.target.closest('.cm-line');
+    if (row && !row.querySelector('.meo-section-end')) return null;
+    let end = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+    const line = state.doc.lineAt(end);
+    const item = coveringFold(visible, line.number);
+    if (!item || item.end !== line.number || end !== line.to) return null;
+    let title = state.doc.line(item.last).to, initial = state.selection;
+    return {
+      update(update) {
+        if (!update.docChanged) return;
+        title = update.changes.mapPos(title);
+        end = update.changes.mapPos(end);
+        initial = initial.map(update.changes);
+      },
+      get(current, extend, multiple) {
+        const pos = current === event ? end : view.posAtCoords({ x: current.clientX, y: current.clientY }, false);
+        // Starting in the blank space and dragging away in either direction
+        // should select only the text traversed, never the starting chapter.
+        // A downward drag anchors at end. When Shift+click retracts it,
+        // that edge must become the visible title caret again.
+        const anchor = extend && initial.main.anchor !== end ? initial.main.anchor : pos > end ? end : title;
+        const head = pos === end && anchor <= title ? title : pos;
+        const range = anchor === head ? EditorSelection.cursor(head, -1) : EditorSelection.range(anchor, head);
+        if (extend) return initial.replaceRange(range);
+        return multiple ? initial.addRange(range) : EditorSelection.create([range]);
+      }
+    };
+  });
   const arrows = gutter({
     class: 'meo-section-gutter',
     renderEmptyElements: false,
@@ -346,5 +381,5 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
     }
     session.cancelRestore();
   }
-  return { extension: [Prec.highest(field), arrows, listener], attach, chapters, restore };
+  return { extension: [Prec.highest([field, foldedLineTail]), arrows, listener], attach, chapters, restore };
 }
