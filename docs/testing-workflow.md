@@ -1175,6 +1175,19 @@ visible complete recovery copy; the observer must not supply recovery content.
 Keep this result separate from same-process reload/close and clean-file restart.
 This normal-quit check does not establish forced termination or crash recovery.
 
+For heading-fold persistence changes, use `bun run acceptance:native` with a
+disposable file and a separate installed profile for each ordinary and optimized
+case. Retain the profile across three normal launches. Collapse a child and its
+parent, move to a distinct reading line outside both, record the first visible
+line, quit and verify that all owned processes exited. On restart, check the
+reading position before navigation. Verify the closed parent, then open it and
+check the child's own state. Close the parent again and jump to a hidden body
+line to verify explicit reveal. Recreate both folds, expand all through Quick
+Actions, quit and restart once more. Both headings must stay expanded. Record
+the gutter states, caret and visible lines in each phase. Require unchanged
+Webview, Host and disk text, a clean document and profile cleanup. A Webview
+reload alone cannot prove cross-process persistence.
+
 ## Manual F5 acceptance
 
 For Preview host-shortcut changes, run the short native check after building:
