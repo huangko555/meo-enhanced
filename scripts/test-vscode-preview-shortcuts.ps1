@@ -32,10 +32,11 @@ foreach ($target in @(
   @{ publisher='openai'; name='chatgpt'; command='chatgpt.addToThread' },
   @{ publisher='anthropic'; name='claude-code'; command='claude-vscode.insertAtMention' }
 )) {
-  $extensionDirectory=Join-Path $extensions "$($target.publisher).$($target.name)-0.0.0"
+  # A gallery update must never replace a local selection command double.
+  $extensionDirectory=Join-Path $extensions "$($target.publisher).$($target.name)-9999.0.0"
   New-Item -ItemType Directory $extensionDirectory | Out-Null
   @{
-    name=$target.name; publisher=$target.publisher; version='0.0.0'; engines=@{ vscode='^1.94.0' }
+    name=$target.name; publisher=$target.publisher; version='9999.0.0'; engines=@{ vscode='^1.94.0' }
     main='./index.cjs'; activationEvents=@("onCommand:$($target.command)")
   } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $extensionDirectory 'package.json') -Encoding utf8
   $selectionCommandDouble.Replace('__SELECTION_COMMAND__', $target.command) |
@@ -48,7 +49,7 @@ foreach ($target in @(
   {"key":"ctrl+k ctrl+m","command":"workbench.action.showCommands"}
 ]
 '@ | Set-Content -LiteralPath (Join-Path $profileUser 'keybindings.json') -Encoding utf8
-'{"git.openRepositoryInParentFolders":"never","workbench.startupEditor":"none","window.menuStyle":"custom"}' | Set-Content -LiteralPath (Join-Path $profileUser 'settings.json') -Encoding utf8
+'{"git.openRepositoryInParentFolders":"never","workbench.startupEditor":"none","window.menuStyle":"custom","extensions.autoUpdate":false,"extensions.autoCheckUpdates":false}' | Set-Content -LiteralPath (Join-Path $profileUser 'settings.json') -Encoding utf8
 $env:MEO_SHORTCUT_OUTPUT=$output
 $env:MEO_SHORTCUT_BROWSER_URL='http://127.0.0.1:'+ $Port
 $entry=Join-Path $PSScriptRoot 'test-vscode-preview-shortcuts.cjs'

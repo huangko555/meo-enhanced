@@ -20,8 +20,19 @@ exports.run = async () => {
   try {
     await vscode.commands.executeCommand('workbench.action.closeSidebar');
     await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+    report.phase = 'open';
+    await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(file), 'meoEnhanced.editor');
+    // Attaching while the outer iframe changes process can leave its execution
+    // context unavailable even though the inner editor is already interactive.
     report.phase = 'connect';
-    browser = await puppeteer.connect({ browserURL: process.env.MEO_SHORTCUT_BROWSER_URL, defaultViewport: null });
+    const browserURL = process.env.MEO_SHORTCUT_BROWSER_URL;
+    const discoveryDeadline = Date.now() + 10000;
+    while (Date.now() < discoveryDeadline) {
+      const targets = await (await fetch(browserURL + '/json/list')).json();
+      if (targets.some(target => target.type === 'iframe' && target.url.startsWith('vscode-webview:'))) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    browser = await puppeteer.connect({ browserURL, defaultViewport: null });
     const waitForWebview = async (heading) => {
       const deadline = Date.now() + 30000;
       while (Date.now() < deadline) {
@@ -30,8 +41,6 @@ exports.run = async () => {
       }
       throw Error(`MEO webview did not open for ${heading}`);
     };
-    report.phase = 'open';
-    await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(file), 'meoEnhanced.editor');
     report.phase = 'find-webview';
     const { frame, page } = await waitForWebview('Select and copy this paragraph.');
     await frame.waitForFunction(() => document.querySelector('.editor-host')?.inert === false
@@ -309,6 +318,8 @@ exports.run = async () => {
       }
       report.menuComparison = { preview: previewMenus, native: { mode, items, layout } };
       await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('.context-view .action-label')
+        && document.hasFocus() && document.activeElement?.matches('iframe.webview'), { timeout: 4000 });
       report.runs.push({ surface: mode, gesture: 'enabled native context menu', exact: true });
       const paragraph = await frame.$$eval('.editor-host .cm-line', (lines, selected) => {
         const line = lines.find(element => element.textContent === selected);
@@ -325,8 +336,16 @@ exports.run = async () => {
       await frame.waitForFunction(() => document.hasFocus()
         && getSelection().toString() === 'Select and copy this paragraph.', { timeout: 4000 });
       await vscode.env.clipboard.writeText(`MEO_NATIVE_EDITOR_COPY_${mode}`);
+      await page.waitForFunction(() => document.hasFocus() && document.activeElement?.matches('iframe.webview'), { timeout: 4000 });
+      await frame.evaluate(() => {
+        window.meoCopyReceipt = null;
+        window.addEventListener('copy', event => {
+          window.meoCopyReceipt = [event.isTrusted, !!event.target.closest('.cm-content'), getSelection().toString()];
+        }, { capture: true, once: true });
+      });
       await vscode.commands.executeCommand('editor.action.clipboardCopyAction');
       await expectClipboard('Select and copy this paragraph.', `${mode}: native editor host Copy`);
+      assert.deepEqual(await frame.evaluate(() => window.meoCopyReceipt), [true, true, 'Select and copy this paragraph.']);
       report.runs.push({ surface: mode, gesture: 'native editor selection / host Copy', exact: true });
     }
     assert.equal(fs.readFileSync(file, 'utf8'), text, 'Host shortcuts must not change the document');
@@ -337,6 +356,7 @@ exports.run = async () => {
     const codex = vscode.extensions.getExtension('openai.chatgpt');
     const claude = vscode.extensions.getExtension('anthropic.claude-code');
     assert.ok(codex && claude, 'The disposable extensions directory must provide both selection command doubles');
+    for (const assistant of [codex, claude]) assert.equal(assistant.packageJSON.version, '9999.0.0');
     const codexLabel = /^(Send to Codex|发送到 Codex)$/;
     const claudeLabel = /^(Send to Claude Code|发送到 Claude Code)$/;
     const chatLabel = /^(Add Selection to Chat|将选区添加到聊天)$/;
@@ -349,7 +369,12 @@ exports.run = async () => {
         const box = item.getBoundingClientRect();
         return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
       }, label.source);
-      await page.mouse.click(point.x, point.y);
+      await page.mouse.move(point.x, point.y);
+      await page.waitForFunction(({ x, y, pattern }) => {
+        const item = document.elementFromPoint(x, y)?.closest('.action-item');
+        return item?.matches(':hover') && new RegExp(pattern).test(item.querySelector('.action-label')?.textContent.trim());
+      }, { timeout: 3000 }, { ...point, pattern: label.source });
+      await page.mouse.click(point.x, point.y, { delay: 80 });
     };
     for (const [mode, large, assistant, label] of [['source', false, codex, codexLabel], ['live', true, claude, claudeLabel]]) {
       report.phase = `${mode}-assistant-selection`;
@@ -411,10 +436,20 @@ exports.run = async () => {
       const after = await vscode.workspace.openTextDocument(fixture);
       assert.equal(after.isDirty, large, 'The handoff must preserve the MEO draft');
       assert.equal(after.getText(), large ? witness + initial : initial);
-      report.runs.push({ surface: mode, gesture: `selection / ${assistant.id}`, large, exact: true });
+      await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+      const returned = await waitForWebview(heading);
+      await returned.frame.waitForFunction(text => document.hasFocus() && getSelection()?.toString() === text,
+        { timeout: 5000 }, witness);
+      const range = await returned.frame.$eval('.editor-host .cm-content', content => {
+        const { anchor, head } = content.cmTile.root.view.state.selection.main;
+        const box = getSelection().getRangeAt(0).getClientRects()[0];
+        return { anchor, head, point: { x: box.left + 12, y: box.top + box.height / 2 } };
+      });
+      assert.equal(range.anchor, large ? witness.length : 0);
+      assert.equal(range.head, large ? 0 : witness.length);
+      report.runs.push({ surface: mode, gesture: `selection / ${assistant.id}`, large, exact: true, range });
       if (hasChat && large) {
         report.phase = 'live-built-in-chat';
-        await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
         let switchedEditor = false;
         const observeEditor = () => {
           switchedEditor ||= group.activeTab !== originalTab || group.tabs.length !== expectedTabs;
@@ -422,7 +457,9 @@ exports.run = async () => {
         const observers = [vscode.window.tabGroups.onDidChangeTabs(observeEditor),
           vscode.window.onDidChangeActiveTextEditor(observeEditor)];
         try {
-          await page.mouse.click(root.x, root.y, { button: 'right' });
+          const current = (await readWebviewPoint(returned, range.point)).root;
+          await page.mouse.move(current.x, current.y);
+          await page.mouse.click(current.x, current.y, { button: 'right', delay: 80 });
           await clickMenuItem(chatLabel);
           await page.waitForFunction(name => [...document.querySelectorAll('.chat-attached-context-attachment')].some(item => {
             const text = item.textContent.trim();

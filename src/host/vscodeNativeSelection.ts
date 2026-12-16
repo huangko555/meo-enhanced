@@ -43,6 +43,29 @@ function checkSource(document: vscode.TextDocument, text: string, source: Source
   return range;
 }
 
+// reveal() only queues the switch. Keep the selection handoff active until both
+// views have changed, including the text editor's last selection notification.
+async function returnToPanel(panel: vscode.WebviewPanel, group: vscode.TabGroup, editor: vscode.TextEditor): Promise<void> {
+  const subscriptions: vscode.Disposable[] = [];
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await new Promise<void>(resolve => {
+      const changed = () => {
+        if (panel.active && !vscode.window.visibleTextEditors.includes(editor)) resolve();
+      };
+      subscriptions.push(panel.onDidChangeViewState(changed), vscode.window.onDidChangeVisibleTextEditors(changed),
+        panel.onDidDispose(() => resolve()));
+      // A user can switch to a different tab while VS Code processes the reveal.
+      timeout = setTimeout(resolve, 2000);
+      panel.reveal(group.viewColumn, true);
+      changed();
+    });
+  } finally {
+    clearTimeout(timeout);
+    for (const subscription of subscriptions) subscription.dispose();
+  }
+}
+
 async function attachSourceRange(
   panel: vscode.WebviewPanel, document: vscode.TextDocument, text: string, source: SourceSelectionRange, command: string
 ): Promise<boolean> {
@@ -87,8 +110,8 @@ async function attachSourceRange(
     if (editor && previousSelections && editor.selections.length === 1 && editor.selection.isEqual(range)) {
       editor.selections = [...previousSelections];
     }
-    if (textTab && group.activeTab === textTab && vscode.window.tabGroups.activeTabGroup === group && group.tabs.includes(original)) {
-      panel.reveal(group.viewColumn, true);
+    if (editor && textTab && group.activeTab === textTab && vscode.window.tabGroups.activeTabGroup === group && group.tabs.includes(original)) {
+      await returnToPanel(panel, group, editor);
     }
     // VS Code can revert a dirty text tab on close, even when the custom editor stays open.
     if (textTab && !previousTab && !document.isDirty && !textTab.isDirty && group.tabs.includes(original)) {
