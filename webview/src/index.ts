@@ -43,9 +43,10 @@ import { createAttachmentOrganizer } from './adapters/organizeAttachments';
 import { createEditorToast } from './adapters/editorToast';
 import { CODE_COPY_FAILED_EVENT } from './helpers/codeBlockControls';
 import { defaultInputAssistance, isEditorCommandId, isViewCommand, type EditorCommandId, type EditingPreferences, type EditingPreferencesChange, type ViewCommandId } from '../../src/foundation/editingPreferences';
-import { createElement, Command, FileCheck2, FileWarning, PanelTop, Heading, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, List, ListOrdered, SquareCheck, ListTree, Hash, Code, SquareCode, Terminal, Quote, Minus, Plus, Table2, Link, Unlink, Brackets, Sigma, Image, Bold, Italic, Strikethrough, Search, Undo2, Redo2, RotateCcw, Settings, Settings2, Check, ChevronRight, ChevronDown, Ellipsis, Sun, Moon, SunMoon, Languages, Type, SlidersHorizontal, CircleQuestionMark, Heart, History, Info } from 'lucide';
+import { createElement, Command, ArrowLeftToLine, ArrowRightToLine, Pin, PinOff, FileCheck2, FileWarning, PanelTop, Heading, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, List, ListOrdered, SquareCheck, ListTree, Hash, Code, SquareCode, Terminal, Quote, Minus, Plus, Table2, Link, Unlink, Brackets, Sigma, Image, Bold, Italic, Strikethrough, Search, Undo2, Redo2, RotateCcw, Settings, Settings2, Check, ChevronRight, ChevronDown, Ellipsis, Sun, Moon, SunMoon, Languages, Type, SlidersHorizontal, CircleQuestionMark, Heart, History, Info } from 'lucide';
 import { createCodicon } from './helpers/codicons';
 import { DocumentWidth } from './helpers/documentWidthIcon';
+import { ZoomReset } from './helpers/zoomResetIcon';
 import { createSupportLinkIcon } from './helpers/supportLinkIcon';
 import { createContentWidthControl } from './adapters/contentWidthControl';
 import { DEFAULT_EDITOR_CONTENT_WIDTH, isEditorContentWidth } from '../../src/foundation/editorContentWidth';
@@ -3453,6 +3454,14 @@ function availableCustomActions() {
 }
 const canRunMenuAction = (id: EditorCommandId) =>
   canRunAction({ scope: 'global', actions: [{ type: 'command', command: id }] }, shortcutHandlerContext);
+const toolbarActionIcons: Partial<Record<EditorCommandId, QuickAction['icon']>> = {
+  save: () => createCodicon('save'), saveAs: () => createCodicon('save-as'),
+  sidePreview: () => createCodicon('open-preview'), contentWidth: DocumentWidth, resetWindowZoom: ZoomReset,
+  exportDocument: createExportButtonIcon
+};
+for (const { labelKey, format } of exportOptionDefinitions) {
+  toolbarActionIcons[labelKey] = () => createExportFormatIcon(format);
+}
 const quickActions = createQuickActions({
   trigger: quickActionsButton, menuLabel: quickActionsMenuLabel,
   language: () => activeUiLanguage, hints: () => shortcutHints,
@@ -3474,6 +3483,12 @@ const quickActions = createQuickActions({
     if (context.current) titles.toggleSection = headingFolds.folds.some(item => item.line === context.current!.line)
       ? ['展开当前章节', 'Expand current section'] : ['折叠当前章节', 'Fold current section'];
     return { titles, levels: context.levels,
+      icons: {
+        ...toolbarActionIcons,
+        scrollSync: sourcePreviewScrollSyncEnabled ? Link : Unlink,
+        outlineMode: outlineUiState.mode === 'floating' ? Pin : PinOff,
+        outlineSide: editorWrapper.dataset.outlinePosition === 'right' ? ArrowLeftToLine : ArrowRightToLine
+      },
       canRun: id => isViewCommand(id) ? !!viewAction(id, context) : canRunMenuAction(id),
       featured: id => editor?.isFeaturedCommand(id) ?? true };
   }

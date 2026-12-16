@@ -339,6 +339,25 @@ try {
       await page.locator(panel + ' input').fill(query);
       assert.equal(await page.$eval(panel + ' [aria-selected=true]', el => el.getAttribute('data-command')), id, query);
     };
+    const checkTableIcons = async (disabled: boolean) => {
+      for (const [query, id] of [['上方插入行', 'rowAbove'], ['左侧插入列', 'columnBefore'], ['删除行', 'rowDelete'], ['删除列', 'columnDelete']]) {
+        await search(query, id);
+        const colors = await page.$eval(panel + ' [aria-selected=true]', row => ({
+          disabled: row.getAttribute('aria-disabled') === 'true',
+          text: getComputedStyle(row).color,
+          icon: getComputedStyle(row.querySelector('svg')!).color,
+          badge: getComputedStyle(row.querySelector('svg svg')!).color
+        }));
+        assert.equal(colors.disabled, disabled, id);
+        const deleting = id.endsWith('Delete');
+        assert.equal(colors.icon, disabled || !deleting ? colors.text : colors.badge, id);
+        if (disabled) assert.equal(colors.badge, colors.text, id);
+        else {
+          const [red, green, blue] = colors.badge.match(/\d+/g)!.map(Number);
+          assert.ok(deleting ? red > Math.max(green, blue) : green > Math.max(red, blue), id + ' ' + colors.badge);
+        }
+      }
+    };
     const captureActions = async (name: string) => {
       const info = await page.$eval(panel + ' .meo-actions-list', list => {
         const rows = Array.from(list.querySelectorAll<HTMLElement>('[role=option]'));
@@ -412,11 +431,17 @@ try {
       await search('导出文档', 'exportDocument');
       await page.keyboard.press('Enter');
       assert.equal(await page.$$eval(panel + ' [role=option]', rows => rows.length), 7);
+      const formatIcons = await page.$$eval('.preview-export-menu-action > img', images => images.map(image => image.getAttribute('src')));
+      assert.equal(formatIcons.length, 7);
+      assert.equal(new Set(formatIcons).size, 4);
+      assert.deepEqual(await page.$$eval(panel + ' [role=option] > img', images => images.map(image => image.getAttribute('src'))), formatIcons);
+      if (!large) await captureActions('export-menu');
       await page.keyboard.press('Escape');
       assert.equal(await page.$eval(panel + ' input', input => (input as HTMLInputElement).value), '导出文档');
       // A prefix of 编辑整个单元格 must not hide a usable fuzzy match for 按标题级别折叠.
       await search('bjz', 'foldLevel');
       assert.equal(await page.$(panel + ' [aria-disabled=true]'), null);
+      if (!large) await checkTableIcons(true);
       await search('上移行', 'moveRowUp');
       assert.ok(await page.$(panel + ' [aria-disabled=true]'));
       await page.keyboard.press('Enter');
@@ -521,6 +546,7 @@ try {
     await page.locator('tbody tr:first-child .meo-md-html-table-cell-preview').click();
     await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement);
     await openActions();
+    await checkTableIcons(false);
     await search('升序排列', 'sortAscending');
     assert.equal(await page.$(panel + ' [aria-disabled=true]'), null);
     await page.keyboard.press('Enter');

@@ -1,9 +1,15 @@
 import {
-  createElement, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bold, Brackets, Clipboard, Code, Command,
-  Copy, CornerDownLeft, FileCheck2, FilePenLine, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6,
-  Highlighter, Image, Italic, Keyboard, Link, List, ListOrdered, Minus, PanelsTopLeft, Quote, Redo2,
-  Replace, Save, SaveAll, Scissors, Search, Sigma, SquareCheck, SquareCode, Strikethrough, Table2,
-  TextSelect, Underline, Undo2, X, Zap, ChevronRight, ListTree, Hash, Settings, FolderInput, PanelTop, ArrowDownToLine, ChevronsDownUp, ChevronsUpDown, ListFilter, PanelRight, ArrowLeftRight, ListChecks, ListCollapse
+  createElement, type IconNode, AArrowDown, AArrowUp, AlignCenter, AlignLeft, AlignRight, ArrowDown,
+  ArrowDownAZ, ArrowDownZA, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpToLine,
+  BetweenHorizontalEnd, BetweenHorizontalStart, Bold, BookOpen, Brackets, BrushCleaning, ChevronDown,
+  ChevronRight, ChevronUp, ChevronsDown, ChevronsDownUp, ChevronsUp, ChevronsUpDown, Clipboard,
+  Code, Columns2, Command, Copy, CornerDownLeft, Ellipsis, Eye, FileCheck2, FilePenLine, FolderInput,
+  FolderTree, Hash, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Highlighter, Image,
+  Italic, Keyboard, LayoutTemplate, Link, List, ListChecks, ListCollapse, ListFilter, ListOrdered,
+  ListTree, Maximize, MessageSquare, MessageSquareText, Minimize, Minus, PanelTop, Pencil, Plus, Quote,
+  Redo2, Replace, Rows2, Search, Settings, Sigma, SquareCheck, SquareCode, Strikethrough, Subscript,
+  SunMoon, Superscript, Table2, TableProperties, Terminal, TextCursorInput, TextSearch, TextSelect,
+  Trash2, Underline, Undo2, X, Zap
 } from 'lucide';
 import { type CustomShortcut, type EditorCommandId, type ShortcutOverrides } from '../../../src/foundation/editingPreferences';
 import { bulkFoldActions, documentActions, editorActions, excludedActions, exportActions, foldActions, tableActions, unavailableReason } from '../application/operationMenu';
@@ -11,20 +17,48 @@ import type { UiLanguage } from '../../../src/foundation/uiLanguage';
 import { actionRank, actionSpellings } from '../application/actionSearch';
 import { commandTitle, commandTitles, customShortcutTitle, settingsText, shortcutSearchKeywords, shortcutSections, sectionTitles } from '../application/settingsCatalog';
 
-const commandIcons: Partial<Record<EditorCommandId, typeof Search>> = {
-  outline: ListTree, goToLine: Hash, settings: Settings, organizeAttachments: FolderInput, toggleToolbar: PanelTop,
+type ActionIcon = IconNode | (() => SVGElement | HTMLImageElement);
+
+// Keep the table menu's directional badges inside the action list's 16px icon slot.
+function tableIcon(base: IconNode, badge: IconNode, x: number, y: number) {
+  return () => {
+    const icon = createElement(base, { width: 16, height: 16, 'aria-hidden': 'true' });
+    icon.append(createElement(badge, { x, y, width: 13, height: 13, 'stroke-width': 3.5,
+      class: badge === Plus ? 'meo-action-badge is-add' : 'meo-action-badge' }));
+    return icon;
+  };
+}
+
+const commandIcons: Partial<Record<EditorCommandId, ActionIcon>> = {
+  undo: Undo2, redo: Redo2, plain: Clipboard, find: Search, replace: Replace,
+  findPrevious: ArrowUp, findNext: ArrowDown, checkDocument: FileCheck2, organizeAttachments: FolderInput,
+  bold: Bold, italic: Italic, inlineCode: Terminal, strike: Strikethrough, highlight: Highlighter,
+  underline: Underline, kbd: Keyboard, link: Link, wikiLink: Brackets, image: Image,
+  inlineMath: Sigma, blockMath: Sigma, superscript: Superscript, subscript: Subscript,
+  linkTitle: Link, autoLink: Link, imageTitle: Image,
+  heading1: Heading1, heading2: Heading2, heading3: Heading3, heading4: Heading4, heading5: Heading5, heading6: Heading6,
+  headingUp: ChevronsUp, headingDown: ChevronsDown, headingId: Hash, lineBreak: CornerDownLeft,
+  bullet: List, ordered: ListOrdered, taskList: SquareCheck, taskDone: ListChecks, quote: Quote,
+  codeBlock: SquareCode, rule: Minus, formatHtml: BrushCleaning,
+  insertTable: Table2, convert: TableProperties, cellBreak: CornerDownLeft, editCell: Pencil,
+  rowAbove: tableIcon(Rows2, Plus, 5.5, -3), rowBelow: tableIcon(Rows2, Plus, 5.5, 14),
+  columnBefore: tableIcon(Columns2, Plus, -3, 5.5), columnAfter: tableIcon(Columns2, Plus, 14, 5.5),
+  rowDelete: tableIcon(Rows2, X, 13, 13), columnDelete: tableIcon(Columns2, X, 13, 13),
+  moveRowUp: ArrowUp, moveRowDown: ArrowDown, moveColumnLeft: ArrowLeft, moveColumnRight: ArrowRight,
+  alignLeft: AlignLeft, alignCenter: AlignCenter, alignRight: AlignRight,
+  sortAscending: ArrowDownAZ, sortDescending: ArrowDownZA, copyMarkdown: Copy, copyCsv: Copy,
+  all: TextSelect, expandSelection: Maximize, shrinkSelection: Minimize, nextOccurrence: TextSearch,
+  addCursor: TextCursorInput, lineComment: MessageSquare, selectionComment: MessageSquareText,
+  moveUp: ArrowUp, moveDown: ArrowDown, copyUp: Copy, copyDown: Copy, deleteLine: Trash2,
+  blankAbove: BetweenHorizontalStart, blankBelow: BetweenHorizontalEnd,
+  navigateBack: ArrowLeft, navigateForward: ArrowRight, lastEdit: FilePenLine, goToLine: Hash,
+  previousIssue: ChevronUp, nextIssue: ChevronDown, issueActions: Ellipsis, backToTop: ArrowUpToLine,
   foldAll: ChevronsDownUp, unfoldAll: ChevronsUpDown, toggleSection: ListCollapse, foldLevel: ListFilter,
   foldLevel2: Heading2, foldLevel3: Heading3, foldLevel4: Heading4, foldLevel5: Heading5, foldLevel6: Heading6,
-  shortcutSettings: Keyboard, presetSettings: Settings, exportPdf: FileCheck2, exportPdfWithContents: FileCheck2,
-  sidePreview: PanelRight, scrollSync: ArrowLeftRight, exportDocument: ArrowDownToLine, taskDone: ListChecks,
-  checkDocument: FileCheck2, navigateBack: ArrowLeft, navigateForward: ArrowRight, lastEdit: FilePenLine,
-  save: Save, saveAs: SaveAll, undo: Undo2, redo: Redo2, find: Search, replace: Replace,
-  all: TextSelect, copy: Copy, cut: Scissors, paste: Clipboard, plain: Clipboard, bold: Bold, italic: Italic,
-  inlineCode: Code, strike: Strikethrough, highlight: Highlighter, underline: Underline, kbd: Keyboard,
-  link: Link, wikiLink: Brackets, image: Image, inlineMath: Sigma, blockMath: Sigma, formatHtml: Code,
-  heading1: Heading1, heading2: Heading2, heading3: Heading3, heading4: Heading4, heading5: Heading5, heading6: Heading6,
-  bullet: List, ordered: ListOrdered, taskList: SquareCheck, quote: Quote, codeBlock: SquareCode,
-  rule: Minus, insertTable: Table2, mode: PanelsTopLeft, preview: PanelsTopLeft
+  mode: ArrowLeftRight, preview: Eye, liveMode: FilePenLine, sourceMode: Code, previewMode: BookOpen,
+  openFileTree: FolderTree, outline: ListTree, toggleToolbar: PanelTop, lineNumbers: Hash,
+  alignSource: ArrowLeft, alignPreview: ArrowRight, fontLarger: AArrowUp, fontSmaller: AArrowDown,
+  theme: SunMoon, settings: Settings, shortcutSettings: Keyboard, presetSettings: LayoutTemplate, previewPreset: LayoutTemplate
 };
 
 const keyIcons = new Map([
@@ -42,8 +76,7 @@ function keycap(key: string) {
 }
 
 export type QuickAction = {
-
-  icon?: typeof Search;
+  icon?: ActionIcon;
   titles: readonly [string, string];
   shortcut?: string;
   run(): unknown;
@@ -59,6 +92,7 @@ export function createQuickActions(options: {
   language(): UiLanguage;
   hints(): ShortcutOverrides;
   presentation(): { titles: Partial<Record<EditorCommandId, QuickAction['titles']>>; levels: readonly number[];
+    icons: Partial<Record<EditorCommandId, ActionIcon>>;
     canRun(id: EditorCommandId): boolean; featured(id: EditorCommandId): boolean };
   registerInput(input: HTMLInputElement): void;
   focusEditor(): void;
@@ -140,7 +174,8 @@ export function createQuickActions(options: {
       hint.textContent = 'markdownlint';
       label.append(' ', hint);
     }
-    row.append(createElement(entry.icon ?? Command, { width: 16, height: 16, 'aria-hidden': 'true' }), label);
+    const icon = entry.icon ?? Command;
+    row.append(typeof icon === 'function' ? icon() : createElement(icon, { width: 16, height: 16, 'aria-hidden': 'true' }), label);
     if (entry.id) row.dataset.command = entry.id;
     if (entry.unavailable) {
       row.setAttribute('aria-disabled', 'true');
@@ -223,7 +258,7 @@ export function createQuickActions(options: {
         const keys = hints[id] ?? [];
         const fields = [...titles, ...actionSpellings(titles[0]), ...(titles === commandTitles[id] ? [] : [...commandTitles[id], ...actionSpellings(commandTitles[id][0])]),
           id, ...shortcutSearchKeywords[id], ...keys, ...keys.map(k => k.replaceAll(' ', ''))];
-        const entry: Entry = { id, section: heading, group: text(heading[0], heading[1]), titles, fields, shortcut: keys[0], icon: commandIcons[id],
+        const entry: Entry = { id, section: heading, group: text(heading[0], heading[1]), titles, fields, shortcut: keys[0], icon: snapshot.icons[id] ?? commandIcons[id],
           run: () => { if (options.canRun(id)) options.execute(id); } };
         if (snapshot.canRun(id)) byId.set(id, entry);
         else unavailable.push({ ...entry, unavailable: text(...unavailableReason(id)) });
