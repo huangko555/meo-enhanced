@@ -64,11 +64,12 @@ export function visibleFolds(folds: readonly Chapter[]): Chapter[] {
 }
 
 /** Binary search the disjoint visible ranges. */
-export function coveringFold(visible: readonly Chapter[], line: number): Chapter | undefined {
+export function coveringFold(visible: readonly Chapter[], line: number, includeTitle = false): Chapter | undefined {
   let low = 0, high = visible.length;
   while (low < high) {
     const mid = (low + high) >>> 1;
-    if (visible[mid]!.last < line) low = mid + 1;
+    const item = visible[mid]!;
+    if (includeTitle ? item.line <= line : item.last < line) low = mid + 1;
     else high = mid;
   }
   const item = visible[low - 1];

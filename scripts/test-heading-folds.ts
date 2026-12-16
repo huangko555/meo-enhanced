@@ -182,6 +182,86 @@ async function exerciseFoldKeyboard(mode: 'source' | 'live', large: boolean) {
   } finally { host.dispose(); await page.close(); }
 }
 
+async function exerciseFoldEditing(mode: 'live' | 'source', large: boolean) {
+  const text = 'Long introductory paragraph\n# Alpha\n## Child\nprivate body\n# Next long title\ntail'
+    + (large ? '\n\n' + long.replace('# Alpha', '# Appendix') : '');
+  assert.equal(documentWorkLimits(text).lightweightSourceSyntax, large);
+  const page = await browser.newPage();
+  const host = await open(page, text, false, mode);
+  try {
+    const start = text.indexOf('Alpha'), title = start + 5, next = text.indexOf('# Next');
+    const closed = (line: number) => arrow(line) + '[aria-expanded="false"]';
+    const fold = async (line: number) => {
+      await page.waitForSelector(arrow(line));
+      await page.click(arrow(line));
+      await page.waitForSelector(closed(line));
+      await frames(page);
+    };
+    const place = async (anchor: number) => {
+      await page.evaluate(anchor => window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'revealSelection', anchor, head: anchor, focus: true }
+      })), anchor);
+      await frames(page);
+    };
+    const expect = async (anchor: number, head = anchor) => {
+      await frames(page);
+      assert.deepEqual(await page.$eval('.cm-content', el => {
+        const v = (el as any).cmTile.root.view, s = v.state.selection.main;
+        return [s.anchor, s.head, v.hasFocus, v.scrollDOM.scrollTop];
+      }), [anchor, head, true, 0]);
+      assert.ok(await page.$(closed(2)), 'the chapter remains folded');
+    };
+    const modified = async (key: 'End' | 'ArrowRight' | 'ArrowDown' | 'ArrowUp', modifier: 'Shift' | 'Control' | 'Alt') => {
+      await page.keyboard.down(modifier); await page.keyboard.press(key); await page.keyboard.up(modifier);
+    };
+    await fold(3);
+    await fold(2);
+    await place(start + 2);
+    await modified('End', 'Shift');
+    await expect(start + 2, title);
+    await place(22);
+    await page.keyboard.press('ArrowDown');
+    await expect(title);
+    await modified('ArrowRight', 'Control');
+    await expect(next);
+    await place(next + 15);
+    await page.keyboard.press('ArrowUp');
+    await expect(title);
+    await modified('ArrowRight', 'Shift');
+    await expect(title, next - 1);
+    await page.keyboard.press('ArrowRight');
+    await expect(title);
+    const point = await page.$eval('.cm-content', (el, pos) => {
+      const r = (el as any).cmTile.root.view.coordsAtPos(pos);
+      return { x: r.left, y: (r.top + r.bottom) / 2 };
+    }, start + 2);
+    await page.mouse.click(point.x, point.y, { clickCount: 3 });
+    await expect(start - 2, title);
+    await place(title);
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.mouse.move(point.x + 230, point.y, { steps: 8 });
+    await page.mouse.up();
+    await expect(start + 2, title);
+    await page.keyboard.type('X');
+    await frames(page, 20);
+    assert.equal(host.readHost(), text.replace('Alpha', 'AlX'), 'replacing a title suffix must preserve the body');
+    await expect(start + 3);
+    await page.click(arrow(2));
+    await page.waitForSelector(closed(3));
+    await fold(2);
+    await place(start);
+    await page.keyboard.down('Alt');
+    await page.keyboard.down('ArrowDown'); await page.keyboard.down('ArrowDown');
+    await page.keyboard.up('ArrowDown'); await page.keyboard.up('Alt');
+    await frames(page);
+    assert.ok(await page.$(arrow(2) + '[aria-expanded="true"]'));
+    assert.equal(host.readHost(), text.replace('Alpha', 'AlX'), 'line moves reveal before rearranging hidden text');
+    assert.deepEqual(host.errors, []);
+    console.log('Folded heading editing passed:', mode, large ? 'large' : 'ordinary');
+  } finally { host.dispose(); await page.close(); }
+}
+
 async function exerciseFoldedBlocks(large: boolean) {
   // Each block must end its chapter. A trailing preview can otherwise be hidden
   // by the rest of the replacement even when the block enters edit mode.
@@ -379,6 +459,19 @@ async function exerciseSelection(large: boolean, mode: 'source' | 'live' | 'prev
       const tailEnd = text.indexOf('\n\nTail');
       assert.deepEqual(await readSelection(), { anchor: tailEnd, head: tailEnd }, 'blank click after a folded EOF');
       assert.ok(await surface.$(tail + '[aria-expanded="false"]'));
+      await page.keyboard.press('ArrowDown');
+      assert.deepEqual(await readSelection(), { anchor: tailEnd, head: tailEnd }, 'Down at folded EOF');
+      await page.keyboard.down('Control'); await page.keyboard.press('End'); await page.keyboard.up('Control');
+      assert.deepEqual(await readSelection(), { anchor: tailEnd, head: tailEnd }, 'Ctrl+End at folded EOF');
+      await page.evaluate(([first, second]) => {
+        const view = (document.querySelector('.cm-content') as any).cmTile.root.view;
+        const Selection = view.state.selection.constructor;
+        view.dispatch({ selection: Selection.create([Selection.cursor(first), Selection.cursor(second)]) });
+      }, [start - 2, tailEnd - 2]);
+      await page.keyboard.down('Shift'); await page.keyboard.press('End'); await page.keyboard.up('Shift');
+      await frames(page);
+      assert.deepEqual(await page.$eval('.cm-content', el => (el as any).cmTile.root.view.state.selection.ranges
+        .map((r: any) => [r.anchor, r.head])), [[start - 2, start], [tailEnd - 2, tailEnd]], 'multi-cursor title suffixes');
       await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
       await frames(page);
       assert.deepEqual(await readSelection(), { anchor: 0, head: text.length });
@@ -741,11 +834,30 @@ async function exerciseReopen() {
       data: { type: 'revealSelection', anchor: 7, head: 7, focus: true }
     })));
     await editing.keyboard.type(' changed');
-    await editing.waitForSelector(arrow(1) + '[aria-expanded="true"]', { timeout: 2500 });
-    await frames(editing);
-    assert.deepEqual(records.at(-1), [], 'a renamed heading must not inherit stale folds');
+    await frames(editing, 24);
+    assert.ok(await editing.$(arrow(1) + '[aria-expanded="false"]'));
+    const renamed = records.at(-1)!;
+    assert.equal(renamed.length, 2);
+    assert.ok(renamed.every(key => !saved.includes(key)), 'a local rename must replace both old paths');
     assert.equal(active.readHost(), original.replace('Alpha', 'Alpha changed'));
   } finally { active.dispose(); await editing.close(); }
+  const renamedKeys = records.at(-1)!;
+  const renamedPage = await browser.newPage();
+  const reopened = await open(renamedPage, original.replace('Alpha', 'Alpha changed'), false, 'live', memory(renamedKeys));
+  try {
+    assert.ok(await renamedPage.$(arrow(1) + '[aria-expanded="false"]'));
+    await renamedPage.click(arrow(1));
+    await renamedPage.waitForSelector(arrow(3) + '[aria-expanded="false"]');
+    await renamedPage.click(arrow(1));
+    await renamedPage.waitForSelector(arrow(1) + '[aria-expanded="false"]');
+    await renamedPage.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'revealSelection', anchor: 2, head: 15, focus: true }
+    })));
+    await renamedPage.keyboard.sendCharacter('Charlie');
+    await renamedPage.waitForSelector(arrow(1) + '[aria-expanded="true"]');
+    assert.equal(reopened.readHost(), original.replace('Alpha', 'Charlie'));
+    assert.deepEqual(records.at(-1), [], 'a local rename to a duplicate must discard both paths');
+  } finally { reopened.dispose(); await renamedPage.close(); }
   for (const large of [false, true]) for (const mode of ['source', 'live', 'preview'] as const) {
     const page = await browser.newPage();
     const text = 'Inserted paragraph\n\n' + (large ? long : original);
@@ -800,6 +912,7 @@ let failed = false, failure: unknown;
 try {
   for (const large of [false, true]) for (const mode of ['source', 'live', 'preview'] as const) await exerciseReadingPosition(mode, large);
   for (const large of [false, true]) for (const mode of ['source', 'live'] as const) await exerciseFoldKeyboard(mode, large);
+  for (const large of [false, true]) for (const mode of ['source', 'live'] as const) await exerciseFoldEditing(mode, large);
   for (const large of [false, true]) await exerciseFoldedBlocks(large);
   await exerciseReopen();
   for (const large of [false, true]) for (const mode of ['source', 'live', 'preview'] as const) await exerciseSelection(large, mode);

@@ -117,7 +117,7 @@ export const handleEditorShortcut = (event: KeyboardEvent, context: ShortcutHand
   }
   if (isViewCommand(command) && !context.canRunViewCommand?.(command)) return false;
   consume();
-  if (!event.repeat || !isViewCommand(command)) runShortcutCommand(command, context);
+  if (!event.repeat || !isViewCommand(command)) runShortcutCommand(command, context, undefined, event.repeat);
   return true;
 };
 
@@ -170,7 +170,8 @@ export function runCustomShortcut(rule: CustomShortcut, context: ShortcutHandler
   return handled;
 }
 
-export function runShortcutCommand(command: EditorCommandId, context: ShortcutHandlerContext, report?: (error: unknown) => void): boolean | Promise<void | boolean> {
+export function runShortcutCommand(command: EditorCommandId, context: ShortcutHandlerContext, report?: (error: unknown) => void,
+  repeat = false): boolean | Promise<void | boolean> {
   const editor = context.editor;
   if (isViewCommand(command)) return context.requestViewCommand?.(command) ?? false;
   switch (command) {
@@ -188,7 +189,7 @@ export function runShortcutCommand(command: EditorCommandId, context: ShortcutHa
     case 'all': editor.selectAll(); break;
     case 'plain': return context.requestPlainPaste?.() ?? Boolean(context.requestPlainPaste);
     case 'copyMarkdown': case 'copyCsv': return context.requestTableCopy?.(command === 'copyCsv' ? 'csv' : 'markdown') ?? Boolean(context.requestTableCopy);
-    default: return editor.executeCommand?.(command, report) ?? false;
+    default: return editor.executeCommand?.(command, report, repeat) ?? false;
   }
   return true;
 }

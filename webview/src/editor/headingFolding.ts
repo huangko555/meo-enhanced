@@ -1,4 +1,4 @@
-import { EditorSelection, Prec, StateEffect, StateField, Transaction, type EditorState, type SelectionRange, type Text } from '@codemirror/state';
+import { EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction, type SelectionRange, type Text } from '@codemirror/state';
 import { Decoration, EditorView, GutterMarker, WidgetType, gutter } from '@codemirror/view';
 import { collectChapters, coveringFold, visibleFolds, type Chapter, type ChapterBlock, type HeadingFolds } from '../application/headingFolds';
 import { syntaxTree } from '@codemirror/language';
@@ -10,6 +10,7 @@ import { foldedChapters } from './blockInteraction';
 import { bindHeadingFoldHover } from './headingFoldHover';
 import { getUiStrings } from '../application/uiLanguage';
 import type { SyntaxNode } from '@lezer/common';
+import type { EditorCommandId } from '../../../src/foundation/editingPreferences';
 
 const setFolds = StateEffect.define<readonly Chapter[]>();
 const treeFor = (state: EditorState) => completedBackgroundMarkdownStructure(state) ?? preparedMarkdownStructure(state) ?? syntaxTree(state);
@@ -159,6 +160,35 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
       EditorView.atomicRanges.of(view => view.state.field(f).decorations)
     ]
   });
+  // CodeMirror can land on the far edge of an atom when moving vertically,
+  // collapsing a selection or dragging from the title. Only normalize those
+  // gestures. Search, explicit reveals and selections across chapters need
+  // the original document offsets.
+  const visibleSelection = EditorState.transactionFilter.of(tr => {
+    if (!tr.selection || tr.docChanged) return tr;
+    const event = tr.annotation(Transaction.userEvent);
+    if (event !== 'select' && event !== 'select.pointer') return tr;
+    const { visible } = tr.startState.field(field);
+    if (!visible.length) return tr;
+    const { doc } = tr.startState;
+    let changed = false;
+    const ranges = tr.selection.ranges.map(range => {
+      if (!range.empty && event !== 'select.pointer') return range;
+      // A native triple-click selects the visual row and its trailing break.
+      const wholeLine = !range.empty && range.undirectional;
+      const line = doc.lineAt(wholeLine ? range.to - 1 : range.head);
+      if (range.head !== line.to && !(wholeLine && range.to === line.to + 1)) return range;
+      const item = coveringFold(visible, line.number);
+      if (!item || item.end !== line.number) return range;
+      const title = doc.line(item.last);
+      if (!range.empty && (range.anchor < title.from || range.anchor > title.to)) return range;
+      changed = true;
+      if (wholeLine) return EditorSelection.undirectionalRange(title.from, title.to);
+      return range.empty || range.anchor === title.to ? EditorSelection.cursor(title.to, -1, undefined, range.goalColumn)
+        : EditorSelection.range(range.anchor, title.to);
+    });
+    return changed ? [tr, { selection: EditorSelection.create(ranges, tr.selection.mainIndex) }] : tr;
+  });
   // CodeMirror maps the blank space after a replacement to its far edge,
   // which is the last hidden line. Resolve the press before word selection
   // or automatic reveal can turn that hit into a selection inside the body.
@@ -216,6 +246,21 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
     }
   });
 
+  function headingLineEnd(view: EditorView, visible: readonly Chapter[], extend: boolean) {
+    const { selection, doc } = view.state;
+    if (!selection.ranges.some(range => coveringFold(visible, doc.lineAt(range.head).number + 1))) return null;
+    return EditorSelection.create(selection.ranges.map(range => {
+      // Keep intermediate visual wrap stops. A second End at one of
+      // those stops requests the end of the logical line.
+      const line = doc.lineAt(range.head);
+      let boundary = view.moveToLineBoundary(range, true);
+      if (boundary.head === range.head) boundary = view.moveToLineBoundary(range, true, false);
+      const target = boundary.head > line.to && coveringFold(visible, line.number + 1)
+        ? EditorSelection.cursor(line.to, -1) : boundary;
+      return extend ? EditorSelection.range(range.anchor, target.head, undefined, undefined, target.assoc) : target;
+    }), selection.mainIndex);
+  }
+
   function attach(view: EditorView) {
     let pending = 0;
     const controls = new AbortController();
@@ -257,29 +302,47 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
         return;
       }
       const edit = key === 'Backspace' || key === 'Delete' || key === 'Enter';
-      if (!edit && (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
-        || (key !== 'ArrowRight' && key !== 'ArrowLeft' && key !== 'End'))) return;
+      const horizontal = key === 'ArrowRight' || key === 'ArrowLeft';
+      if (!edit && (!horizontal && key !== 'End' && key !== 'ArrowUp' || event.altKey || event.metaKey
+        || event.ctrlKey && key !== 'ArrowRight' || event.shiftKey && horizontal)) return;
       const { state } = view;
       const { visible } = state.field(field);
       if (!visible.length) return;
+      if (key === 'End') {
+        const selection = headingLineEnd(view, visible, event.shiftKey);
+        if (!selection) return;
+        event.preventDefault(); event.stopPropagation();
+        if (!selection.eq(state.selection, true)) view.dispatch({ selection, scrollIntoView: true, userEvent: 'select' });
+        return;
+      }
       if (!edit) {
         const range = state.selection.main;
-        if (!range.empty || state.selection.ranges.length !== 1) return;
+        if (state.selection.ranges.length !== 1 || !range.empty && !event.shiftKey) return;
         const line = state.doc.lineAt(range.head);
-        const left = key === 'ArrowLeft';
-        if (key !== 'End' && range.head !== (left ? line.from : line.to)) return;
+        const left = key !== 'ArrowRight';
+        if (horizontal && range.head !== (left ? line.from : line.to)) return;
         const item = coveringFold(visible, line.number + (left ? -1 : 1));
         if (!item) return;
-        // Leave intermediate wrap boundaries to CodeMirror. The far edge of
-        // the replacement belongs to the hidden final line, not the title.
-        if (key === 'End') {
-          const boundary = view.moveToLineBoundary(range, true).head;
-          if (boundary < line.to && boundary !== range.head) return;
+        let head = state.doc.line(item.last).to;
+        let goal: number | undefined;
+        if (key === 'ArrowUp') {
+          // A tall Live heading can make the vertical scan skip the row
+          // above entirely. Keep native movement inside wrapped lines.
+          const moved = view.moveVertically(range, false);
+          if (moved.head >= state.doc.line(item.last).from) return;
+          const target = view.coordsAtPos(head, -1);
+          if (!target) return;
+          goal = moved.goalColumn;
+          const x = goal === undefined ? view.coordsAtPos(range.head)?.left : view.contentDOM.getBoundingClientRect().left + goal;
+          if (x !== undefined) {
+            const hit = view.posAtCoords({ x, y: (target.top + target.bottom) / 2 }, false);
+            head = Math.max(state.doc.line(item.last).from, Math.min(head, hit));
+          }
         }
-        const head = key === 'ArrowRight' && item.end < state.doc.lines
-          ? state.doc.line(item.end + 1).from : state.doc.line(item.last).to;
+        if (key === 'ArrowRight' && item.end < state.doc.lines) head = state.doc.line(item.end + 1).from;
         event.preventDefault(); event.stopPropagation();
-        if (head !== range.head) view.dispatch({ selection: { anchor: head }, scrollIntoView: true, userEvent: 'select' });
+        const selection = event.shiftKey ? EditorSelection.range(range.anchor, head, goal) : EditorSelection.cursor(head, -1, undefined, goal);
+        if (!range.eq(selection)) view.dispatch({ selection, scrollIntoView: true, userEvent: 'select' });
         return;
       }
       for (const range of state.selection.ranges) {
@@ -342,6 +405,8 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
     if (value.folds !== update.startState.field(field).folds) session.publish(value.folds, value.touched, field);
     if (!update.docChanged || !value.folds.length) return;
     const view = update.view;
+    const localEdit = update.startState.doc.lines === update.state.doc.lines && update.transactions.some(tr =>
+      tr.isUserEvent('input') || tr.isUserEvent('delete') || tr.isUserEvent('undo') || tr.isUserEvent('redo'));
     clearTimeout(check);
     const validate = (attempts = 0) => {
       const previous = view.state.field(field).folds;
@@ -356,13 +421,19 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
       const remaining = new Map(previous.map(item => [item.line, item]));
       const next = current.filter(item => {
         const prior = remaining.get(item.line);
-        if (!prior || prior.key !== item.key || view.state.selection.ranges.some(range =>
-          needsReveal(view.state.doc, item, range))) return false;
+        // Editing a title also changes its descendants' persistence keys.
+        // Keep mapped chapters in this session when their boundaries still
+        // match, then remember the new paths for the next open.
+        if (!prior) return false;
+        if (prior.key !== item.key && !(localEdit && prior.key && item.key && prior.last === item.last
+          && prior.end === item.end && prior.level === item.level)) return false;
+        if (view.state.selection.ranges.some(range => needsReveal(view.state.doc, item, range))) return false;
         remaining.delete(item.line);
         return true;
       });
       if (next.length !== previous.length || next.some((item, i) => item.end !== previous[i]!.end
-        || item.level !== previous[i]!.level || item.last !== previous[i]!.last)) session.publish(next, [...remaining.keys()]);
+        || item.level !== previous[i]!.level || item.last !== previous[i]!.last || item.key !== previous[i]!.key))
+        session.publish(next, [...remaining.keys()]);
     };
     check = window.setTimeout(validate, 120);
   });
@@ -381,5 +452,30 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
     }
     session.cancelRestore();
   }
-  return { extension: [Prec.highest([field, foldedLineTail]), arrows, listener], attach, chapters, restore };
+  // Line commands run before the editor's own keymap. Reveal a folded
+  // heading or swap target before moving individual source lines through it.
+  let guardedCommand: EditorCommandId | undefined;
+  function revealForLineCommand(view: EditorView, command: EditorCommandId, repeat: boolean) {
+    if (!repeat) guardedCommand = undefined;
+    else if (command === guardedCommand) return true;
+    if (command !== 'moveUp' && command !== 'moveDown' && command !== 'copyUp' && command !== 'copyDown'
+      && command !== 'deleteLine' && command !== 'blankBelow') return false;
+    const { state } = view;
+    const { visible } = state.field(field);
+    if (!visible.length) return false;
+    for (const range of state.selection.ranges) {
+      const first = state.doc.lineAt(range.from).number;
+      const last = state.doc.lineAt(range.empty ? range.to : range.to - 1).number;
+      const item = coveringFold(visible, last + (command === 'moveDown' ? 1 : 0), true)
+        ?? coveringFold(visible, first - (command === 'moveUp' ? 1 : 0), true);
+      if (!item) continue;
+      if (first <= item.line && last >= item.end) continue;
+      guardedCommand = command;
+      session.toggle(item, 'caret');
+      return true;
+    }
+    return false;
+  }
+  return { extension: [Prec.highest([field, foldedLineTail]), visibleSelection, arrows, listener],
+    attach, chapters, restore, revealForLineCommand };
 }

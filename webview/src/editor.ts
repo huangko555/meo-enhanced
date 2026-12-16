@@ -4797,7 +4797,7 @@ function* createEditorSteps({
       const matrix = parseMarkdownTable(raw);
       return !matrix ? null : format === 'csv' ? serializeDelimitedTable(matrix.cells, ',') : raw;
     },
-    executeCommand(command: EditorCommandId, reportFailure?: (error: unknown) => void): boolean {
+    executeCommand(command: EditorCommandId, reportFailure?: (error: unknown) => void, repeat = false): boolean {
       if (view.state.readOnly) return false;
       if (command === 'formatHtml') {
         if (getActiveTableInput()) return false;
@@ -4850,6 +4850,7 @@ function* createEditorSteps({
         if (command !== 'cellBreak') return false;
       }
       if (command === 'cellBreak') { if (getActiveTableInput()) return insertMountedTableCellBreak(view); return insertTableCellLineBreak(view); }
+      if (folding.revealForLineCommand(view, command, repeat)) return true;
       return runEditorCommand(view, command, protectedBlockRange);
     },
     canInsertSnippet(template: string, documentId: string) { return prepareShortcutSnippet(template, documentId) !== null; },
