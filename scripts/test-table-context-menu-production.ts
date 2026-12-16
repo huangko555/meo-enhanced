@@ -888,7 +888,7 @@ async function main(): Promise<void> {
         const menu = document.createElement('div'); menu.className = 'meo-md-html-table-context-menu';
         menu.style.cssText = 'position:fixed;left:100px;top:100px;z-index:9999';
         menu.innerHTML = '<button id="menu-foreground-probe" class="meo-md-html-table-context-btn meo-md-html-table-context-page-btn">Action</button>';
-        for (const command of ['insert-row-above', 'insert-row-below', 'insert-column-left', 'insert-column-right', 'delete-row', 'delete-column']) {
+        for (const command of ['insert-row-above', 'insert-row-below', 'insert-column-left', 'insert-column-right', 'delete-row', 'delete-column', 'delete-table']) {
           const button = document.querySelector<HTMLButtonElement>(`.meo-md-html-table-context-btn[data-command="${command}"]`)!.cloneNode(true) as HTMLButtonElement;
           button.id = `menu-${command}-probe`;
           button.disabled = false;
@@ -898,10 +898,14 @@ async function main(): Promise<void> {
         document.querySelector('.cm-editor')!.append(menu);
       }, { appearance, foreground });
       await page.mouse.move(0, 0); await page.hover('#menu-foreground-probe');
-      assert.equal(await page.$eval('#menu-foreground-probe', button => getComputedStyle(button).color), await page.evaluate(() => {
+      const neutral = await page.evaluate(() => {
         const probe = document.createElement('span'); probe.style.color = 'var(--meo-ui-text)'; document.body.append(probe);
         const color = getComputedStyle(probe).color; probe.remove(); return color;
-      }), 'Table hover keeps the common neutral foreground despite a colored native menu selection token');
+      });
+      assert.equal(await page.$eval('#menu-foreground-probe', button => getComputedStyle(button).color), neutral,
+        'Table hover keeps the common neutral foreground despite a colored native menu selection token');
+      assert.equal(await page.$eval('#menu-delete-table-probe svg', svg => getComputedStyle(svg).color), neutral,
+        'Delete table stays neutral until confirmation');
       for (const command of ['insert-row-above', 'insert-row-below', 'insert-column-left', 'insert-column-right', 'delete-row', 'delete-column']) {
         const selector = `#menu-${command}-probe`;
         const readColors = () => page.$eval(selector, button => ({
@@ -910,6 +914,7 @@ async function main(): Promise<void> {
         }));
         await page.mouse.move(0, 0);
         const idle = await readColors();
+        assert.equal(idle.icon, neutral, `${appearance} ${command} keeps the row or column outline neutral`);
         const badge = parseComputedColor(idle.badge);
         assertOpaqueColor(idle.badge, `${appearance} ${command} badge`);
         assert.ok(command.startsWith('delete') ? badge.red > badge.green && badge.red > badge.blue : badge.green > badge.red && badge.green > badge.blue,

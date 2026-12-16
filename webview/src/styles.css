@@ -7867,10 +7867,6 @@ html[data-meo-ui-contrast='high'] .cm-editor :is(.meo-md-html-table-context-trig
   color: inherit;
 }
 
-.cm-editor .meo-md-html-table-context-menu .meo-md-html-table-context-delete-btn:not(:disabled) {
-  color: var(--meo-ui-danger-emphasis, var(--meo-ui-danger));
-}
-
 .cm-editor .meo-md-html-table-context-delete-table {
   overflow: hidden;
   transition: width 100ms ease-out, background-color 100ms ease-out, color 100ms ease-out;
@@ -7991,8 +7987,8 @@ html[data-meo-ui-contrast='high'] .cm-editor :is(.meo-md-html-table-context-trig
   transform-origin: right;
 }
 
-.cm-editor .meo-md-html-table-context-delete-btn .meo-md-html-table-context-icon-badge {
-  color: inherit;
+.cm-editor .meo-md-html-table-context-delete-btn:not(:disabled) .meo-md-html-table-context-icon-badge {
+  color: var(--meo-ui-danger-emphasis, var(--meo-ui-danger));
 }
 
 .cm-editor .meo-md-html-table-context-trigger svg {
@@ -9660,7 +9656,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .meo-actions-list [role='option']:not([aria-disabled='true']) .meo-action-badge.is-add {
   color: var(--meo-ui-success-emphasis, var(--meo-ui-success));
 }
-.meo-actions-list :is([data-command='rowDelete'], [data-command='columnDelete'], [data-command='deleteLine']):not([aria-disabled='true']) > svg:first-child {
+.meo-actions-list :is([data-command='rowDelete'], [data-command='columnDelete']):not([aria-disabled='true']) .meo-action-badge {
   color: var(--meo-ui-danger-emphasis, var(--meo-ui-danger));
 }
 .meo-actions-list [role='option'] > span:first-of-type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

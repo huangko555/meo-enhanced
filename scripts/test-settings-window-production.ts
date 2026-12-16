@@ -350,7 +350,7 @@ try {
         }));
         assert.equal(colors.disabled, disabled, id);
         const deleting = id.endsWith('Delete');
-        assert.equal(colors.icon, disabled || !deleting ? colors.text : colors.badge, id);
+        assert.equal(colors.icon, colors.text, id + ' keeps the row or column outline neutral');
         if (disabled) assert.equal(colors.badge, colors.text, id);
         else {
           const [red, green, blue] = colors.badge.match(/\d+/g)!.map(Number);
