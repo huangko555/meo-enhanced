@@ -3,10 +3,13 @@
 This changelog retains the release history of the original Markdown Editor
 Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
-## Unreleased
+## 0.4.13
 
 - Fold Markdown sections across Live, Source and Preview. Reopening a local file in the same workspace restores uniquely matched sections, including nested folds.
-
+- Browse the same commands in Quick Actions and Keyboard Shortcuts. Search by name, pinyin or key combination, and use the back arrow or Esc to return to your previous results. Fixed shortcuts appear in their own command groups as read-only entries.
+- Recognize export formats and table actions by the same icons used in the toolbar. Row and column badges distinguish insertion from deletion. Deleting an entire table still requires confirmation.
+- Document Check remembers the last group you opened. Switch between document issues, markdownlint and writing suggestions without losing your place in each list.
+- Improve large-document startup and keep the editing position stable as Live content finishes rendering.
 - Large documents now follow your last selected mode, even if you previously enabled Source-first opening. The old preference is ignored without changing your settings files. To opt back in, enable `meoEnhanced.performance.preferSourceForLargeDocuments` in VS Code Settings. This option has moved out of the MEO settings panel.
 
 ## 0.4.12
