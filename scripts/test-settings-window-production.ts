@@ -126,7 +126,7 @@ try {
   });
   const imagePages = new WeakSet<object>();
   const chord = async (key: string) => { await page.keyboard.down('Control'); await page.keyboard.press(key); await page.keyboard.up('Control'); };
-  const openFixture = async (text = 'hello\n\n# Heading\n\ntext', mode: 'source' | 'live' = 'source', stubMermaid = false, outline: 'left' | 'right' | 'hidden' = 'hidden', legacyStrongColoring = false, documentCheckGroup?: DocumentCheckGroup) => {
+  const openFixture = async (text = 'hello\n\n# Heading\n\ntext', mode: 'source' | 'live' = 'source', stubMermaid = false, outline: 'left' | 'right' | 'hidden' = 'hidden', legacyStrongColoring = false, documentCheckGroup?: DocumentCheckGroup, documentId = 'file:///settings.md') => {
     if (!imagePages.has(page)) {
       await page.exposeFunction('__checkDocumentHost', (text: string, writing: boolean) => checkDocument(text, writing, async () => false));
       await page.exposeFunction('__imageLocationHost', (request: ImageLocationRequest) => imageHost.handle(request, 'settings-document'));
@@ -316,15 +316,15 @@ try {
     if (stubMermaid) await page.evaluate(() => { (window as any).mermaid = { initialize() {}, async render() { return { svg: '<svg viewBox="0 0 120 60"><text x="4" y="20">diagram</text></svg>' }; } }; });
     await page.addScriptTag({ content: await build.outputs[0].text() });
     assert.equal(await page.$('.settings-window'), null, 'The production shell must defer the closed settings window');
-    await page.evaluate(({ text, mode, outline, legacyStrongColoring, documentCheckGroup }) => {
+    await page.evaluate(({ text, mode, outline, legacyStrongColoring, documentCheckGroup, documentId }) => {
       const global = window as any; global.__preferences = { input: { ...global.EditingSettingsHarness.defaultInputAssistance }, shortcuts: {} };
-      global.__initMessage = { type: 'init', documentId: 'file:///settings.md', text, version: 1, savedRevision: { version: 1, text }, diagnostics: [], mode, uiLanguage: 'zh-CN', uiLanguagePreference: 'zh-CN', automaticUiLanguage: 'zh-CN', sourceLineNumbers: 'on', previewAppearance: 'light', previewFontFamily: '', previewSourceColoring: true, previewShowComments: false, editorAppearance: 'dark', gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null, editingPreferences: global.__preferences, editingPreferencesRevision: 0 };
+      global.__initMessage = { type: 'init', documentId, text, version: 1, savedRevision: { version: 1, text }, diagnostics: [], mode, uiLanguage: 'zh-CN', uiLanguagePreference: 'zh-CN', automaticUiLanguage: 'zh-CN', sourceLineNumbers: 'on', previewAppearance: 'light', previewFontFamily: '', previewSourceColoring: true, previewShowComments: false, editorAppearance: 'dark', gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null, editingPreferences: global.__preferences, editingPreferencesRevision: 0 };
       global.__initMessage.outlinePosition = outline === 'left' ? 'left' : 'right';
       global.__initMessage.outlineVisible = outline !== 'hidden';
       global.__initMessage.liveStrongColoring = legacyStrongColoring;
       global.__initMessage.documentCheckGroup = documentCheckGroup;
       window.dispatchEvent(new MessageEvent('message', { data: global.__initMessage }));
-    }, { text, mode, outline, legacyStrongColoring, documentCheckGroup });
+    }, { text, mode, outline, legacyStrongColoring, documentCheckGroup, documentId });
   };
   if (process.argv.includes('--operations-only') || process.argv.length === 2) {
     const panel = '.meo-quick-actions[open]';
@@ -366,8 +366,20 @@ try {
       const range = view.state.selection.main;
       return { text: view.state.doc.toString(), selected: view.state.sliceDoc(range.from, range.to) };
     });
+    for (const documentId of ['untitled:Untitled-1', 'vscode-remote://test/notes.md', 'file://server/share/notes.md']) {
+      await openFixture(source, 'source', false, 'hidden', false, undefined, documentId);
+      await page.waitForSelector('.editor-host:not([inert]) .cm-editor.meo-mode-source .cm-line');
+      await openActions();
+      assert.ok(!(await menuIds()).includes('organizeAttachments'), documentId);
+      await search('整理文档附件', 'organizeAttachments');
+      assert.ok(await page.$(panel + ' [data-command=organizeAttachments][aria-disabled=true]'));
+      await page.keyboard.press('Enter');
+      assert.ok(await page.$(panel));
+      assert.equal(await page.evaluate(() => (window as any).__messages.some((m: any) => m.action === 'organizeAttachments')), false);
+      await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
+    }
     for (const large of [false, true]) {
-      const text = source + (large ? '沿着山脊向北，在下一个路口转向东侧步道。\n\n'.repeat(12000) : '');
+      const text = source + '\n返程说明\n---\n\n原路返回。\n\n' + (large ? '沿着山脊向北，在下一个路口转向东侧步道。\n\n'.repeat(12000) : '');
       assert.equal(assessLargeDocument(text).boundedEditorWork, large);
       await openFixture(text, 'live');
       await page.waitForSelector('.editor-host:not([inert]) .cm-editor.meo-mode-live .cm-line');
@@ -402,11 +414,28 @@ try {
       assert.equal(await page.$$eval(panel + ' [role=option]', rows => rows.length), 7);
       await page.keyboard.press('Escape');
       assert.equal(await page.$eval(panel + ' input', input => (input as HTMLInputElement).value), '导出文档');
+      // A prefix of 编辑整个单元格 must not hide a usable fuzzy match for 按标题级别折叠.
+      await search('bjz', 'foldLevel');
+      assert.equal(await page.$(panel + ' [aria-disabled=true]'), null);
       await search('上移行', 'moveRowUp');
       assert.ok(await page.$(panel + ' [aria-disabled=true]'));
       await page.keyboard.press('Enter');
       assert.ok(await page.$(panel));
       await page.keyboard.press('Escape');
+      for (const [anchor, head] of [[text.indexOf('返程说明'), text.indexOf('返程说明')],
+        [text.indexOf('行程安排'), text.indexOf('清晨') + 1]]) {
+        await select(anchor, head);
+        await openActions();
+        const ids = await menuIds();
+        assert.ok(ids.includes('headingUp') && ids.includes('headingDown'), 'Include Setext headings and headings inside the selection');
+        await page.click(panel + ' [data-command=headingDown]');
+        const expected = anchor === head ? text.replace('返程说明\n---', '### 返程说明') : text.replace('## 行程安排', '### 行程安排');
+        const changed = (await read()).text;
+        assert.equal(changed.slice(0, 190), expected.slice(0, 190), 'Only headings change, even with a mixed selection');
+        assert.equal(changed === expected, true);
+        await chord('z');
+        assert.equal((await read()).text === text, true);
+      }
       await select(start, start + 2);
       await openActions();
       await search('粗斜体', 'boldItalic');

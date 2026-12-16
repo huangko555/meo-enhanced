@@ -3,8 +3,8 @@ import { EditorState, type Transaction } from '@codemirror/state';
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { IterMode, type SyntaxNode, type Tree } from '@lezer/common';
 import { isInsideFrontmatter, parseFrontmatter } from './frontmatter';
-import { headingLevelFromName, markdownStructureIdentity } from '../editor/markdownStructure';
-export { headingLevelFromName };
+import { headingLevelFromName, markdownBlockLeaf, markdownStructureIdentity } from '../editor/markdownStructure';
+export { headingLevelFromName, markdownBlockLeaf };
 import { resolveMarkdownStructureAt } from '../editor/backgroundMarkdownStructure';
 import type { MarkdownDetailsBlock } from '../../../src/foundation/markdownDocumentContext';
 
@@ -103,12 +103,6 @@ export function resolvedSyntaxTree(state: EditorState, timeout: number = 50): Tr
 
 export function resolvedSyntaxTreeAt(state: EditorState, upto: number, timeout: number = 50): Tree {
   return syntaxSnapshots.get(state) ?? resolveMarkdownStructureAt(state, upto, timeout);
-}
-
-/** Block-only walks need not visit individual styles, cells or code tokens. */
-export function markdownBlockLeaf(name: string): boolean {
-  return name === 'Paragraph' || name === 'Table' || name === 'CodeBlock' || name === 'FencedCode'
-    || name === 'HTMLBlock' || name.startsWith('ATXHeading') || name.startsWith('SetextHeading');
 }
 
 // A worker snapshot has a complete outer Markdown tree with no mounted

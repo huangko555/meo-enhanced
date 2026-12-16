@@ -220,7 +220,7 @@ export function createImageLocationSettings(options: {
     organize.textContent = t('整理当前文档附件…', 'Organize attachments in this document…');
     const editable = options.canOrganize();
     organize.disabled = !editable || !loaded || !state?.documentPath || !!state.error || dirty || selecting || composing || status === 'failed';
-    organizeHint.textContent = !editable ? t('请在可编辑的实时或源码模式下整理附件。', 'Switch to an editable Live or Source view to organize attachments.')
+    organizeHint.textContent = !editable ? t('请在实时或源码模式下打开可编辑的本地文档。', 'Open an editable local file in Live or Source mode.')
       : t('预览后复制本地附件并更新链接，保留原件。可临时选择其他目录。', 'Review local files before copying and updating links. Originals are kept. You can choose another folder for this operation.');
     feedback.textContent = status === 'failed' ? t('未保存：', 'Not saved: ') + errorText(failure)
       : state?.error ? t('路径无效：', 'Invalid path: ') + errorText(state.error)

@@ -13,6 +13,13 @@ export function headingLevelFromName(name: string): number | null {
   const match = /^(?:ATXHeading([1-6])|SetextHeading([12]))$/.exec(name);
   return match ? Number(match[1] ?? match[2]) : null;
 }
+
+/** Block-only walks need not visit individual styles, cells or code tokens. */
+export function markdownBlockLeaf(name: string): boolean {
+  return name === 'Paragraph' || name === 'Table' || name === 'CodeBlock' || name === 'FencedCode'
+    || name === 'HTMLBlock' || name.startsWith('ATXHeading') || name.startsWith('SetextHeading');
+}
+
 const outerMarkdownIdentity = new NodeProp<Tree>({ perNode: true });
 const preparedDocuments = new WeakMap<Text, Parser>();
 const preparedStructures = new WeakMap<Text, { parser: Parser; tree: Tree }>();

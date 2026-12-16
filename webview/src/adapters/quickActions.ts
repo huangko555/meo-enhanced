@@ -164,8 +164,13 @@ export function createQuickActions(options: {
     }).sort((a, b) => a.rank - b.rank).map(match => match.entry);
     const pool = stack.length ? entries : catalog;
     matches = !query ? entries : search(pool);
-    if (query && !stack.length && !matches.length) matches = search(unavailable);
-    if (query && !matches.length) matches = search(pool, false);
+    if (query && !matches.length) {
+      // An exact disabled command (e.g. 上移行) must never execute a different fuzzy match on Enter.
+      const restricted = stack.length ? [] : search(unavailable);
+      const exact = restricted.filter(entry => entry.fields.some(field => field.toLowerCase() === query.toLowerCase()));
+      matches = exact.length ? exact : search(pool, false);
+      if (!matches.length) matches = restricted;
+    }
     const fragment = document.createDocumentFragment();
     let group = '';
     for (const [index, entry] of matches.entries()) {

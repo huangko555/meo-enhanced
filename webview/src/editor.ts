@@ -4804,10 +4804,6 @@ function* createEditorSteps({
     isFeaturedCommand(command: EditorCommandId) {
       const { state } = view;
       const { main, ranges } = state.selection;
-      if (command === 'headingUp' || command === 'headingDown') {
-        const heading = /^\s*(#{1,6})\s/.exec(state.doc.lineAt(main.head).text);
-        return !!heading && (command !== 'headingDown' || heading[1].length < 6);
-      }
       if (command === 'splitCursors') return state.doc.lineAt(main.from).number !== state.doc.lineAt(main.to).number;
       if (command === 'skipOccurrence') return ranges.length > 1 || !main.empty;
       if (command === 'nextOccurrence') return !main.empty || !!state.wordAt(main.head);

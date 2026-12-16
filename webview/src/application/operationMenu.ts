@@ -20,7 +20,13 @@ export const excludedActions = new Set<EditorCommandId>([
   'quickActions', 'copy', 'cut', 'paste', 'selection', 'home', 'enter', 'tab', 'escape', 'delete', 'indent', 'tableNav'
 ]);
 
+// The host supplies Uri.toString() and checks file existence again before planning edits.
+export function canOrganizeLocalAttachments(uri: string | null, editable: boolean): boolean {
+  return editable && /^file:\/\/\/(?!%2f|%5c)[^/\\]/i.test(uri ?? '');
+}
+
 export function unavailableReason(id: EditorCommandId): readonly [string, string] {
+  if (id === 'organizeAttachments') return ['需要可编辑的本地文档', 'Requires an editable local file'];
   if (id === 'editCell') return ['需要实时表格中的多行单元格', 'Requires a multiline Live table cell'];
   if (id === 'sortAscending' || id === 'sortDescending') return ['需要实时表格中至少两行数据', 'Requires two Live table data rows'];
   if (commandContext(id) === 'table') return ['仅在适用的表格单元格内可用', 'Requires an eligible table cell'];

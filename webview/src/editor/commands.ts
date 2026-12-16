@@ -16,7 +16,7 @@ import { beginHtmlCommentTemplate } from './htmlCommentEditing';
 import { addAutomaticSymbolPair } from './typingAssistance';
 import { supersedeLiveInputDerivedWork, usesLargeDocumentDerivedWorkBudget } from './liveInputDerivedWork';
 import { resolveMarkdownStructureAt } from './backgroundMarkdownStructure';
-import { isCompleteMarkdownStructure } from './markdownStructure';
+import { headingLevelFromName, isCompleteMarkdownStructure, markdownBlockLeaf } from './markdownStructure';
 import { planCodeComments, type CodeCommentLanguage } from './codeComments';
 
 const selectionHistory = new WeakMap<EditorView, { after: EditorSelection; before: EditorSelection[] }>();
@@ -33,8 +33,28 @@ function selectedLines(view: EditorView) {
   return [...numbers].sort((a, b) => a - b).map(number => state.doc.line(number));
 }
 
+// A Setext underline belongs to its title. Mixed selections leave prose and list markers intact.
+function headingTargets(state: EditorState, command: 'headingUp' | 'headingDown', firstOnly = false) {
+  const targets = new Map<number, SyntaxNode>();
+  const tree = resolveMarkdownStructureAt(state, state.selection.ranges.at(-1)!.to, 2);
+  for (const range of state.selection.ranges) {
+    const from = state.doc.lineAt(range.from).from;
+    const to = state.doc.lineAt(range.empty ? range.to : range.to - 1).to;
+    tree.iterate({ from, to, enter(node) {
+      if ((firstOnly && targets.size) || node.to <= from || node.from >= to) return false;
+      const level = headingLevelFromName(node.name);
+      if (level && (command === 'headingUp' || level < 6)) targets.set(state.doc.lineAt(node.from).from, node.node);
+      return !markdownBlockLeaf(node.name);
+    } });
+    if (firstOnly && targets.size) break;
+  }
+  return targets;
+}
+
 function toggleLines(view: EditorView, command: EditorCommandId, protectedRange: MarkdownBlockGuard): boolean {
-  let lines = selectedLines(view);
+  const targets = command === 'headingUp' || command === 'headingDown' ? headingTargets(view.state, command) : null;
+  if (targets && !targets.size) return false;
+  let lines = targets ? [...targets.keys()].map(from => view.state.doc.lineAt(from)) : selectedLines(view);
   const headings = command.startsWith('heading') ? 'allow' : 'setext';
   if (view.state.selection.ranges.some(range => {
     const first = view.state.doc.lineAt(range.from);
@@ -43,7 +63,9 @@ function toggleLines(view: EditorView, command: EditorCommandId, protectedRange:
   })) return false;
   const heading = /^heading([1-6])$/.exec(command);
   const setextByLine = new Map<number, SyntaxNode>();
-  if (command.startsWith('heading')) {
+  if (targets) {
+    for (const [from, node] of targets) if (node.name.startsWith('SetextHeading')) setextByLine.set(from, node);
+  } else if (heading) {
     const seen = new Set<number>();
     lines = lines.filter(line => {
       let node = syntaxTree(view.state).resolveInner(line.to, -1);
@@ -89,16 +111,19 @@ function toggleLines(view: EditorView, command: EditorCommandId, protectedRange:
       const from = line.from + task.taskBracketStart + 1;
       return { from, to: from + 1, insert: task.taskMarker === ' ' ? 'x' : ' ' };
     }
+    const target = targets?.get(line.from);
+    if (target) {
+      const marker = /^#{1,6}[ \t]*/.exec(line.text.slice(target.from - line.from))![0];
+      const next = headingLevelFromName(target.name)! + (command === 'headingDown' ? 1 : -1);
+      const prefix = next ? '#'.repeat(next) + ' ' : '';
+      contentOffsets.set(line.from, target.from - line.from + prefix.length);
+      return { from: target.from, to: target.from + marker.length, insert: prefix };
+    }
     const indentation = /^\s*/.exec(line.text)![0];
     const list = readMarkdownListPrefix(line.text);
     const existingLength = list && list.toOffset > list.markerEndOffset ? list.toOffset - indentation.length
       : /^(?:#{1,6}\s+|>\s?)/.exec(line.text.slice(indentation.length))?.[0].length ?? 0;
-    let prefix = remove ? '' : command === 'ordered' ? `${++ordinal}. ` : targetPrefix;
-    if (command === 'headingUp' || command === 'headingDown') {
-      const level = /^(#{1,6})\s/.exec(line.text.slice(indentation.length))?.[1].length ?? 0;
-      const next = Math.max(0, Math.min(6, level + (command === 'headingDown' ? 1 : -1)));
-      prefix = next ? '#'.repeat(next) + ' ' : '';
-    }
+    const prefix = remove ? '' : command === 'ordered' ? `${++ordinal}. ` : targetPrefix;
     contentOffsets.set(line.from, indentation.length + prefix.length);
     return { from: line.from + indentation.length, to: line.from + indentation.length + existingLength, insert: prefix };
   });
@@ -207,6 +232,7 @@ function selectedDelimitedCells(view: EditorView): string[][] | null {
 
 export function canRunCustomEditorCommand(view: EditorView, command: EditorCommandId): boolean {
   const { state } = view;
+  if (command === 'headingUp' || command === 'headingDown') return headingTargets(state, command, true).size > 0;
   if (command === 'convert') return selectedDelimitedCells(view) !== null;
   if (command === 'taskDone') return selectedLines(view).some(line => readMarkdownListPrefix(line.text)?.taskBracketStart !== undefined);
   if (command === 'addCursor') return state.doc.lineAt(state.selection.main.head).number < state.doc.lines;

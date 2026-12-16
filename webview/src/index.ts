@@ -20,6 +20,7 @@ import { createDocumentContentTransport } from './adapters/documentContentTransp
 import { createLoadingPresentation } from './adapters/loadingPresentation';
 import { effectiveShortcuts } from '../../src/application/editingPreferences';
 import { customShortcutActionTitle, customShortcutTitle, settingsText } from './application/settingsCatalog';
+import { canOrganizeLocalAttachments } from './application/operationMenu';
 import { version as productVersion } from '../../package.json';
 import type { DocumentText, DocumentTextEdit } from '../../src/foundation/documentSnapshot';
 import { createDocumentStatisticsReporter } from './adapters/documentStatistics';
@@ -1911,7 +1912,7 @@ const documentBlocks = createDocumentBlocks({
   getState: () => (vscode.getState() as { documentBlockViews?: unknown } | undefined)?.documentBlockViews,
   saveState: documentBlockViews => vscode.setState({ ...(vscode.getState() as object ?? {}), documentBlockViews })
 });
-let imageDimensionDocumentId: string | null = null;
+let currentDocumentUri: string | null = null;
 const imageIntrinsicSizes = new Map<string, ImageIntrinsicSize>();
 const acceptImageIntrinsicSizes = (entries: readonly ImageIntrinsicSize[]) => {
   for (const entry of entries) {
@@ -3332,8 +3333,8 @@ const shortcutHandlerContext: ShortcutHandlerContext = {
       };
     }, 'error');
   },
-  canInsertSnippet: template => editor?.canInsertSnippet(template, imageDimensionDocumentId ?? '') ?? false,
-  insertSnippet: template => editor?.insertSnippet(template, imageDimensionDocumentId ?? '') ?? false,
+  canInsertSnippet: template => editor?.canInsertSnippet(template, currentDocumentUri ?? '') ?? false,
+  insertSnippet: template => editor?.insertSnippet(template, currentDocumentUri ?? '') ?? false,
   setMode: mode => editorModeRuntime.dispatch({ type: 'requestMode', mode, source: 'user' }),
   requestPreview: () => editorModeRuntime.dispatch({ type: 'requestMode', mode: getActiveEditorMode() === 'preview' ? getActiveEditableMode() : 'preview', source: 'user' }),
   requestPlainPaste: () => pastePlainFromHost(),
@@ -3540,7 +3541,7 @@ const mountEditorForMode = async (mode: 'live' | 'source', signal: AbortSignal):
     initialInputAssistance: editingPreferences.input,
     slashActions: {
       list: availableCustomActions,
-      replaceSnippet: (template, from) => editor.insertSnippet(template, imageDimensionDocumentId ?? '', from),
+      replaceSnippet: (template, from) => editor.insertSnippet(template, currentDocumentUri ?? '', from),
       run: id => {
         const rule = editingPreferences.customShortcuts?.find(item => item.id === id);
         return !!rule && runCustomShortcut(rule, shortcutHandlerContext);
@@ -4010,7 +4011,7 @@ editorModeRuntime = createEditorModeRuntime(
 );
 
 const handleInit = (message: InitMessage) => {
-  imageDimensionDocumentId = message.documentId;
+  currentDocumentUri = message.documentId;
   acceptImageIntrinsicSizes(message.imageIntrinsicSizes ?? []);
   editorFontWheel.flush();
   editorMouseWheelZoom = message.editorMouseWheelZoom ?? true;
@@ -4164,7 +4165,7 @@ const editorToast = createEditorToast(editorSurface, (card, kind, dialog) => {
   applyToastPalette(card, background, kind === 'info' ? 'accent-text' : kind);
 });
 function canOrganizeAttachments() {
-  return getActiveEditorMode() !== 'preview' && !!editor && !editor.view.state.readOnly;
+  return canOrganizeLocalAttachments(currentDocumentUri, getActiveEditorMode() !== 'preview' && !!editor && !editor.view.state.readOnly);
 }
 const attachmentOrganizer = createAttachmentOrganizer({
   toast: editorToast.show,
@@ -4480,7 +4481,7 @@ function receiveHostMessage(input: unknown): void {
     return;
   }
   if (message.type === 'imageIntrinsicSizes') {
-    if (message.documentId === imageDimensionDocumentId) acceptImageIntrinsicSizes(message.entries);
+    if (message.documentId === currentDocumentUri) acceptImageIntrinsicSizes(message.entries);
     return;
   }
   if (message.type === 'init') {
