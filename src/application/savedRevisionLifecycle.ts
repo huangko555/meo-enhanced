@@ -29,10 +29,8 @@ export type SavedRevisionExpectedDocument = {
 };
 
 export type SavedRevisionReadBackResult =
-  | { readonly ok: true; readonly text: string }
-  // The native save completed, but this document is deliberately outside the
-  // bounded Saved Revision comparison budget.
-  | { readonly ok: true; readonly text: null }
+  // A null baseline means the native save exceeded the comparison budget.
+  | { readonly ok: true; readonly text: string | null; readonly cleanedRevision?: SavedRevisionExpectedDocument }
   | { readonly ok: false; readonly reason: 'save-rejected' | 'read-failed' | 'text-mismatch' };
 
 export type SavedRevisionLifecycle = {
@@ -51,11 +49,30 @@ export type SavedRevisionLifecycleDependencies = {
   readonly readDocumentRevision: () => { readonly version: number; readonly text: string };
   readonly readDocumentVersion: () => number;
   readonly saveDocument: () => Promise<boolean>;
+  readonly readSaveWhitespaceSettings?: () => SaveWhitespaceSettings | undefined;
   readonly onRefresh: (observation: SavedRevisionRefreshObservation) => Promise<void>;
   readonly defaultRefreshDelayMs?: number;
 };
 
 const normalizeLineEndings = (text: string): string => text.replace(/\r\n/g, '\n');
+
+type SaveWhitespaceSettings = {
+  readonly trimTrailingWhitespace?: boolean;
+  readonly insertFinalNewline?: boolean;
+  readonly trimFinalNewlines?: boolean;
+};
+
+function applySaveWhitespace(text: string, settings?: SaveWhitespaceSettings): string {
+  // Start only at the beginning of each run to keep long indented lines linear.
+  if (settings?.trimTrailingWhitespace) text = text.replace(/(?<![ \t])[ \t]+(?=\n|$)/g, '');
+  if (settings?.insertFinalNewline && /[^ \t\n][ \t]*$/.test(text)) text += '\n';
+  if (settings?.trimFinalNewlines && text.endsWith('\n')) {
+    let end = text.length;
+    while (end && text[end - 1] === '\n') end--;
+    return text.slice(0, end ? end + 1 : 0);
+  }
+  return text;
+}
 
 /** Owns Saved Revision read lifecycle; history and comparison projections remain outside. */
 export function createSavedRevisionLifecycle(
@@ -144,11 +161,17 @@ export function createSavedRevisionLifecycle(
       if (disposed || !await dependencies.saveDocument()) {
         return { ok: false, reason: 'save-rejected' };
       }
-      // TextDocument.version is the authoritative, constant-size snapshot for
-      // changes made by formatters or other will-save participants. The caller
-      // already matched this revision immediately before requesting the save.
-      if (dependencies.readDocumentVersion() !== expected.version) {
-        return { ok: false, reason: 'text-mismatch' };
+      // Only a changed version needs a second snapshot. Reproduce the enabled
+      // save participants in order, without ignoring arbitrary Markdown whitespace.
+      const version = dependencies.readDocumentVersion();
+      let cleanedRevision: SavedRevisionExpectedDocument | undefined;
+      if (version !== expected.version) {
+        const text = applySaveWhitespace(expected.text, dependencies.readSaveWhitespaceSettings?.());
+        if (version < expected.version || text === expected.text
+          || normalizeLineEndings(dependencies.readDocumentRevision().text) !== text) {
+          return { ok: false, reason: 'text-mismatch' };
+        }
+        cleanedRevision = { version, text };
       }
       generation += 1;
       const result = await readWithRecovery();
@@ -156,12 +179,11 @@ export function createSavedRevisionLifecycle(
       noteResult(result);
       // A successful TextDocument.save is the persistence acknowledgement.
       // Saved Revision is only an optional, bounded comparison baseline.
-      if (!result.ok && result.reason === 'too-large') return { ok: true, text: null };
-      if (!result.ok) return { ok: false, reason: 'read-failed' };
-      if (normalizeLineEndings(result.text) !== expected.text) {
+      if (!result.ok && result.reason !== 'too-large') return { ok: false, reason: 'read-failed' };
+      if (result.ok && normalizeLineEndings(result.text) !== (cleanedRevision ?? expected).text) {
         return { ok: false, reason: 'text-mismatch' };
       }
-      return { ok: true, text: result.text };
+      return { ok: true, text: result.ok ? result.text : null, ...(cleanedRevision && { cleanedRevision }) };
     },
     async markUnavailable(reason) {
       if (disposed) return;

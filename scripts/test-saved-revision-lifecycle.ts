@@ -202,6 +202,18 @@ assert.deepEqual(
   'a host-confirmed save must not fail only because the optional diff baseline exceeds its budget'
 );
 assert.equal(oversizedSave.getUnavailableReason(), 'too-large');
+const large = ' '.repeat(1_050_000) + 'text';
+const cleanedLarge = createSavedRevisionLifecycle({
+  file: { read: async () => ({ ok: false, reason: 'too-large' }) },
+  timer,
+  readDocumentRevision: () => ({ version: 2, text: large + '\n' }),
+  readDocumentVersion: () => 2,
+  readSaveWhitespaceSettings: () => ({ trimTrailingWhitespace: true, insertFinalNewline: true }),
+  saveDocument: async () => true,
+  onRefresh: async () => undefined
+});
+assert.deepEqual(await cleanedLarge.saveAndReadBack({ version: 1, text: large + ' ' }),
+  { ok: true, text: null, cleanedRevision: { version: 2, text: large + '\n' } });
 let rewrittenDocumentVersion = 1;
 let rewrittenReadCalls = 0;
 let rewrittenRevisionReads = 0;
@@ -223,6 +235,31 @@ assert.deepEqual(
 );
 assert.equal(rewrittenReadCalls, 0, 'the authoritative TextDocument version check must reject before optional disk read-back');
 assert.equal(rewrittenRevisionReads, 0, 'post-save verification must not materialize the full TextDocument');
+for (const [before, after, settings, disk = after, accepted = true] of [
+  ['abc', 'abc\n', { insertFinalNewline: true }],
+  ['abc\n\n\n', 'abc\n', { trimFinalNewlines: true }],
+  ['abc \t\ndef  ', 'abc\ndef', { trimTrailingWhitespace: true }],
+  ['abc  \n\ndef \t\n\n', 'abc\n\ndef\n', {
+    insertFinalNewline: true, trimFinalNewlines: true, trimTrailingWhitespace: true
+  }, 'abc\r\n\r\ndef\r\n'],
+  ['abc  \ndef', 'abc\ndef', {}, 'abc\ndef', false],
+  ['  abc  ', 'abc', { trimTrailingWhitespace: true }, 'abc', false],
+  ['abc', 'abc\n', { insertFinalNewline: true }, 'abc', false],
+  ['abc', 'abc', { insertFinalNewline: true }, 'abc', false]
+] as const) {
+  const cleanup = createSavedRevisionLifecycle({
+    file: { read: async () => ({ ok: true, text: disk }) },
+    timer,
+    readDocumentRevision: () => ({ version: 2, text: after }),
+    readDocumentVersion: () => 2,
+    saveDocument: async () => true,
+    readSaveWhitespaceSettings: () => settings,
+    onRefresh: async () => undefined
+  });
+  assert.deepEqual(await cleanup.saveAndReadBack({ version: 1, text: before }), accepted
+    ? { ok: true, text: disk, cleanedRevision: { version: 2, text: after } }
+    : { ok: false, reason: 'text-mismatch' }, JSON.stringify({ before, after, settings, disk }));
+}
 const mismatch = createSavedRevisionLifecycle({
   file: { read: async () => ({ ok: true, text: 'different' }) },
   timer,

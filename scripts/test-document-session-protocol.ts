@@ -138,6 +138,17 @@ assert.deepEqual(saveInput, {
 assert.deepEqual(coordinator.handle(saveInput), []);
 assert.equal(transport.accept({ ...saveSuccess, requestId: postedSave.requestId }), false);
 
+const cleanup = transport.execute(saveAction);
+const cleanupId = (postedMessages.at(-1) as { requestId: string }).requestId;
+const cleanedRevision = { version: 5, text: 'accepted\n' };
+const receipt = decodeSaveDocumentRevisionResponse({
+  ...saveSuccess, requestId: cleanupId, result: { ok: true, value: { revision, cleanedRevision } }
+});
+assert.ok(receipt && transport.accept(receipt));
+assert.deepEqual(await cleanup, {
+  type: 'hostSaveSucceeded', version: 4, text: 'accepted', cleanedRevision: { number: 5, text: 'accepted\n' }
+});
+
 const rejectedMismatchedSave = await respondToDocumentSessionRequest({
   type: 'saveDocumentRevision',
   requestId: 'mismatch',

@@ -49,7 +49,7 @@ export type DocumentSessionEvent =
   | { readonly type: 'revisionReceived'; readonly revision: Revision; readonly rejectedChange?: boolean; readonly confirmed?: boolean }
   | { readonly type: 'resyncFailed' }
   | { readonly type: 'saveRequested' }
-  | { readonly type: 'saveCompleted'; readonly revision: Revision }
+  | { readonly type: 'saveCompleted'; readonly revision: Revision; readonly cleanedRevision?: Revision }
   | { readonly type: 'saveFailed'; readonly revision: Revision }
   | { readonly type: 'reloadedFromDisk'; readonly revision: Revision };
 
@@ -345,11 +345,12 @@ export function transitionDocumentSession(
       || !equalDocumentText(event.revision.text, state.savingRevision.text)) {
       return { state, effects: [] };
     }
+    const saved = event.cleanedRevision ?? event.revision;
     const previousSavedNumber = state.savedRevision?.revisionNumber;
     const savedRevision = typeof previousSavedNumber === 'number'
-      && previousSavedNumber > event.revision.number
+      && previousSavedNumber > saved.number
       ? state.savedRevision
-      : { revisionNumber: event.revision.number, text: event.revision.text };
+      : { revisionNumber: saved.number, text: saved.text };
     return {
       state: { ...state, savedRevision, savePhase: 'idle', savingRevision: null },
       effects: []

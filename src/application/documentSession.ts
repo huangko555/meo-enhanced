@@ -37,7 +37,7 @@ export type DocumentSessionInput =
       readonly rejectedChange?: boolean; readonly confirmed?: boolean }
   | { readonly type: 'resyncFailed' }
   | { readonly type: 'saveRequested' }
-  | { readonly type: 'hostSaveSucceeded'; readonly version: number; readonly text: DocumentText }
+  | { readonly type: 'hostSaveSucceeded'; readonly version: number; readonly text: DocumentText; readonly cleanedRevision?: Revision }
   | ({ readonly type: 'hostSaveFailed'; readonly version: number; readonly text: DocumentText } & DocumentSaveFailure)
   | { readonly type: 'hostRevisionRequestFailed'; readonly message: string }
   | { readonly type: 'hostReloadedFromDisk'; readonly version: number; readonly text: DocumentText };
@@ -371,6 +371,7 @@ function mapInput(
   if (input.type === 'hostSaveSucceeded') {
     return {
       type: 'saveCompleted',
+      cleanedRevision: input.cleanedRevision,
       revision: { number: input.version, text: input.text }
     };
   }

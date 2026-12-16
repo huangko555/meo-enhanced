@@ -472,6 +472,15 @@ assert.equal(saveCompleted.state.savePhase, 'idle');
 assert.deepEqual(saveCompleted.state.savedRevision, { revisionNumber: 4, text: 'draft' });
 assert.deepEqual(saveCompleted.effects, []);
 
+const typingDuringSave = transitionDocumentSession(saveReady.state, { type: 'draftChanged', text: 'draft!' });
+const cleanedSave = transitionDocumentSession(typingDuringSave.state, {
+  type: 'saveCompleted', revision: { number: 4, text: 'draft' },
+  cleanedRevision: { number: 5, text: 'draft\n' }
+});
+assert.deepEqual(cleanedSave.state.savedRevision, { revisionNumber: 5, text: 'draft\n' });
+assert.equal(cleanedSave.state.draft, typingDuringSave.state.draft);
+assert.equal(cleanedSave.state.savePhase, 'idle');
+
 const immediateSave = transitionDocumentSession(initial, { type: 'saveRequested' });
 assert.equal(immediateSave.state.savePhase, 'saving');
 assert.deepEqual(immediateSave.effects, [

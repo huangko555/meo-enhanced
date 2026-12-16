@@ -3,6 +3,10 @@
 This changelog retains the release history of the original Markdown Editor
 Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
+## Unreleased
+
+- Fixed a false save warning when VS Code trims trailing whitespace or adjusts final newlines on save.
+
 ## 0.4.13
 
 - Fold Markdown sections across Live, Source and Preview. Reopening a local file in the same workspace restores uniquely matched sections, including nested folds.

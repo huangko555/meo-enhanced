@@ -94,7 +94,11 @@ export function createDocumentSessionTransport(
             message: 'Host confirmed a different document Revision'
           };
         }
-        return { type: 'hostSaveSucceeded', version: saved.version, text: saved.text };
+        const cleaned = result.value.cleanedRevision;
+        return {
+          type: 'hostSaveSucceeded', version: saved.version, text: saved.text,
+          ...(cleaned && { cleanedRevision: { number: cleaned.version, text: normalizeDocumentText(cleaned.text) } })
+        };
       }
 
       const result = await revisionLifecycle.start(

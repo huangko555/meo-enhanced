@@ -494,6 +494,15 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     readDocumentRevision: () => ({ version: document.version, text: currentDocumentText() }),
     readDocumentVersion: () => document.version,
     saveDocument,
+    readSaveWhitespaceSettings: () => {
+      if (document.isDirty) return;
+      const files = vscode.workspace.getConfiguration('files', document);
+      return {
+        trimTrailingWhitespace: files.get('trimTrailingWhitespace', false),
+        insertFinalNewline: files.get('insertFinalNewline', false),
+        trimFinalNewlines: files.get('trimFinalNewlines', false)
+      };
+    },
     onRefresh: async ({ result, previousUnavailableReason, recoveredFromUnavailable }) => {
       if (!result.ok) {
         if (result.reason === 'error' && document.isDirty
@@ -844,7 +853,8 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         : savedRevisionTracker.initialize(readBack.text);
     }
     retryDiffComparison();
-    return { ok: true, value: { revision: expected } };
+    const { cleanedRevision } = readBack;
+    return { ok: true, value: { revision: expected, ...(cleanedRevision && { cleanedRevision }) } };
   };
 
   // A later ready may mean the previous post was lost during Webview startup.

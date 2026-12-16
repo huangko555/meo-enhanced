@@ -20,6 +20,8 @@ export type DocumentRevisionRequest = {
 
 export type DocumentRevisionValue = {
   readonly revision: DocumentRevisionDto;
+  /** Save receipts still identify the request, even when VS Code cleaned up whitespace. */
+  readonly cleanedRevision?: DocumentRevisionDto;
 };
 
 export type DocumentRevisionResolution = RequestResult<DocumentRevisionValue>;
@@ -58,7 +60,10 @@ function decodeRevision(value: unknown): DocumentRevisionDto | null {
 function decodeRevisionValue(value: unknown): DocumentRevisionValue | null {
   if (!isRecord(value)) return null;
   const revision = decodeRevision(value.revision);
-  return revision === null ? null : { revision };
+  if (!revision) return null;
+  if (value.cleanedRevision === undefined) return { revision };
+  const cleanedRevision = decodeRevision(value.cleanedRevision);
+  return cleanedRevision && cleanedRevision.version > revision.version ? { revision, cleanedRevision } : null;
 }
 
 export function decodeSaveDocumentRevisionRequest(value: unknown): SaveDocumentRevisionRequest | null {
