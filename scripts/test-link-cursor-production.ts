@@ -202,6 +202,57 @@ async function checkInlineActionAlignment(page: import('puppeteer-core').Page): 
   console.log('Live inline action alignment passed in ordinary and optimized documents');
 }
 
+async function checkTextCursorDuringCapture(page: import('puppeteer-core').Page): Promise<void> {
+  const capturedCursor = () => page.evaluate(() => {
+    const { __linkEditor: { view }, __textPointer } = window as any;
+    return view.dom.hasPointerCapture(__textPointer.id) ? getComputedStyle(view.dom).cursor : null;
+  });
+  for (const large of [false, true]) for (const mode of ['live', 'source']) {
+    await mount(page, 'Editable paragraph.\n\nNext line.' + (large ? '\n\nPadding paragraph.'.repeat(5000) : ''));
+    if (mode === 'source') await page.evaluate(() => (window as any).__linkEditor.setMode('source'));
+    const context = `${mode} ${large ? 'optimized' : 'ordinary'}`;
+    const points = await page.evaluate(() => {
+      const scope = window as any;
+      const { view } = scope.__linkEditor;
+      // elementFromPoint still returns the underlying line during pointer capture.
+      view.dom.addEventListener('pointerdown', (event: PointerEvent) => {
+        scope.__textPointer = { id: event.pointerId, released: [] };
+      }, true);
+      for (const type of ['pointerup', 'mouseup']) {
+        view.dom.addEventListener(type, (event: MouseEvent) => {
+          scope.__textPointer.released.push([type, getComputedStyle(event.target as Element).cursor]);
+        }, true);
+      }
+      const point = (line: number) => {
+        const rect = view.coordsAtPos(view.state.doc.line(line).from);
+        return { x: rect.left + 12, y: (rect.top + rect.bottom) / 2 };
+      };
+      return { prose: point(3), blank: point(2), large: scope.HtmlContentHarness.usesLargeDocumentDerivedWorkBudget(view.state) };
+    });
+    assert.equal(points.large, large, context);
+    for (const kind of ['prose', 'blank', 'drag'] as const) {
+      const { x, y } = kind === 'blank' ? points.blank : points.prose;
+      await page.mouse.move(x, y);
+      assert.equal(await cursor(page, { x, y }), 'text', `${context} ${kind} hover`);
+      await page.mouse.down();
+      assert.equal(await capturedCursor(), 'text', `${context} ${kind} press`);
+      const end = { x: kind === 'drag' ? x + 42 : x, y };
+      if (kind === 'drag') {
+        await page.mouse.move(end.x, end.y, { steps: 3 });
+        assert.equal(await capturedCursor(), 'text', `${context} drag`);
+      }
+      await page.mouse.up();
+      assert.deepEqual(await page.evaluate(() => (window as any).__textPointer.released),
+        [['pointerup', 'text'], ['mouseup', 'text']], `${context} ${kind} release`);
+      assert.equal(await capturedCursor(), null, `${context} ${kind} capture released`);
+      assert.equal(await cursor(page, end), 'text', `${context} ${kind} stationary after release`);
+      assert.equal(await page.evaluate(() => (window as any).__linkEditor.view.state.selection.main.empty), kind !== 'drag');
+    }
+    assert.notEqual(await page.$eval('.cm-gutters', el => getComputedStyle(el).cursor), 'text', context);
+  }
+  console.log('Live and Source text cursor stays stable through clicks and drag selection at both document scales');
+}
+
 async function checkLinkCursor(page: import('puppeteer-core').Page): Promise<void> {
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => { document.body.className = `vscode-${theme}`; document.documentElement.dataset.editorAppearance = theme; }, theme);
@@ -402,6 +453,9 @@ try {
   await page.addStyleTag({ path: path.join(repoRoot, 'webview/src/styles.css') });
   await page.addStyleTag({ content: ':root{--meo-background:#fff;--meo-foreground:#222;--meo-font-live:Arial;--meo-font-live-size:16px;--meo-font-live-weight:400;--meo-font-source:monospace;--meo-font-source-size:14px;--vscode-editor-font-family:monospace;--vscode-editor-font-size:14px;--vscode-editor-line-height:20px}' });
   await page.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
+  if (!process.argv.includes('--destination-only') && !process.argv.includes('--alignment-only')) {
+    await checkTextCursorDuringCapture(page);
+  }
   if (!process.argv.includes('--destination-only')) {
     await checkInlineLinkHitArea(page);
     await checkInlineActionAlignment(page);

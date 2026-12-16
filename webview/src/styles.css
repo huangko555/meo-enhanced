@@ -2493,6 +2493,16 @@ html[data-meo-ui-contrast='high'] :is(.format-button, .preview-toolbar-action, .
   position: relative;
 }
 
+/* The editor root captures prose clicks before drag styling starts. Keep its
+   I-beam local so gutters, rulers and controls retain their own cursors. */
+.cm-editor:is(.meo-mode-live, .meo-mode-source) {
+  cursor: text;
+}
+
+:where(.cm-editor:is(.meo-mode-live, .meo-mode-source)) > * {
+  cursor: auto;
+}
+
 @property --meo-live-container-ch {
   syntax: '<length>';
   inherits: true;
