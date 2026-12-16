@@ -1,5 +1,6 @@
 import { collectChapters, coveringFold, visibleFolds, type ChapterBlock, type HeadingFolds } from '../application/headingFolds';
 import type { UiStrings } from '../application/uiLanguage';
+import { bindHeadingFoldHover } from '../editor/headingFoldHover';
 import { previewCopyContent, type createPreviewViewport } from './previewViewport';
 
 export const previewHeadingStyles = `
@@ -10,7 +11,7 @@ export const previewHeadingStyles = `
   cursor:pointer; display:grid; place-items:center; opacity:0; color:currentColor;
   user-select:none; z-index:2;
 }
-.meo-export-doc [data-meo-fold-heading]:hover > button.meo-section-arrow,
+.meo-export-doc button.meo-section-arrow.is-hovered,
 .meo-export-doc button.meo-section-arrow[aria-expanded=false] { opacity:.7 }
 .meo-export-doc button.meo-section-arrow:is(:hover,:focus-visible) { opacity:1 }
 .meo-export-doc button.meo-section-arrow:focus-visible { outline:1px solid currentColor }
@@ -166,6 +167,8 @@ export function bindPreviewHeadingFolds(root: HTMLElement, session: HeadingFolds
     changed();
   });
   signal.addEventListener('abort', unsubscribe, { once: true });
+  bindHeadingFoldHover(root, signal, target =>
+    target.closest('[data-meo-fold-heading]')?.querySelector<HTMLElement>(':scope > .meo-section-arrow') ?? null);
   root.addEventListener('mousedown', event => {
     if ((event.target as Element).closest('.meo-section-arrow,.meo-section-end')) event.preventDefault();
   }, { signal });

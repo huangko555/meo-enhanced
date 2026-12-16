@@ -105,8 +105,40 @@ async function exerciseSelection(large: boolean, mode: 'source' | 'live' | 'prev
     const control = preview ? '#alpha .meo-section-arrow' : arrow(3);
     const closed = control + '[aria-expanded="false"]';
     await surface.waitForSelector(control);
+    await frames(page);
+    const box = (await (await surface.$(control))!.boundingBox())!;
+    const visible = () => surface.$eval(control, el => Number(getComputedStyle(el).opacity) > 0);
+    const move = async (offset: number, expected: boolean) => {
+      await page.mouse.move(box.x + box.width + offset, box.y + box.height / 2);
+      assert.equal(await visible(), expected, `${mode} large=${large} hover at arrow edge + ${offset}`);
+    };
+    await move(180, false);
+    await move(36, false);
+    await move(11, true);
+    if (!large) await captureResult(page, 'fold-hover-' + mode);
+    await move(2, true);
+    await move(-6, true);
+    await move(2, true);
+    await move(11, true);
+    if (large) {
+      await page.mouse.wheel({ deltaY: 100 });
+      await frames(page, 6);
+      assert.ok(await surface.evaluate(() => (document.querySelector('.cm-scroller') ?? document.scrollingElement)!.scrollTop > 0));
+      assert.equal(await visible(), false, mode + ' scrolling away clears hover');
+      await page.mouse.wheel({ deltaY: -100 });
+      await frames(page, 6);
+      await move(11, true);
+    }
+    await move(36, false);
+    await page.keyboard.press('Shift');
+    await surface.focus(control);
+    assert.ok(await visible(), mode + ' keyboard focus shows the arrow');
+    await surface.$eval(control, el => (el as HTMLElement).blur());
+    assert.equal(await visible(), false, mode + ' blur hides the arrow');
     await surface.click(control);
     await surface.waitForSelector(closed);
+    await page.mouse.move(0, 0);
+    assert.ok(await visible(), mode + ' folded arrow stays visible');
     await frames(page);
     if (!preview) {
       const start = text.indexOf('Alpha') + 'Alpha'.length;
@@ -578,7 +610,7 @@ try {
           ['1', '5', '17', '21'], 'only nonempty Markdown chapters');
         assert.equal(await page.$eval(arrow(1), el => getComputedStyle(el).opacity), '0');
         await page.hover('.editor-host .cm-line');
-        assert.equal(await page.$eval(arrow(1), el => getComputedStyle(el).opacity), '1');
+        assert.equal(await page.$eval(arrow(1), el => getComputedStyle(el).opacity), '0', 'row center keeps arrow hidden');
         await page.click(arrow(5));
         await page.click(arrow(1));
         await frames(page);

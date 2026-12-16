@@ -7,6 +7,7 @@ import { completedBackgroundMarkdownStructure, resolveMarkdownStructureAt } from
 import { batchChangeMapper } from '../adapters/codeMirrorChangePositions';
 import { uiLanguageFacet } from './uiLanguage';
 import { foldedChapters } from './blockInteraction';
+import { bindHeadingFoldHover } from './headingFoldHover';
 import { getUiStrings } from '../application/uiLanguage';
 import type { SyntaxNode } from '@lezer/common';
 
@@ -158,20 +159,6 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
       EditorView.atomicRanges.of(view => view.state.field(f).decorations)
     ]
   });
-  let hovered: HTMLElement | undefined;
-  function hover(view: EditorView, event?: MouseEvent) {
-    const target = event?.target instanceof Element ? event.target : null;
-    const row = target?.closest('.cm-line');
-    let next = target?.closest<HTMLElement>('.meo-section-arrow') ?? undefined;
-    if (row && view.contentDOM.contains(row)) {
-      const number = view.state.doc.lineAt(view.posAtDOM(row)).number;
-      next = view.dom.querySelector<HTMLElement>('.meo-section-arrow[data-fold-line="' + number + '"]') ?? undefined;
-    }
-    if (hovered === next) return;
-    hovered?.classList.remove('is-hovered');
-    next?.classList.add('is-hovered');
-    hovered = next;
-  }
   const arrows = gutter({
     class: 'meo-section-gutter',
     renderEmptyElements: false,
@@ -217,8 +204,12 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
       clearTimeout(pending);
       toggle(Number(button.dataset.foldLine));
     }, { capture: true, signal });
-    view.dom.addEventListener('mouseover', event => hover(view, event), { signal });
-    view.dom.addEventListener('mouseleave', () => hover(view), { signal });
+    bindHeadingFoldHover(view.dom, signal, target => {
+      const row = target.closest('.cm-line');
+      if (!row || !view.contentDOM.contains(row)) return null;
+      const number = view.state.doc.lineAt(view.posAtDOM(row)).number;
+      return view.dom.querySelector<HTMLElement>('.meo-section-arrow[data-fold-line="' + number + '"]');
+    });
     view.dom.addEventListener('keydown', event => {
       if (event.isComposing || event.defaultPrevented || !['Backspace', 'Delete', 'Enter'].includes(event.key)
         || event.target !== view.contentDOM) return;
