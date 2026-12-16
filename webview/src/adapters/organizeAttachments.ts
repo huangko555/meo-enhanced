@@ -5,7 +5,7 @@ import type { AttachmentEdit, EditorServiceValue } from '../../../src/protocol/e
 import { createReviewDialog } from './reviewDialog';
 import { createAttachmentReview, showAttachmentWarning, updatedReferenceLabel } from './attachmentReview';
 import type { ShowAttachmentReview } from './editorServicesTransport';
-import type { QuickAction } from './quickActions';
+import { commandTitles } from '../application/settingsCatalog';
 
 export function createAttachmentOrganizer(options: {
   language(): UiLanguage;
@@ -16,13 +16,11 @@ export function createAttachmentOrganizer(options: {
   request(text: string, signal: AbortSignal, review: ShowAttachmentReview): Promise<EditorServiceValue | null>;
   registerInput(input: HTMLInputElement): () => void;
 }) {
-  const titles = ['整理文档附件', 'Organize attachments'] as const;
+  const titles = commandTitles.organizeAttachments;
   const t = (zh: string, en: string) => options.language() === 'zh-CN' ? zh : en;
   let active: AbortController | undefined;
   let applying = false;
-  const action: QuickAction = {
-    icon: FolderInput, titles,
-    keywords: ['整理图片', '收集资源', '整理附件', '相对路径', 'copy images', 'collect resources', 'relative paths'],
+  const action = {
     async run() {
       if (active || !options.editing()) return;
       const controller = active = new AbortController();

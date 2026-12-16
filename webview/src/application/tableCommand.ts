@@ -26,7 +26,8 @@ export const tableShortcutCommands: Partial<Record<EditorCommandId, TableCommand
   rowAbove: 'insert-row-above', rowBelow: 'insert-row-below', rowDelete: 'delete-row',
   columnBefore: 'insert-column-left', columnAfter: 'insert-column-right', columnDelete: 'delete-column',
   moveRowUp: 'move-row-up', moveRowDown: 'move-row-down', moveColumnLeft: 'move-column-left', moveColumnRight: 'move-column-right',
-  alignLeft: 'align-left', alignCenter: 'align-center', alignRight: 'align-right'
+  alignLeft: 'align-left', alignCenter: 'align-center', alignRight: 'align-right',
+  sortAscending: 'sort-ascending', sortDescending: 'sort-descending'
 };
 
 export type TableCommandSelection = {

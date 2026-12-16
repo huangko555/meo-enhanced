@@ -7802,6 +7802,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       });
       if (input.parentElement?.closest('tr')) this.resizeRow(input.parentElement.closest('tr')!);
     });
+    editEntireCell.dataset.tooltipCommand = 'editCell';
     editEntireCell.hidden = true;
     editEntireCell.disabled = true;
     alignColumnLeft.setAttribute('role', 'menuitemradio');
@@ -8640,6 +8641,16 @@ export const sourceTableHeaderLineField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field)
 });
 
+export function mountedTableControl(view: EditorView, command: EditorCommandId) {
+  const active = view.dom.ownerDocument.activeElement;
+  const shell = active instanceof Element ? active.closest<HTMLElement>('.meo-md-html-table-shell') : null;
+  const owner = shell && tableDomOwners.get(shell);
+  if (!owner || owner.view !== view) return null;
+  owner.updateContextMenuState();
+  if (command === 'editCell') return owner.domRefs?.contextButtons.editEntireCell ?? null;
+  return shell.querySelector<HTMLButtonElement>(`[data-command='${tableShortcutCommands[command]}']`);
+}
+
 /** Reuses the mounted table's command target, pending-cell commit and selection owner. */
 export function requestMountedTableShortcut(view: EditorView, command: EditorCommandId, skipIfDisabled: boolean) {
   const active = view.dom.ownerDocument.activeElement;
@@ -8647,8 +8658,7 @@ export function requestMountedTableShortcut(view: EditorView, command: EditorCom
   const owner = shell ? tableDomOwners.get(shell) : null;
   if (!owner || owner.view !== view || !shell) return null;
   const mapped = tableShortcutCommands[command]; if (!mapped) return null;
-  owner.updateContextMenuState();
-  const control = shell.querySelector<HTMLButtonElement>(`[data-command='${mapped}']`);
+  const control = mountedTableControl(view, command);
   const enabled = !!control && !control.disabled;
   if (skipIfDisabled && !enabled) return false;
   const target = owner.currentCommandTarget();

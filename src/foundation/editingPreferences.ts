@@ -1,10 +1,21 @@
-export const viewCommandIds = ['quickActions', 'navigateBack', 'navigateForward', 'lastEdit', 'checkDocument'] as const;
+export const viewCommandIds = ['quickActions', 'navigateBack', 'navigateForward', 'lastEdit', 'checkDocument',
+  'organizeAttachments', 'goToLine', 'toggleSection', 'foldAll', 'unfoldAll', 'foldLevel',
+  'outline', 'toggleToolbar', 'settings', 'previousIssue', 'nextIssue', 'issueActions',
+  'findPrevious', 'findNext', 'exportDocument', 'exportZip', 'exportHtml', 'exportHtmlWithContents',
+  'exportPdf', 'exportPdfWithContents', 'exportDocx', 'exportDocxWithContents', 'backToTop', 'foldLevel2',
+  'foldLevel3', 'foldLevel4', 'foldLevel5', 'foldLevel6', 'liveMode', 'sourceMode',
+  'previewMode', 'sidePreview', 'scrollSync', 'alignPreview', 'alignSource', 'lineNumbers',
+  'contentWidth', 'fontLarger', 'fontSmaller', 'outlineMode', 'outlineSide', 'previewPreset',
+  'theme', 'shortcutSettings', 'presetSettings'
+] as const;
 export type ViewCommandId = typeof viewCommandIds[number];
 export function isViewCommand(command: string): command is ViewCommandId {
   return (viewCommandIds as readonly string[]).includes(command);
 }
 export const editorCommandIds = [
   ...viewCommandIds,
+  'boldItalic', 'superscript', 'subscript', 'linkTitle', 'autoLink', 'imageTitle',
+  'headingId', 'lineBreak', 'definition', 'sortAscending', 'sortDescending', 'editCell',
   'save', 'saveAs', 'undo', 'redo', 'find', 'replace', 'all', 'copy', 'cut', 'paste', 'plain',
   'bold', 'italic', 'inlineCode', 'strike', 'highlight', 'underline', 'kbd', 'link', 'wikiLink', 'image', 'inlineMath', 'blockMath', 'formatHtml',
   'heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6', 'headingUp', 'headingDown',

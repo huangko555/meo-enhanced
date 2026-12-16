@@ -41,6 +41,12 @@ const commands: readonly SlashCommand[] = [
   block('blockMath', 'Block Math', 'code', '∑', '公式块', '$$\n\n$$', 3, ['equation', 'latex']),
   { ...block('table', 'Table', 'data', '▦', '表格 · 行×列', emptyMarkdownTable()!, 2, ['tbl']), en: 'Table · rows×cols', parameters: 'NxN' }
 ];
+// Named editor operations reuse the same literals and field offsets as slash insertion.
+const editorTemplates = new Map(commands.filter(item =>
+  ['headingId', 'definition', 'linkTitle', 'autoLink', 'imageTitle', 'lineBreak'].includes(item.id)
+).map(item => [item.id, item]));
+export function editorTemplate(id: string) { return editorTemplates.get(id); }
+
 const languages: readonly [string, string, readonly string[]][] = [
   ['javascript', 'JavaScript', ['js']], ['typescript', 'TypeScript', ['ts']], ['python', 'Python', ['py']],
   ['java', 'Java', []], ['go', 'Go', ['golang']], ['rust', 'Rust', ['rs']], ['shell', 'Shell', ['sh', 'bash']],

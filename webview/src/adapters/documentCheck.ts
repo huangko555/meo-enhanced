@@ -677,6 +677,9 @@ export function createDocumentCheck(options: {
         showResults(report.findings, completedScan.doc);
       } else void refresh();
     },
+    hasLintIssue(position?: number) {
+      return position === undefined ? lint.findings.length > 0 : lint.findings.some(item => item.from <= position && item.to >= position);
+    },
     showRuleActions(position: number) {
       const finding = currentFinding?.from === position && lint.findings[currentFinding.resultIndex] === currentFinding
         ? currentFinding : lint.findings.find(item => item.from <= position && item.to >= position);

@@ -22,7 +22,7 @@ for (const group of [
   'xia下 xian线显 xiang相向像箱 xiao小销消 xie写斜 xin新 xu序续 xuan选 yang样 yi一移义 yin引隐 ying英应',
   'yong用 you右有邮游 yu与语预 yuan元源 yue月 zai载 ze择则 zhan粘展 zhang章 zhao找 zheng整正 zhi置制址',
   'zhong中 zhou周 zhu注 zhuan转专 zhuang状 zi字自 zui最 zuo作做左',
-  'zhe折 die叠 zhi至'
+  'zhe折 die叠 zhi至 li理 suo所 ge个 fan范 wen问 xiang项 ding顶 bu部步 gun滚 xian限 kuan宽 zeng增 qi器 jian减 gu固 fu浮 jiang将 jie界 mian面 zhu主'
 ]) {
   for (const word of group.split(' ')) {
     const spelling = /^[a-z]+/.exec(word)![0];
@@ -35,14 +35,14 @@ export function actionSpellings(title: string): string[] {
   return [words.join(''), words.map(word => word[0]).join('')];
 }
 
-export function actionRank(query: string, fields: readonly string[]): number | null {
+export function actionRank(query: string, fields: readonly string[], contiguous = false): number | null {
   let rank = 0;
   for (const term of query.trim().split(/\s+/)) {
     if (!term) continue;
     let best = Infinity;
     for (const [index, value] of fields.entries()) {
       const match = candidateTextMatch(value, term);
-      if (match) best = Math.min(best, match.rank + Math.min(index, 10));
+      if (match && (!contiguous || match.positions.at(-1)! - match.positions[0] + 1 === term.length)) best = Math.min(best, match.rank + Math.min(index, 10));
     }
     if (!Number.isFinite(best)) return null;
     rank += best;

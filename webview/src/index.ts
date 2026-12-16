@@ -41,7 +41,7 @@ import { createEditorServicesTransport } from './adapters/editorServicesTranspor
 import { createAttachmentOrganizer } from './adapters/organizeAttachments';
 import { createEditorToast } from './adapters/editorToast';
 import { CODE_COPY_FAILED_EVENT } from './helpers/codeBlockControls';
-import { defaultInputAssistance, isEditorCommandId, type EditingPreferences, type EditingPreferencesChange, type ViewCommandId } from '../../src/foundation/editingPreferences';
+import { defaultInputAssistance, isEditorCommandId, isViewCommand, type EditorCommandId, type EditingPreferences, type EditingPreferencesChange, type ViewCommandId } from '../../src/foundation/editingPreferences';
 import { createElement, Command, FileCheck2, FileWarning, PanelTop, Heading, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, List, ListOrdered, SquareCheck, ListTree, Hash, Code, SquareCode, Terminal, Quote, Minus, Plus, Table2, Link, Unlink, Brackets, Sigma, Image, Bold, Italic, Strikethrough, Search, Undo2, Redo2, RotateCcw, Settings, Settings2, Check, ChevronRight, ChevronDown, Ellipsis, Sun, Moon, SunMoon, Languages, Type, SlidersHorizontal, CircleQuestionMark, Heart, History, Info } from 'lucide';
 import { createCodicon } from './helpers/codicons';
 import { DocumentWidth } from './helpers/documentWidthIcon';
@@ -3346,25 +3346,99 @@ const shortcutHandlerContext: ShortcutHandlerContext = {
   requestMode: mode => editorModeRuntime.dispatch({ type: 'requestMode', mode, source: 'user' })
 };
 
+function chapterContext() {
+  const preview = getActiveEditorMode() === 'preview';
+  const chapters: Chapter[] = preview ? previewController.getChapters() : editor?.getChapters() ?? [];
+  const line = chapters.length && (preview ? previewController.getOutlineAdapter().getViewportAnchorOffset() : editor?.getChapterLine());
+  const current = line ? currentChapter(chapters, line) : undefined;
+  const levels = Array.from(new Set(chapters.map(item => item.level))).sort();
+  return { chapters, current, levels };
+}
+
+// Resolve again at execution. Opening a menu must not capture an obsolete document or edit target.
+function viewAction(id: ViewCommandId, outline?: ReturnType<typeof chapterContext>): (() => unknown) | undefined {
+  const preview = getActiveEditorMode() === 'preview';
+  const split = isSidePreviewVisible();
+  const editing = editor && !preview;
+  if (id === 'quickActions') return () => {
+    if (!moreToolsPanel.hidden) setMoreToolsVisible(false);
+    quickActions.toggle();
+  };
+  if (id === 'checkDocument') return editing ? () => { editor.commitTransientEdits(); documentCheck.open(); } : undefined;
+  if (id === 'navigateBack' || id === 'navigateForward' || id === 'lastEdit') {
+    if (!editor?.canNavigate(id, previewNavigationLine())) return;
+    return () => {
+      readingPositionLifecycle?.explicitNavigation();
+      const line = editor.navigate(id, previewNavigationLine());
+      if (line && preview) void previewController.revealSourcePosition(line, () => getActiveEditorMode() === 'preview', 'navigation');
+      return line !== null;
+    };
+  }
+  if (id === 'toggleSection' || id === 'unfoldAll' || id.startsWith('fold')) {
+    const { chapters, current, levels } = outline ?? chapterContext();
+    if (!chapters.length) return;
+    if (id === 'toggleSection') return current ? () => headingFolds.toggle(current) : undefined;
+    if (id === 'foldLevel') return () => quickActions.open(id);
+    const level = id === 'unfoldAll' ? 7 : id === 'foldAll' ? 1 : Number(id.slice(-1));
+    if (level !== 7 && level !== 1 && !levels.includes(level)) return;
+    return () => {
+      const reading = captureReadingPosition();
+      headingFolds.setLevel(chapters, level);
+      if (reading) restoreReadingPosition(reading, true);
+    };
+  }
+  if (id === 'exportDocument') return () => quickActions.open(id);
+  const output = exportOptionDefinitions.find(item => item.labelKey === id);
+  if (output) return () => exportAdapter.requestExport(output.format, { includeTableOfContents: output.includeTableOfContents });
+  switch (id) {
+    case 'organizeAttachments': return canOrganizeAttachments() ? attachmentOrganizer.action.run : undefined;
+    case 'outline': return () => setOutlineVisible(!outlineController.isVisible());
+    case 'goToLine': return editing ? () => lineJumpInput.focus() : undefined;
+    case 'toggleToolbar': return () => changeDisplayPreference({ type: 'toolbarLayout', value: editingPreferences.toolbarLayout === 'compact' ? 'full' : 'compact' });
+    case 'settings': return () => moreSettingsButton.click();
+    case 'shortcutSettings': return () => getSettingsWindow().open('shortcuts');
+    case 'presetSettings': return () => getSettingsWindow().open('presets');
+    case 'theme': return () => getSettingsWindow().open('appearance');
+    case 'previousIssue': case 'nextIssue': case 'issueActions': {
+      if (!editing) return;
+      const position = editor.view.state.selection.main.from;
+      if (id === 'issueActions') return documentCheck.hasLintIssue(position) ? () => documentCheck.showRuleActions(position) : undefined;
+      return documentCheck.hasLintIssue() ? () => documentCheck.navigate(position, id === 'previousIssue') : undefined;
+    }
+    case 'findPrevious': case 'findNext':
+      return findPanelController.isVisible() && findPanelElements.findInput.value && !findPanelElements.findStatus.classList.contains('is-error')
+        ? () => findPanelController.runFind(id === 'findPrevious') : undefined;
+    case 'backToTop': {
+      const button = preview ? previewController.topButton : editorScrollToTopController.button;
+      return !button.hidden ? () => button.click() : undefined;
+    }
+    case 'liveMode': case 'sourceMode': case 'previewMode':
+      return () => shortcutHandlerContext.setMode?.(id === 'liveMode' ? 'live' : id === 'sourceMode' ? 'source' : 'preview');
+    case 'sidePreview': return getActiveEditorMode() === 'source' ? () => sourcePreviewButton.click() : undefined;
+    case 'scrollSync': return split ? () => sourcePreviewScrollSyncButton.click() : undefined;
+    case 'alignSource': case 'alignPreview':
+      return split && previewController.canAlignViews() ? () => previewController.alignViews(id === 'alignSource' ? 'source' : 'preview') : undefined;
+    case 'lineNumbers': return editing ? () => sourceLineNumbersBtn.click() : undefined;
+    case 'contentWidth': return editing ? () => contentMaxWidthBtn.click() : undefined;
+    case 'fontLarger': case 'fontSmaller': {
+      const button = id === 'fontLarger' ? increaseEditorFontSizeBtn : decreaseEditorFontSizeBtn;
+      return !button.disabled ? () => button.click() : undefined;
+    }
+    case 'outlineMode': return outlineController.isVisible() ? () => outlineController.toggleMode() : undefined;
+    case 'outlineSide': return outlineController.isVisible() ? () => outlineController.toggleSide() : undefined;
+    case 'previewPreset': return preview || split ? () => {
+      if (split && previewOptionsPanel.hidden) sourcePreviewMoreButton.click();
+      previewController.openPresetMenu();
+    } : undefined;
+  }
+}
 function canRunViewCommand(id: ViewCommandId): boolean {
-  if (id === 'quickActions') return true;
-  if (id === 'checkDocument') return !!editor && getActiveEditorMode() !== 'preview';
-  if (!editor) return false;
-  if (id === 'navigateBack' || id === 'navigateForward' || id === 'lastEdit') return editor.canNavigate(id, previewNavigationLine());
-  return false;
+  return !!viewAction(id);
 }
 function requestViewCommand(id: ViewCommandId): boolean {
-  if (!canRunViewCommand(id)) return false;
-  if (id === 'checkDocument') { editor.commitTransientEdits(); documentCheck.open(); return true; }
-  if (id === 'navigateBack' || id === 'navigateForward' || id === 'lastEdit') {
-    readingPositionLifecycle?.explicitNavigation();
-    const line = editor.navigate(id, previewNavigationLine());
-    if (line && getActiveEditorMode() === 'preview') void previewController.revealSourcePosition(line, () => getActiveEditorMode() === 'preview', 'navigation');
-    return line !== null;
-  }
-  if (!moreToolsPanel.hidden) setMoreToolsVisible(false);
-  quickActions.toggle();
-  return true;
+  const action = viewAction(id);
+  if (!action) return false;
+  return action() !== false;
 }
 function previewNavigationLine() {
   return getActiveEditorMode() === 'preview' ? previewController.getReadingPosition(0, true)?.topLine ?? 1 : undefined;
@@ -3376,58 +3450,32 @@ root.addEventListener('mousedown', event => {
 function availableCustomActions() {
   return (editingPreferences.customShortcuts ?? []).filter(rule => canRunAction(rule, shortcutHandlerContext));
 }
-function chapterActions(): QuickAction[] {
-  const preview = getActiveEditorMode() === 'preview';
-  const chapters: Chapter[] = preview ? previewController.getChapters() : editor?.getChapters() ?? [];
-  if (!chapters.length) return [];
-  const line = preview ? previewController.getOutlineAdapter().getViewportAnchorOffset() : editor?.getChapterLine();
-  const current = line && currentChapter(chapters, line);
-  const actions: QuickAction[] = [];
-  if (current) {
-    const closed = headingFolds.folds.some(item => item.line === current.line);
-    actions.push({
-      titles: closed ? ['展开当前章节', 'Expand current section'] : ['折叠当前章节', 'Fold current section'],
-      keywords: ['切换折叠', 'toggle fold'], run: () => headingFolds.toggle(current)
-    });
-  }
-  const apply = (level: number) => {
-    const reading = captureReadingPosition();
-    headingFolds.setLevel(chapters, level);
-    if (reading) restoreReadingPosition(reading, true);
-  };
-  const levels = Array.from(new Set(chapters.map(item => item.level))).sort();
-  const choices: QuickAction[] = levels.map(level => {
-    const name = '一二三四五六'[level - 1];
-    return { titles: [`折叠至${name}级标题`, `Fold to heading level ${level}`],
-      keywords: [`折叠${name}级`, `${name}级折叠`, `折叠${level}`, `H${level}`, `fold ${level}`], run: () => apply(level) };
-  });
-  actions.push(
-    { titles: ['折叠所有章节', 'Fold all sections'], keywords: ['全部折叠', '折叠全部'], run: () => apply(1) },
-    { titles: ['展开所有章节', 'Expand all sections'], keywords: ['全部展开', '展开全部', 'unfold all'], run: () => apply(7) },
-    { titles: ['按标题级别折叠…', 'Fold by heading level…'], choices, run: () => {} }
-  );
-  return actions;
-}
+const canRunMenuAction = (id: EditorCommandId) =>
+  canRunAction({ scope: 'global', actions: [{ type: 'command', command: id }] }, shortcutHandlerContext);
 const quickActions = createQuickActions({
   trigger: quickActionsButton, menuLabel: quickActionsMenuLabel,
   language: () => activeUiLanguage, hints: () => shortcutHints,
   customActions: availableCustomActions,
-  canRun: id => canRunAction({ scope: 'global', actions: [{ type: 'command', command: id }] }, shortcutHandlerContext),
+  canRun: canRunMenuAction,
   execute: action => {
     if (typeof action === 'string') runShortcutCommand(action, shortcutHandlerContext);
     else if (editingPreferences.customShortcuts?.includes(action)) runCustomShortcut(action, shortcutHandlerContext);
   },
   registerInput: input => editorFocusController.registerInput(input),
   focusEditor: () => getActiveEditorMode() === 'preview' ? quickActionsButton.focus() : editor?.focus(),
-  extra: () => [
-    ...(canOrganizeAttachments() ? [attachmentOrganizer.action] : []),
-    { icon: ListTree, titles: ['文档目录', 'Document outline'], run: () => setOutlineVisible(!outlineController.isVisible()) },
-    ...chapterActions(),
-    ...(getActiveEditorMode() !== 'preview' ? [{ icon: Hash, titles: ['跳转到行', 'Go to line'] as const, run: () => lineJumpInput.focus() }] : []),
-    { icon: PanelTop, titles: editingPreferences.toolbarLayout === 'compact' ? fullToolbarTitles : ['显示精简工具栏', 'Use compact toolbar'],
-      run: () => changeDisplayPreference({ type: 'toolbarLayout', value: editingPreferences.toolbarLayout === 'compact' ? 'full' : 'compact' }) },
-    { icon: Settings, titles: ['打开设置', 'Open settings'], run: () => moreSettingsButton.click() }
-  ]
+  presentation() {
+    const context = chapterContext();
+    const titles: Partial<Record<EditorCommandId, QuickAction['titles']>> = {
+      toggleToolbar: editingPreferences.toolbarLayout === 'compact' ? fullToolbarTitles : ['显示精简工具栏', 'Use compact toolbar'],
+      sidePreview: isSidePreviewVisible() ? ['关闭侧边预览', 'Hide side preview'] : ['显示侧边预览', 'Show side preview'],
+      scrollSync: sourcePreviewScrollSyncEnabled ? ['关闭同步滚动', 'Disable synchronized scrolling'] : ['启用同步滚动', 'Enable synchronized scrolling']
+    };
+    if (context.current) titles.toggleSection = headingFolds.folds.some(item => item.line === context.current!.line)
+      ? ['展开当前章节', 'Expand current section'] : ['折叠当前章节', 'Fold current section'];
+    return { titles, levels: context.levels,
+      canRun: id => isViewCommand(id) ? !!viewAction(id, context) : canRunMenuAction(id),
+      featured: id => editor?.isFeaturedCommand(id) ?? true };
+  }
 });
 function syncCheckButton() {
   const label = settingsText(activeUiLanguage, '文档检查', 'Document check');
@@ -4833,11 +4881,6 @@ window.addEventListener('keydown', (event) => {
   // Preview has already offered these forwarded keys to global MEO commands.
   // Replaying them here could reach the Source editor behind a side Preview.
   if (event.target instanceof HTMLIFrameElement && event.target.classList.contains('preview-frame')) return;
-  if (!event.altKey && !event.isComposing && editor && event.target instanceof Node && editor.view.contentDOM.contains(event.target) &&
-      ((event.key === 'F8' && !event.ctrlKey && !event.metaKey && documentCheck.navigate(editor.view.state.selection.main.from, event.shiftKey)) ||
-       (event.key === '.' && (event.ctrlKey || event.metaKey) && !event.shiftKey && documentCheck.showRuleActions(editor.view.state.selection.main.from)))) {
-    event.preventDefault(); event.stopPropagation(); return;
-  }
   handleEditorShortcut(event, shortcutHandlerContext);
 }, { capture: true });
 

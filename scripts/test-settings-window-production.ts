@@ -326,6 +326,145 @@ try {
       window.dispatchEvent(new MessageEvent('message', { data: global.__initMessage }));
     }, { text, mode, outline, legacyStrongColoring, documentCheckGroup });
   };
+  if (process.argv.includes('--operations-only') || process.argv.length === 2) {
+    const panel = '.meo-quick-actions[open]';
+    const openActions = async () => {
+      await page.click('[data-action="quickActions"]');
+      await page.waitForSelector(panel + ' input:focus', { timeout: 3000 });
+      await page.mouse.move(0, 0);
+    };
+    const search = async (query: string, id: string) => {
+      await page.locator(panel + ' input').fill(query);
+      assert.equal(await page.$eval(panel + ' [aria-selected=true]', el => el.getAttribute('data-command')), id, query);
+    };
+    const captureActions = async (name: string) => {
+      const info = await page.$eval(panel + ' .meo-actions-list', list => {
+        const rows = Array.from(list.querySelectorAll<HTMLElement>('[role=option]'));
+        const { top, bottom } = list.getBoundingClientRect();
+        const groups = list.querySelectorAll('.meo-actions-group');
+        const first = rows.filter(row => groups[1] && row.compareDocumentPosition(groups[1]) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return { first: first.map(row => row.dataset.command), visible: first.filter(row => row.getBoundingClientRect().top >= top && row.getBoundingClientRect().bottom <= bottom).length };
+      });
+      console.log(name, JSON.stringify(info));
+      if (process.argv.includes('--capture-writing-ui')) {
+        await fs.mkdir('.local/operation-review', { recursive: true });
+        await page.screenshot({ path: `.local/operation-review/${name}.png` });
+      }
+      return info;
+    };
+    const source = '# 春季徒步计划\n\n沿溪谷向北，在日落前返回营地。\n\n## 行程安排\n\n清晨从山脚出发，经过松林和观景台。\n\n## 随身物品\n\n- 饮用水和午餐\n- 防风外套\n- 地图和手电筒\n\n## 集合地点\n\n周六早上八点，北门入口。\n';
+    const select = async (anchor: number, head = anchor) => page.evaluate(({ anchor, head }) => {
+      const h = (window as any).EditingSettingsHarness;
+      const view = h.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor'));
+      view.focus(); view.dispatch({ selection: { anchor, head }, scrollIntoView: true });
+      return h.usesLargeDocumentDerivedWorkBudget(view.state);
+    }, { anchor, head });
+    const read = () => page.evaluate(() => {
+      const view = (window as any).EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor'));
+      const range = view.state.selection.main;
+      return { text: view.state.doc.toString(), selected: view.state.sliceDoc(range.from, range.to) };
+    });
+    for (const large of [false, true]) {
+      const text = source + (large ? '沿着山脊向北，在下一个路口转向东侧步道。\n\n'.repeat(12000) : '');
+      assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+      await openFixture(text, 'live');
+      await page.waitForSelector('.editor-host:not([inert]) .cm-editor.meo-mode-live .cm-line');
+      const start = text.indexOf('溪谷');
+      assert.equal(await select(start), large);
+      await openActions();
+      const info = await captureActions(large ? 'large-live' : 'live');
+      assert.equal(info.first[0], 'checkDocument');
+      assert.ok(info.first.includes('foldLevel') && info.first.includes('exportDocument'));
+      for (const id of ['save', 'settings', 'toggleToolbar', 'bold', 'sidePreview']) assert.equal(await page.$(panel + ' [data-command=' + id + ']'), null);
+      for (const query of ['全部设置', '偏好', 'sz', 'shezhi', 'preferences']) await search(query, 'settings');
+      await search('Ctrl+Shift+Z', 'redo');
+      await search('PDF', 'exportPdf');
+      assert.equal(await page.$$eval(panel + ' [role=option]', rows => rows.length), 2);
+      await search('导出文档', 'exportDocument');
+      await page.keyboard.press('Enter');
+      assert.equal(await page.$$eval(panel + ' [role=option]', rows => rows.length), 7);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.$eval(panel + ' input', input => (input as HTMLInputElement).value), '导出文档');
+      await search('上移行', 'moveRowUp');
+      assert.ok(await page.$(panel + ' [aria-disabled=true]'));
+      await page.keyboard.press('Enter');
+      assert.ok(await page.$(panel));
+      await page.keyboard.press('Escape');
+      await select(start, start + 2);
+      await openActions();
+      await search('粗斜体', 'boldItalic');
+      await page.keyboard.press('Enter');
+      assert.equal((await read()).text === text.replace('溪谷', '***溪谷***'), true);
+      await chord('z');
+      assert.equal((await read()).text === text, true);
+      await select(start);
+      await openActions();
+      await search('带提示的链接', 'linkTitle');
+      await page.keyboard.press('Enter');
+      assert.equal((await read()).selected, 'text');
+      await page.keyboard.press('Tab');
+      assert.equal((await read()).selected, 'url');
+      await chord('z');
+      assert.equal((await read()).text === text, true);
+      await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
+    }
+    await page.exposeFunction('__renderLatexPreview', (request: { text: string }) =>
+      renderPreviewDocument({ markdownText: request.text, uiLanguage: 'zh-CN', sourceDocumentPath: '' }));
+    await openFixture(source, 'source');
+    await page.waitForSelector('.editor-host:not([inert]) .cm-editor.meo-mode-source .cm-line');
+    await select(source.indexOf('溪谷'));
+    await page.keyboard.type('着');
+    for (const line of [7, 15]) {
+      await page.click('.line-jump-input'); await page.keyboard.type(String(line)); await page.keyboard.press('Enter');
+    }
+    await page.keyboard.down('Alt'); await page.keyboard.down('Shift'); await page.keyboard.press('ArrowLeft');
+    await page.keyboard.up('Shift'); await page.keyboard.up('Alt');
+    await openActions(); await search('侧边预览', 'sidePreview'); await page.keyboard.press('Enter');
+    await page.waitForSelector('.preview-host:not([hidden]) iframe', { visible: true });
+    await page.waitForFunction(() => !!document.querySelector<HTMLIFrameElement>('.preview-host iframe')?.contentDocument?.body.textContent?.includes('徒步计划'));
+    await openActions();
+    const info = await captureActions('source-split');
+    assert.deepEqual(info.first, ['checkDocument', 'navigateBack', 'navigateForward', 'lastEdit', 'organizeAttachments',
+      'outline', 'toggleSection', 'foldAll', 'unfoldAll', 'foldLevel', 'goToLine', 'sidePreview', 'scrollSync', 'exportDocument']);
+    for (let step = 1; step < info.first.length; step++) await page.keyboard.press('ArrowDown');
+    await captureActions('source-split-end');
+    await page.keyboard.press('End');
+    await page.locator(panel + ' [role=option]:last-child').click();
+    assert.ok(await page.$(panel + ' [data-command=settings]'));
+    await page.keyboard.press('Escape');
+    await search('设置', 'settings');
+    assert.deepEqual(await page.$$eval(panel + ' [data-command]', rows => rows.map(row => row.getAttribute('data-command'))),
+      ['settings', 'shortcutSettings', 'presetSettings']);
+    await captureActions('search-settings');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.settings-window[open]');
+    await page.keyboard.press('Escape');
+    await openActions(); await search('打开快捷键设置', 'shortcutSettings'); await page.keyboard.press('Enter');
+    await page.waitForSelector('.settings-window[open] [data-edit-command=toggleSection]');
+    assert.equal(await page.$$eval('.settings-window .settings-native', rows => rows.length), 11);
+    assert.equal(await page.$$eval('.settings-window [data-edit-command]', rows => rows.length), 135);
+    await page.locator('.settings-search').fill('折叠');
+    await page.waitForSelector('.settings-window [data-command=lastEdit]', { hidden: true });
+    if (process.argv.includes('--capture-writing-ui')) await page.screenshot({ path: '.local/operation-review/shortcuts.png' });
+    await page.keyboard.press('Escape');
+    await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
+    const table = '| 城市 | 日期 |\n| --- | --- |\n| B | 2 |\n| A | 1 |';
+    await openFixture(table, 'live');
+    await page.locator('tbody tr:first-child .meo-md-html-table-cell-preview').click();
+    await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement);
+    await openActions();
+    await search('升序排列', 'sortAscending');
+    assert.equal(await page.$(panel + ' [aria-disabled=true]'), null);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('tbody textarea')?.value === 'A', { timeout: 3000 });
+    await chord('z');
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('tbody textarea')?.value === 'B', { timeout: 3000 });
+    assert.equal((await read()).text, table);
+    assert.deepEqual(errors, []);
+    console.log('Operation catalog passed: curated and full lists, search, navigation, templates, history and document scales');
+    if (process.argv.includes('--operations-only')) { await closeTestBrowser(browser); process.exit(0); }
+    await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
+  }
   if (process.argv.includes('--clipboard-feedback-only') || process.argv.length === 2) {
     const table = '| Name | Value |\n| --- | --- |\n| A | 42 |';
     const fixture = table + '\n\n```js\nconsole.log(42)\n```';

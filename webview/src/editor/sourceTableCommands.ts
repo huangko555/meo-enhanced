@@ -84,7 +84,9 @@ export function createSourceTableCommandTarget(
         if (next < 0 || next >= width) return { transaction: null, outcome: 'no-op' };
         cells.forEach(row => { [row[column], row[next]] = [row[next], row[column]]; });
         [alignments[column], alignments[next]] = [alignments[next], alignments[column]]; column = next;
-      } else alignments[column] = command === 'align-left' ? 'left' : command === 'align-center' ? 'center' : 'right';
+      } else if (command === 'align-left' || command === 'align-center' || command === 'align-right') {
+        alignments[column] = command === 'align-left' ? 'left' : command === 'align-center' ? 'center' : 'right';
+      } else return { transaction: null, outcome: 'no-op' };
       const movedToAnotherCell = row !== table.row || column !== table.column;
       const keepCurrentSelection = !view.state.selection.eq(requestSelection);
       const transaction = sourceTableTransaction(table, { cells, alignments }, row, column);

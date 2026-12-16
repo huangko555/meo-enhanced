@@ -9650,6 +9650,9 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .meo-actions-list [role='option'] > svg { flex: none; color: inherit; stroke-width: 1.75; }
 .meo-actions-list [role='option'] > span:first-of-type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meo-actions-list [role='option'] small { margin-inline-start: 3px; font-size: 12px; color: var(--meo-ui-text-muted-on-raised); }
+.meo-actions-list [aria-disabled='true'] { color: var(--meo-ui-text-muted-on-raised); cursor: default; }
+.meo-actions-list [role='option'] > small, .meo-actions-list [role='option'] > svg:last-child { margin-inline-start: auto; }
+.meo-actions-list [role='option'] > .meo-action-keys + svg:last-child { margin-inline-start: 0; }
 .meo-actions-list [aria-selected='true'] { background: var(--meo-ui-surface-hover); }
 .meo-action-keys { display: flex; flex: none; align-items: center; margin-left: auto; gap: 3px; }
 .meo-quick-actions kbd {

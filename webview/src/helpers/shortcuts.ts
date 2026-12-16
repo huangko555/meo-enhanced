@@ -115,6 +115,8 @@ export const handleEditorShortcut = (event: KeyboardEvent, context: ShortcutHand
     if (removedDefault) { consume(); return true; }
     return false;
   }
+  if ((command === 'previousIssue' || command === 'nextIssue' || command === 'issueActions') &&
+    (!editable || !targetElement || !editor.view?.contentDOM.contains(targetElement))) return false;
   if (isViewCommand(command) && !context.canRunViewCommand?.(command)) return false;
   consume();
   if (!event.repeat || !isViewCommand(command)) runShortcutCommand(command, context, undefined, event.repeat);

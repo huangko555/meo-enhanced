@@ -33,7 +33,7 @@ const scopeDescriptions = {
 const actionChoices = [
   { action: { type: 'snippet', template: '' } as const, labels: customShortcutActionTitles.snippet, keywords: ['Markdown 模板', 'Markdown template'] },
   { action: { type: 'mode', mode: 'source' } as const, labels: customShortcutActionTitles.mode, keywords: ['Live Source Preview 模式', 'Live Source Preview mode'] },
-  ...Object.entries(shortcutSections).flatMap(([section, commands]) => commands.filter(canBindCommand).map(command => ({
+  ...Object.entries(shortcutSections).flatMap(([section, commands]) => commands.filter(command => canBindCommand(command) && !['liveMode', 'sourceMode', 'previewMode'].includes(command)).map(command => ({
     action: { type: 'command', command } as const,
     labels: commandTitles[command],
     keywords: [...sectionTitles[section as keyof typeof sectionTitles], ...shortcutSearchKeywords[command]]

@@ -312,7 +312,7 @@ export const secondarySelections = ViewPlugin.fromClass(class {
 
 /** All ranges share one transaction and history entry. */
 export function formatMultipleSelections(view: EditorView, action: string): boolean {
-  const markers: Record<string, [string, string]> = { bold: ['**', '**'], italic: ['*', '*'], strike: ['~~', '~~'], lineover: ['~~', '~~'], highlight: ['==', '=='], underline: ['<u>', '</u>'], kbd: ['<kbd>', '</kbd>'] };
+  const markers: Record<string, [string, string]> = { boldItalic: ['***', '***'], superscript: ['^', '^'], subscript: ['~', '~'], bold: ['**', '**'], italic: ['*', '*'], strike: ['~~', '~~'], lineover: ['~~', '~~'], highlight: ['==', '=='], underline: ['<u>', '</u>'], kbd: ['<kbd>', '</kbd>'] };
   if (!markers[action] && action !== 'inlineCode' && !['link', 'wikiLink', 'image'].includes(action)) return false;
   const changes = view.state.changeByRange(range => {
     const text = view.state.sliceDoc(range.from, range.to);

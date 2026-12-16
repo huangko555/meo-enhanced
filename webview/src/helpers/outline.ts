@@ -56,6 +56,8 @@ export interface OutlineTreeNode {
 }
 
 interface OutlineController {
+  toggleMode(): void;
+  toggleSide(): void;
   syncFolds(update: FoldUpdate): void;
   sidebar: HTMLElement;
   setVisible: (nextVisible: boolean) => void;
@@ -902,6 +904,8 @@ export function createOutlineController({
 
   return {
     sidebar: outlineSidebar,
+    toggleMode: () => modeButton.click(),
+    toggleSide: () => positionButton.click(),
     syncFolds({ folds, touched }) {
       if (!touched.length) return;
       const closed = new Set(folds.map(item => item.line));

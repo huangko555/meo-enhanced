@@ -27,6 +27,7 @@ import { candidateMatchPositions, candidateTextMatch } from '../../../src/founda
 import { createTooltip } from '../adapters/tooltip';
 import { detectMathCompletion, mathCompletionSuggestions, planMathCompletion, type MathCompletion, type MathCompletionContext, type MathCompletionBody } from './mathCompletion';
 
+export const activateTemplateFields = StateEffect.define<{ fields: { from: number; to: number }[]; end: number }>();
 export const refreshInputSuggestions = StateEffect.define<null>();
 
 type Suggestion = LinkCandidate & { readonly caret?: number; readonly slash?: SlashCommand; readonly math?: MathCompletion };
@@ -192,6 +193,12 @@ export function createInputSuggestions(options: {
           templateEnd: update.changes.mapPos(parent.templateEnd, 1) }));
       }
       for (const transaction of update.transactions) {
+        const template = transaction.effects.find(effect => effect.is(activateTemplateFields));
+        if (template) {
+          this.resetFields(); this.fieldInput = null; this.fieldIndex = 0;
+          this.fields = template.value.fields; this.templateEnd = template.value.end;
+          this.dismissed = true; this.slash = null; this.clear(); return;
+        }
         if (transaction.isUserEvent('input.complete')) { this.htmlActivation = null; this.slash = null; this.clear(); return; }
         if (transaction.isUserEvent('input.type')) this.htmlActivation ??= 'typing';
         if (transaction.isUserEvent('undo') || transaction.isUserEvent('redo') || transaction.reconfigured) this.htmlActivation = null;

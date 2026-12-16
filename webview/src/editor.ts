@@ -17,7 +17,8 @@ import { currentHeadingSuggestions } from './editor/headingSuggestions';
 import { blockInsertionLocation, insertedTableLineCount, markdownSyntaxContext, planMarkdownBlockInsertion,
   planMarkdownBlockWrap, protectedMarkdownEdit, type MarkdownInputContext } from './editor/blockInsertion';
 import { DocumentNavigation, type NavigationAction } from './application/documentNavigation';
-import { createInputSuggestions, refreshInputSuggestions, type SlashActions } from './editor/inputSuggestions';
+import { editorTemplate } from './application/slashCommands';
+import { activateTemplateFields, createInputSuggestions, refreshInputSuggestions, type SlashActions } from './editor/inputSuggestions';
 import { insertShortcutSnippet, insertSourceCellSnippet } from './editor/shortcutSnippet';
 import type { LinkCandidate } from '../../src/protocol/editorServices';
 import { sourceTableAt, createSourceTableCommandTarget, tableShortcutCommands, type SourceTable } from './editor/sourceTableCommands';
@@ -25,7 +26,7 @@ import type { TableCommand, TableCommandTarget } from './application/tableComman
 import { webviewShortcutPlatform } from './helpers/shortcuts';
 import { bindEditorWidgetInteractions } from './editor/editorWidgetInteractions';
 import { emptyMarkdownTable, parseMarkdownTable, serializeDelimitedTable } from './application/delimitedTable';
-import { requestMountedTableShortcut, mountedTableClipboardText } from './helpers/tables';
+import { mountedTableControl, requestMountedTableShortcut, mountedTableClipboardText } from './helpers/tables';
 import { htmlCommentEditing } from './editor/htmlCommentEditing';
 import { nativeSymbolInput, planNativeHtmlCommentToggle } from './editor/nativeTypingAssistance';
 import { canRunCustomEditorCommand, formatMultipleSelections, toggleMarkdownComment, runEditorCommand, secondarySelections } from './editor/commands';
@@ -1477,6 +1478,29 @@ function* createEditorSteps({
     const plan = planMarkdownBlockInsertion(state, location, block, caret);
     return applyBlockEdit(location.point, location.point, plan.transaction, kind, plan.lineCount);
   };
+  function canInsertTemplate(command: EditorCommandId) {
+    const { state } = view, { main, ranges } = state.selection;
+    if (getActiveTableInput() || ranges.length !== 1 || isInTableStructure(state)) return false;
+    if (command === 'definition') return main.empty && !!blockInsertionLocation(state, main.from, inputContext, protectedBlockRange);
+    const context = inputContext(state, main.from);
+    if (command === 'headingId') return main.empty && context === 'heading';
+    return context !== 'excluded' && !protectedBlockRange(state, main.from, main.to);
+  }
+  function insertCommandTemplate(command: EditorCommandId) {
+    const template = editorTemplate(command);
+    if (!template || !canInsertTemplate(command)) return false;
+    const { state } = view, { from, to } = state.selection.main;
+    const location = template.scope === 'block' ? blockInsertionLocation(state, from, inputContext, protectedBlockRange) : null;
+    const plan = location && planMarkdownBlockInsertion(state, location, template.insert, template.caret);
+    const positionAt = plan?.positionAt ?? ((offset: number) => from + offset);
+    const fields = template.fields?.map(([start, end]) => ({ from: positionAt(start), to: positionAt(end) })) ?? [];
+    const first = fields[0];
+    return applyBlockEdit(location?.point ?? from, location?.point ?? to, {
+      changes: plan?.transaction.changes ?? { from, to, insert: template.insert },
+      selection: first ? EditorSelection.range(first.from, first.to) : EditorSelection.cursor(positionAt(template.caret)),
+      effects: activateTemplateFields.of({ fields, end: positionAt(template.insert.length) })
+    }, 'other');
+  }
   const insertTableAtSelection = (cols = 3, rows = 2) => {
     const table = emptyMarkdownTable(cols, rows);
     return table !== null && insertBlockAtSelection(table, 2, 'table');
@@ -4777,10 +4801,27 @@ function* createEditorSteps({
     isCustomShortcutTableFocused() {
       return !!getActiveTableInput() || isInTableStructure(view.state);
     },
+    isFeaturedCommand(command: EditorCommandId) {
+      const { state } = view;
+      const { main, ranges } = state.selection;
+      if (command === 'headingUp' || command === 'headingDown') {
+        const heading = /^\s*(#{1,6})\s/.exec(state.doc.lineAt(main.head).text);
+        return !!heading && (command !== 'headingDown' || heading[1].length < 6);
+      }
+      if (command === 'splitCursors') return state.doc.lineAt(main.from).number !== state.doc.lineAt(main.to).number;
+      if (command === 'skipOccurrence') return ranges.length > 1 || !main.empty;
+      if (command === 'nextOccurrence') return !main.empty || !!state.wordAt(main.head);
+      return true;
+    },
     canRunCustomShortcutCommand(command: EditorCommandId): boolean {
       if (view.state.readOnly) return false;
       if (command === 'undo' || command === 'redo') return readHistoryAvailability()[command];
+      if (editorTemplate(command)) return canInsertTemplate(command);
       const cellInput = getActiveTableInput();
+      if (command === 'editCell' || command === 'sortAscending' || command === 'sortDescending' || cellInput && tableShortcutCommands[command]) {
+        const control = mountedTableControl(view, command);
+        return !!control && !control.disabled;
+      }
       if (cellInput) return !cellInput.readOnly && !cellInput.disabled;
       const { state } = view;
       if ((isInTableStructure(state) || state.selection.ranges.some(range => !range.empty)) && !isSafeCustomShortcutSelection(state)) return false;
@@ -4821,6 +4862,16 @@ function* createEditorSteps({
         if (edit.template) nativeSymbolInput(input)?.beginComment(edit.template.from, edit.template.to);
         commitPendingTableEdits(view);
         return true;
+      }
+      if (editorTemplate(command)) return insertCommandTemplate(command);
+      if (command === 'boldItalic' || command === 'superscript' || command === 'subscript') {
+        if (getActiveTableInput() || isInTableStructure(view.state) || !isSafeCustomShortcutSelection(view.state)) return false;
+        return formatMultipleSelections(view, command);
+      }
+      if (command === 'editCell') {
+        const control = mountedTableControl(view, command);
+        if (!control || control.disabled) return false;
+        control.click(); return true;
       }
       let tableRequest = requestMountedTableShortcut(view, command, reportFailure !== undefined);
       if (tableRequest === false) return false;

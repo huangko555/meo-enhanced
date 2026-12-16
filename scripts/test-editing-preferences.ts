@@ -1,4 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { actionSpellings } from '../webview/src/application/actionSearch';
+import { documentActions, editorActions, excludedActions, tableActions } from '../webview/src/application/operationMenu';
+import { commandTitles } from '../webview/src/application/settingsCatalog';
 import { appearanceCatalog, customShortcutTitle, generalSearchKeywords, imageLocationSearchKeywords, settingsSearchMatches, shortcutSearchKeywords, shortcutSections, typingSearchKeywords } from '../webview/src/application/settingsCatalog';
 import assert from 'node:assert/strict';
 import { mock } from 'bun:test';
@@ -418,6 +421,22 @@ assert.equal((await transport.update({ type: 'resetShortcuts' })).ok, false);
 console.log('Editing preferences: platform defaults, contexts, replacement, validation, Host merge/write failures, correlation, timeout and disposal passed');
 
 assert.deepEqual(new Set(Object.values(shortcutSections).flat()), new Set(editorCommandIds));
+assert.equal(Object.values(shortcutSections).flat().length, editorCommandIds.length);
+assert.equal(new Set(editorCommandIds).size, editorCommandIds.length);
+assert.equal(Object.keys(shortcutSections).length, 8);
+assert.deepEqual(new Set([...excludedActions]), new Set(editorCommandIds.filter(id => !canBindCommand(id) || id === 'quickActions')));
+const curated = [...documentActions, ...editorActions, ...tableActions];
+assert.equal(new Set(curated).size, curated.length, 'Default rows and table choices have no duplicates');
+assert.ok(!curated.includes('settings') && !curated.includes('toggleToolbar'));
+for (const id of editorCommandIds) assert.doesNotMatch(actionSpellings(commandTitles[id][0])[0], /\p{Script=Han}/u, id);
+for (const platform of ['mac', 'windows', 'other'] as const) {
+  for (const id of ['nextIssue', 'previousIssue', 'issueActions'] as const) {
+    const keys = defaultShortcuts(platform)[id];
+    assert.deepEqual(shortcutConflicts('bold', keys, {}, platform), [id]);
+    assert.deepEqual(effectiveShortcuts({ bold: keys }, platform)[id], [], 'Respect a preexisting user binding');
+    assert.deepEqual(effectiveShortcuts({ [id]: [] }, platform)[id], [], 'A cleared lint key stays cleared');
+  }
+}
 assert.deepEqual(normalizeEditingPreferences({ shortcuts: { bold: ['ctrl + b', 'Ctrl + B'] } }).shortcuts, { bold: ['Ctrl + B'] });
 let raceValue = defaults;
 const raceHost = createEditingPreferencesHost({ platform: 'other', read: () => raceValue, write: async value => { raceValue = { ...value, input: { ...value.input, emoji: false } }; } });

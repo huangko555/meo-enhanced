@@ -27,6 +27,7 @@ export type ShortcutStroke = {
 const fixedCommands = new Set<EditorCommandId>(['copy', 'cut', 'paste', 'selection', 'home', 'enter', 'tab', 'escape', 'delete', 'indent', 'tableNav']);
 const globalCommands = new Set<EditorCommandId>([...viewCommandIds, 'save', 'saveAs', 'find', 'replace', 'mode', 'preview', 'openFileTree', 'resetWindowZoom']);
 const tableCommands = new Set<EditorCommandId>([
+  'sortAscending', 'sortDescending', 'editCell',
   'cellBreak', 'rowAbove', 'rowBelow', 'rowDelete', 'columnBefore', 'columnAfter', 'columnDelete',
   'moveRowUp', 'moveRowDown', 'moveColumnLeft', 'moveColumnRight', 'alignLeft', 'alignCenter', 'alignRight', 'copyMarkdown', 'copyCsv'
 ]);
@@ -48,7 +49,7 @@ export function defaultShortcuts(platform: ShortcutPlatform): Record<EditorComma
   const primary = platform === 'mac' ? 'Cmd' : 'Ctrl';
   const result = Object.fromEntries(editorCommandIds.map(id => [id, [] as readonly string[]])) as Record<EditorCommandId, readonly string[]>;
   Object.assign(result, {
-    quickActions: ['Alt + /'],
+    quickActions: ['Alt + /'], previousIssue: ['Shift + F8'], nextIssue: ['F8'], issueActions: [primary + ' + .'],
     navigateBack: ['Alt + Shift + ArrowLeft'], navigateForward: ['Alt + Shift + ArrowRight'], lastEdit: ['Alt + Shift + L'],
     save: [`${primary} + S`], saveAs: [`${primary} + Shift + S`], undo: [`${primary} + Z`], redo: platform === 'mac' ? ['Cmd + Shift + Z'] : ['Ctrl + Y', 'Ctrl + Shift + Z'],
     find: [`${primary} + F`], replace: platform === 'mac' ? ['Cmd + Alt + F'] : ['Ctrl + H'],
@@ -121,7 +122,7 @@ export function shortcutStrokeCandidates(stroke: ShortcutStroke, secondStroke = 
 }
 
 const protectedDefaultCommands: readonly EditorCommandId[] = [
-  'saveAs', 'formatHtml', 'codeBlock', 'strike', 'rowBelow', 'moveRowUp', 'moveRowDown', 'openFileTree'
+  'previousIssue', 'nextIssue', 'issueActions', 'saveAs', 'formatHtml', 'codeBlock', 'strike', 'rowBelow', 'moveRowUp', 'moveRowDown', 'openFileTree'
 ];
 const shiftedNumberRowKeys: Readonly<Record<string, string>> = {
   'Alt + Shift + %': 'Alt + Shift + 5', 'Ctrl + Shift + #': 'Ctrl + Shift + 3', 'Ctrl + Shift + )': 'Ctrl + Shift + 0'
@@ -256,7 +257,7 @@ export function customShortcutCanRunAt(
 export function customShortcutActionCanContinue(action: CustomShortcutAction): boolean {
   return action.type === 'snippet' || action.type === 'command'
     && (action.command === 'cellBreak' || commandContext(action.command) === 'editor'
-      && !['undo', 'redo', 'plain', 'formatHtml', 'insertTable', 'convert', 'image'].includes(action.command));
+      && !['undo', 'redo', 'plain', 'formatHtml', 'insertTable', 'convert', 'image', 'headingId', 'definition', 'linkTitle', 'imageTitle', 'autoLink'].includes(action.command));
 }
 
 export function customShortcutStepOutOfOrder(shortcut: Pick<CustomShortcut, 'scope' | 'actions'>, index: number): boolean {

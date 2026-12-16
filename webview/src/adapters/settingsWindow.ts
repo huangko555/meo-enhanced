@@ -1,3 +1,4 @@
+import { actionSpellings } from '../application/actionSearch';
 import type { createExtensionFeatureSettings } from './extensionFeatureSettings';
 import type { createRuleSettings } from './markdownlintSettings';
 import { createElement, ImageDown, Info, Keyboard, LayoutTemplate, Palette, Puzzle, Search, SlidersHorizontal, TextCursorInput, X } from 'lucide';
@@ -250,12 +251,10 @@ export function createSettingsWindow(options: {
     }
     return row;
   }
-  function renderShortcut(command: EditorCommandId) {
+  function renderShortcut(command: EditorCommandId, keys: readonly string[]) {
     const description = shortcutDescriptions[command];
     const row = settingRow(commandTitle(command, language), description ? t(...description) : undefined); row.dataset.command = command;
     const controls = element('div', 'settings-shortcut-controls'); row.append(controls);
-    const { shortcuts, customShortcuts } = options.getPreferences();
-    const keys = effectiveShortcuts(shortcuts, options.platform, customShortcuts)[command];
     const fixed = !canBindCommand(command);
     if (recording?.command === command) {
       const recorder = recording; row.classList.add('settings-recording');
@@ -296,7 +295,7 @@ export function createSettingsWindow(options: {
       for (const key of keys.length ? keys : nativeKeys ? [nativeKeys] : []) keyGroup.append(element('kbd', 'settings-key', key));
       if (!keyGroup.childNodes.length) keyGroup.append(element('span', 'settings-unassigned', t('未设置', 'Unassigned')));
       controls.append(keyGroup);
-      if (fixed) controls.append(element('span', 'settings-native', t('系统规则', 'Native')));
+      if (fixed) controls.append(element('span', 'settings-native', t('固定按键', 'Fixed')));
       else {
         const edit = button(keys.length ? t('修改', 'Edit') : t('设置', 'Assign')); edit.dataset.editCommand = command; edit.disabled = pending.has(command);
         edit.addEventListener('click', () => { dismissReset(); recording = { command, draft: '' }; renderContent(); content.querySelector<HTMLInputElement>('.settings-recorder')?.focus(); }); controls.append(edit);
@@ -320,7 +319,15 @@ export function createSettingsWindow(options: {
       ...(item.key === 'convertTables' ? tablePasteContexts.flatMap(context => [...context.title, ...context.description]) : [])));
     const preferences = options.getPreferences();
     const keys = effectiveShortcuts(preferences.shortcuts, options.platform, preferences.customShortcuts);
-    const shortcuts = Object.entries(shortcutSections).flatMap(([section, commands]) => commands.filter(command => matches(command, '快捷键 键位 绑定 Shortcuts hotkeys keybindings', ...commandTitles[command], ...sectionTitles[section as Section], ...(shortcutDescriptions[command] ?? []), ...shortcutSearchKeywords[command], ...(keys[command].length ? keys[command] : [nativeShortcutLabels[command]]))).map(command => ({ section: section as Section, command })));
+    const needle = normalizeSettingsSearch(query());
+    const shortcuts = Object.entries(shortcutSections).flatMap(([section, commands]) => {
+      const wholeSection = sectionTitles[section as Section].some(title => normalizeSettingsSearch(title) === needle);
+      return commands.filter(command => !needle || wholeSection || matches(command,
+        '快捷键 键位 绑定 Shortcuts hotkeys keybindings', ...commandTitles[command], ...actionSpellings(commandTitles[command][0]),
+        ...(shortcutDescriptions[command] ?? []), ...shortcutSearchKeywords[command],
+        ...(keys[command].length ? keys[command] : [nativeShortcutLabels[command]])))
+        .map(command => ({ section: section as Section, command, keys: keys[command] }));
+    });
     const images = options.imageLocation && matches('imageStorage', ...settingsCategories.images, '粘贴 Paste', ...imageLocationSearchKeywords)
       ? [options.imageLocation] : [];
     const presets = options.previewPresets?.items(query()) ?? [];
@@ -389,7 +396,7 @@ export function createSettingsWindow(options: {
       const items = tab === 'general' ? visible.general.filter(item => item.section === section).map(renderGeneral)
         : tab === 'typing' ? visible.typing.filter(item => item.section === section).map(renderTyping)
         : tab === 'presets' ? visible.presets.filter(item => item.section === section).map(item => options.previewPresets!.render(item, language))
-        : visible.shortcuts.filter(item => item.section === section).map(item => renderShortcut(item.command));
+        : visible.shortcuts.filter(item => item.section === section).map(item => renderShortcut(item.command, item.keys));
       if (!items.length) continue;
       const block = element('section', 'settings-section'); block.id = `meo-settings-${section}`;
       block.append(element('h3', 'settings-section-title', titleFor(section)));
