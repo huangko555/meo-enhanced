@@ -2177,14 +2177,19 @@ export class ViewportController {
   preservePositionWhileMutation(
     position: number,
     mutate: () => void,
-    schedule: StabilizeOptions['schedule'] = 'next-frame'
+    schedule: StabilizeOptions['schedule'] = 'next-frame',
+    geometry: 'caret' | 'line-block' = 'caret'
   ): void {
     const targetPosition = Math.min(Math.max(0, position), this.view.state.doc.length);
-    const beforeTop = this.view.coordsAtPos(targetPosition)?.top ?? null;
+    // Live can hide the heading prefix, leaving no caret box at its start.
+    const readTop = (pos: number) => geometry === 'line-block'
+      ? this.view.documentTop + this.view.lineBlockAt(pos).top
+      : this.view.coordsAtPos(pos)?.top ?? null;
+    const beforeTop = readTop(targetPosition);
     mutate();
     if (beforeTop === null || this.isUserScrolling()) return;
     this.stabilize(() => {
-      const afterTop = this.view.coordsAtPos(Math.min(targetPosition, this.view.state.doc.length))?.top ?? null;
+      const afterTop = readTop(Math.min(targetPosition, this.view.state.doc.length));
       return afterTop === null ? null : {
         top: this.view.scrollDOM.scrollTop + afterTop - beforeTop
       };

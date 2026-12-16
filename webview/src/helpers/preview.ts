@@ -3712,6 +3712,22 @@ export function createPreviewController({
     });
   };
 
+  const restoreAfterFolding = (position: PreviewViewportPosition, isCurrent: () => boolean) => {
+    const current = previewViewport;
+    if (!current) return restoreTopVisiblePosition(position, isCurrent);
+    // The old scroll offset now points at unrelated blocks. Mount the destination
+    // band before measuring, even if its heading survived in a sparse window.
+    const interaction = viewportInteractionGeneration;
+    const valid = () => !disposed && !host.hidden && current === previewViewport
+      && interaction === viewportInteractionGeneration && isCurrent();
+    pendingWindowPosition = null;
+    void current.ensure({ line: position.line, scroll: false, isCurrent: valid }).then(element => {
+      if (!element || !valid()) return;
+      pendingWindowPosition = null;
+      restoreTopVisiblePosition(position, valid);
+    }).catch(handleWindowError);
+  };
+
   const revealPreviewElement = (element: HTMLElement, block: ScrollLogicalPosition): void => {
     const line = Number(element.closest<HTMLElement>('[data-source-line]')?.dataset.sourceLine);
     if (line) headingFolds.reveal(line);
@@ -4038,6 +4054,7 @@ export function createPreviewController({
       restoreTopLine(...args);
     },
     restoreTopVisiblePosition,
+    restoreAfterFolding,
     restoreLinkedPosition: (position: PreviewViewportPosition, isCurrent: () => boolean) =>
       restoreTopVisiblePosition(position, isCurrent, true),
     isCurrentDocument: () => frameRenderedText !== null && isCurrentText?.(frameRenderedText) !== false

@@ -12,6 +12,171 @@ const arrow = (line: number) => '.meo-section-arrow[data-fold-line="' + line + '
 const long = '# Alpha\n\n' + ('Long content ' + 'x'.repeat(110) + '\n\n').repeat(3000)
   + '## Bravo\n\nNeedle words\n\n# Charlie\n\nTail';
 
+async function exerciseReadingPosition(mode: 'source' | 'live' | 'preview', large: boolean) {
+  const text = Array.from({ length: 80 }, (_, i) =>
+    '# Chapter ' + i + '\n\n' + 'reading text\n\n'.repeat(5)).join('') + (large ? long : '');
+  assert.equal(documentWorkLimits(text).windowedPreview, large);
+  const page = await browser.newPage();
+  const host = await open(page, text, false, mode);
+  try {
+    const surface = mode === 'preview' ? (await (await page.$('.preview-frame'))!.contentFrame())! : page;
+    await surface.waitForSelector('.meo-section-arrow');
+    if (mode === 'preview') assert.equal(await surface.evaluate(() => document.documentElement.dataset.meoPreviewWindowed), String(large));
+    await surface.evaluate(() => { (document.querySelector('.cm-scroller') ?? document.scrollingElement)!.scrollTop = 2200; });
+    await frames(page, 10);
+    const chapter = await surface.evaluate(() => {
+      const scroller = document.querySelector('.cm-scroller');
+      const top = scroller?.getBoundingClientRect().top ?? 0;
+      const heading = [...document.querySelectorAll('.cm-line, h1')].find(el =>
+        el.textContent?.includes('Chapter ') && el.getBoundingClientRect().top > top)!;
+      (scroller ?? document.scrollingElement)!.scrollTop += heading.getBoundingClientRect().top - top + 75;
+      return heading.textContent!.match(/Chapter \d+/)![0];
+    });
+    await frames(page, 6);
+    for (const action of ['Fold all sections', 'Expand all sections']) {
+      await page.click('[data-action="quickActions"]');
+      await page.type('.meo-actions-search input', action);
+      await frames(page, 2);
+      await page.keyboard.press('Enter');
+      await frames(page, 10);
+      const result = await surface.evaluate(chapter => {
+        const heading = [...document.querySelectorAll('.cm-line, h1')].find(el => el.textContent?.match(/Chapter \d+/)?.[0] === chapter);
+        const top = document.querySelector('.cm-scroller')?.getBoundingClientRect().top ?? 0;
+        return { y: heading && heading.getBoundingClientRect().top - top, folded: !!heading?.querySelector('.meo-section-end') };
+      }, chapter);
+      const label = JSON.stringify({ mode, large, chapter, action, result });
+      assert.ok(result.y !== undefined && Math.abs(result.y) < 5, label);
+      assert.equal(result.folded, action === 'Fold all sections', label);
+    }
+    assert.equal(host.readHost(), text);
+    assert.deepEqual(host.errors, []);
+    console.log('Bulk folding preserves reading position:', mode, large ? 'large' : 'ordinary');
+  } finally { host.dispose(); await page.close(); }
+}
+
+async function exerciseFoldKeyboard(mode: 'source' | 'live', large: boolean) {
+  const text = '# Alpha\n' + 'body content\n'.repeat(100) + '\n# Next\n\n' +
+    (large ? 'more prose\n'.repeat(100) + long : 'tail') + '\n\n# Last\nfinal';
+  assert.equal(documentWorkLimits(text).lightweightSourceSyntax, large);
+  const page = await browser.newPage();
+  const host = await open(page, text, false, mode);
+  try {
+    await page.setViewport({ width: 920, height: 530 });
+    const control = arrow(1);
+    const titleEnd = text.indexOf('\n'), next = text.indexOf('\n# Next');
+    const read = () => page.$eval('.cm-content', el => {
+      const view = (el as any).cmTile.root.view;
+      const { head } = view.state.selection.main;
+      const caret = view.coordsAtPos(head), box = view.scrollDOM.getBoundingClientRect();
+      return { head, scroll: view.scrollDOM.scrollTop, visible: !!caret && caret.top >= box.top - 1 && caret.bottom <= box.bottom + 1,
+        folded: !!el.querySelector('.meo-section-end') };
+    });
+    const place = async (anchor: number) => {
+      await page.evaluate(anchor => window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'revealSelection', anchor, head: anchor, focus: true }
+      })), anchor);
+      await frames(page, 4);
+    };
+    const fold = async () => {
+      await place(4);
+      await page.waitForSelector(control + '[aria-expanded="true"]');
+      await page.click(control);
+      await page.waitForSelector(control + '[aria-expanded="false"]');
+      await frames(page, 3);
+    };
+    await fold();
+    // Click the blank line immediately below the collapsed section.
+    const point = await page.$eval('.cm-content', (el, pos) => {
+      const rect = (el as any).cmTile.root.view.coordsAtPos(pos);
+      return { x: rect.left + 1, y: (rect.top + rect.bottom) / 2 };
+    }, next);
+    await page.mouse.click(point.x, point.y);
+    await frames(page);
+    assert.deepEqual(await read(), { head: next, scroll: 0, visible: true, folded: true });
+    await page.$eval('.cm-content', el => {
+      const view = (el as any).cmTile.root.view;
+      window.addEventListener('keydown', () => requestAnimationFrame(() => {
+        const caret = view.coordsAtPos(view.state.selection.main.head), box = view.scrollDOM.getBoundingClientRect();
+        (window as any).firstFoldFrame = !!caret && caret.top >= box.top - 1 && caret.bottom <= box.bottom + 1;
+      }), { capture: true, once: true });
+    });
+    await page.keyboard.down('Backspace');
+    await frames(page, 8);
+    const opened = await read();
+    assert.equal(opened.head, next);
+    assert.ok(!opened.folded && opened.visible, mode + ' Backspace must reveal the original insertion point');
+    assert.ok(await page.evaluate(() => (window as any).firstFoldFrame), 'caret is visible on the first frame');
+    await page.keyboard.down('Backspace');
+    await page.keyboard.up('Backspace');
+    await frames(page);
+    assert.equal(host.readHost(), text, 'auto-repeat must not delete the newline');
+    await page.keyboard.press('Backspace');
+    await frames(page);
+    assert.equal(host.readHost(), text.slice(0, next - 1) + text.slice(next));
+    await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+    await frames(page);
+    assert.equal(host.readHost(), text);
+    for (const key of ['Delete', 'Enter'] as const) {
+      await fold();
+      await page.keyboard.press('End');
+      await frames(page);
+      assert.deepEqual(await read(), { head: titleEnd, scroll: 0, visible: true, folded: true }, 'End stops before the placeholder');
+      for (const [key, head] of [['ArrowRight', next], ['ArrowLeft', titleEnd]] as const) {
+        await page.keyboard.press(key);
+        await frames(page);
+        assert.deepEqual(await read(), { head, scroll: 0, visible: true, folded: true }, key);
+      }
+      await page.keyboard.down(key); await page.keyboard.down(key); await page.keyboard.up(key);
+      await frames(page);
+      assert.deepEqual(await read(), { head: titleEnd, scroll: 0, visible: true, folded: false }, key);
+      assert.equal(host.readHost(), text, key + ' only reveals until release');
+    }
+    await fold();
+    await place(next);
+    await page.click(control);
+    await frames(page, 8);
+    assert.equal((await read()).scroll, 0, 'a pointer toggle keeps the heading in place');
+    assert.equal((await read()).head, next);
+    if (mode === 'source') {
+      await page.click('.source-preview-button');
+      await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument
+        ?.querySelector('#alpha .meo-section-arrow'));
+      await fold();
+      await place(next);
+      await page.keyboard.press('Backspace');
+      await frames(page, 10);
+      const split = await read();
+      assert.ok(split.head === next && split.visible && !split.folded, 'split Source owns the insertion point');
+      await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument
+        ?.querySelector('main')?.innerText.includes('body content'));
+      // A windowed follower can unmount the title while showing the end of the body.
+      await place(4);
+      await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument
+        ?.querySelector('#alpha .meo-section-arrow[aria-expanded="true"]'));
+      await page.click('.source-preview-button');
+    }
+    const nextControl = arrow(text.slice(0, next + 1).split('\n').length);
+    await place(next + '\n# Next\n\n'.length);
+    await page.click(nextControl);
+    await frames(page, 5);
+    assert.equal((await read()).head, text.indexOf('# Next') + '# Next'.length, 'folding a body moves its caret to the title');
+    await page.click(nextControl);
+    const end = text.lastIndexOf('\n');
+    await place(end - 2);
+    const last = arrow(text.split('\n').length - 1);
+    await page.waitForSelector(last);
+    await page.click(last);
+    await page.waitForSelector(last + '[aria-expanded="false"]');
+    await page.keyboard.press('End'); await page.keyboard.press('ArrowRight');
+    await frames(page);
+    const eof = await read();
+    assert.ok(eof.folded && eof.visible && eof.head === end, 'stop before the folded EOF');
+    assert.equal(host.readHost(), text);
+    assert.deepEqual(host.errors, []);
+    console.log('Fold keyboard and viewport passed:', mode, large ? 'large' : 'ordinary');
+  } finally { host.dispose(); await page.close(); }
+}
+
 async function exerciseFoldedBlocks(large: boolean) {
   // Each block must end its chapter. A trailing preview can otherwise be hidden
   // by the rest of the replacement even when the block enters edit mode.
@@ -580,6 +745,8 @@ async function exerciseReopen() {
 
 let failed = false, failure: unknown;
 try {
+  for (const large of [false, true]) for (const mode of ['source', 'live', 'preview'] as const) await exerciseReadingPosition(mode, large);
+  for (const large of [false, true]) for (const mode of ['source', 'live'] as const) await exerciseFoldKeyboard(mode, large);
   for (const large of [false, true]) await exerciseFoldedBlocks(large);
   await exerciseReopen();
   for (const large of [false, true]) for (const mode of ['source', 'live', 'preview'] as const) await exerciseSelection(large, mode);

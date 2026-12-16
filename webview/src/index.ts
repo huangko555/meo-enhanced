@@ -122,7 +122,7 @@ import { getUiStrings, type UiLanguage } from './application/uiLanguage';
 import { createChangesReviewControl } from './adapters/changesReviewControl';
 import type { ChangesReviewComparison, ChangesReviewDiffSummary } from './application/changesReview';
 import { setGitDiffDetailsVisible } from './helpers/gitDiffDetails';
-import { createReadingPositionLifecycle, type ReadingPositionLifecycle } from './application/readingPositionLifecycle';
+import { createReadingPositionLifecycle, type ReadingPosition, type ReadingPositionLifecycle } from './application/readingPositionLifecycle';
 import { createEditorFocusController } from './adapters/editorFocusController';
 import { createReadingLayoutController } from './adapters/readingLayout';
 
@@ -2757,35 +2757,42 @@ const getTopVisiblePosition = (): { topLine: number; topLineOffset: number } | n
   };
 };
 
+function captureReadingPosition(): ReadingPosition | null {
+  const position = getActiveEditorMode() === 'preview'
+    ? previewController.getTopVisiblePosition()
+    : getTopVisiblePosition();
+  return position ? { line: position.topLine, lineOffset: position.topLineOffset } : null;
+}
+
+function restoreReadingPosition(anchor: ReadingPosition, bulkFold = false) {
+  const folded = coveringFold(visibleFolds(headingFolds.folds), anchor.line);
+  const position = folded ? { line: folded.line, lineOffset: 0 } : anchor;
+  if (getActiveEditorMode() === 'preview') {
+    if (!previewController.getTopVisiblePosition()) return false;
+    // Replace the mode transition's pending projection as well as its pixels;
+    // otherwise a late first render can repaint the old top-of-document anchor.
+    const interactionGeneration = previewViewportInteractionGeneration;
+    const restore = bulkFold ? previewController.restoreAfterFolding : previewController.restoreTopVisiblePosition;
+    restore(position, () => (
+      getActiveEditorMode() === 'preview'
+      && previewViewportInteractionGeneration === interactionGeneration
+    ));
+    return true;
+  }
+  if (!editor) return false;
+  editor.restoreTopLine(position.line, position.lineOffset, {
+    syncCursor: false, revealFoldedLine: !bulkFold, force: bulkFold
+  });
+  return true;
+}
+
 readingPositionLifecycle = createReadingPositionLifecycle({
   timer: {
     schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
     cancel: (handle) => window.clearTimeout(handle as number)
   },
-  capture: () => {
-    const position = getActiveEditorMode() === 'preview'
-      ? previewController.getTopVisiblePosition()
-      : getTopVisiblePosition();
-    return position ? { line: position.topLine, lineOffset: position.topLineOffset } : null;
-  },
-  restore: (anchor) => {
-    const folded = coveringFold(visibleFolds(headingFolds.folds), anchor.line);
-    const position = folded ? { line: folded.line, lineOffset: 0 } : anchor;
-    if (getActiveEditorMode() === 'preview') {
-      if (!previewController.getTopVisiblePosition()) return false;
-      // Replace the mode transition's pending projection as well as its pixels;
-      // otherwise a late first render can repaint the old top-of-document anchor.
-      const interactionGeneration = previewViewportInteractionGeneration;
-      previewController.restoreTopVisiblePosition(position, () => (
-        getActiveEditorMode() === 'preview'
-        && previewViewportInteractionGeneration === interactionGeneration
-      ));
-      return true;
-    }
-    if (!editor) return false;
-    editor.restoreTopLine(position.line, position.lineOffset, { syncCursor: false, revealFoldedLine: true });
-    return true;
-  },
+  capture: captureReadingPosition,
+  restore: restoreReadingPosition,
   post: (position) => vscode.postMessage({ type: 'readingPositionChanged', position })
 });
 
@@ -3383,7 +3390,11 @@ function chapterActions(): QuickAction[] {
       keywords: ['切换折叠', 'toggle fold'], run: () => headingFolds.toggle(current)
     });
   }
-  const apply = (level: number) => headingFolds.setLevel(chapters, level);
+  const apply = (level: number) => {
+    const reading = captureReadingPosition();
+    headingFolds.setLevel(chapters, level);
+    if (reading) restoreReadingPosition(reading, true);
+  };
   const levels = Array.from(new Set(chapters.map(item => item.level))).sort();
   const choices: QuickAction[] = levels.map(level => {
     const name = '一二三四五六'[level - 1];

@@ -94,7 +94,7 @@ function localizeArrow(button: HTMLElement, state: EditorState) {
 
 export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: EditorState) => number,
   headingText: HeadingText, beforeToggle: () => boolean,
-  preserve: (pos: number, change: () => void) => void) {
+  preserve: (pos: number, change: () => void, anchor: 'heading' | 'caret') => void) {
   let cache: { doc: EditorState['doc']; chapters: Chapter[] } | undefined;
   function chapters(state: EditorState) {
     if (cache?.doc === state.doc) return cache.chapters;
@@ -210,25 +210,57 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
       const number = view.state.doc.lineAt(view.posAtDOM(row)).number;
       return view.dom.querySelector<HTMLElement>('.meo-section-arrow[data-fold-line="' + number + '"]');
     });
+    // A physical key press that opens a section must not edit it on auto-repeat.
+    const guarded = new Set<string>();
+    view.dom.addEventListener('keyup', event => guarded.delete(event.key), { signal, capture: true });
     view.dom.addEventListener('keydown', event => {
-      if (event.isComposing || event.defaultPrevented || !['Backspace', 'Delete', 'Enter'].includes(event.key)
-        || event.target !== view.contentDOM) return;
+      if (event.isComposing || view.composing || event.defaultPrevented || event.target !== view.contentDOM) return;
+      const key = event.key;
+      if (!event.repeat) guarded.delete(key);
+      else if (guarded.has(key)) {
+        event.preventDefault(); event.stopPropagation();
+        return;
+      }
+      const edit = key === 'Backspace' || key === 'Delete' || key === 'Enter';
+      if (!edit && (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+        || (key !== 'ArrowRight' && key !== 'ArrowLeft' && key !== 'End'))) return;
       const { state } = view;
       const { visible } = state.field(field);
       if (!visible.length) return;
+      if (!edit) {
+        const range = state.selection.main;
+        if (!range.empty || state.selection.ranges.length !== 1) return;
+        const line = state.doc.lineAt(range.head);
+        const left = key === 'ArrowLeft';
+        if (key !== 'End' && range.head !== (left ? line.from : line.to)) return;
+        const item = coveringFold(visible, line.number + (left ? -1 : 1));
+        if (!item) return;
+        // Leave intermediate wrap boundaries to CodeMirror. The far edge of
+        // the replacement belongs to the hidden final line, not the title.
+        if (key === 'End') {
+          const boundary = view.moveToLineBoundary(range, true).head;
+          if (boundary < line.to && boundary !== range.head) return;
+        }
+        const head = key === 'ArrowRight' && item.end < state.doc.lines
+          ? state.doc.line(item.end + 1).from : state.doc.line(item.last).to;
+        event.preventDefault(); event.stopPropagation();
+        if (head !== range.head) view.dispatch({ selection: { anchor: head }, scrollIntoView: true, userEvent: 'select' });
+        return;
+      }
       for (const range of state.selection.ranges) {
         if (!range.empty) continue;
         const line = state.doc.lineAt(range.head);
-        const back = event.key === 'Backspace';
+        const back = key === 'Backspace';
         if (range.head !== (back ? line.from : line.to)) continue;
         const item = coveringFold(visible, line.number + (back ? -1 : 1));
         if (!item) continue;
         event.preventDefault(); event.stopPropagation();
-        session.toggle(item);
+        guarded.add(key);
+        session.toggle(item, 'caret');
         return;
       }
     }, { capture: true, signal });
-    const unsubscribe = session.subscribe(({ folds, touched }, origin) => {
+    const unsubscribe = session.subscribe(({ folds, touched, anchor }, origin) => {
       if (origin === field) return;
       const state = view.state;
       const usable = folds.filter(item => item.end <= state.doc.lines);
@@ -241,8 +273,9 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
         EditorSelection.range(adjust(range.anchor, range), adjust(range.head, range))), state.selection.mainIndex);
       const apply = () => view.dispatch({ effects: setFolds.of(usable),
         ...(!next.eq(state.selection) ? { selection: next } : {}), annotations: Transaction.addToHistory.of(false) });
-      const anchor = touched === 'all' ? undefined : touched[0];
-      if (anchor && anchor <= state.doc.lines && view.inView) preserve(state.doc.line(anchor).from, apply);
+      const line = touched === 'all' ? undefined : touched[0];
+      if (anchor === 'caret' && view.hasFocus) preserve(next.main.head, apply, anchor);
+      else if (anchor === 'heading' && line && line <= state.doc.lines && view.inView) preserve(state.doc.line(line).from, apply, anchor);
       else apply();
     });
     return () => {

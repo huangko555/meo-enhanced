@@ -154,9 +154,9 @@ export function bindPreviewHeadingFolds(root: HTMLElement, session: HeadingFolds
     }
     renderControls();
   };
-  const unsubscribe = session.subscribe(({ touched }) => {
+  const unsubscribe = session.subscribe(({ touched, anchor: intent }) => {
     if (!current()) return;
-    const line = touched === 'all' ? undefined : touched[0];
+    const line = intent === 'heading' && touched !== 'all' ? touched[0] : undefined;
     const anchor = line ? root.querySelector<HTMLElement>('[data-meo-fold-heading][data-source-line="' + line + '"]') : null;
     const top = anchor?.getBoundingClientRect().top;
     update();

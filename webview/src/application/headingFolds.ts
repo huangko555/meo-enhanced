@@ -3,7 +3,12 @@ import { maxRememberedFolds } from '../../../src/foundation/headingFoldMemory';
 /** Body lines are (last, end]. Keep child choices even while their parent is closed. */
 export type Chapter = { line: number; level: number; last: number; end: number; key?: string };
 export type ChapterBlock = { line: number; last: number; level: number; title?: string };
-export type FoldUpdate = { readonly folds: readonly Chapter[]; readonly touched: 'all' | readonly number[] };
+export type FoldUpdate = {
+  readonly folds: readonly Chapter[];
+  readonly touched: 'all' | readonly number[];
+  // Only a direct toggle owns positioning. Navigation and restoration bring their own target.
+  readonly anchor?: 'heading' | 'caret';
+};
 
 // Derive a fixed-size path from each heading and its parent, independent of
 // source offsets. Occurrence numbers are unsafe when siblings are reordered.
@@ -114,22 +119,22 @@ export class HeadingFolds {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   }
-  publish(folds: readonly Chapter[], touched: FoldUpdate['touched'], origin?: object) {
+  publish(folds: readonly Chapter[], touched: FoldUpdate['touched'], origin?: object, anchor?: FoldUpdate['anchor']) {
     this.cancelRestore();
     this.snapshot = folds;
     if (this.remember && !this.queued) {
       this.queued = true;
       queueMicrotask(this.flush);
     }
-    for (const notify of this.listeners) notify({ folds, touched }, origin);
+    for (const notify of this.listeners) notify({ folds, touched, anchor }, origin);
   }
-  toggle(item: Chapter) {
+  toggle(item: Chapter, anchor: FoldUpdate['anchor'] = 'heading') {
     const rest = this.folds.filter(other => other.line !== item.line);
     if (rest.length === this.folds.length) {
       rest.push(item);
       rest.sort((a, b) => a.line - b.line);
     }
-    this.publish(rest, [item.line]);
+    this.publish(rest, [item.line], undefined, anchor);
   }
   setLevel(chapters: readonly Chapter[], level: number) {
     this.publish(chapters.filter(item => item.level >= level), 'all');

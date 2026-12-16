@@ -2537,7 +2537,21 @@ function* createEditorSteps({
     if (imeCompositionActive || historyCompositionActive) return false;
     commitActiveTableInput();
     return true;
-  }, (pos, change) => viewportController.preservePositionWhileMutation(pos, change, 'immediate'));
+  }, (pos, change, anchor) => {
+    if (anchor === 'heading') {
+      viewportController.preservePositionWhileMutation(pos, change, 'immediate', 'line-block');
+      flushEditorLayout(view);
+      return;
+    }
+    const current = viewportController.beginNavigationReveal();
+    const doc = view.state.doc;
+    const originScrollTop = view.scrollDOM.scrollTop;
+    change();
+    viewportController.revealPositionUntilStable(pos, {
+      y: 'nearest', yMargin: visualLineContextMargin(view, 1), originScrollTop, retainOnLayout: true
+    }, () => current() && view.state.doc === doc && view.state.selection.main.head === pos && view.hasFocus);
+    flushEditorLayout(view);
+  });
   const state = EditorState.create({
     doc: initialDocument,
     selection: { anchor: initialCursorPos },
