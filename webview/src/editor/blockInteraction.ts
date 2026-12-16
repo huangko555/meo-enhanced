@@ -3,6 +3,7 @@ import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { editorViewportBounds } from './editorViewportBounds';
 import { uiLanguageFacet } from './uiLanguage';
 import { getUiStrings } from '../application/uiLanguage';
+import { coveringFold, type Chapter } from '../application/headingFolds';
 import { isLivePointerSelectionActive, setLivePointerSelectionActiveEffect } from './livePointerSelection';
 import { isLiveInputDerivedWorkPending, requestLiveInputDerivedWork } from './liveInputDerivedWork';
 
@@ -78,6 +79,21 @@ export function clearBlockReadingFocus(view: EditorView): void {
 export function isBlockReading(state: EditorState, from: number, to: number): boolean {
   const focus = blockReadingFocusAt(state);
   return !!focus && focus.from >= from && focus.from <= to;
+}
+
+export const foldedChapters = Facet.define<readonly Chapter[], readonly Chapter[]>({
+  combine: values => values[0] ?? []
+});
+
+// A trailing widget can sit outside the replacement at the chapter boundary.
+// Check the source it belongs to, even when a selection covers the whole fold.
+export function isInFoldedChapter(state: EditorState, pos: number): boolean {
+  const folds = state.facet(foldedChapters);
+  return folds.length > 0 && !!coveringFold(folds, state.doc.lineAt(pos).number);
+}
+
+export function canShowBlockEditing(state: EditorState, from: number, to: number): boolean {
+  return !isBlockReading(state, from, to) && !isInFoldedChapter(state, from);
 }
 
 const blockCaretRetentionConsumer = {};

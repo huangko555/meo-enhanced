@@ -15,7 +15,7 @@ import { undoDepth } from '@codemirror/commands';
 import { blockStickyHeaderExtension } from './helpers/blockStickyHeader';
 import { observeRenderedBlockImageAvailability } from './helpers/renderedBlockImage';
 import { livePointerSelectionActiveField, setLivePointerSelectionActiveEffect, sourcePresentationSelection } from './editor/livePointerSelection';
-import { blockReadingFocusAt, enterBlockSource, initialBlockReading, isBlockInteractionEffect } from './editor/blockInteraction';
+import { blockReadingFocusAt, enterBlockSource, initialBlockReading, isBlockInteractionEffect, isInFoldedChapter } from './editor/blockInteraction';
 import { bindWidgetClick, disposeWidgetClick } from './editor/widgetPointer';
 import { countColumn, RangeSet, RangeSetBuilder, StateEffect, StateField, EditorState, EditorSelection, Transaction, type ChangeDesc, type ChangeSet, type ChangeSpec, type Range, type Extension, type SelectionRange } from '@codemirror/state';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
@@ -2496,7 +2496,8 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
           if (isInsideFrontmatterContent(frontmatter, node.from)) {
             return;
           }
-          addTrimmedUrlLinkMark(ranges, node.from, node.to, rawUrl, href, !inlineSource.intersects(node.from, node.to));
+          addTrimmedUrlLinkMark(ranges, node.from, node.to, rawUrl, href,
+            !inlineSource.intersects(node.from, node.to) && !isInFoldedChapter(state, node.from));
         }
       } else if (node.name === 'Image') {
         // The table owns its cell previews, including the active source line.
@@ -5360,7 +5361,7 @@ function addRawFileUrlDecorations(
       if (hasBlockedRawFileUrlAncestor(tree, from, to)) {
         continue;
       }
-      addLinkMark(builder, from, to, match.href, editingInline(from, to) ? null : to);
+      addLinkMark(builder, from, to, match.href, editingInline(from, to) || isInFoldedChapter(state, from) ? null : to);
     }
   }
 }

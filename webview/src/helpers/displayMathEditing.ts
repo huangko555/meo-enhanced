@@ -16,7 +16,7 @@ import { formatLatexSource } from '../editor/latexFormatting';
 import { createSourceFormatButton, type SourceFormatOutcome } from '../editor/sourceFormatButton';
 import { getUiStrings } from '../application/uiLanguage';
 import { getViewportController } from './viewportController';
-import { isBlockReading } from '../editor/blockInteraction';
+import { canShowBlockEditing } from '../editor/blockInteraction';
 import { insertLiteralSourceNewline } from '../editor/indentedCodeEditing';
 
 /** The existing presentation owner supplies mapped bounds, without publishing
@@ -83,7 +83,7 @@ export function isDisplayMathEditing(state: EditorState, startLine: number, endL
  * selection ending exactly at the opening line belongs to the preceding line. */
 export function isDisplayMathEditingAt(state: EditorState, from: number, to: number): boolean {
   return sourcePresentationSelection(state).ranges.some(range =>
-    range.from <= to && (range.empty ? range.to >= from : range.to > from)) && !isBlockReading(state, from, to);
+    range.from <= to && (range.empty ? range.to >= from : range.to > from)) && canShowBlockEditing(state, from, to);
 }
 
 type ValidResult = { from: number; to: number; html: string };

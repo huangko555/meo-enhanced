@@ -19,7 +19,7 @@ import { getUiStrings } from '../application/uiLanguage';
 import { UiLanguageSensitiveWidget, uiLanguageFacet } from '../editor/uiLanguage';
 import { estimateBlockWidgetHeight } from '../editor/blockWidgetHeight';
 import { markdownStructureIdentity } from '../editor/markdownStructure';
-import { blockReadingFocusAt, focusBlockReading } from '../editor/blockInteraction';
+import { blockReadingFocusAt, focusBlockReading, foldedChapters, isInFoldedChapter } from '../editor/blockInteraction';
 import { editorViewportBounds } from '../editor/editorViewportBounds';
 import { getViewportController } from './viewportController';
 import { isExternalDocumentPresentation } from '../editor/externalDocumentPresentation';
@@ -501,7 +501,12 @@ const longCodeBlockStateField = StateField.define<LongCodeBlockState>({
     return buildLongCodeState(transaction.state, value, transaction);
   },
   provide(field) {
-    return EditorView.decorations.from(field, (value) => value.decorations);
+    // Keep the code block's own expansion state while its chapter is hidden.
+    return EditorView.decorations.compute([field, foldedChapters], state => {
+      const { decorations } = state.field(field);
+      if (!decorations.size || !state.facet(foldedChapters).length) return decorations;
+      return decorations.update({ filter: from => !isInFoldedChapter(state, from) });
+    });
   }
 });
 

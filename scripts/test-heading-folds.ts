@@ -12,6 +12,86 @@ const arrow = (line: number) => '.meo-section-arrow[data-fold-line="' + line + '
 const long = '# Alpha\n\n' + ('Long content ' + 'x'.repeat(110) + '\n\n').repeat(3000)
   + '## Bravo\n\nNeedle words\n\n# Charlie\n\nTail';
 
+async function exerciseFoldedBlocks(large: boolean) {
+  // Each block must end its chapter. A trailing preview can otherwise be hidden
+  // by the rest of the replacement even when the block enters edit mode.
+  const blocks = [
+    ['Formula', '$$\nE=mc^2\n$$', '.meo-md-math-fenced-display'],
+    ['Diagram', '```mermaid\nflowchart LR\nA-->B\n```', '.meo-mermaid-block'],
+    ['Table', '| a | b |\n| --- | --- |\n| 1 | 2 |', '.meo-md-html-table-shell'],
+    ['HTML', '<div>HTML body</div>', '.meo-md-html-block'],
+    ['Image', '![example](example.png)', '.meo-md-image-img'],
+    ['Code', '```ts\nconst x = 1\n```', '.meo-code-language-label'],
+    ['URL', 'https://example.com', '.meo-md-link-open-btn'],
+    ['File', 'file:///example.txt', '.meo-md-link-open-btn'],
+    ['Long code', '```ts\n' + 'example();\n'.repeat(20) + '```', '.meo-md-long-code-placeholder'],
+    ['Fenced formula', '```math\nx+y\n```', '.meo-md-math-fenced-display']
+  ] as const;
+  let text = 'Start here\n\n';
+  const controls = blocks.map(([title, body]) => {
+    const control = arrow(text.split('\n').length);
+    text += '## ' + title + '\n\n' + body + '\n\n';
+    return control;
+  });
+  text += '## Finish\n\n' + (large ? long : 'Tail');
+  assert.equal(documentWorkLimits(text).lightweightSourceSyntax, large);
+  const page = await browser.newPage();
+  const host = await open(page, text, false, 'live', {
+    resolveImageSrc: () => 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+  });
+  try {
+    for (const [i, control] of controls.entries()) {
+      const [title, , selector] = blocks[i]!;
+      await page.waitForSelector('.cm-content ' + selector, { timeout: 5000 });
+      if (title === 'Long code') {
+        await page.click(selector + ' .meo-long-code-action');
+        await page.waitForSelector('.meo-md-long-code-footer');
+      }
+      await page.click(control);
+      await page.waitForSelector(control + '[aria-expanded="false"]');
+    }
+    const widgets = [...blocks.map(block => block[2]), '.meo-math-live-result', '.meo-mermaid-editing-preview',
+      '.meo-mermaid-side-space', '.meo-mermaid-inline-preview', '.meo-md-long-code-footer'].join(',');
+    assert.deepEqual(await page.$$eval(widgets, els => els.map(el => el.className)), [], 'fold chapter controls');
+    async function checkHidden(action: string) {
+      await frames(page, 5);
+      assert.equal(await page.$$eval('.meo-section-end.is-selected', els => els.length), blocks.length, action);
+      assert.deepEqual(await page.$$eval(widgets, els => els.map(el => el.className)), [], action);
+    }
+    await frames(page);
+    const points = await page.evaluate(() => ['Start', 'Finish'].map(word => {
+      const row = [...document.querySelectorAll('.cm-line')].find(el => el.textContent?.includes(word))!;
+      const rect = row.getBoundingClientRect();
+      return { x: rect.left + 32, y: rect.top + rect.height / 2 };
+    }));
+    for (const [start, end] of [points, [...points].reverse()]) {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(end.x, end.y, { steps: 10 });
+      await checkHidden('drag over folded blocks');
+      await page.mouse.up();
+      await checkHidden('release over folded blocks');
+    }
+    await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
+    await checkHidden('select all');
+    await page.click(controls[0]!);
+    await page.waitForSelector('.meo-math-live-result');
+    await page.click(controls[0]!);
+    await checkHidden('refold selected formula');
+    await page.keyboard.press('ArrowLeft');
+    for (const [i, [title, , selector]] of blocks.entries()) {
+      if (title !== 'URL' && title !== 'File' && title !== 'Long code') continue;
+      await page.click(controls[i]!);
+      await page.waitForSelector(title === 'Long code' ? '.meo-md-long-code-footer' : selector);
+      await page.click(controls[i]!);
+      await page.waitForSelector(controls[i]! + '[aria-expanded="false"]');
+    }
+    assert.equal(host.readHost(), text);
+    assert.deepEqual(host.errors, []);
+    console.log('Folded Live blocks passed:', large ? 'large' : 'ordinary');
+  } finally { host.dispose(); await page.close(); }
+}
+
 async function exerciseSelection(large: boolean, mode: 'source' | 'live' | 'preview') {
   const text = 'Start here\n\n' + (large ? long : '# Alpha\n\n## Bravo\n\nNeedle words\n\n# Charlie\n\nTail');
   const policy = documentWorkLimits(text);
@@ -468,6 +548,7 @@ async function exerciseReopen() {
 
 let failed = false, failure: unknown;
 try {
+  for (const large of [false, true]) await exerciseFoldedBlocks(large);
   await exerciseReopen();
   for (const large of [false, true]) for (const mode of ['source', 'live', 'preview'] as const) await exerciseSelection(large, mode);
   for (const mode of ['live', 'source', 'preview'] as const) {

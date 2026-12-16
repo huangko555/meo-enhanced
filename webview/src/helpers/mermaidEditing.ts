@@ -36,7 +36,7 @@ import { getViewportController } from './viewportController';
 import { boundedMermaidEditingSource, mermaidSourceAt, mermaidSourceForAnchor, selectMermaidSource } from './mermaidSource';
 import { retainRenderedBlockModePointerFocus } from './renderedBlockModeControls';
 import { focusRenderedBlockAction } from './renderedBlockActionFocus';
-import { focusBlockReading, isBlockReading } from '../editor/blockInteraction';
+import { canShowBlockEditing, focusBlockReading } from '../editor/blockInteraction';
 
 export type MermaidBlockMode = 'preview' | 'edit';
 type MermaidSearchReveal = { from: number; to: number } | null;
@@ -199,12 +199,13 @@ export function getMermaidBlockMode(
 ) {
   const value = state.field(mermaidEditingStateField, false),
     searchReveal = value?.searchReveal;
-  const editing = !isBlockReading(state, anchor, blockTo) && (
+  const editing = (
     sourcePresentationSelection(state).ranges.some((range) =>
       range.empty
         ? range.head >= anchor && range.head <= blockTo
         : range.from <= blockTo && range.to >= anchor
-    ) || Boolean(searchReveal && searchReveal.from <= blockTo && searchReveal.to >= anchor));
+    ) || Boolean(searchReveal && searchReveal.from <= blockTo && searchReveal.to >= anchor))
+    && canShowBlockEditing(state, anchor, blockTo);
   const mode: MermaidBlockMode = editing ? 'edit' : 'preview';
   const ownsSide = value?.activeAnchor === anchor;
   const layout: MermaidEditingLayout =
