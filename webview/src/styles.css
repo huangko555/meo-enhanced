@@ -9629,6 +9629,8 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   padding: 10px 4px 10px 10px; color: var(--meo-ui-text-muted); border-bottom: 1px solid var(--meo-ui-separator);
 }
 .meo-actions-search > svg { width: 17px; height: 17px; }
+/* Center the 24px button on the search icon's 17px slot. */
+.meo-actions-search .meo-actions-back { margin-inline: -3.5px; }
 .meo-actions-search input {
   min-width: 0; flex: 1; height: 28px; padding: 0; border: none; background: transparent;
   color: var(--meo-ui-text); font: inherit; font-size: 14px; outline: none;

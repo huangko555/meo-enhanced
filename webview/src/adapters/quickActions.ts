@@ -107,15 +107,21 @@ export function createQuickActions(options: {
   input.type = 'text'; input.autocomplete = 'off'; input.spellcheck = false;
   input.setAttribute('role', 'combobox'); input.setAttribute('aria-expanded', 'true');
   input.setAttribute('aria-autocomplete', 'list'); input.autofocus = true;
-  const search = document.createElement('div'); search.className = 'meo-actions-search';
+  const searchBar = document.createElement('div'); searchBar.className = 'meo-actions-search';
+  const searchIcon = createElement(Search, { width: 18, height: 18, 'aria-hidden': 'true' });
+  const back = document.createElement('button');
+  back.type = 'button'; back.className = 'format-button meo-actions-back';
+  back.append(createElement(ArrowLeft, { width: 17, height: 17, 'aria-hidden': 'true' }));
+  back.dataset.tooltipShortcut = 'Esc';
+  back.addEventListener('click', backOrClose);
   const dismiss = document.createElement('button');
   dismiss.type = 'button'; dismiss.className = 'format-button';
   dismiss.append(createElement(X, { width: 16, height: 16, 'aria-hidden': 'true' }));
   dismiss.addEventListener('click', () => close());
-  search.append(createElement(Search, { width: 18, height: 18, 'aria-hidden': 'true' }), input, dismiss);
+  searchBar.append(searchIcon, input, dismiss);
   const list = document.createElement('div'); list.className = 'meo-actions-list'; list.id = 'meo-quick-actions';
   list.setAttribute('role', 'listbox'); input.setAttribute('aria-controls', list.id);
-  dialog.append(search, list);
+  dialog.append(searchBar, list);
   document.body.append(dialog);
   options.registerInput(input);
   let entries: Entry[] = [], matches: Entry[] = [];
@@ -129,6 +135,8 @@ export function createQuickActions(options: {
     menuLabel.textContent = name;
     trigger.dataset.tooltip = name;
     trigger.setAttribute('aria-label', name);
+    back.dataset.tooltip = text('返回上一级', 'Go back');
+    back.setAttribute('aria-label', back.dataset.tooltip);
     if (dialog.open) close(false);
   }
   function close(restoreFocus = true) {
@@ -142,6 +150,14 @@ export function createQuickActions(options: {
       else options.focusEditor();
     }
     previous = null; entries = []; matches = []; catalog = []; unavailable = []; stack.length = 0; list.replaceChildren();
+  }
+  function backOrClose() {
+    if (composing) return;
+    const page = stack.pop();
+    if (!page) { close(); return; }
+    entries = page.entries; input.value = page.query; input.placeholder = page.placeholder;
+    render(); select(page.index, false); list.scrollTop = page.scroll;
+    input.focus({ preventScroll: true });
   }
   function accept(item = matches[selected]) {
     if (!item || composing) return;
@@ -191,6 +207,8 @@ export function createQuickActions(options: {
     return row;
   }
   function render() {
+    const leading = stack.length ? back : searchIcon;
+    if (searchBar.firstElementChild !== leading) searchBar.firstElementChild!.replaceWith(leading);
     const query = input.value.trim();
     const search = (pool: Entry[], contiguous = true) => pool.flatMap(entry => {
       const rank = entry.section?.some(name => name.toLowerCase() === query.toLowerCase()) ? 0
@@ -330,17 +348,13 @@ export function createQuickActions(options: {
     else if (event.key === 'Home' && !input.value) select(0, true);
     else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') select(selected + (event.key === 'ArrowDown' ? 1 : -1), true);
     else if (event.key === 'Enter') accept();
-    else if (event.key === 'Escape' && stack.length) {
-      const previousPage = stack.pop()!;
-      entries = previousPage.entries; input.value = previousPage.query; input.placeholder = previousPage.placeholder;
-      render(); select(previousPage.index, false); list.scrollTop = previousPage.scroll;
-    } else if (event.key === 'Escape') close();
+    else if (event.key === 'Escape') backOrClose();
     else return;
     event.preventDefault(); event.stopPropagation();
   });
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
-    if (!composing) close();
+    backOrClose();
   });
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;

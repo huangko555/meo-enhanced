@@ -328,6 +328,13 @@ try {
   };
   if (process.argv.includes('--operations-only') || process.argv.length === 2) {
     const panel = '.meo-quick-actions[open]';
+    const back = panel + ' .meo-actions-back';
+    const pageState = () => page.$eval(panel, dialog => {
+      const input = dialog.querySelector('input')!;
+      return { query: input.value, placeholder: input.placeholder, left: input.getBoundingClientRect().left,
+        selected: input.getAttribute('aria-activedescendant'), scroll: dialog.querySelector('.meo-actions-list')!.scrollTop,
+        focused: document.activeElement === input };
+    });
     const screenshotDir = '.local/operation-review/flat';
     const menuIds = () => page.$$eval(panel + ' [role=option]', rows => rows.map(row => row.getAttribute('data-command')));
     const openActions = async () => {
@@ -408,9 +415,11 @@ try {
       const info = await captureActions(large ? 'large-live' : 'live');
       assert.deepEqual(info.first, ['checkDocument', 'organizeAttachments', 'outline', 'toggleSection', 'foldMenu', 'goToLine', 'exportDocument']);
       const bulkIds = ['foldAll', 'unfoldAll', 'foldLevel2'];
+      assert.equal(await page.$(back), null);
       await page.click(panel + ' [data-command=foldMenu]');
       await page.mouse.move(0, 0);
       assert.deepEqual(await menuIds(), bulkIds);
+      assert.equal(await page.$eval(back, button => button.getAttribute('aria-label')), '返回上一级');
       if (!large) await captureActions('fold-menu');
       await page.keyboard.press('Escape');
       assert.ok(await page.$(panel + ' [aria-selected=true][data-command=foldMenu]'));
@@ -429,6 +438,7 @@ try {
       await search('PDF', 'exportPdf');
       assert.equal(await page.$$eval(panel + ' [role=option]', rows => rows.length), 2);
       await search('导出文档', 'exportDocument');
+      const exportSearch = await pageState();
       await page.keyboard.press('Enter');
       assert.equal(await page.$$eval(panel + ' [role=option]', rows => rows.length), 7);
       const formatIcons = await page.$$eval('.preview-export-menu-action > img', images => images.map(image => image.getAttribute('src')));
@@ -436,7 +446,8 @@ try {
       assert.equal(new Set(formatIcons).size, 4);
       assert.deepEqual(await page.$$eval(panel + ' [role=option] > img', images => images.map(image => image.getAttribute('src'))), formatIcons);
       if (!large) await captureActions('export-menu');
-      await page.keyboard.press('Escape');
+      await page.click(back);
+      assert.deepEqual(await pageState(), exportSearch);
       assert.equal(await page.$eval(panel + ' input', input => (input as HTMLInputElement).value), '导出文档');
       // A prefix of 编辑整个单元格 must not hide a usable fuzzy match for 按标题级别折叠.
       await search('bjz', 'foldLevel');
@@ -522,9 +533,18 @@ try {
     for (let step = 1; step < info.first.length; step++) await page.keyboard.press('ArrowDown');
     await captureActions('source-split-end');
     await page.keyboard.press('End');
+    const defaultPage = await pageState();
+    assert.ok(defaultPage.scroll > 0);
     await page.locator(panel + ' [role=option]:last-child').click();
     assert.ok(await page.$(panel + ' [data-command=settings]'));
+    assert.equal((await pageState()).left, defaultPage.left);
+    await page.click(back);
+    assert.deepEqual(await pageState(), defaultPage);
+    assert.equal(await page.$(back), null);
+    await page.keyboard.press('Enter');
+    assert.ok(await page.$(panel + ' [data-command=settings]'));
     await page.keyboard.press('Escape');
+    assert.deepEqual(await pageState(), defaultPage);
     await search('设置', 'settings');
     assert.deepEqual(await page.$$eval(panel + ' [data-command]', rows => rows.map(row => row.getAttribute('data-command'))),
       ['settings', 'shortcutSettings', 'presetSettings']);
