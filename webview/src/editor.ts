@@ -2040,6 +2040,8 @@ function* createEditorSteps({
   };
 
   const applyRevealSelection = (anchor: number, head = anchor, { focusEditor = true, align = 'center' }: RevealOptions = {}, settleNavigation = false) => {
+    // A new navigation target supersedes any delayed undo/redo focus restore.
+    void editorHistoryRuntime?.dispatch({ type: 'cancelRestore' });
     endTableCellEditing(view);
     const max = view.state.doc.length;
     const nextAnchor = Math.max(0, Math.min(anchor, max));

@@ -116,6 +116,11 @@ async function exerciseFoldKeyboard(mode: 'source' | 'live', large: boolean) {
     await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
     await frames(page);
     assert.equal(host.readHost(), text);
+    // A deferred undo restore must not take the caret back into the chapter
+    // after an explicit jump to its heading.
+    await place(4);
+    await frames(page, 16);
+    assert.deepEqual(await read(), { head: 4, scroll: 0, visible: true, folded: false }, 'navigation supersedes undo');
     for (const key of ['Delete', 'Enter'] as const) {
       await fold();
       await page.keyboard.press('End');
