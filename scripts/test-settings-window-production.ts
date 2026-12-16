@@ -3299,6 +3299,7 @@ try {
       return { background: style.backgroundColor, color: style.color, shadow: style.boxShadow, border: style.borderTopColor,
         borderWidth: style.borderWidth, bottom: style.borderBottomColor, parent: parent.backgroundColor, outline: style.outlineStyle,
         height: style.height, radius: style.borderRadius, align: style.alignItems,
+        display: style.display, padding: style.padding, fontSize: style.fontSize, fontWeight: style.fontWeight, lineHeight: style.lineHeight,
         controlBorder: roles.getPropertyValue('--meo-ui-border-control'),
         hover: roles.getPropertyValue('--meo-ui-surface-hover'),
         field: roles.getPropertyValue('--meo-ui-surface-field') };
@@ -3345,6 +3346,24 @@ try {
       const tooltip = await sample('.meo-tooltip.is-visible .meo-tooltip-shortcut', '.meo-tooltip');
       await (await page.$('.meo-tooltip.is-visible'))!.screenshot({ path: path.join(folder, `tooltip-${language}-${appearance}.png`), captureBeyondViewport: false });
       await page.keyboard.press('Escape'); await page.mouse.move(2, 2);
+      // The shared tooltip mounts inside an open dialog, alongside its own keycaps.
+      await page.click('[data-action="quickActions"]');
+      const panel = '.meo-quick-actions[open]';
+      await page.waitForSelector(panel + ' input:focus');
+      await page.keyboard.press('End'); await page.keyboard.press('Enter');
+      const listKey = await sample(panel + ' .meo-action-keys > kbd', '.meo-action-keys');
+      assert.equal(listKey.height, '18px');
+      assert.equal(listKey.borderWidth, '1px');
+      await page.hover(panel + ' .meo-actions-back');
+      const backShortcut = panel + ' .meo-tooltip.is-visible .meo-tooltip-shortcut:not([hidden])';
+      await page.waitForSelector(backShortcut, { timeout: 3000 });
+      assert.equal(await page.$eval(backShortcut, key => key.textContent), 'Esc');
+      await (await page.$(panel + ' .meo-tooltip.is-visible'))!.screenshot({ path: path.join(folder, `back-${language}-${appearance}.png`), captureBeyondViewport: false });
+      assert.deepEqual(await sample(backShortcut, '.meo-tooltip'), tooltip, 'Dialog and toolbar shortcut labels share the same style');
+      await page.click(panel + ' .meo-actions-back');
+      assert.ok(await page.$(panel + ' input:focus'));
+      assert.equal(await page.$(panel + ' .meo-actions-back'), null);
+      await page.keyboard.press('Escape'); await page.mouse.move(2, 2);
       await page.locator('.more-tools-wrapper > .format-button').click(); await page.locator('.more-tools-settings-button').click();
       await page.locator('.settings-tab[data-tab="shortcuts"]').click();
       const settings = await sample('.settings-key', '.settings-window');
@@ -3355,6 +3374,13 @@ try {
         x: Math.floor(keys.x) - 6, y: Math.floor(keys.y) - 6, width: Math.ceil(keys.right) - Math.floor(keys.x) + 12, height: Math.ceil(keys.bottom) - Math.floor(keys.y) + 12
       } });
       assert.equal(tooltip.background, appearance === 'dark' ? 'rgba(255, 255, 255, 0.18)' : 'rgb(85, 85, 85)', 'tooltip shortcut keeps its original fill');
+      assert.equal(tooltip.color, 'rgb(255, 255, 255)');
+      assert.equal(tooltip.borderWidth, '0px');
+      assert.equal(tooltip.radius, '6px');
+      assert.equal(tooltip.padding, '2px 6px');
+      assert.equal(tooltip.fontSize, '12px');
+      assert.equal(tooltip.fontWeight, '400');
+      assert.equal(tooltip.lineHeight, '16px');
       assert.equal(tooltip.shadow, 'none', 'tooltip shortcut has no added shadow');
       assert.equal(tooltip.outline, 'none', 'tooltip shortcut has no added outline');
       for (const [kind, cap] of Object.entries({ menu, settings })) {

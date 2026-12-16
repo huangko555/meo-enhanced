@@ -9668,7 +9668,8 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .meo-actions-list [role='option'] > .meo-action-keys + svg:last-child { margin-inline-start: 0; }
 .meo-actions-list [aria-selected='true'] { background: var(--meo-ui-surface-hover); }
 .meo-action-keys { display: flex; flex: none; align-items: center; margin-left: auto; gap: 3px; }
-.meo-quick-actions kbd {
+/* Dialog-hosted tooltips also use kbd. Only style the keys in action rows. */
+.meo-action-keys > kbd {
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
   white-space: nowrap; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 4px;
   background: var(--meo-ui-surface-raised); border: 1px solid var(--meo-ui-separator);
