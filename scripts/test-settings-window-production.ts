@@ -328,6 +328,8 @@ try {
   };
   if (process.argv.includes('--operations-only') || process.argv.length === 2) {
     const panel = '.meo-quick-actions[open]';
+    const screenshotDir = '.local/operation-review/grouped';
+    const menuIds = () => page.$$eval(panel + ' [role=option]', rows => rows.map(row => row.getAttribute('data-command')));
     const openActions = async () => {
       await page.click('[data-action="quickActions"]');
       await page.waitForSelector(panel + ' input:focus', { timeout: 3000 });
@@ -347,8 +349,8 @@ try {
       });
       console.log(name, JSON.stringify(info));
       if (process.argv.includes('--capture-writing-ui')) {
-        await fs.mkdir('.local/operation-review', { recursive: true });
-        await page.screenshot({ path: `.local/operation-review/${name}.png` });
+        await fs.mkdir(screenshotDir, { recursive: true });
+        await page.screenshot({ path: `${screenshotDir}/${name}.png` });
       }
       return info;
     };
@@ -373,8 +375,25 @@ try {
       assert.equal(await select(start), large);
       await openActions();
       const info = await captureActions(large ? 'large-live' : 'live');
-      assert.equal(info.first[0], 'checkDocument');
-      assert.ok(info.first.includes('foldLevel') && info.first.includes('exportDocument'));
+      assert.deepEqual(info.first, ['checkDocument', 'organizeAttachments', 'outline', 'toggleSection', 'foldMenu', 'goToLine', 'exportDocument']);
+      const bulkIds = ['foldAll', 'unfoldAll', 'foldLevel'];
+      await page.click(panel + ' [data-command=foldMenu]');
+      await page.mouse.move(0, 0);
+      assert.deepEqual(await menuIds(), bulkIds);
+      if (!large) await captureActions('fold-menu');
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      assert.deepEqual(await menuIds(), ['foldAll', 'foldLevel2']);
+      await page.keyboard.press('Escape');
+      assert.deepEqual(await menuIds(), bulkIds);
+      assert.ok(await page.$(panel + ' [aria-selected=true][data-command=foldLevel]'));
+      await page.keyboard.press('Escape');
+      assert.ok(await page.$(panel + ' [aria-selected=true][data-command=foldMenu]'));
+      await search('章节折叠', 'foldMenu');
+      await search('折叠所有章节', 'foldAll');
+      await search('展开所有章节', 'unfoldAll');
+      await search('按标题级别折叠', 'foldLevel');
+      await page.locator(panel + ' input').fill('');
       for (const id of ['save', 'settings', 'toggleToolbar', 'bold', 'sidePreview']) assert.equal(await page.$(panel + ' [data-command=' + id + ']'), null);
       for (const query of ['全部设置', '偏好', 'sz', 'shezhi', 'preferences']) await search(query, 'settings');
       await search('Ctrl+Shift+Z', 'redo');
@@ -406,6 +425,18 @@ try {
       assert.equal((await read()).selected, 'url');
       await chord('z');
       assert.equal((await read()).text === text, true);
+      await page.evaluate(() => {
+        const g = window as any;
+        g.__preferences.shortcuts.foldLevel = ['Ctrl + Alt + J'];
+        window.dispatchEvent(new MessageEvent('message', { data: { type: 'editingPreferencesChanged', preferences: g.__preferences, revision: ++g.__revision } }));
+      });
+      await page.keyboard.down('Alt'); await chord('j'); await page.keyboard.up('Alt');
+      assert.deepEqual(await menuIds(), ['foldAll', 'foldLevel2'], 'The level shortcut bypasses the bulk menu');
+      await page.keyboard.press('Escape');
+      assert.deepEqual(await menuIds(), bulkIds);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.$(panel), null);
       await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
     }
     await page.exposeFunction('__renderLatexPreview', (request: { text: string }) =>
@@ -425,7 +456,7 @@ try {
     await openActions();
     const info = await captureActions('source-split');
     assert.deepEqual(info.first, ['checkDocument', 'navigateBack', 'navigateForward', 'lastEdit', 'organizeAttachments',
-      'outline', 'toggleSection', 'foldAll', 'unfoldAll', 'foldLevel', 'goToLine', 'sidePreview', 'scrollSync', 'exportDocument']);
+      'outline', 'toggleSection', 'foldMenu', 'goToLine', 'sidePreview', 'scrollSync', 'exportDocument']);
     for (let step = 1; step < info.first.length; step++) await page.keyboard.press('ArrowDown');
     await captureActions('source-split-end');
     await page.keyboard.press('End');
@@ -445,7 +476,7 @@ try {
     assert.equal(await page.$$eval('.settings-window [data-edit-command]', rows => rows.length), 135);
     await page.locator('.settings-search').fill('折叠');
     await page.waitForSelector('.settings-window [data-command=lastEdit]', { hidden: true });
-    if (process.argv.includes('--capture-writing-ui')) await page.screenshot({ path: '.local/operation-review/shortcuts.png' });
+    if (process.argv.includes('--capture-writing-ui')) await page.screenshot({ path: `${screenshotDir}/shortcuts.png` });
     await page.keyboard.press('Escape');
     await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
     const table = '| 城市 | 日期 |\n| --- | --- |\n| B | 2 |\n| A | 1 |';

@@ -6,7 +6,7 @@ import {
   TextSelect, Underline, Undo2, X, Zap, ChevronRight, ListTree, Hash, Settings, FolderInput, PanelTop, ArrowDownToLine, ChevronsDownUp, ChevronsUpDown, ListFilter, PanelRight, ArrowLeftRight, ListChecks, ListCollapse
 } from 'lucide';
 import { type CustomShortcut, type EditorCommandId, type ShortcutOverrides } from '../../../src/foundation/editingPreferences';
-import { documentActions, editorActions, excludedActions, exportActions, foldActions, tableActions, unavailableReason } from '../application/operationMenu';
+import { bulkFoldActions, documentActions, editorActions, excludedActions, exportActions, foldActions, tableActions, unavailableReason } from '../application/operationMenu';
 import type { UiLanguage } from '../../../src/foundation/uiLanguage';
 import { actionRank, actionSpellings } from '../application/actionSearch';
 import { commandTitle, commandTitles, customShortcutTitle, settingsText, shortcutSearchKeywords, shortcutSections, sectionTitles } from '../application/settingsCatalog';
@@ -47,7 +47,7 @@ export type QuickAction = {
   shortcut?: string;
   run(): unknown;
 };
-type Entry = QuickAction & { group: string; fields: readonly string[]; section?: readonly [string, string]; row?: HTMLElement; id?: EditorCommandId; children?: Entry[]; unavailable?: string };
+type Entry = QuickAction & { group: string; fields: readonly string[]; section?: readonly [string, string]; row?: HTMLElement; id?: EditorCommandId | 'foldMenu'; children?: Entry[]; unavailable?: string };
 
 export function createQuickActions(options: {
   trigger: HTMLButtonElement;
@@ -237,8 +237,20 @@ export function createQuickActions(options: {
       return [{ ...entry, titles, group: '' }];
     }));
     submenu('exportDocument', items(exportActions).map(item => ({ ...item, group: '' })));
-    catalog = [...custom, ...byId.values()];
-    entries = [...items(documentActions).map(item => ({ ...item, group: workspace })), ...custom];
+    const allActions = [...custom, ...byId.values()];
+    const foldTitles = ['章节折叠…', 'Section folding…'] as const;
+    const bulk = items(bulkFoldActions).map(item => ({ ...item, group: '' }));
+    const foldMenu: Entry | undefined = bulk.length ? {
+      id: 'foldMenu', titles: foldTitles, group: workspace, icon: ChevronsDownUp,
+      fields: [...foldTitles, ...actionSpellings(foldTitles[0])], children: bulk, run() {}
+    } : undefined;
+    catalog = foldMenu ? [...allActions, foldMenu] : allActions;
+    entries = [];
+    for (const id of documentActions) {
+      const entry = id === 'foldMenu' ? foldMenu : byId.get(id);
+      if (entry) entries.push({ ...entry, group: workspace });
+    }
+    entries.push(...custom);
     for (const id of editorActions) {
       if (id === 'tableMenu') {
         const children = items(tableActions).map(item => ({ ...item, group: '' }));
@@ -249,13 +261,18 @@ export function createQuickActions(options: {
         if (entry && snapshot.featured(id)) entries.push({ ...entry, group: commands });
       }
     }
-    entries.push({ group: '', titles: ['查看全部操作', 'View all actions'], children: catalog, fields: [], icon: ListFilter, run() {} });
+    entries.push({ group: '', titles: ['查看全部操作', 'View all actions'], children: allActions, fields: [], icon: ListFilter, run() {} });
     const title = commandTitle('quickActions', options.language());
     dialog.setAttribute('aria-label', title); input.setAttribute('aria-label', title);
     input.placeholder = text('搜索全部操作、拼音或快捷键…', 'Search all actions or shortcuts…');
     dismiss.setAttribute('aria-label', text('关闭快捷操作', 'Close quick actions'));
     input.value = ''; composing = false; render();
     if (submenuId) {
+      // A bound submenu shortcut opens its target directly, preserving the normal Escape path.
+      if (foldMenu?.children?.some(entry => entry.id === submenuId)) {
+        selected = entries.findIndex(entry => entry.id === 'foldMenu');
+        accept();
+      }
       const index = entries.findIndex(entry => entry.id === submenuId && entry.children);
       if (index >= 0) { selected = index; accept(); }
     }

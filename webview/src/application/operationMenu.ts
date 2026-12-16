@@ -2,10 +2,11 @@ import type { EditorCommandId } from '../../../src/foundation/editingPreferences
 import { commandContext } from '../../../src/application/editingPreferences';
 import { shortcutSections } from './settingsCatalog';
 
-export const documentActions: readonly EditorCommandId[] = [
+export const documentActions: readonly (EditorCommandId | 'foldMenu')[] = [
   'checkDocument', 'navigateBack', 'navigateForward', 'lastEdit', 'organizeAttachments', 'outline',
-  'toggleSection', 'foldAll', 'unfoldAll', 'foldLevel', 'goToLine', 'sidePreview', 'scrollSync', 'exportDocument'
+  'toggleSection', 'foldMenu', 'goToLine', 'sidePreview', 'scrollSync', 'exportDocument'
 ];
+export const bulkFoldActions = ['foldAll', 'unfoldAll', 'foldLevel'] as const;
 export const exportActions = ['exportZip', 'exportHtml', 'exportHtmlWithContents', 'exportPdf', 'exportPdfWithContents',
   'exportDocx', 'exportDocxWithContents'] as const;
 export const foldActions = ['foldAll', 'foldLevel2', 'foldLevel3', 'foldLevel4', 'foldLevel5', 'foldLevel6'] as const;
