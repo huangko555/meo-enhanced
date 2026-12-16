@@ -7,10 +7,12 @@ import { completedBackgroundMarkdownStructure, resolveMarkdownStructureAt } from
 import { batchChangeMapper } from '../adapters/codeMirrorChangePositions';
 import { uiLanguageFacet } from './uiLanguage';
 import { getUiStrings } from '../application/uiLanguage';
+import type { SyntaxNode } from '@lezer/common';
 
 const setFolds = StateEffect.define<readonly Chapter[]>();
 const treeFor = (state: EditorState) => completedBackgroundMarkdownStructure(state) ?? preparedMarkdownStructure(state) ?? syntaxTree(state);
-function* blocks(state: EditorState, tree: ReturnType<typeof treeFor>, frontEnd: number): Iterable<ChapterBlock> {
+type HeadingText = (state: EditorState, node: SyntaxNode) => string;
+function* blocks(state: EditorState, tree: ReturnType<typeof treeFor>, frontEnd: number, headingText: HeadingText): Iterable<ChapterBlock> {
   // Only the final body block before a heading determines the chapter boundary.
   let bodyEnd = -1;
   for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
@@ -22,7 +24,8 @@ function* blocks(state: EditorState, tree: ReturnType<typeof treeFor>, frontEnd:
       yield { line: last, last, level: 0 };
       bodyEnd = -1;
     }
-    yield { line: state.doc.lineAt(node.from).number, last: state.doc.lineAt(node.to).number, level };
+    const title = headingText(state, node);
+    yield { line: state.doc.lineAt(node.from).number, last: state.doc.lineAt(node.to).number, level, title };
   }
   if (bodyEnd >= 0) {
     const last = state.doc.lineAt(bodyEnd).number;
@@ -87,14 +90,15 @@ function localizeArrow(button: HTMLElement, state: EditorState) {
   button.setAttribute('aria-label', label);
 }
 
-export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: EditorState) => number, beforeToggle: () => boolean,
+export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: EditorState) => number,
+  headingText: HeadingText, beforeToggle: () => boolean,
   preserve: (pos: number, change: () => void) => void) {
   let cache: { doc: EditorState['doc']; chapters: Chapter[] } | undefined;
   function chapters(state: EditorState) {
     if (cache?.doc === state.doc) return cache.chapters;
     const tree = preparedMarkdownStructure(state) ?? resolveMarkdownStructureAt(state, state.doc.length, 8);
     if (!isCompleteMarkdownStructure(tree, state.doc.length)) return null;
-    cache = { doc: state.doc, chapters: collectChapters(blocks(state, tree, frontEnd(state))) };
+    cache = { doc: state.doc, chapters: collectChapters(blocks(state, tree, frontEnd(state), headingText)) };
     return cache.chapters;
   }
 
@@ -123,7 +127,7 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
           const end = tr.newDoc.lineAt(map(old.line(item.end).to)).number;
           // A replacement covering the whole chapter maps its start to the
           // right edge and its end to the left, so it cannot pass this check.
-          if (line <= last && end > last) mapped.push({ line, last, end, level: item.level });
+          if (line <= last && end > last) mapped.push({ line, last, end, level: item.level, key: item.key });
         }
         folds = mapped;
       }
@@ -263,7 +267,7 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
         localizeArrow(button, update.state);
       }
     }
-    if (update.docChanged) cache = undefined;
+    if (update.docChanged) { cache = undefined; session.cancelRestore(); }
     const value = update.state.field(field);
     if (value.folds.length && (update.selectionSet || update.viewportChanged || value !== update.startState.field(field))
       && (update.state.selection.ranges.some(range => !range.empty)
@@ -287,13 +291,34 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
         else session.publish([], 'all');
         return;
       }
-      const lines = new Set(previous.map(item => item.line));
-      const next = current.filter(item => lines.has(item.line) && !view.state.selection.ranges.some(range =>
-        needsReveal(view.state.doc, item, range)));
+      // A mapped line can now belong to a different title or parent.
+      const remaining = new Map(previous.map(item => [item.line, item]));
+      const next = current.filter(item => {
+        const prior = remaining.get(item.line);
+        if (!prior || prior.key !== item.key || view.state.selection.ranges.some(range =>
+          needsReveal(view.state.doc, item, range))) return false;
+        remaining.delete(item.line);
+        return true;
+      });
       if (next.length !== previous.length || next.some((item, i) => item.end !== previous[i]!.end
-        || item.level !== previous[i]!.level || item.last !== previous[i]!.last)) session.publish(next, []);
+        || item.level !== previous[i]!.level || item.last !== previous[i]!.last)) session.publish(next, [...remaining.keys()]);
     };
     check = window.setTimeout(validate, 120);
   });
-  return { extension: [Prec.highest(field), arrows, listener], attach, chapters };
+  async function restore(view: EditorView, current: () => boolean) {
+    // Join existing background parsing before the first reading anchor. Never
+    // apply a late result to another revision, mode, or user interaction.
+    const doc = view.state.doc;
+    const deadline = performance.now() + 2500;
+    while (session.restoring && current() && view.state.doc === doc && performance.now() < deadline) {
+      const available = chapters(view.state);
+      if (available) {
+        session.restore(available, item => !view.state.selection.ranges.some(range => needsReveal(doc, item, range)));
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 16));
+    }
+    session.cancelRestore();
+  }
+  return { extension: [Prec.highest(field), arrows, listener], attach, chapters, restore };
 }

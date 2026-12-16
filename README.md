@@ -27,7 +27,9 @@ Write, preview, and review complex Markdown in VS Code. Move freely between Live
 
 All three modes use the same content and preserve your reading position when switching. The Explorer's **MEO Outline** navigates headings in every mode. The status bar shows line and word counts, including selected words in Live and Source.
 
-Hover over a heading and click the arrow on its left to fold the section. Click the arrow or the ellipsis to expand it. **Quick Actions** lets you toggle the current section, fold or expand all sections, or fold to a heading level. All modes and the split preview share folds until you close the document. The built-in outline follows section folds, and you can expand or collapse its branches independently.
+Hover over a heading and click the arrow on its left to fold the section. Click the arrow or the ellipsis to expand it. **Quick Actions** lets you toggle the current section, fold or expand all sections, or fold to a heading level. All modes and the split preview share folds. The built-in outline follows section folds, and you can expand or collapse its branches independently.
+
+When you reopen a local file in the same workspace or restart VS Code, MEO restores folds where the heading and its ancestors uniquely identify the section. Uncertain matches stay expanded. Choose **Expand all sections** to clear the saved folds for this file. MEO stores this information in the workspace and leaves the Markdown file unchanged.
 
 ![A vertical comparison of Live table editing, raw Markdown in Source, and the fully rendered Preview](docs/readme/en/display-modes.png)
 

@@ -180,6 +180,15 @@ const detailsOpenTagPattern = /<details\b[^>]*>/i;
 const detailsCloseTagPattern = /<\/details\s*>/i;
 const summaryTagPattern = /<summary\b[^>]*>([\s\S]*?)<\/summary\s*>/i;
 
+export function headingIdentityText(state: EditorState, node: SyntaxNode): string {
+  // Most headings contain only the opening mark or Setext underline.
+  if (!node.firstChild?.nextSibling) {
+    const { from, to } = headingContentRange(state, node);
+    return state.doc.sliceString(from, to);
+  }
+  return extractHeadingInlineSegments(state, node).map(segment => segment.text).join('');
+}
+
 function extractHeadingInlineSegments(state: EditorState, headingNode: any): HeadingInlineSegment[] {
   const { from: contentFrom, to: contentTo } = headingContentRange(state, headingNode);
   const hiddenRanges: Array<{ from: number; to: number }> = [];

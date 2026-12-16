@@ -77,7 +77,7 @@ import { createVscodeDiagnosticsAdapter } from './host/vscodeDiagnosticsAdapter'
 import { runVscodeExportWithFeedback } from './host/vscodeExportFeedback';
 import { createDiffBaselineProtocolAdapter } from './host/diffBaselineProtocolAdapter';
 import { createVscodeViewNavigationAdapter } from './host/vscodeViewNavigationAdapter';
-import { createVscodeReadingPositionAdapter } from './host/vscodeReadingPositionAdapter';
+import { createVscodeHeadingFoldMemory, createVscodeReadingPositionAdapter } from './host/vscodeReadingPositionAdapter';
 import { createDocumentSaveAsViewStateHandoff } from './application/documentSaveAsViewState';
 import { cleanupRetiredWorkspaceState } from './host/vscodeRetiredWorkspaceStateCleanup';
 import { PREVIEW_PRESET_STATE_KEY, type PreviewRenderResult } from './shared/preview';
@@ -783,6 +783,7 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
           }
         }
       }),
+      headingFoldMemory: createVscodeHeadingFoldMemory(this.context, document),
       readingPosition: createVscodeReadingPositionAdapter(
         this.context,
         document,

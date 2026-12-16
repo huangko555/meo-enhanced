@@ -36,7 +36,7 @@ export function bindPreviewHeadingFolds(root: HTMLElement, session: HeadingFolds
   viewport: ReturnType<typeof createPreviewViewport> | null, signal: AbortSignal,
   labels: () => UiStrings, current: () => boolean, changed: () => void) {
   const manifest = viewport?.manifest;
-  const headingLevels = new Map(manifest?.headings.map(h => [h.line, h.level]));
+  const headings = new Map(manifest?.headings.map(h => [h.line, h]));
   const children = () => Array.from(root.children) as HTMLElement[];
   const sourceOf = (el: HTMLElement) => el.dataset.sourceLine ? el : el.querySelector<HTMLElement>('[data-source-line]') ?? el;
   const lineOf = (el: HTMLElement) => Number(sourceOf(el).dataset.sourceLine);
@@ -45,17 +45,20 @@ export function bindPreviewHeadingFolds(root: HTMLElement, session: HeadingFolds
     if (manifest) {
       for (const block of manifest.blocks) if (block.kind !== 'footnotes') yield {
         line: block.sourceLine, last: block.sourceEndLine,
-        level: block.kind === 'heading_open' ? headingLevels.get(block.sourceLine) ?? 0 : 0
+        level: block.kind === 'heading_open' ? headings.get(block.sourceLine)?.level ?? 0 : 0,
+        title: block.kind === 'heading_open' ? headings.get(block.sourceLine)?.text : undefined
       };
     } else {
       for (const el of children()) {
         const line = lineOf(el);
         if (!line || footer(el)) continue;
-        yield { line, last: Number(sourceOf(el).dataset.sourceEndLine) || line, level: /^H[1-6]$/.test(el.tagName) ? Number(el.tagName[1]) : 0 };
+        const level = /^H[1-6]$/.test(el.tagName) ? Number(el.tagName[1]) : 0;
+        yield { line, last: Number(sourceOf(el).dataset.sourceEndLine) || line, level, title: level ? el.textContent ?? '' : undefined };
       }
     }
   }
   const chapters = collectChapters(blocks());
+  if (current()) session.restore(chapters);
   const byLine = new Map(chapters.map(c => [c.line, c]));
   let closed = new Set<number>();
   const doc = root.ownerDocument;

@@ -257,6 +257,16 @@ assert.equal(
 );
 assert.equal(decodeInitMessage({ ...completeInit, restoreReadingPositionOnOpen: 'yes' }), null);
 assert.equal(decodeInitMessage({ ...completeInit, readingPositionRestore: { line: 0, lineOffset: 0 } }), null);
+const keys = ['1234567890abcdef'];
+const foldChange = { type: 'headingFoldsChanged', pageId: completeInit.pageId, sequence: 1, keys };
+assert.deepEqual(decodeWebviewToHostMessage(foldChange), foldChange);
+assert.deepEqual(decodeInitMessage({ ...completeInit, headingFoldRestore: keys })?.headingFoldRestore, keys);
+for (const invalid of [['# private'], [...keys, ...keys], Array(4097).fill('0000000000000000'), {}, [123]]) {
+  assert.equal(decodeWebviewToHostMessage({ ...foldChange, keys: invalid }), null);
+  assert.equal(decodeInitMessage({ ...completeInit, headingFoldRestore: invalid }), null);
+}
+assert.equal(decodeWebviewToHostMessage({ ...foldChange, sequence: 0 }), null);
+assert.equal(decodeWebviewToHostMessage({ ...foldChange, pageId: '' }), null);
 assert.equal(decodeInitMessage({ ...completeInit, readingPositionRestore: { line: 4, lineOffset: -1 } }), null);
 assert.equal(decodeInitMessage({ ...completeInit, savedRevision: undefined }), null);
 assert.equal(decodeInitMessage({ ...completeInit, savedRevision: { version: -1, text: '# saved' } }), null);

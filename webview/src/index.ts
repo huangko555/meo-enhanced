@@ -7,7 +7,7 @@ import { createMarkdownlint } from './adapters/markdownlint';
 import { createDocumentCheck } from './adapters/documentCheck';
 import { bindInsertMenu } from './adapters/insertMenu';
 import { createQuickActions, type QuickAction } from './adapters/quickActions';
-import { HeadingFolds, currentChapter, type Chapter } from './application/headingFolds';
+import { HeadingFolds, currentChapter, coveringFold, visibleFolds, type Chapter } from './application/headingFolds';
 import { createExtensionFeatureSettings } from './adapters/extensionFeatureSettings';
 import { createVersionInformation, createVersionInformationSource } from './adapters/versionInformation';
 import { createFeedbackVersionPopover } from './adapters/feedbackVersionPopover';
@@ -2009,6 +2009,7 @@ const previewController = createPreviewController({
     readingPositionLifecycle?.surfaceReady();
   },
   onViewportInteraction: (owner) => {
+    headingFolds.cancelRestore();
     previewViewportInteractionGeneration += 1;
     if (owner === 'source') {
       editor?.markViewportInteraction();
@@ -2767,7 +2768,9 @@ readingPositionLifecycle = createReadingPositionLifecycle({
       : getTopVisiblePosition();
     return position ? { line: position.topLine, lineOffset: position.topLineOffset } : null;
   },
-  restore: (position) => {
+  restore: (anchor) => {
+    const folded = coveringFold(visibleFolds(headingFolds.folds), anchor.line);
+    const position = folded ? { line: folded.line, lineOffset: 0 } : anchor;
     if (getActiveEditorMode() === 'preview') {
       if (!previewController.getTopVisiblePosition()) return false;
       // Replace the mode transition's pending projection as well as its pixels;
@@ -4437,7 +4440,14 @@ function receiveHostMessage(input: unknown): void {
       // Start evaluating the preloaded module while the initial state and
       // diagram are prepared. Mount still owns failures and cancellation.
       if (openingMode !== 'preview') warmEditorBundle();
-      openingPreviewAtTop = openingMode === 'preview' && !message.saveAsViewState && !message.readingPositionRestore;
+      if (message.headingFoldRestore) {
+        let sequence = 0;
+        headingFolds.start(message.headingFoldRestore, keys => vscode.postMessage({
+          type: 'headingFoldsChanged', pageId: webviewPageId, sequence: ++sequence, keys
+        }));
+      }
+      const openingAtTop = !message.saveAsViewState && !message.readingPositionRestore && !headingFolds.restoring;
+      openingPreviewAtTop = openingMode === 'preview' && openingAtTop;
       if (openingMode !== 'source') preloadOpeningFlowchart(message.text);
       // Overlap cold grammar resources with editor construction. A positive
       // fence hint starts only the worker, not a parse or a palette change.
@@ -4459,7 +4469,7 @@ function receiveHostMessage(input: unknown): void {
       // Preview preload captures language and font settings synchronously.
       // Initialize them before its single accepted presentation is reusable.
       handleInit(message);
-      if (openingMode === 'live' && !message.saveAsViewState && !message.readingPositionRestore) {
+      if (openingMode === 'live' && openingAtTop) {
         openingDiagram = prepareLeadingLiveDiagram(message.text, mermaidDiagramRenderPool);
       }
       openingPreview = message.openingPreview;
@@ -4511,7 +4521,7 @@ function receiveHostMessage(input: unknown): void {
             const preparingEditor = editor;
             // A restored location needs the full layout. At the top, an
             // independent opening section may already cover the visible text.
-            const visible = !message.saveAsViewState && !message.readingPositionRestore
+            const visible = openingAtTop
               && preparingEditor.presentOpeningLiveSection();
             const preparation = preparingEditor.prepareLiveSyntax(() => editor === preparingEditor
               && editorModeApplication.getState().lifecycle === 'ready'
@@ -4529,6 +4539,11 @@ function receiveHostMessage(input: unknown): void {
           }
           const initializedMode = editorModeApplication.getState().mode;
           const initialPresentationIntent = editorModeApplication.getState().intentId;
+          if (headingFolds.restoring && initializedMode !== 'preview' && editor) {
+            const target = editor;
+            await target.restoreHeadingFolds(() => editor === target
+              && editorModeApplication.getState().intentId === initialPresentationIntent);
+          }
           if (message.saveAsViewState && editor) {
             const { anchor, head } = message.saveAsViewState.selection;
             editor.revealSelection(Math.min(anchor, message.text.length), Math.min(head, message.text.length), {
@@ -4538,7 +4553,7 @@ function receiveHostMessage(input: unknown): void {
           readingPositionLifecycle?.surfaceReady();
           if (initializedMode !== 'preview') {
             await editor?.whenVisiblePresentationReady(LIVE_PRESENTATION_REVEAL_WAIT_MS, {
-              atTop: !message.saveAsViewState && !message.readingPositionRestore
+              atTop: openingAtTop
             });
           }
           initialEditorPresentationPending = false;
@@ -5211,7 +5226,10 @@ restoreReadingPositionBtn.addEventListener('click', () => {
 
 for (const eventName of ['wheel', 'pointerdown', 'keydown', 'touchstart']) {
   root.addEventListener(eventName, (event) => {
-    if (event.isTrusted) readingPositionLifecycle?.userInteracted();
+    if (event.isTrusted) {
+      headingFolds.cancelRestore();
+      readingPositionLifecycle?.userInteracted();
+    }
   }, { capture: true, passive: true });
 }
 

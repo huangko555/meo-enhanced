@@ -113,7 +113,7 @@ import { createGitDiffOverviewRulerController } from './helpers/gitDiffOverviewR
 import type { SearchMatchAnchor } from './application/searchMatchAnchor';
 import { createSearchOverviewRulerController } from './helpers/searchOverviewRuler';
 import { mergeConflictSourceExtensions } from './helpers/mergeConflicts';
-import { resolvedSyntaxTree, resolvedSyntaxTreeAt, extractHeadings } from './helpers/markdownSyntax';
+import { resolvedSyntaxTree, resolvedSyntaxTreeAt, extractHeadings, headingIdentityText } from './helpers/markdownSyntax';
 import {
   sourceListMarkerField,
   listMarkerData,
@@ -2533,7 +2533,7 @@ function* createEditorSteps({
         receive: (doc, tree, tabSize, part) => adoptMarkdownDocumentContext(doc, tree, tabSize, part, language.language.parser, delimiters)
       }, delimiters);
   };
-  const folding = createHeadingFolding(headingFolds, state => parseFrontmatter(state)?.to ?? 0, () => {
+  const folding = createHeadingFolding(headingFolds, state => parseFrontmatter(state)?.to ?? 0, headingIdentityText, () => {
     if (imeCompositionActive || historyCompositionActive) return false;
     commitActiveTableInput();
     return true;
@@ -4943,6 +4943,7 @@ function* createEditorSteps({
       }
 
     },
+    restoreHeadingFolds: (current: () => boolean) => folding.restore(view, current),
     getChapters: () => folding.chapters(view.state) ?? [],
     getChapterLine: () => view.state.doc.lineAt(navigationOrigin()).number,
     getHeadings() {

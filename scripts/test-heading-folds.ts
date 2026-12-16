@@ -382,8 +382,93 @@ async function exerciseLongLineNumbers(count: number) {
   } finally { host.dispose(); await page.close(); }
 }
 
+async function exerciseReopen() {
+  const records: string[][] = [];
+  const memory = (initial: string[]) => ({
+    headingFoldRestore: initial,
+    onWebviewMessage(message: any) {
+      if (message.type === 'headingFoldsChanged') records.push(message.keys);
+    }
+  });
+  const original = '# Alpha\n\n## Bravo\n\nNeedle words\n\n# Charlie\n\nTail';
+  const first = await browser.newPage();
+  const initial = await open(first, original, false, 'source', memory([]));
+  try {
+    await first.click(arrow(3));
+    await first.click(arrow(1));
+    await frames(first);
+    assert.deepEqual(records.map(keys => keys.length), [1, 2]);
+    assert.ok(records.flat().every(key => /^[0-9a-f]{16}$/.test(key)));
+    assert.equal(initial.readHost(), original);
+  } finally { initial.dispose(); await first.close(); }
+  const saved = records[1];
+  const editing = await browser.newPage();
+  records.length = 0;
+  const active = await open(editing, original, false, 'source', memory(saved));
+  try {
+    assert.ok(await editing.$(arrow(1) + '[aria-expanded="false"]'));
+    await editing.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'revealSelection', anchor: 7, head: 7, focus: true }
+    })));
+    await editing.keyboard.type(' changed');
+    await editing.waitForSelector(arrow(1) + '[aria-expanded="true"]', { timeout: 2500 });
+    await frames(editing);
+    assert.deepEqual(records.at(-1), [], 'a renamed heading must not inherit stale folds');
+    assert.equal(active.readHost(), original.replace('Alpha', 'Alpha changed'));
+  } finally { active.dispose(); await editing.close(); }
+  for (const large of [false, true]) for (const mode of ['source', 'live', 'preview'] as const) {
+    const page = await browser.newPage();
+    const text = 'Inserted paragraph\n\n' + (large ? long : original);
+    const policy = documentWorkLimits(text);
+    assert.equal(policy.windowedPreview, large);
+    assert.equal(policy.lightweightSourceSyntax, large);
+    records.length = 0;
+    const host = await open(page, text, false, mode, { ...memory(saved),
+      readingPositionRestore: { line: text.split('\n').length - 4, lineOffset: 0 } });
+    try {
+      const preview = mode === 'preview';
+      const surface = preview ? (await (await page.$('.preview-frame'))!.contentFrame())! : page;
+      const parent = preview ? '#alpha .meo-section-arrow' : arrow(3);
+      const child = preview ? '#bravo .meo-section-arrow' : arrow(text.split('\n').length - 6);
+      if (preview) assert.equal(await surface.evaluate(() => document.documentElement.dataset.meoPreviewWindowed), String(large));
+      assert.ok(await surface.$(parent + '[aria-expanded="false"]'), 'the first ready surface must already be folded');
+      if (large) assert.ok(await surface.evaluate(() =>
+        (document.querySelector('.cm-scroller')?.scrollHeight ?? document.documentElement.scrollHeight) < 5000),
+        'the restored body must not occupy virtual scroll space');
+      assert.deepEqual(records, [], 'restoring an unchanged snapshot must not write it back');
+      await surface.click(parent);
+      if (large) {
+        await page.keyboard.down('Control'); await page.keyboard.press('End'); await page.keyboard.up('Control');
+      }
+      await surface.waitForSelector(child + '[aria-expanded="false"]', { timeout: 4000 });
+      await frames(page);
+      assert.deepEqual(records.at(-1), [saved[1]]);
+      await page.click('[data-action="quickActions"]');
+      await page.type('.meo-actions-search input', 'Expand all sections');
+      await frames(page, 2);
+      await page.keyboard.press('Enter');
+      await frames(page);
+      assert.deepEqual(records.at(-1), []);
+      assert.equal(host.readHost(), text);
+      assert.deepEqual(host.errors, []);
+      console.log('Reopened nested folds:', mode, large ? 'optimized' : 'ordinary');
+    } finally { host.dispose(); await page.close(); }
+  }
+  for (const text of [original.replace('Alpha', 'Revised'), original + '\n\n# Alpha\n\nAnother body']) {
+    const page = await browser.newPage();
+    records.length = 0;
+    const host = await open(page, text, false, 'live', memory(saved));
+    try {
+      await page.waitForSelector(arrow(3) + '[aria-expanded="true"]');
+      assert.equal(await page.$('.meo-section-end'), null);
+      assert.deepEqual(records, [[]], 'discard stale or ambiguous paths, including their descendants');
+    } finally { host.dispose(); await page.close(); }
+  }
+}
+
 let failed = false, failure: unknown;
 try {
+  await exerciseReopen();
   for (const large of [false, true]) for (const mode of ['source', 'live', 'preview'] as const) await exerciseSelection(large, mode);
   for (const mode of ['live', 'source', 'preview'] as const) {
     const page = await browser.newPage();

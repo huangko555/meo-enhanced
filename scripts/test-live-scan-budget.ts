@@ -5,6 +5,7 @@ import { setLivePointerSelectionActiveEffect } from '../webview/src/editor/liveP
 import { ensureSyntaxTree, syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { parseFootnotes } from '../webview/src/helpers/footnotes';
 import { parseFrontmatter } from '../webview/src/helpers/frontmatter';
+import { headingIdentityText } from '../webview/src/helpers/markdownSyntax';
 import { documentLines } from '../webview/src/helpers/documentLines';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 import { liveWidgetPositionsIndependent, liveWidgetPresentationLayers, mapLiveWidgetPositions, mapStableLiveDecorations, prepareLiveWidgetPositions } from '../webview/src/editor/liveWidgetPositions';
@@ -41,7 +42,7 @@ for (const count of [3, 2500]) {
   const chapters = Array.from({ length: count }, (_, i) =>
     ({ line: i * 2 + 1, last: i * 2 + 1, end: i * 2 + 2, level: 1 }));
   session.setLevel(chapters, 1);
-  const folding = createHeadingFolding(session, () => 0, () => true, (_pos, apply) => apply());
+  const folding = createHeadingFolding(session, () => 0, headingIdentityText, () => true, (_pos, apply) => apply());
   const state = EditorState.create({ doc: block.repeat(count), extensions: folding.extension });
   const edits = chapters.map((_, i) => {
     const from = i * block.length + block.indexOf('body');

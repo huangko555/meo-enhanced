@@ -164,6 +164,8 @@ async function assertStablePaint(page: Page, clip: PaintClip | readonly PaintCli
 async function open(page: Page, text: string, coldPreview = false, initialMode: 'source' | 'live' | 'preview' = 'source',
   testOptions: { uiLanguage?: 'en' | 'zh-CN'; beforePreviewRender?: () => Promise<void>; outlineVisible?: boolean; latexDelimiters?: boolean;
     scrollBeyondLastLine?: boolean;
+    headingFoldRestore?: readonly string[];
+    readingPositionRestore?: { line: number; lineOffset: number };
     productionResourceLoading?: boolean;
     beforeMermaidLoad?: () => Promise<void>;
     onWebviewMessage?: (message: unknown) => void;
@@ -213,7 +215,9 @@ async function open(page: Page, text: string, coldPreview = false, initialMode: 
         latexDelimiters: testOptions.latexDelimiters ?? false,
         scrollBeyondLastLine: testOptions.scrollBeyondLastLine,
         findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: testOptions.outlineVisible ?? false, outlineWidth: 260,
-        restoreReadingPositionOnOpen: false, vscodeTheme: null };
+        headingFoldRestore: testOptions.headingFoldRestore,
+        readingPositionRestore: testOptions.readingPositionRestore,
+        restoreReadingPositionOnOpen: !!testOptions.readingPositionRestore, vscodeTheme: null };
     }
     if (message.type === 'applyChanges') {
       if (message.baseVersion !== version) return { type: 'docChanged', text: hostText, version };

@@ -19,6 +19,7 @@ const [{ createPanelSessionController }, { createPendingDraftRecovery }] = await
   import('../src/application/pendingDraftRecovery')
 ]);
 
+let savedKeys: readonly string[] = [];
 const createFixture = (hasExplicitNavigation: boolean, pageId: string) => {
   const messages: Array<Record<string, unknown>> = [];
   const remembered: Array<{ line: number; lineOffset: number }> = [];
@@ -54,6 +55,10 @@ const createFixture = (hasExplicitNavigation: boolean, pageId: string) => {
         revealDocumentLink: async () => false,
         dispose: () => undefined
       },
+      headingFoldMemory: {
+        readInitial: () => savedKeys,
+        remember: async (keys: readonly string[]) => { savedKeys = keys; }
+      },
       readingPosition: {
         readInitial: () => ({ line: 12, lineOffset: 3.5 }),
         remember: async (position: { line: number; lineOffset: number }) => {
@@ -75,12 +80,21 @@ await ordinary.controller.handleMessage({
   position: { line: 18, lineOffset: 2 }
 });
 assert.deepEqual(ordinary.remembered, [{ line: 18, lineOffset: 2 }]);
+const keys = ['0123456789abcdef'];
+const event = { type: 'headingFoldsChanged', pageId: 'reading-position-page-1', sequence: 2, keys } as const;
+await ordinary.controller.handleMessage(event);
+await ordinary.controller.handleMessage({ ...event, sequence: 1, keys: [] });
+await ordinary.controller.handleMessage({ ...event, pageId: 'retired-page', sequence: 3, keys: [] });
+assert.deepEqual(savedKeys, keys);
 ordinary.controller.dispose();
 
 const explicit = createFixture(true, 'reading-position-page-2');
 await explicit.controller.handleMessage({ type: 'ready', pageId: 'reading-position-page-2' });
 const explicitInit = explicit.messages.find((message) => message.type === 'init');
 assert.equal(explicitInit?.readingPositionRestore, null, 'explicit navigation must win before Webview mount');
+assert.deepEqual(explicitInit?.headingFoldRestore, keys, 'navigation can still preserve unrelated folded chapters');
+await explicit.controller.handleMessage({ ...event, pageId: 'reading-position-page-2', sequence: 1, keys: [] });
+assert.deepEqual(savedKeys, []);
 explicit.controller.dispose();
 
 console.log('Panel Session reading position checks passed');

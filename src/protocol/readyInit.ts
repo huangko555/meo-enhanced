@@ -21,6 +21,7 @@ import {
   type EditorFontSizeMode
 } from '../foundation/editorFontSize';
 import { decodeReadingPosition, type ReadingPositionDto } from './readingPosition';
+import { isHeadingFoldSnapshot } from '../foundation/headingFoldMemory';
 import { DEFAULT_EDITOR_LINE_HEIGHT, normalizeEditorLineHeight } from '../foundation/editorLineHeight';
 import { decodeDocumentViewState } from './documentSaveAs';
 import type { DocumentViewState } from '../foundation/documentViewState';
@@ -100,6 +101,7 @@ export type InitMessage = {
   readonly boldHeadingsEnabled: boolean;
   readonly restoreReadingPositionOnOpen: boolean;
   readonly readingPositionRestore: ReadingPositionDto | null;
+  readonly headingFoldRestore?: readonly string[];
   readonly saveAsViewState?: DocumentViewState;
   readonly findOptions: { readonly wholeWord: boolean; readonly caseSensitive: boolean };
   readonly outlinePosition: 'left' | 'right';
@@ -120,6 +122,20 @@ function isPreviewAppearance(value: unknown): value is PreviewAppearance {
 export function isWebviewPageId(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 8 && value.length <= 128
     && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+export type HeadingFoldsChanged = {
+  readonly type: 'headingFoldsChanged';
+  readonly pageId: string;
+  readonly sequence: number;
+  readonly keys: readonly string[];
+};
+
+export function decodeHeadingFoldsChanged(value: unknown): HeadingFoldsChanged | null {
+  if (!isRecord(value) || value.type !== 'headingFoldsChanged' || !isWebviewPageId(value.pageId)
+    || typeof value.sequence !== 'number' || !Number.isSafeInteger(value.sequence) || value.sequence < 1
+    || !isHeadingFoldSnapshot(value.keys)) return null;
+  return { type: value.type, pageId: value.pageId, sequence: value.sequence, keys: value.keys };
 }
 
 export function decodeReadyMessage(value: unknown): ReadyMessage | null {
@@ -241,6 +257,7 @@ export function decodeInitMessage(value: unknown): InitMessage | null {
     : isRecord(value) ? decodeReadingPosition(value.readingPositionRestore) : null;
   if (!isRecord(value)
     || value.type !== 'init'
+    || (value.headingFoldRestore !== undefined && !isHeadingFoldSnapshot(value.headingFoldRestore))
     || !isWebviewPageId(value.pageId)
     || 'theme' in value
     || 'shikiCodeBlocks' in value

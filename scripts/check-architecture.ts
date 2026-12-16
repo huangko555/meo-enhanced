@@ -1983,7 +1983,7 @@ export function inspectArchitecture(repoRoot: string, staged = false): { ok: boo
     }
   }
 
-  // Folding is a Webview-only interaction. Keep it out of settings, Host and Protocol.
+  // Only the bounded fold memory and its transport cross the Webview boundary.
   // HTML details, long code block folding, outline tree expansion/collapse and unrelated drag interactions remain valid.
   const headingFoldAndOutlineReorderScope = capabilityFiles.filter((path) => (
     path === 'package.json' ||
@@ -2013,7 +2013,14 @@ export function inspectArchitecture(repoRoot: string, staged = false): { ok: boo
   const headingFoldCapabilityContextWords = ['button', 'controller', 'effect', 'gutter', 'state', 'toggle'];
   const retainedOutlineTreeFoldSeparatorSegment =
     /\boutline[-_.](?:headings?|sections?|nodes?|tree|children|keys?)[-_.](?:collapse|collapsed|expand|expanded|fold|folding|folded)\b/gi;
+  const foldMemoryOwners = new Set([
+    'src/foundation/headingFoldMemory.ts', 'src/host/vscodeReadingPositionAdapter.ts',
+    'src/extension.ts', 'src/extension/panelSession.ts', 'src/protocol/readyInit.ts', 'src/protocol/messages.ts'
+  ]);
   const hasRemovedHeadingFoldOrOutlineReorderCapability = (text: string, path: string): boolean => {
+    if (foldMemoryOwners.has(path)) {
+      text = text.replace(/\b(?:headingFoldMemory|createVscodeHeadingFoldMemory|isHeadingFoldSnapshot|headingFoldRestore|[hH]eadingFoldsChanged|decodeHeadingFoldsChanged)\b/g, '');
+    }
     if (path === 'package.json' && /^\s*"test(?::[^"]*)?"\s*:/.test(text)) return false;
     const external = path === 'package.json' || path.startsWith('src/');
     const words = normalizeCapabilityWords(text);

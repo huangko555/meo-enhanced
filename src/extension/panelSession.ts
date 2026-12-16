@@ -172,6 +172,7 @@ type PanelSessionControllerParams = {
   diffBaselineOutput: DiffBaselineOutput<GitBaselinePayload>;
   viewNavigation: HostViewNavigationPort<vscode.TextEditor>;
   readingPosition: ReadingPositionPort;
+  headingFoldMemory?: { readInitial(): readonly string[]; remember(keys: readonly string[]): Promise<void> };
   saveAsViewStateHandoff?: ReturnType<typeof createDocumentSaveAsViewStateHandoff>;
   saveDocument: () => Promise<boolean>;
   onExportDocument: (session: PanelSession, options: ExportOptions) => Promise<void>;
@@ -324,7 +325,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       && (!stored.startsWith('user:') || params.getCustomPreviewPresets?.().some(preset => preset.id === stored))
       && !params.getDisabledPreviewPresets?.().includes(stored) ? stored : stored === undefined ? undefined : 'default';
   };
-  if (persistedEditorMode === 'preview' && hint && !saveAsViewState && openingRevision
+  if (persistedEditorMode === 'preview' && hint && !saveAsViewState && openingRevision && !params.headingFoldMemory?.readInitial().length
     && openingRevision.text.length >= 1_000_000 && !getPreferSourceForLargeDocuments()) {
     const section = openingPreviewSection(normalizeDocumentText(openingRevision.text));
     if (section) {
@@ -653,6 +654,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       }
     }), 'prepareInitText');
   }
+  let foldSequence = 0;
   const sendInit = async (pageId: string): Promise<boolean> => {
     const savedText = await readInitialSavedText();
     // Finish asynchronous preparation before capturing the live text, version and mode.
@@ -683,6 +685,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     };
     const initialMode = openingModeFor(initialText);
     const restoreReadingPositionOnOpen = getRestoreReadingPositionOnOpen();
+    const headingFoldRestore = params.headingFoldMemory?.readInitial();
     const readingPositionRestore = restoreReadingPositionOnOpen
       && !viewNavigation.hasPendingExplicitNavigation()
       ? readingPosition.readInitial()
@@ -692,7 +695,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       type: 'init',
       ...(initialText.length >= 262_144 && activePageRecovery?.pageId === pageId
         && activePageRecovery.receiver.seed(document.version, initialText) ? { initialDraftCheckpoint: true } : {}),
-      ...(initialMode === 'preview' && preparedPreview && openingVersion === document.version && !readingPositionRestore
+      ...(initialMode === 'preview' && preparedPreview && openingVersion === document.version && !readingPositionRestore && !headingFoldRestore?.length
         ? { openingPreview: preparedPreview } : {}),
       pageId,
       previewPreset: readPreviewPreset(),
@@ -742,6 +745,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       boldHeadingsEnabled: getBoldHeadingsEnabled(),
       restoreReadingPositionOnOpen,
       readingPositionRestore,
+      ...(headingFoldRestore ? { headingFoldRestore } : {}),
       ...(saveAsViewState ? { saveAsViewState } : {}),
       findOptions: getFindOptions(),
       outlinePosition: getOutlinePosition(),
@@ -893,6 +897,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       }
       activePageRecovery = null;
       activePageId = pageId;
+      foldSequence = 0;
       activePageEpoch += 1;
       initDelivered = false;
     }
@@ -1174,6 +1179,11 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         await vscode.workspace
           .getConfiguration(EXTENSION_CONFIG_SECTION)
           .update(RESTORE_READING_POSITION_SETTING_KEY, raw.enabled === true, vscode.ConfigurationTarget.Global);
+        return;
+      case 'headingFoldsChanged':
+        if (raw.pageId !== activePageId || raw.sequence <= foldSequence) return;
+        foldSequence = raw.sequence;
+        await params.headingFoldMemory?.remember(raw.keys);
         return;
       case 'readingPositionChanged':
         await readingPosition.remember(raw.position);

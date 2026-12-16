@@ -27,7 +27,7 @@ import { decodeResolveImageSrcRequest, decodeResolvedImageSrcResponse, type Reso
 import { decodeResolveLocalLinksRequest, decodeResolvedLocalLinksResponse, type ResolveLocalLinksRequest, type ResolvedLocalLinksResponse } from './localLinkResolution';
 import { decodePreviewRenderRequest, decodePreviewRenderResponse, type PreviewRenderRequest, type PreviewRenderResponse } from './previewRender';
 import { decodePreviewDocumentRequest, decodePreviewDocumentResponse, type PreviewDocumentRequest, type PreviewDocumentResponse } from './previewDocument';
-import { decodeInitMessage, decodeReadyMessage, type InitMessage, type ReadyMessage } from './readyInit';
+import { decodeInitMessage, decodeReadyMessage, decodeHeadingFoldsChanged, type HeadingFoldsChanged, type InitMessage, type ReadyMessage } from './readyInit';
 import { decodeResolveWikiLinksRequest, decodeResolvedWikiLinksResponse, type ResolveWikiLinksRequest, type ResolvedWikiLinksResponse } from './wikiLinkResolution';
 import { decodeReadingPositionChangedMessage, type ReadingPositionChangedMessage } from './readingPosition';
 import { decodeWebviewVisibilityRequest, decodeWebviewVisibilityResponse, type WebviewVisibilityRequest, type WebviewVisibilityResponse } from './webviewVisibility';
@@ -58,6 +58,7 @@ export type WebviewToHostMessage =
   | EditorCommand
   | UpdateEditingPreferencesRequest
   | ReadingPositionChangedMessage
+  | HeadingFoldsChanged
   | ResolveImageSrcRequest
   | ResolveWikiLinksRequest
   | ResolveLocalLinksRequest
@@ -135,6 +136,7 @@ export function decodeWebviewToHostMessage(value: unknown): WebviewToHostMessage
     ?? decodeEditorCommand(value)
     ?? decodeUpdateEditingPreferencesRequest(value)
     ?? decodeReadingPositionChangedMessage(value)
+    ?? decodeHeadingFoldsChanged(value)
     ?? decodeResolveImageSrcRequest(value)
     ?? decodeResolveWikiLinksRequest(value)
     ?? decodeResolveLocalLinksRequest(value)

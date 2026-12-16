@@ -9,6 +9,7 @@ mock.module('vscode', () => ({
 }));
 
 const {
+  createVscodeHeadingFoldMemory,
   createVscodeReadingPositionAdapter,
   READING_POSITION_WORKSPACE_STATE_KEY
 } = await import('../src/host/vscodeReadingPositionAdapter');
@@ -64,6 +65,7 @@ for (const document of [
   { isUntitled: false, lineCount: 10, uri: createUri('untitled', 'draft.md') }
 ]) {
   const adapter = createVscodeReadingPositionAdapter(context as never, document as never, () => enabled);
+  assert.equal(createVscodeHeadingFoldMemory(context as never, document as never), undefined);
   assert.equal(adapter.readInitial(), null);
   await adapter.remember({ line: 5, lineOffset: 0 });
 }
@@ -109,4 +111,25 @@ assert.deepEqual(
   'concurrent panels must merge through one workspaceState write queue'
 );
 
-console.log('VS Code reading position adapter checks passed');
+const memory = (name: string, fragment = '') => createVscodeHeadingFoldMemory(context as never, {
+  isUntitled: false, uri: createUri('file', name, fragment)
+} as never)!;
+const keys = ['0123456789abcdef'];
+enabled = false;
+await Promise.all([memory('first').remember(keys), memory('second').remember(keys)]);
+assert.deepEqual(memory('first', 'section').readInitial(), keys);
+assert.deepEqual(memory('second').readInitial(), keys);
+await memory('second').remember([]);
+assert.deepEqual(memory('second').readInitial(), []);
+assert.deepEqual(memory('first').readInitial(), keys);
+assert.deepEqual(state.get(READING_POSITION_WORKSPACE_STATE_KEY), { 'file://notes/readme.md': saved });
+for (let i = 0; i < 300; i++) await memory(String(i)).remember(keys);
+assert.deepEqual(memory('first').readInitial(), []);
+assert.deepEqual(memory('299').readInitial(), keys);
+const bulk = Array.from({ length: 4096 }, (_, i) => i.toString(16).padStart(16, '0'));
+for (let i = 0; i < 5; i++) await memory('bulk' + i).remember(bulk);
+assert.deepEqual(memory('bulk0').readInitial(), []);
+assert.deepEqual(memory('bulk1').readInitial(), bulk);
+state.set('headingFoldMemory.v1', [{ uri: 'file://first', keys: ['# private'] }]);
+assert.deepEqual(memory('first').readInitial(), []);
+console.log('VS Code reading position and per-file fold memory adapter checks passed');

@@ -932,6 +932,17 @@ try {
       contents: "export const capability = 'toggle-heading-fold';\n"
     },
     {
+      label: 'bounded heading fold memory event',
+      path: 'src/protocol/readyInit.ts',
+      allowed: true,
+      contents: "export type HeadingFoldsChanged = { type: 'headingFoldsChanged' };\nexport function decodeHeadingFoldsChanged(value: unknown) { return null; }\n"
+    },
+    {
+      label: 'unrelated fold command beside persistence',
+      path: 'src/protocol/readyInit.ts',
+      contents: "export type HeadingFoldsChanged = { type: 'toggleHeadingFold' };\n"
+    },
+    {
       label: 'heading fold Protocol command',
       path: 'src/protocol/headingFold.ts',
       contents: "export type HeadingCommand = { type: 'collapseHeadingSection' };\n"

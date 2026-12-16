@@ -5,6 +5,8 @@ Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
 ## Unreleased
 
+- Fold Markdown sections across Live, Source and Preview. Reopening a local file in the same workspace restores uniquely matched sections, including nested folds.
+
 - Large documents now follow your last selected mode, even if you previously enabled Source-first opening. The old preference is ignored without changing your settings files. To opt back in, enable `meoEnhanced.performance.preferSourceForLargeDocuments` in VS Code Settings. This option has moved out of the MEO settings panel.
 
 ## 0.4.12
