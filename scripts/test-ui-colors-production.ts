@@ -255,6 +255,39 @@ try {
   assert.deepEqual(await page.$$eval('.settings-content .settings-section-title', elements => elements.map(e => e.textContent)), ['界面模式', '文档排版', '基础颜色', '高级颜色']);
   const screenshots = process.env.MEO_UI_COLORS_SCREENSHOT_DIR;
   if (screenshots) await fs.mkdir(screenshots, { recursive: true });
+  const checkSettingsSurfaces = async (theme: string, highContrast = false) => {
+    const field = await role('surface-field'), inset = await role('surface-inset');
+    const background = (selector: string) => page.$eval(selector, element => getComputedStyle(element).backgroundColor);
+    const searchBorder = () => page.$eval('.settings-searchbox', element => getComputedStyle(element).borderTopColor);
+    for (const selector of ['.settings-searchbox', '.appearance-color-field', '.editor-font-size-stepper']) {
+      assert.equal(await background('.settings-window ' + selector), field, theme + ': ' + selector);
+    }
+    await page.click('.settings-tab[data-tab="general"]');
+    assert.equal(await background('.settings-window .content-width-stepper'), field);
+    await page.click('.settings-tab[data-tab="typing"]');
+    assert.equal(await background('.settings-paste-contexts'), inset);
+    await page.click('.settings-tab[data-tab="images"]');
+    assert.equal(await background('.image-location-path'), field);
+    assert.equal(await background('.image-location-preview'), inset);
+    assert.equal(await background('.image-naming-preview'), inset);
+    if (highContrast) {
+      assert.equal(inset, await role('surface-raised'));
+      assert.ok(await page.$eval('.image-location-preview', element => getComputedStyle(element).boxShadow.includes('inset')));
+    } else {
+      const ratio = (a: string, b: string) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
+      const separation = ratio(field, inset);
+      assert.ok(separation > 1.04 && separation < 1.3, `${theme}: inputs and examples differ subtly (${separation})`);
+      for (const tone of ['text', 'text-muted']) assert.ok(ratio(await role(tone), inset) >= 4.5, theme + ': readable ' + tone);
+    }
+    assert.equal(await searchBorder(), await role('border-float'));
+    await page.hover('.settings-search');
+    assert.equal(await searchBorder(), await role('border-control'));
+    await page.focus('.settings-search');
+    assert.equal(await searchBorder(), await role('focus'));
+    if (screenshots) await page.screenshot({ path: path.join(screenshots, 'settings-surfaces-' + theme + '.png') });
+    await page.click('.settings-tab[data-tab="appearance"]');
+  };
+  await checkSettingsSurfaces('dark');
   assert.equal(await caret(), 'rgb(69, 209, 187)', 'Source follows the distinct native cursor color');
   assert.equal(await value('caret'), '', 'the theme cursor is not stored as an override');
   assert.equal(await page.$eval('[data-setting="caret"] .appearance-color-swatch', element => (element as HTMLInputElement).value), '#45d1bb');
@@ -333,6 +366,7 @@ try {
   const defaultLightRoles = await uiRoles(); const lightSource = await source();
   await checkSemanticColors('default light');
   await checkPlaceholders('default light');
+  await checkSettingsSurfaces('light');
   if (screenshots) {
     await page.$eval('#meo-settings-appearanceAdvanced', section => section.scrollIntoView({ block: 'start' }));
     await page.screenshot({path: path.join(screenshots, '066-semantic-light.png')});
@@ -536,6 +570,7 @@ try {
   assert.equal(await caret(), 'rgb(255, 255, 0)', 'the high-contrast theme takes precedence over the cursor override');
   assert.ok(await page.$eval('.appearance-note', e => !e.hasAttribute('hidden') && e.textContent?.includes('高对比度')));
   await checkPlaceholders('native high contrast', 7);
+  await checkSettingsSurfaces('high-contrast', true);
   if (screenshots) await page.screenshot({ path: path.join(screenshots, 'appearance-high-contrast.png') });
   await page.evaluate(() => {
     document.body.className = 'vscode-dark';

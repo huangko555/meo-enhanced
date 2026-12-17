@@ -330,6 +330,8 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
       const destructive = actionColors(dangerFill);
       const roles: Record<string, string> = Object.fromEntries(Object.entries({
         surface, 'document-background': documentSurface, 'surface-raised': raised, 'surface-field': field, 'surface-hover': hover,
+        // Read-only examples stay within the contrast range already checked for text on raised and hover.
+        'surface-inset': mix(raised, hover, 0.75),
         'surface-pressed': pressed, 'surface-selected': selected, 'segmented-track': track,
         text, 'text-strong': strongText, 'text-muted': muted, 'text-placeholder': placeholder,
         'text-muted-on-raised': highContrast ? text : fit(mix(muted, raised, 0.26), [raised], 4.55),
