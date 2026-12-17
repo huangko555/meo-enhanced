@@ -16,7 +16,7 @@ import { collectMarkdownCodeLines } from './markdownCodeLines';
 import { renderLatexMathPresentation } from './math';
 import { isMathFenceLanguage, mathFenceBodyRange, mathFenceContent } from '../shared/mathFence';
 import { createMarkdownContentParser } from '../shared/markdownContentParser';
-import { canRepairMarkdownTableDelimiter } from '../shared/markdownContentRules';
+import { canRepairMarkdownTableDelimiter, continuesTableCellListItem } from '../shared/markdownContentRules';
 import { Info, Lightbulb, AlertCircle, AlertTriangle, XCircle } from 'lucide';
 import {
   getSupportedHtmlAttributes,
@@ -1036,6 +1036,15 @@ function installTableCellSourceTransform(md: MarkdownIt): void {
 function installTableCellListTransform(md: MarkdownIt): void {
   // A cell's explicit breaks delimit logical lines. Restrict these extensions
   // to cells; normal prose retains Markdown's ordered-list and lazy-quote rules.
+  md.block.ruler.before('list', 'meo_cell_list_continuation', (state, line, _end, silent) => {
+    if (!silent || !state.env?.meoTableCell || state.listIndent < 0 || state.sCount[line] >= state.blkIndent) return false;
+    // markdown-it records the enclosing block indent, which can be smaller
+    // than the marker's own indent. Same-line nested markers need both.
+    const markerIndent = state.tokens.at(-1)?.type === 'list_item_open'
+      ? Math.max(state.listIndent, countLeadingIndentColumns(state.src.slice(state.bMarks[state.line], state.eMarks[state.line])))
+      : state.listIndent;
+    return !continuesTableCellListItem(state.sCount[line], markerIndent);
+  }, { alt: ['paragraph'] });
   md.block.ruler.before('list', 'meo_cell_ordered_boundary', (state, line, _end, silent) => (
     Boolean(silent && state.env?.meoTableCell
       && /^\d{1,9}[.)][ \t]+/.test(state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line])))

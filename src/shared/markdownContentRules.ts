@@ -9,6 +9,11 @@ export function orderedListInterruptsParagraph(text: string, containerEnded: boo
   return Boolean(marker && (containerEnded || marker.number === 1 && marker.hasContent));
 }
 
+/** After a cell break, only text indented past the marker belongs to that item. */
+export function continuesTableCellListItem(lineIndent: number, markerIndent: number): boolean {
+  return lineIndent > markerIndent;
+}
+
 export function isMarkdownTableDelimiter(text: string): boolean {
   return /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(text);
 }

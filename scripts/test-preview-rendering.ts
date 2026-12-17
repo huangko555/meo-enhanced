@@ -18,6 +18,39 @@ import { markdown } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { detectAlertInBlockquote } from '../webview/src/helpers/alerts';
 
+{
+  const source = '| Rules |\n| --- |\n'
+    + '| <1> **First**<br>- item<br><2> **Second**<br>- next |\n'
+    + '| 3. numbered<br/> continuation<br />outside |\n'
+    + '| - parent<br>  - child<br>    child detail<br>  parent detail<br>outside |\n'
+    + '| - [ ] task<br>**Independent** |\n\n- body\nlazy continuation';
+  const options = { markdownText: source, sourceDocumentPath: '/fixture/cell-lists.md', uiLanguage: 'en' as const };
+  const large = source + '\n\n' + 'Extra paragraph.\n\n'.repeat(5000);
+  assert.equal(assessLargeDocument(source).windowedPreview, false);
+  assert.equal(assessLargeDocument(large).windowedPreview, true);
+  const windowed = createPreviewDocument('cell-lists', { ...options, markdownText: large }).open(1).document;
+  for (const [label, html] of [
+    ['Preview', exportRuntime.renderPreviewDocument(options).html],
+    ['Windowed Preview', windowed.chunks.map(chunk => chunk.html).join('')],
+    ['HTML export', renderMarkdownToHtml({ markdownText: source, markdownFilePath: options.sourceDocumentPath, target: 'html' }).html]
+  ] as const) {
+    const doc = parseDocument(html);
+    const cells = DomUtils.findAll(node => node.name === 'td', doc.children);
+    assert.equal(cells.length, 4, label);
+    const items = (index: number) => DomUtils.findAll(node => node.name === 'li', cells[index]!.children)
+      .map(item => DomUtils.textContent(item).replace(/\s+/g, ' ').trim());
+    assert.deepEqual(items(0), ['item', 'next'], label + ' keeps the second section outside both lists');
+    assert.equal(DomUtils.findAll(node => node.name === 'ul', cells[0]!.children).length, 2);
+    assert.match(DomUtils.textContent(cells[0]!), /<2> Second/);
+    assert.deepEqual(items(1), ['numbered continuation'], label + ' keeps explicit indentation');
+    assert.deepEqual(items(2), ['parent child child detail parent detail', 'child child detail'], label + ' dedents one level at a time');
+    assert.ok(DomUtils.textContent(cells[2]!).includes('outside'));
+    assert.ok(!items(3).some(text => text.includes('Independent')), label + ' ends task items');
+    assert.ok(DomUtils.findOne(node => node.name === 'li' && /body\s+lazy continuation/.test(DomUtils.textContent(node)),
+      doc.children), label + ' leaves ordinary Markdown lazy continuation intact');
+  }
+}
+
 for (const [text, expected] of [
   ['> [!NOTE](https://example.test)', 0],
   ['> [!NOTE][ref]\n\n[ref]: https://example.test', 0],

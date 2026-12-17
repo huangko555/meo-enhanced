@@ -1,6 +1,6 @@
 import { editorScrollIntoView } from '../editor/scrollEffects';
 import { webviewShortcutPlatform } from './shortcuts';
-import { isMarkdownTableDelimiter } from '../../../src/shared/markdownContentRules';
+import { continuesTableCellListItem, isMarkdownTableDelimiter } from '../../../src/shared/markdownContentRules';
 import { markdownTaskContentPrefix } from '../../../src/foundation/markdownTaskList';
 import { readMarkdownListPrefix } from '../../../src/foundation/markdownListPrefix';
 import { tableHeaderFitsStickyViewport } from '../editor/tableStickyHeaderPolicy';
@@ -2531,7 +2531,7 @@ function appendTableCellRenderedPreview(
       if (line.text.trim() && indentColumns > 0) {
         for (let index = listStack.length - 1; index >= 0; index -= 1) {
           const entry = listStack[index];
-          if (entry.lastItem && indentColumns > entry.indentColumns) {
+          if (entry.lastItem && continuesTableCellListItem(indentColumns, entry.indentColumns)) {
             listStack.length = index + 1;
             contentParent = entry.lastItem;
             break;
