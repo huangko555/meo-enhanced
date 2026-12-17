@@ -3,9 +3,12 @@
 This changelog retains the release history of the original Markdown Editor
 Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
-## Unreleased
+## 0.4.14
 
-- Fixed a false save warning when VS Code trims trailing whitespace or adjusts final newlines on save.
+- Live tables now align cell content at the top. Images and missing-image placeholders stay visible while you edit their Markdown, just as they do outside tables.
+- In Preview and exported documents, unindented text after a list in a table cell now starts at the cell margin.
+- Fixed a false save warning when VS Code trims trailing whitespace or adjusts final newlines. Edits made while a save is in progress are preserved.
+- Simplified settings and editor messages. Settings fields follow the theme, with a distinct appearance for read-only examples.
 
 ## 0.4.13
 
