@@ -6851,6 +6851,8 @@ html[data-meo-ui-contrast='high'] .cm-editor .meo-md-html-table {
 .cm-editor .meo-md-html-table th,
 .cm-editor .meo-md-html-table td {
   position: relative;
+  /* An image can grow the row after its other cells were measured. */
+  vertical-align: top;
   min-width: 0;
   padding: 0;
   border: 1px solid var(--meo-semantic-tableBorder);
@@ -7592,6 +7594,11 @@ html[data-editor-appearance='dark'] body.vscode-dark
   margin-inline-start: calc(-1 * var(--meo-cell-source-shift, 0px));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The editable source already describes a missing or pending image. */
+.cm-editor .meo-md-table-active-source-line > .meo-md-image > .meo-md-image-fallback-text {
+  display: none;
 }
 
 /* A raw quote prefix occupies the same gutter as the rendered bars. */

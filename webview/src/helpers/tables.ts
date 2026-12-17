@@ -1785,8 +1785,12 @@ function revealTableInlineSource(element: HTMLElement, range: InlineEditRange, s
   const content = tableInlineContent.get(element);
   if (!content) {
     projected.textContent = source.slice(range.from, range.to);
-    disposeImagePresentations(element);
+    const sourceText = tablePreviewImageIdentity.has(element) ? element.closest('.meo-md-table-source-text') : null;
     element.replaceWith(projected);
+    // Keep the live image and its toolbar outside the editable text geometry.
+    // Targets are revealed in reverse order, so insert each after the text.
+    if (sourceText) sourceText.after(element);
+    else disposeImagePresentations(element);
     return;
   }
 

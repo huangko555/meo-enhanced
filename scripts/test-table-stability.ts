@@ -308,7 +308,8 @@ async function main() {
         editingBeforeRelease: tableImageEditingBeforeRelease,
         forcedScrollCount: tableImageForcedScrollCount,
         previewHtml: tableImagePreview?.innerHTML ?? '',
-        previewText: tableImagePreview?.textContent ?? '',
+        previewText: tableImagePreview?.querySelector('.meo-md-table-source-text')?.textContent ?? '',
+        imageRetained: tableImagePreview?.contains(tableImage) ?? false,
         inputFocused: document.activeElement === tableImageInput,
         editing: tableImageInput?.parentElement?.classList.contains('is-editing') ?? false,
         rawMarkdown: tableImageInput?.value ?? '',
@@ -1453,6 +1454,7 @@ async function main() {
       !result.tableImageClickState.editing ||
       result.tableImageClickState.rawMarkdown !== '![pixel](https://example.com/pixel.png)' ||
       result.tableImageClickState.previewText !== result.tableImageClickState.rawMarkdown ||
+      !result.tableImageClickState.imageRetained ||
       result.tableImageClickState.previewVisibility !== 'visible' ||
       !result.tableImageRetainedDuringInput
     ) {

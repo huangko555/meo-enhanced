@@ -43,7 +43,94 @@ async function dragTableHeightColumn(
   return during;
 }
 
+async function checkTableImageEditing(page: import('puppeteer-core').Page) {
+  const preview = 'tbody td:first-child .meo-md-html-table-cell-preview';
+  const settle = () => page.evaluate(async () => {
+    for (let frame = 0; frame < 6; frame++) await new Promise(requestAnimationFrame);
+  });
+  for (const large of [false, true]) {
+    const label = large ? 'optimized' : 'ordinary';
+    const text = '| Images | Notes |\n| --- | --- |\n| ![first](one.svg)<br>![second](two.svg) | short |\n\nAfter.'
+      + (large ? '\n\n' + 'padding text\n'.repeat(8100) : '');
+    assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+    await page.evaluate(text => {
+      const app = window as any;
+      app.__tableCellEditor?.destroy();
+      const ready = new Promise<void>(resolve => { app.releaseImages = resolve; });
+      app.TableStabilityHarness.setImageSrcResolver(async (url: string) => {
+        await ready;
+        const height = url === 'new.svg' ? 135 : 110;
+        return 'data:image/svg+xml,' + encodeURIComponent(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="${height}"><rect width="150" height="${height}" fill="teal"/></svg>`);
+      });
+      app.__tableCellEditor = app.TableStabilityHarness.createEditor({
+        parent: document.getElementById('app')!, text, initialMode: 'live', onApplyChanges() {}
+      });
+    }, text);
+    await page.waitForFunction(large => (window as any).TableStabilityHarness
+      .usesLargeDocumentDerivedWorkBudget((window as any).__tableCellEditor.view.state) === large, {}, large);
+    await settle();
+    const noteTop = () => page.$eval('tbody td:last-child', cell =>
+      cell.querySelector('.meo-md-html-table-cell-preview')!.getBoundingClientRect().top - cell.getBoundingClientRect().top);
+    const before = await noteTop();
+    await page.evaluate(() => (window as any).releaseImages());
+    await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2,
+      {}, preview + ' img.meo-md-image-img');
+    await settle();
+    const after = await noteTop();
+    assert(before < 2 && Math.abs(after - before) < 1, `${label}/late images moved neighbor ${before} → ${after}`);
+    const blank = await page.$eval('tbody td:last-child', cell => {
+      const rect = cell.getBoundingClientRect();
+      return { x: rect.left + 12, y: rect.bottom - 12 };
+    });
+    await page.mouse.click(blank.x, blank.y);
+    await settle();
+    assert(await page.$eval('tbody td:last-child textarea', input => input === document.activeElement),
+      `${label}/the empty space under the note still activates its cell`);
+    await page.keyboard.press('Escape');
+    await settle();
+    const first = await page.waitForSelector(preview + ' img[alt=first]');
+    const second = await page.waitForSelector(preview + ' img[alt=second]');
+    assert(first && second);
+    await first.click();
+    await settle();
+    assert(await page.$eval(preview, (root, first, second) => {
+      const source = root.querySelector('.meo-md-table-source-text');
+      return root.contains(first) && root.contains(second) && first.checkVisibility({ visibilityProperty: true })
+        && second.checkVisibility({ visibilityProperty: true }) && source?.textContent === '![first](one.svg)<br>'
+        && first.getBoundingClientRect().top >= source.getBoundingClientRect().bottom
+        && first.getBoundingClientRect().bottom <= second.getBoundingClientRect().top;
+    }, first, second), `${label}/only the clicked source opens above its original image`);
+    await page.evaluate(() => {
+      const input = document.activeElement as HTMLTextAreaElement;
+      const start = input.value.indexOf('one.svg');
+      input.setSelectionRange(start, start + 3);
+    });
+    await page.keyboard.sendCharacter('new');
+    await page.waitForFunction(selector => document.querySelector<HTMLImageElement>(selector)?.naturalHeight === 135,
+      {}, preview + ' img[alt=first]');
+    assert(await page.$eval(preview, (root, other) => root.contains(other)
+      && root.querySelector('.meo-md-table-source-text')?.textContent === '![first](new.svg)<br>', second));
+    await second.click();
+    await settle();
+    assert.equal(await page.$eval(preview + ' .meo-md-table-source-text', node => node.textContent), '![second](two.svg)');
+    await page.keyboard.press('Escape');
+    await settle();
+    assert.equal(await page.$(preview + ' .meo-md-table-source-text'), null);
+    assert.equal(await page.$$eval(preview + ' img.meo-md-image-img', images => images.length), 2);
+    const edited = text.replace('one.svg', 'new.svg');
+    const currentText = () => page.evaluate(() => (window as any).__tableCellEditor.getText());
+    assert.equal(await currentText(), edited);
+    assert(await page.evaluate(() => (window as any).__tableCellEditor.undo()));
+    assert.equal(await currentText(), text);
+    assert(await page.evaluate(() => (window as any).__tableCellEditor.redo()));
+    assert.equal(await currentText(), edited);
+    console.log(`Table image alignment, source and path edit (${label})`);
+  }
+}
+
 async function checkProjectedCellHeight(page: import('puppeteer-core').Page, sizing = 'native') {
+  if (sizing === 'native') await checkTableImageEditing(page);
   const row = 'tbody tr:first-child';
   const cell = `${row} td:first-child`;
   const height = () => page.$eval(row, element => element.getBoundingClientRect().height);
@@ -90,12 +177,19 @@ async function checkProjectedCellHeight(page: import('puppeteer-core').Page, siz
     assert(narrowDelta < -25, `${label}/fixture leaves room to narrow the image column`);
     const narrowEditing = await dragTableHeightColumn(page, narrowDelta, height, settle);
     assert(narrowEditing < reading - 20, `${label}/list source minimum reflows with the narrower image (${reading} → ${narrowEditing})`);
+    const imageBottom = () => page.$eval(`${cell} .meo-md-html-table-cell-preview img`, image =>
+      image.getBoundingClientRect().bottom - image.closest('tr')!.getBoundingClientRect().top);
+    const editingBottom = await imageBottom();
+    assert(editingBottom <= narrowEditing, `${label}/wrapped source leaves room for the entire image`);
     assert(await page.$eval(`${cell} textarea`, input => input === document.activeElement), `${label}/resize keeps list source focused`);
     await page.keyboard.press('Escape');
     await page.waitForSelector(`${cell} .is-editing`, { hidden: true });
     await page.waitForSelector(`${cell} .meo-md-html-table-cell-preview img`);
     await settle();
-    assert(Math.abs(await height() - narrowEditing) < 2, `${label}/list source keeps the reading height at the new width`);
+    const narrowReading = await height();
+    const sourceGrowth = editingBottom - await imageBottom();
+    assert(sourceGrowth > 0 && Math.abs(narrowEditing - narrowReading - sourceGrowth) < 2,
+      `${label}/only source wrapping adds height at the new width (${narrowReading} + ${sourceGrowth} → ${narrowEditing})`);
     await dragTableHeightColumn(page, -narrowDelta, height, settle);
     assert(Math.abs(await height() - reading) < 2, `${label}/restoring the column width restores the image row`);
     console.log(`Table projected source preserves image row height (${label})`);
@@ -341,8 +435,12 @@ async function checkCellHeightTransitions(page: import('puppeteer-core').Page, s
     await page.waitForFunction(() => (window as any).__tableCellEditor.view.scrollDOM.scrollTop < 1);
     await settle();
     await clickCell(2, 1);
-    assert(Math.abs(await rowHeight(2) - imageReading) < 2, `${label}/image row does not shrink on entry`);
+    const sourceHeight = await page.$eval('tbody tr:nth-child(2) .meo-md-table-source-text', node =>
+      node.getBoundingClientRect().height);
+    assert(sourceHeight > 0 && Math.abs(await rowHeight(2) - imageReading - sourceHeight) < 2,
+      `${label}/image-only cell adds exactly the source height on entry`);
     await page.keyboard.press('Escape'); await settle();
+    assert(Math.abs(await rowHeight(2) - imageReading) < 2, `${label}/exit restores the reading height`);
     const imageOwners = await page.evaluate(() => ({
       inTable: document.querySelectorAll('.cm-content table .meo-md-image').length,
       outsideTable: [...document.querySelectorAll('.cm-content .meo-md-image')]

@@ -252,9 +252,11 @@ sizing and the unsupported-feature measurement fallback use the production CSS
 and input owners. The same cases measure row growth and shrinkage during repeated
 column drags in reading and editing states, and check that Alt+Up and Alt+Down
 keep the moved source editor and its neighbor at their respective content heights.
-An ordered list item with an inline image retains its reading height when its
-logical line shows source. Resizing that column while editing reflows the image's
-reading height at the new width.
+Late images leave adjacent cells aligned to the top and clickable below their text.
+Opening an image shows its source above the same image. The multi-image case checks
+path edits, switching images and undo/redo. The ordered list case checks that
+resizing a column reflows the image and its source together, with only the extra
+source wrapping contributing height beyond the reading layout.
 The layout cases cover ordinary documents, optimized documents, and a windowed
 table with an editable header. The default table-editing invocation includes
 these cases.
