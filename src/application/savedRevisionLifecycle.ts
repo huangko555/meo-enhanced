@@ -58,15 +58,28 @@ const normalizeLineEndings = (text: string): string => text.replace(/\r\n/g, '\n
 
 type SaveWhitespaceSettings = {
   readonly trimTrailingWhitespace?: boolean;
+  readonly trimTrailingWhitespaceInRegexAndStrings?: boolean;
   readonly insertFinalNewline?: boolean;
   readonly trimFinalNewlines?: boolean;
 };
 
-function applySaveWhitespace(text: string, settings?: SaveWhitespaceSettings): string {
+function applySaveWhitespace(text: string, settings: SaveWhitespaceSettings, actual: string): string {
   // Start only at the beginning of each run to keep long indented lines linear.
-  if (settings?.trimTrailingWhitespace) text = text.replace(/(?<![ \t])[ \t]+(?=\n|$)/g, '');
-  if (settings?.insertFinalNewline && /[^ \t\n][ \t]*$/.test(text)) text += '\n';
-  if (settings?.trimFinalNewlines && text.endsWith('\n')) {
+  if (settings.trimTrailingWhitespace) {
+    const trailing = /(?<![ \t])[ \t]+(?=\n|$)/g;
+    if (settings.trimTrailingWhitespaceInRegexAndStrings === false) {
+      // Only VS Code knows which lines have protected or unavailable tokens.
+      // Each run must be preserved verbatim or removed in full.
+      let removed = 0;
+      text = text.replace(trailing, (run, offset: number) => {
+        if (actual.startsWith(run, offset - removed)) return run;
+        removed += run.length;
+        return '';
+      });
+    } else text = text.replace(trailing, '');
+  }
+  if (settings.insertFinalNewline && /[^ \t\n][ \t]*$/.test(text)) text += '\n';
+  if (settings.trimFinalNewlines && text.endsWith('\n')) {
     let end = text.length;
     while (end && text[end - 1] === '\n') end--;
     return text.slice(0, end ? end + 1 : 0);
@@ -166,9 +179,13 @@ export function createSavedRevisionLifecycle(
       const version = dependencies.readDocumentVersion();
       let cleanedRevision: SavedRevisionExpectedDocument | undefined;
       if (version !== expected.version) {
-        const text = applySaveWhitespace(expected.text, dependencies.readSaveWhitespaceSettings?.());
-        if (version < expected.version || text === expected.text
-          || normalizeLineEndings(dependencies.readDocumentRevision().text) !== text) {
+        const settings = dependencies.readSaveWhitespaceSettings?.();
+        if (version < expected.version || !settings
+          || !(settings.trimTrailingWhitespace || settings.insertFinalNewline || settings.trimFinalNewlines)) {
+          return { ok: false, reason: 'text-mismatch' };
+        }
+        const text = normalizeLineEndings(dependencies.readDocumentRevision().text);
+        if (text === expected.text || applySaveWhitespace(expected.text, settings, text) !== text) {
           return { ok: false, reason: 'text-mismatch' };
         }
         cleanedRevision = { version, text };

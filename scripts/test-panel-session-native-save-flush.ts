@@ -88,7 +88,7 @@ willSaveListeners.push(() => {
   void applyWorkspaceEdit(edit);
 });
 
-mock.module('vscode', () => createPanelSessionVscodeMock(document, {
+const vscodeMock = createPanelSessionVscodeMock(document, {
   Range: FakeRange,
   WorkspaceEdit: FakeWorkspaceEdit,
   onWillSaveTextDocument: (listener) => {
@@ -105,6 +105,20 @@ mock.module('vscode', () => createPanelSessionVscodeMock(document, {
   },
   applyEdit: (edit) => applyWorkspaceEdit(edit as FakeWorkspaceEdit),
   showWarningMessage: async (message) => { warnings.push(message); }
+});
+mock.module('vscode', () => ({
+  ...vscodeMock,
+  workspace: {
+    ...vscodeMock.workspace,
+    getConfiguration(section: string, scope: unknown) {
+      if (section !== 'files' || scope !== document) return vscodeMock.workspace.getConfiguration();
+      const settings = new Map([
+        ['trimTrailingWhitespace', true], ['trimTrailingWhitespaceInRegexAndStrings', false],
+        ['insertFinalNewline', true], ['trimFinalNewlines', true]
+      ]);
+      return { get: (key: string, fallback: unknown) => settings.get(key) ?? fallback };
+    }
+  }
 }));
 
 const [{ createPanelSessionController }, { createPendingDraftRecovery }] = await Promise.all([
@@ -168,6 +182,7 @@ const pendingDraftRecovery = createPendingDraftRecovery({
   preserveConflict: async () => false
 });
 
+let dirtyAfterSave = false;
 async function nativeSave(reason = 2): Promise<boolean> {
   const waiters: Promise<unknown>[] = [];
   const event: WillSaveEvent = {
@@ -181,7 +196,7 @@ async function nativeSave(reason = 2): Promise<boolean> {
   await Promise.allSettled(waiters);
   completedNativeSaveWaiters += 1;
   diskText = document.text;
-  document.isDirty = false;
+  document.isDirty = dirtyAfterSave;
   for (const listener of didSaveListeners) listener(document);
   return true;
 }
@@ -282,6 +297,23 @@ assert.equal(
   'a flush whose Host applyEdit failed must remain a failed native-save participant'
 );
 assert.match(warnings.at(-1) ?? '', /did not reach the editor Revision/);
+
+for (const dirty of [false, true]) {
+  dirtyAfterSave = dirty;
+  document.text = 'keep  \ntrim  ';
+  document.version++;
+  document.isDirty = true;
+  const revision = { version: document.version, text: document.text };
+  priorParticipantText = 'keep  \ntrim\n';
+  const requestId = 'whitespace-' + dirty;
+  await controller.handleMessage({ type: 'saveDocumentRevision', requestId, revision });
+  const response = postedToWebview.find(message => message.type === 'saveDocumentRevisionResult'
+    && message.requestId === requestId);
+  assert.equal(diskText, 'keep  \ntrim\n');
+  assert.deepEqual(response?.result, dirty
+    ? { ok: false, error: { code: 'save-mismatch', message: 'Saved text differs from the requested Revision' } }
+    : { ok: true, value: { revision, cleanedRevision: { version: document.version, text: diskText } } });
+}
 
 controller.dispose();
 console.log('Panel Session native save flush checks passed');

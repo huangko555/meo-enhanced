@@ -499,6 +499,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       const files = vscode.workspace.getConfiguration('files', document);
       return {
         trimTrailingWhitespace: files.get('trimTrailingWhitespace', false),
+        trimTrailingWhitespaceInRegexAndStrings: files.get('trimTrailingWhitespaceInRegexAndStrings', true),
         insertFinalNewline: files.get('insertFinalNewline', false),
         trimFinalNewlines: files.get('trimFinalNewlines', false)
       };

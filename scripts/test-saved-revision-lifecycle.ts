@@ -239,6 +239,18 @@ for (const [before, after, settings, disk = after, accepted = true] of [
   ['abc', 'abc\n', { insertFinalNewline: true }],
   ['abc\n\n\n', 'abc\n', { trimFinalNewlines: true }],
   ['abc \t\ndef  ', 'abc\ndef', { trimTrailingWhitespace: true }],
+  ['a  \nb\t\nc  ', 'a\nb\t\nc\n', {
+    trimTrailingWhitespace: true, trimTrailingWhitespaceInRegexAndStrings: false, insertFinalNewline: true
+  }],
+  ['a  \nb\t', 'a\nb\t', {
+    trimTrailingWhitespace: true, trimTrailingWhitespaceInRegexAndStrings: true
+  }, 'a\nb\t', false],
+  ['a  \nb\t', 'a \nb', {
+    trimTrailingWhitespace: true, trimTrailingWhitespaceInRegexAndStrings: false
+  }, 'a \nb', false],
+  ['a  \nb\t', 'a\nB\t', {
+    trimTrailingWhitespace: true, trimTrailingWhitespaceInRegexAndStrings: false
+  }, 'a\nB\t', false],
   ['abc  \n\ndef \t\n\n', 'abc\n\ndef\n', {
     insertFinalNewline: true, trimFinalNewlines: true, trimTrailingWhitespace: true
   }, 'abc\r\n\r\ndef\r\n'],
