@@ -1969,6 +1969,7 @@ function* createEditorSteps({
         else forceParsing(view, Math.min(view.state.doc.length, Math.max(0, targetPosition) + 2_000), 100);
       }
       view.dispatch({ effects: refreshLiveDecorationsAfterSearchEffect.of(true) });
+      if (targetPosition !== null) flushEditorLayout(view);
     });
   };
 
@@ -2030,6 +2031,11 @@ function* createEditorSteps({
     const htmlBlock = currentMode === 'live'
       ? collectRenderableHtmlBlocks(view.state).find((block) => from < block.to && to > block.from)
       : null;
+    // On a settled document the selection transaction can retire the previous
+    // source and reveal the new one together with the table and search marks.
+    // Pending input still owns its presentation until the parser catches up.
+    const revealNow = currentMode === 'live' && !isLiveInputDerivedWorkPending(view.state)
+      && markdownStructureAvailable(view.state) && isLiveInputDerivedWorkReady(view.state, view);
     view.dispatch({
       selection: { anchor: from, head: to },
       annotations: Transaction.userEvent.of('select.search'),
@@ -2038,10 +2044,13 @@ function* createEditorSteps({
         setMermaidSearchRevealEffect.of({ from, to }),
         setLatexMathSearchRevealEffect.of({ from, to }),
         ...(htmlBlock ? [setHtmlEditingRangeEffect.of({ from: htmlBlock.from, to: htmlBlock.to })] : []),
-        preserveLiveDecorationsForSearchEffect.of(true)
+        ...(revealNow ? [] : [preserveLiveDecorationsForSearchEffect.of(true)])
       ]
     });
-    scheduleLiveSearchDecorationRefresh(to);
+    // A source line can change widget heights without scrolling. Commit the
+    // gutter geometry before the next paint and the existing viewport reveal.
+    if (revealNow) flushEditorLayout(view);
+    else scheduleLiveSearchDecorationRefresh(to);
     // Record the new return point without activating a native cell during
     // navigation. Explicit replacement still hands typing to the next target.
     lastFocusedEditorTarget = view.contentDOM;

@@ -118,7 +118,78 @@ async function observeReveal(page: Page, label: string, action: () => Promise<vo
   }
 }
 
+// All hits fit in the viewport. One source line moves from the body into
+// the table and back. A painted frame must show one complete layout, including
+// its active highlight and line numbers, even when the final scroll is correct.
+async function checkHiddenSearchPaint(large: boolean) {
+  const text = ['Start', '![pic](folder/hit-1.png)', 'Between',
+    '|Item|Photo|\n|---|---|\n|row|![pic](folder/hit-2.png)|', 'Footer', '[label](folder/hit-3.md)'].join('\n\n')
+    + (large ? '\n\n' + 'Other paragraph.\n\n'.repeat(36_000) : '');
+  assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+  const page = await browser.newPage(), host = await open(page, text, false, 'live', {
+    resolveImageSrc: () => 'data:image/svg+xml,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="90"><rect width="200" height="90" fill="#20cd63"/></svg>')
+  });
+  try {
+    await frames(page, 8);
+    await page.click('[data-action="find"]'); await page.mouse.move(6, 120);
+    await page.keyboard.type('hit'); await page.keyboard.press('Enter'); await frames(page, 12);
+    const highlight = await page.evaluate(() => {
+      const mark = document.querySelector('.cm-content .meo-search-match-active')!;
+      return getComputedStyle(mark).backgroundColor.match(/\d+/g)!.map(Number);
+    });
+    for (const target of [2, 1, 3]) {
+      const label = `hidden search large=${large} target=${target}`;
+      const client = await page.createCDPSession(), shots: Buffer[] = [];
+      try {
+        client.on('Page.screencastFrame', event => {
+          void client.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {});
+          shots.push(Buffer.from(event.data, 'base64'));
+        });
+        await client.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
+        for (let i = 0; !shots.length && i < 120; i++) await frames(page, 1);
+        assert.ok(shots.length, label + ': missing baseline');
+        if (target !== 2) await page.keyboard.down('Shift');
+        await page.keyboard.press('Enter');
+        if (target !== 2) await page.keyboard.up('Shift');
+        await frames(page, 10);
+        await client.send('Page.stopScreencast');
+      } finally { await client.detach(); }
+      const visible = await page.evaluate(() => ({
+        sources: (document.querySelector<HTMLElement>('.cm-content')!.innerText.match(/folder\/hit-\d/g) ?? []),
+        focused: document.activeElement?.matches('.find-input'),
+        active: [...document.querySelectorAll('.meo-search-match-active')].filter(el => el.getBoundingClientRect().width).length
+      }));
+      assert.deepEqual(visible, { sources: ['folder/hit-' + target], focused: true, active: 1 }, label);
+      // Compare the gutter and the exact image/highlight footprints. Exclude
+      // unrelated repaints such as the find caret and link status underlines.
+      const pixels = await Promise.all(shots.map(async png => {
+        const data = await sharp(png).extract({ left: 0, top: 60, width: 430, height: 450 }).removeAlpha().raw().toBuffer();
+        let marked = false;
+        for (let i = 0; i < data.length; i += 3) {
+          if (i / 3 % 430 < 60) continue;
+          if (data[i] === highlight[0] && data[i + 1] === highlight[1] && data[i + 2] === highlight[2]) marked = true;
+          else if (data[i] !== 32 || data[i + 1] !== 205 || data[i + 2] !== 99) data.fill(0, i, i + 3);
+        }
+        assert.ok(marked, label + ': missing painted highlight');
+        return data;
+      }));
+      const before = pixels[0], after = pixels.at(-1)!;
+      assert.ok(!before.equals(after), label + ': missing painted transition');
+      let switched = false;
+      for (const [index, frame] of pixels.entries()) {
+        if (!frame.equals(before)) switched = true;
+        assert.ok(!switched || frame.equals(after), label + ': intermediate layout at frame ' + index);
+      }
+      paintedFrames += pixels.length;
+    }
+    assert.equal(host.readHost(), text);
+    assert.deepEqual(host.errors, []);
+  } finally { host.dispose(); await page.close(); }
+}
+
 try {
+  for (const large of [true, false]) await checkHiddenSearchPaint(large);
   for (const mode of ['live', 'source'] as const) for (const large of [true, false]) {
     const text = Array.from({ length: large ? 8100 : 300 }, (_, i) => `Line ${String(i + 1).padStart(3, '0')} unchanged plain text.`).join('\n');
     assert.equal(assessLargeDocument(text).boundedEditorWork, large);
@@ -186,6 +257,6 @@ try {
     } finally { host.dispose(); await page.close(); }
   }
   assert.equal(cases, 4 * 9, 'Every mode/scale pair must execute all nine navigation and input cases');
-  console.log(`Navigation reveal passed: ${cases} cases, ${paintedFrames} compositor frames; history/search/line-jump/input/visible-edge/native-owner across Live/Source and ordinary/optimized Worker paths`);
+  console.log(`Navigation reveal passed: ${cases} cases and 6 Live hidden search transitions, ${paintedFrames} compositor frames; history/search/line-jump/input/visible-edge/native-owner across Live/Source and ordinary/optimized Worker paths`);
 } catch (error) { failure = error; throw error; }
 finally { server.stop(true); if (failure === undefined) await closeTestBrowser(browser); else await closeTestBrowser(browser, failure); }
