@@ -925,20 +925,23 @@ function isWholeWordTableSearchRange(text: string, start: number, end: number): 
   return !isTableSearchWordCharacter(previous) && !isTableSearchWordCharacter(next);
 }
 
-function findTableSearchMatchRanges(text: string, searchState: TableSearchState | null, offset = 0): TableSearchMatchRange[] {
+function findTableSearchMatchRanges(text: string, searchState: TableSearchState | null, offset = 0, includeEnd = false): TableSearchMatchRange[] {
   const ranges = searchState?.regexRanges;
   if (ranges) {
     // Use the document's accepted matches, including context outside the cell.
     let low = 0, high = ranges.length;
     while (low < high) {
       const mid = (low + high) >>> 1;
-      if (ranges[mid]!.end <= offset) low = mid + 1;
+      if (ranges[mid]!.end < offset) low = mid + 1;
       else high = mid;
     }
     const hits: TableSearchMatchRange[] = [];
-    for (let i = low; i < ranges.length && ranges[i]!.start < offset + text.length; i++) {
-      const start = Math.max(0, ranges[i]!.start - offset), end = Math.min(text.length, ranges[i]!.end - offset);
-      if (end > start) hits.push({ start, end });
+    for (let i = low; i < ranges.length && ranges[i]!.start <= offset + text.length; i++) {
+      const range = ranges[i]!;
+      const start = Math.max(0, range.start - offset), end = Math.min(text.length, range.end - offset);
+      // The run on the right owns a shared boundary. Only the final run
+      // also owns the position immediately after the cell's last character.
+      if (end > start || range.start === range.end && (start < text.length || includeEnd)) hits.push({ start, end });
     }
     return hits;
   }
@@ -1478,7 +1481,8 @@ function hasSameTableSearchQuery(left: TableSearchState | null, right: TableSear
 }
 
 function tableSearchSelectionRange(searchState: TableSearchState | null): TableCellRange | null {
-  if (!searchState || searchState.selectionTo <= searchState.selectionFrom) {
+  if (!searchState || searchState.selectionTo < searchState.selectionFrom
+    || searchState.selectionTo === searchState.selectionFrom && !searchState.regexRanges) {
     return null;
   }
   return {
@@ -1488,7 +1492,8 @@ function tableSearchSelectionRange(searchState: TableSearchState | null): TableC
 }
 
 function tableSearchRangeOverlapsCell(range: TableCellRange, cellRange: TableCellRange | null): boolean {
-  return Boolean(cellRange && range.from < cellRange.to && range.to > cellRange.from);
+  return Boolean(cellRange && (range.from === range.to ? inlineSourceContains(cellRange, range)
+    : range.from < cellRange.to && range.to > cellRange.from));
 }
 
 function markTableSearchMatch(span: HTMLElement, active: boolean) {
@@ -1506,7 +1511,7 @@ function appendTableEscapedText(parent: HTMLElement, value: string, range: Table
   const span = appendInlineMappedText(parent, value, range);
   // The visible character and its escape share one caret mapping.
   const end = (source?.from ?? 0) + range.to;
-  if (search && findTableSearchMatchRanges(value, search, end - value.length).length) {
+  if (search && findTableSearchMatchRanges(value, search, end - value.length).some(hit => hit.end > hit.start)) {
     markTableSearchMatch(span, search.selectionFrom < end && search.selectionTo >= end);
   }
   return span;
@@ -1519,7 +1524,8 @@ function appendSearchHighlightedText(
   searchState: TableSearchState | null,
   sourceRange: TableCellRange | null
 ) {
-  const matches = findTableSearchMatchRanges(text, searchState, (sourceRange?.from ?? 0) + offset);
+  const start = (sourceRange?.from ?? 0) + offset;
+  const matches = findTableSearchMatchRanges(text, searchState, start, !text.length || start + text.length === sourceRange?.to);
   if (matches.length === 0) {
     appendInlineMappedText(parent, text, { from: offset, to: offset + text.length });
     return;
@@ -1541,6 +1547,10 @@ function appendSearchHighlightedText(
     // A single accepted hit can span separate inline or diagnostic runs.
     const isActive = Boolean(searchState && absoluteFrom >= searchState.selectionFrom && absoluteTo <= searchState.selectionTo);
     markTableSearchMatch(span, isActive);
+    if (match.start === match.end) {
+      span.classList.add('meo-search-empty');
+      span.classList.toggle('is-active', isActive);
+    }
     span.textContent = text.slice(match.start, match.end);
     setInlineSourceRange(span, { from: offset + match.start, to: offset + match.end });
     parent.appendChild(span);
@@ -2357,14 +2367,34 @@ function revealHiddenTableSearchMatch(preview: HTMLElement, text: string, hit: T
   if (visible.length && Array.from(visible, mark => mark.textContent).join('') === text.slice(hit.start, hit.end)) return;
   const candidates = Array.from(preview.querySelectorAll<HTMLElement>('[data-meo-edit-inline]'))
     .map(element => ({ element, ...readInlineSourceRange(element)! }));
-  const target = inlineSourceTarget(candidates, { from: hit.start, to: hit.end });
-  if (target) {
+  const within = inlineSourceTarget(candidates, { from: hit.start, to: hit.end });
+  const targets = within ? [within] : candidates.filter(candidate => candidate.from < hit.end && candidate.to > hit.start);
+  for (const target of targets) {
+    if (!preview.contains(target.element)) continue;
     revealTableInlineSource(target.element, target, text, { state: search, cell: sourceRange });
+  }
+  // Prefixes and logical breaks can split one hit into several rendered
+  // spans. Fill only the missing source between those spans.
+  const marks = preview.querySelectorAll<HTMLElement>('.meo-search-match-active');
+  if (marks.length) {
+    let cursor = hit.start;
+    const gap = (to: number) => {
+      const marker = document.createElement('span');
+      marker.className = 'meo-md-table-search-source';
+      appendSearchHighlightedText(marker, text.slice(cursor, to), cursor, search, sourceRange);
+      return marker;
+    };
+    for (const mark of marks) {
+      const range = readInlineSourceRange(mark);
+      if (!range) continue;
+      if (cursor < range.from) mark.before(gap(range.from));
+      cursor = Math.max(cursor, range.to);
+    }
+    if (cursor < hit.end) marks[marks.length - 1]!.after(gap(hit.end));
     return;
   }
-  if (visible.length) return;
   // Structural prefixes and logical breaks have no inline owner.
-  const line = splitTableCellLogicalLines(text).find(line => line.breakText
+  const line = hit.start !== hit.end && splitTableCellLogicalLines(text).find(line => line.breakText
     && line.from + line.text.length <= hit.start && hit.end <= line.from + line.text.length + line.breakText.length);
   const marker = document.createElement('span');
   marker.className = 'meo-md-table-search-source';
@@ -2671,7 +2701,7 @@ function renderTableCellInlinePreview(
   if (!(previewEl instanceof HTMLElement)) return;
   const text = value ?? '';
   const start = sourceRange?.from ?? 0;
-  const matches = searchState ? findTableSearchMatchRanges(text, searchState, start) : [];
+  const matches = searchState ? findTableSearchMatchRanges(text, searchState, start, true) : [];
   const active = searchState && matches.find(hit =>
     start + hit.start === searchState.selectionFrom && start + hit.end === searchState.selectionTo);
   // Match once against the whole source. Slicing the accepted ranges preserves

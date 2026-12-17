@@ -196,6 +196,87 @@ async function main(): Promise<void> {
       }, large);
     }
 
+    for (const large of [false, true]) {
+      await page.evaluate(async large => {
+        const parent = document.getElementById('search')!;
+        const link = 'prefix [label](hidden.md) after';
+        const cell = link + '<br>- item';
+        const text = 'start\n\n' + link + '\n\n| a | b |\n|---|---|\n| row | ' + cell + ' |\n\n'
+          + (large ? 'other paragraph\n\n'.repeat(12_000) : '');
+        const editor = (window as any).__createInputCursorEditor({ parent, text, initialMode: 'live', onApplyChanges() {} });
+        const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame); };
+        try {
+          await settle();
+          const crossing = 'prefix [label](hidden';
+          for (const [query, index] of [[crossing, 1], [crossing, 2], ['after<br>- item', 1], ['- item', 1]] as const) {
+            editor.setSearchQuery(query);
+            const result = editor.findNext(query, { focusEditor: false });
+            await settle();
+            const visible = [...parent.querySelectorAll('.meo-search-match-active')]
+              .filter(mark => mark.getBoundingClientRect().width).map(mark => mark.textContent).join('');
+            if (result.current !== index || visible !== query) throw new Error(`Partial visible hit: ${visible} for ${query} (large=${large})`);
+          }
+          const start = text.indexOf(cell);
+          const pattern = '(?=prefix [^|]*<br>)|(?=hidden[^|]*<br>)|(?=- item)|(?<=item)';
+          const matches = [0, cell.indexOf('hidden'), cell.indexOf('- item'), cell.length]
+            .map(offset => ({ start: start + offset, end: start + offset }));
+          const options = { regex: { key: editor.view.state.doc, matches }, focusEditor: false };
+          editor.setSearchQuery(pattern, options);
+          for (const [action, index] of [['findNext', 3], ['findNext', 0], ['findNext', 1], ['findNext', 2], ['findPrevious', 1]] as const) {
+            editor[action](pattern, options);
+            await settle();
+            const markers = parent.querySelectorAll('.meo-md-html-table .meo-search-empty.is-active');
+            if (markers.length !== 1 || !markers[0]!.getBoundingClientRect().height
+              || Number(markers[0]!.getAttribute('data-meo-source-from')) !== matches[index]!.start - start
+              || editor.view.state.selection.main.from !== matches[index]!.start) throw new Error('Lost empty table match ' + index);
+          }
+          editor.setSearchQuery(''); await settle();
+          if (parent.querySelector('.meo-search-empty, .meo-search-match-active') || parent.innerText.includes('hidden.md')
+            || editor.getText() !== text) throw new Error('Search projection survived clear');
+        } finally { editor.destroy(); parent.replaceChildren(); }
+      }, large);
+      await page.evaluate(async large => {
+        const parent = document.getElementById('search')!;
+        const text = 'start\n\n' + 'other text\n\n'.repeat(120)
+          + '| A | B |\n| --- | --- |\n| row | [label](unique-hit.md) |\n\n'
+          + 'end\n\n'.repeat(large ? 12_000 : 30);
+        const editor = (window as any).__createInputCursorEditor({ parent, text, initialMode: 'live', onApplyChanges() {} });
+        const { contentDOM, scrollDOM } = editor.view;
+        const frames = async (count: number) => {
+          for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
+        };
+        try {
+          await frames(8);
+          if ((window as any).__usesInputCursorLargeBudget(editor) !== large) throw new Error('Wrong search input budget');
+          for (const cancel of [true, false]) {
+            contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+            editor.setSearchQuery('unique-hit');
+            const result = editor.findNext('unique-hit', { focusEditor: false });
+            // Keep the input owner active beyond the table mount retry window.
+            await frames(12);
+            if (!result.found || scrollDOM.scrollTop !== 0) throw new Error('Expected an unscrolled match during composition');
+            if (cancel) editor.setSearchQuery('');
+            contentDOM.dispatchEvent(new CompositionEvent('compositionend', { data: '', bubbles: true }));
+            // Composition ends on a timer. Start measuring the mount budget
+            // from publication, independently of the browser's frame rate.
+            const deadline = performance.now() + 2000;
+            while (editor.view.dom.__meoSearchState?.text !== (cancel ? '' : 'unique-hit')) {
+              if (performance.now() > deadline) throw new Error('Search state was not published after composition');
+              await frames(1);
+            }
+            await frames(12);
+            const mark = parent.querySelector('.meo-md-html-table .meo-search-match-active');
+            const rect = mark?.getBoundingClientRect(), viewport = scrollDOM.getBoundingClientRect();
+            if (cancel ? mark || scrollDOM.scrollTop !== 0
+              : !rect || mark?.textContent !== 'unique-hit' || rect.top < viewport.top || rect.bottom > viewport.bottom) {
+              throw new Error(`Deferred table search large=${large} cancel=${cancel} scroll=${scrollDOM.scrollTop} top=${rect?.top}`);
+            }
+          }
+          if (editor.getText() !== text) throw new Error('Deferred table search edited the document');
+        } finally { editor.destroy(); parent.replaceChildren(); }
+      }, large);
+    }
+
     const searchWork = await page.evaluate(async () => {
       const parent = document.getElementById('search')!;
       const line = 'needle ordinary text\n';

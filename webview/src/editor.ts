@@ -1,4 +1,4 @@
-import { editorSearch, type SearchOptions, type SearchMatchRange } from './editor/searchPresentation';
+import { editorSearch, searchSelection, type SearchOptions, type SearchMatchRange } from './editor/searchPresentation';
 import { HeadingFolds } from './application/headingFolds';
 import { createHeadingFolding } from './editor/headingFolding';
 import { batchChangeMapper } from './adapters/codeMirrorChangePositions';
@@ -491,6 +491,7 @@ function* createEditorSteps({
   const toolbarDerivedConsumer = {};
   const gitDerivedConsumer = {};
   const searchDerivedConsumer = {};
+  const tableSearchRevealConsumer = {};
   const gitOverviewDerivedConsumer = {};
   const searchOverviewDerivedConsumer = {};
   const liveSearchDecorationDerivedConsumer = {};
@@ -2058,7 +2059,11 @@ function* createEditorSteps({
     while (tableNode && tableNode.name !== 'Table') tableNode = tableNode.parent;
     if (tableNode) {
       const pending = restoredTable ? null : afterReplace ? 'replace' : 'search';
-      revealLiveTableSearchMatch(from, to, isRevealCurrent, pending);
+      // Wait for the same input generation that publishes the table marks.
+      // The bounded retries are for mounting DOM, not for timing out an IME.
+      const current = () => isRevealCurrent() && searchSelection(view.state) === 'active';
+      requestLiveInputDerivedWork(view, tableSearchRevealConsumer, () =>
+        revealLiveTableSearchMatch(from, to, current, pending));
     } else {
       viewportController.revealPosition(from, {
         y: 'center-if-outside', schedule: revealNow ? 'immediate' : 'next-frame'

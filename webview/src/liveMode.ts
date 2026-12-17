@@ -1719,13 +1719,17 @@ function liveInlineSource(state: EditorState, tree: Tree, math: readonly Documen
       ...candidates.filter(candidate => !opaque.some(range => inlineSourceContains(range, candidate)))
     ], point, selection.assoc || -1, !search && !selection.empty);
   });
+  // A hit crossing an inline boundary includes its hidden delimiter even
+  // when neither endpoint is inside this node. Use the current render walk.
+  const targeting = (from: number, to: number) =>
+    active.some(range => range?.from === from && range.to === to)
+    || search === 'active' && selections.some(hit => rangesOverlap(from, to, hit.from, hit.to)
+      && (hit.from < from || hit.to > to));
   return {
     editing(from: number, to: number) {
-      return active.some(range => range && (search ? range.from === from && range.to === to : inlineSourceContains({ from, to }, range)));
+      return search ? targeting(from, to) : active.some(range => range && inlineSourceContains({ from, to }, range));
     },
-    targeting(from: number, to: number) {
-      return active.some(range => range?.from === from && range.to === to);
-    },
+    targeting,
     objects(candidates: readonly InlineEditRange[]) {
       const editing = new Set<InlineEditRange>();
       endpoints.forEach(({ selection }, index) => {
@@ -1746,7 +1750,7 @@ function liveInlineSource(state: EditorState, tree: Tree, math: readonly Documen
       // a shared boundary can still belong to the preceding rendered line.
       const remaining = pending.filter(selection => selection.empty
         ? followedByText && (selection.head > range.to || selection.head === range.to && selection.assoc >= 0)
-        : !inlineSourceContains(range, selection));
+        : search ? !rangesOverlap(range.from, range.to, selection.from, selection.to) : !inlineSourceContains(range, selection));
       if (!remaining.length) breakSelections.delete(line);
       else if (remaining.length !== pending.length) breakSelections.set(line, remaining);
       return remaining.length !== pending.length;
