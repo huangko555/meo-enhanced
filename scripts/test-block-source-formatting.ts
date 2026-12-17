@@ -320,7 +320,8 @@ try {
   const protectedResult = await read();
   assert.ok(protectedResult.includes('\\text{hello   world}') && protectedResult.includes('\\def\\foo{ x  y }'));
   assert.ok(protectedResult.includes('\\frac12 + \\sqrt x') && protectedResult.includes('\\begin{aligned}\n'));
-  assert.match(await page.$eval('.meo-format-math-btn', node => node.getAttribute('aria-label')!), /formatted.*retained/);
+  assert.equal(await page.$eval('.meo-format-math-btn', node => node.getAttribute('aria-label')),
+    'Formatted with some original content preserved');
   assert.equal(await page.$eval('.meo-format-math-btn svg path', node => node.getAttribute('d')), 'M20 6 9 17l-5-5', 'Local protection uses the success check');
   await page.screenshot({ path: '.local/probes/block-source-formatting/math-protected.png' });
   await page.evaluate(() => (window as any).blockEditor.undo()); await settle();

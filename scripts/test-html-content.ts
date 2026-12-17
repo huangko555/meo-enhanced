@@ -743,7 +743,8 @@ async function checkHtmlEditingTools(page: Page): Promise<void> {
   const mixedResult = await page.evaluate(() => (window as any).__htmlEditor.getText());
   assert.ok(mixedResult.includes('<pre> a  b\n c</pre>') && mixedResult.includes('\n  <section>'));
   await frames(page);
-  assert.match(await page.$eval('.meo-format-html-btn', element => element.getAttribute('aria-label')!), /formatted.*retained/);
+  assert.equal(await page.$eval('.meo-format-html-btn', element => element.getAttribute('aria-label')),
+    'Formatted with some original content preserved');
   assert.equal(await page.$eval('.meo-format-html-btn svg path', node => node.getAttribute('d')), 'M20 6 9 17l-5-5');
   assert.ok(await page.$$eval('.meo-md-html-source-range', nodes => nodes.length >= 4), 'The complete formatted fragment stays open');
   await page.screenshot({ path: path.join(artifacts, 'format-html-protected.png') });
