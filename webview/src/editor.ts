@@ -5069,6 +5069,8 @@ function* createEditorSteps({
       return view.state.doc.lineAt(target).number;
     },
     scrollToLine(lineNumber: number, align: RevealOptions['align'] = 'center') {
+      // A pending history restore can still acquire a new scroll lock after this jump.
+      void editorHistoryRuntime?.dispatch({ type: 'cancelRestore' });
       headingFolds.reveal(lineNumber);
       const line = view.state.doc.line(Math.min(lineNumber, view.state.doc.lines));
       navigation.jump(navigationOrigin(), line.from);
