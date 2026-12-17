@@ -50,6 +50,64 @@ async function checkTableImageEditing(page: import('puppeteer-core').Page) {
   });
   for (const large of [false, true]) {
     const label = large ? 'optimized' : 'ordinary';
+    const missing = '![missing](missing.svg)';
+    const brokenText = `Before.\n\n${missing}\n\n| Images | Notes |\n| --- | --- |\n| ${missing} | note |\n\nAfter.`
+      + (large ? '\n\n' + 'padding text\n'.repeat(8100) : '');
+    assert.equal(assessLargeDocument(brokenText).boundedEditorWork, large);
+    await page.evaluate(text => {
+      const app = window as any;
+      app.__tableCellEditor?.destroy();
+      app.__imageRestored = false;
+      app.TableStabilityHarness.setImageSrcResolver((url: string) => url === 'missing.svg' && !app.__imageRestored ? ''
+        : 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="45"/>'));
+      app.__tableCellEditor = app.TableStabilityHarness.createEditor({
+        parent: document.getElementById('app')!, text, initialMode: 'live', onApplyChanges() {}
+      });
+    }, brokenText);
+    const fallback = '.meo-md-image-fallback-text';
+    const outside = '.cm-content .meo-md-image:not(table *) ' + fallback;
+    await page.waitForSelector(outside, { visible: true });
+    await page.waitForSelector(preview + ' ' + fallback, { visible: true });
+    await page.click(outside);
+    await settle();
+    const bodyFallback = await page.$eval(outside, element => ({
+      text: element.textContent, visible: element.getBoundingClientRect().height > 0
+    }));
+    assert.deepEqual(bodyFallback, { text: missing, visible: true });
+    await page.click(preview + ' ' + fallback);
+    await settle();
+    assert.equal(await page.$eval(preview + ' .meo-md-table-source-text', el => el.textContent), missing);
+    const activeFallback = preview + ' .meo-md-table-active-source-line ' + fallback;
+    await page.mouse.move(5, 5);
+    if (process.env.MEO_TEST_SCREENSHOTS) {
+      fs.mkdirSync(process.env.MEO_TEST_SCREENSHOTS, { recursive: true });
+      await page.screenshot({ path: path.join(process.env.MEO_TEST_SCREENSHOTS, `table-missing-${label}.png`) });
+    }
+    assert.deepEqual(await page.$eval(activeFallback, element => ({
+      text: element.textContent, visible: element.getBoundingClientRect().height > 0
+    })), bodyFallback, `${label}/missing image stays visible while editing its source`);
+    await page.hover(activeFallback);
+    const retry = await page.waitForSelector(preview + ' .meo-md-image-controls[data-meo-image-hover] button[aria-label="Refresh"]', {visible: true});
+    assert(retry);
+    await page.evaluate(() => { (window as any).__imageRestored = true; });
+    await retry.click();
+    await page.waitForSelector(preview + ' img.meo-md-image-img', {visible: true, timeout: 4000});
+    assert.equal(await page.evaluate(() => (window as any).__tableCellEditor.getText()), brokenText,
+      `${label}/refreshing the missing file leaves Markdown untouched`);
+    assert.equal(await page.$eval(preview + ' .meo-md-table-source-text', el => el.textContent), missing);
+    await page.evaluate(() => {
+      const input = document.activeElement as HTMLTextAreaElement;
+      const start = input.value.indexOf('missing.svg');
+      input.setSelectionRange(start, start + 'missing'.length);
+    });
+    await page.keyboard.sendCharacter('fixed');
+    await page.waitForSelector(preview + ' img.meo-md-image-img', {visible: true});
+    assert.equal(await page.$(preview + ' ' + fallback), null);
+    await page.keyboard.press('Escape');
+    await settle();
+    assert.equal(await page.evaluate(() => (window as any).__tableCellEditor.getText()),
+      brokenText.replace('| ' + missing, '| ![missing](fixed.svg)'));
+    console.log(`Table missing image fallback and recovery (${label})`);
     const text = '| Images | Notes |\n| --- | --- |\n| ![first](one.svg)<br>![second](two.svg) | short |\n\nAfter.'
       + (large ? '\n\n' + 'padding text\n'.repeat(8100) : '');
     assert.equal(assessLargeDocument(text).boundedEditorWork, large);
@@ -2085,6 +2143,9 @@ async function main() {
         --meo-foreground: #e6edf3;
         --meo-caret: #e6edf3;
         --meo-semantic-tableBorder: #474b50;
+        --meo-semantic-imageBackground: #2a3a52;
+        --meo-semantic-imageBorder: #474b50;
+        --meo-semantic-imageFallbackForeground: #e6edf3;
         --meo-semantic-tableSelectionBorder: #79b8ff;
         --meo-semantic-blockquoteForeground: #b1bac4;
         --meo-semantic-taskCheckboxDoneBackground: #57606a;

@@ -360,11 +360,12 @@ export function createImagePresentationResourcePool(
       if (disposed || !generation || generation.released) return;
       const resolutionKey = cacheKey(contextKey, rawSrc);
       headerSizeCache.delete(cacheKey(contextKey, imageDimensionSourceKey(rawSrc)));
-      const warmResolved = warmResolvedCache.get(resolutionKey);
+      // A failed presentation drops its resolved URL, but the pool still knows
+      // which failed load must be cleared for an explicit retry.
+      const invalidatedResolvedSrc = resolvedSrc ?? generation.resolvedCache.get(resolutionKey) ?? warmResolvedCache.get(resolutionKey);
       generation.resolvedCache.delete(resolutionKey);
       generation.resolutionInFlight.delete(resolutionKey);
       warmResolvedCache.delete(resolutionKey);
-      const invalidatedResolvedSrc = resolvedSrc ?? warmResolved ?? null;
       if (!invalidatedResolvedSrc) return;
       const loadKey = cacheKey(contextKey, invalidatedResolvedSrc);
       generation.loadedCache.delete(loadKey);
@@ -610,8 +611,8 @@ export function createImagePresentationFactory(
       async refresh({ resourceChanged = false } = {}) {
         if (!active) return;
         const before = application.getState().current;
-        if (!before || (!resourceChanged && before.phase !== 'ready')) return;
-        if (resourceChanged) {
+        if (!before) return;
+        if (resourceChanged || before.phase === 'error') {
           // All views of one source share the invalidation for this notification.
           if (!changedResources.has(before.rawSrc)) {
             changedResources.add(before.rawSrc);
@@ -622,6 +623,7 @@ export function createImagePresentationFactory(
           await runtime.whenCurrentPresentationSettles();
           return;
         }
+        if (before.phase !== 'ready') return;
         options.resources.invalidateResource(options.resourceContextKey, before.rawSrc, before.resolvedSrc);
         const resolved = await options.resources.resolve(
           options.resourceContextKey,

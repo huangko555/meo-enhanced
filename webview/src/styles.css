@@ -7596,11 +7596,6 @@ html[data-editor-appearance='dark'] body.vscode-dark
   overflow-wrap: anywhere;
 }
 
-/* The editable source already describes a missing or pending image. */
-.cm-editor .meo-md-table-active-source-line > .meo-md-image > .meo-md-image-fallback-text {
-  display: none;
-}
-
 /* A raw quote prefix occupies the same gutter as the rendered bars. */
 .cm-editor .meo-md-html-table-cell-quote .meo-md-table-active-source-line.is-prefix-source > .meo-md-table-source-text {
   background-color: var(--meo-background);

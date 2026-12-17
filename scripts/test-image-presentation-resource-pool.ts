@@ -150,6 +150,7 @@ const refreshPool = createImagePresentationResourcePool({
   },
   async loadImage(resolvedSrc, _signal, forceReload) {
     refreshLoadFlags.push(forceReload);
+    if (resolvedSrc === 'resolved:missing.png' && !forceReload) return null;
     return { src: resolvedSrc } as HTMLImageElement;
   }
 });
@@ -167,6 +168,13 @@ assert.deepEqual(
   [false, true],
   'single-image refresh must request one browser cache-bypassing load'
 );
+const missingSrc = await refreshPool.resolve('document', 'missing.png');
+assert.ok(missingSrc);
+assert.equal(await refreshPool.load('document', missingSrc), null);
+refreshPool.invalidateResource('document', 'missing.png', null);
+assert.equal(await refreshPool.resolve('document', 'missing.png'), missingSrc);
+assert.ok(await refreshPool.load('document', missingSrc), 'manual refresh bypasses the failed load cache immediately');
+assert.deepEqual(refreshLoadFlags, [false, true, false, true]);
 releaseRefreshPool();
 refreshPool.dispose();
 
