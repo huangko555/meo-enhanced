@@ -896,6 +896,25 @@ native behavior checks regardless of the chosen environment.
   or unapproved, complete independent work and report acceptance as incomplete;
   elapsed-time targets never waive required coverage.
 
+### Hyper-V package smoke test
+
+With an authorized disposable Windows guest, VS Code and the vm-testing driver
+installed, run `pwsh -File ./scripts/test-vm.ps1` from the project root. Use
+`-Driver <vm-test.ps1>` for a custom driver location. The default candidate is
+`releases/meo-enhanced-<version>.vsix` from the current manifest. Use `-Vsix`
+to select a different build of that version. Supply `-CheckInput` when native
+keyboard or pointer behavior matters.
+
+The driver starts or reuses the guest, verifies the transferred SHA-256 and
+runs the script in the signed-in desktop session. Each run installs into new
+VS Code data and extension directories, checks the installed ID and version,
+opens a unique Markdown fixture, checks the window and the activation request
+in that run's logs, and closes its own process. Keep the JSON receipt. An
+activation request alone cannot establish Webview readiness or editing behavior.
+The optional Pinyin check uses its own textbox. Exercise applicable editor
+behaviors separately. On timeout, inspect the returned job ID before retrying.
+The command leaves the guest running for inspection and never restores it.
+
 ## Long-running gates
 
 After explicit authorization, the release entry runs type checking,

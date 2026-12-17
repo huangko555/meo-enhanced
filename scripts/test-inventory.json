@@ -370,6 +370,11 @@
       "command": "scripts/test-vscode-html-compatibility.cjs is loaded by scripts/test-vscode-html-compatibility.ts",
       "reason": "Native built-in reference and production HTML renderer comparison, with explicit font isolation, embedded asset and literal-code expectations."
     },
+    "scripts/test-vm.ps1": {
+      "kind": "native",
+      "command": "./scripts/test-vm.ps1 [-Driver <vm-test.ps1>] [-Vsix <candidate.vsix>] [-CheckInput]",
+      "reason": "Requires an authorized disposable Hyper-V desktop and an existing VSIX for installation, Markdown startup and activation checks."
+    },
     "scripts/test-vscode-resource-loading.ps1": {
       "kind": "native",
       "command": "./scripts/test-vscode-resource-loading.ps1 -CodePath <Code.exe>",
@@ -1183,6 +1188,7 @@
       "scripts/test-vscode-sidebar-outline.cjs",
       "scripts/test-vscode-sidebar-outline.ps1",
       "scripts/test-vscode-resource-loading.cjs",
+      "scripts/test-vm.ps1",
       "scripts/test-vscode-resource-loading.ps1",
       "scripts/test-vscode-toolbar-viewport.ps1",
       "scripts/test-vsix-contents.ts",
