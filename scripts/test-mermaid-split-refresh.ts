@@ -20,11 +20,15 @@ try {
   if (!process.argv.includes('--quiet-deadlines-only') && !process.argv.includes('--controls-only')) {
   await checkMermaidInputContinuity(browser, await build.outputs[0].text());
   await checkSlowMermaidInputProgress(browser, await build.outputs[0].text());
-  const page = await browser.newPage();
-  await page.setViewport({ width: 1100, height: 720, deviceScaleFactor: 1 });
-  await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
-  await page.addStyleTag({ path: 'webview/src/styles.css' });
-  await page.addScriptTag({ content: await build.outputs[0]!.text() });
+  const openMermaidPage = async () => {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1100, height: 720, deviceScaleFactor: 1 });
+    await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
+    await page.addStyleTag({ path: 'webview/src/styles.css' });
+    await page.addScriptTag({ content: await build.outputs[0]!.text() });
+    return page;
+  };
+  const page = await openMermaidPage();
   const result = await page.evaluate(async () => {
     const calls: string[] = [];
     let release: (() => void) | null = null;
@@ -172,7 +176,9 @@ try {
   assert.deepEqual(result.themePending, { sameContainer: true, sameSvg: true, loading: false });
   assert.equal(result.sourceMode.previews, 0, 'Switching to source must dispose pending preview work');
 
-  const priority = await page.evaluate(async () => {
+  await page.close();
+  const priorityPage = await openMermaidPage();
+  const priority = await priorityPage.evaluate(async () => {
     let backgroundCalls = 0;
     const order: string[] = [];
     let editStart = 0;

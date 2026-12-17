@@ -281,12 +281,14 @@ try {
     const page = await browser.newPage(), host = await open(page, text, false, 'live');
     try {
       await placeCaret(page, 'Mermaid heading target', false);
+      // Set up the typing viewport after the diagram has acquired its final height.
+      await page.waitForSelector('.meo-mermaid-block svg', { visible: true }); await delay(600);
       await page.evaluate(() => {
         const view = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
         const caret = view.coordsAtPos(view.state.selection.main.head)!;
         view.scrollDOM.scrollTop += caret.top - view.scrollDOM.getBoundingClientRect().top - 100;
       });
-      await page.waitForSelector('.meo-mermaid-block svg'); await delay(600); await frames(page, 8);
+      await frames(page, 8);
       const clip = await page.evaluate(() => {
         const scope = window as any, svg = document.querySelector('.meo-mermaid-block svg')!;
         const shell = svg.closest<HTMLElement>('.meo-rendered-block-preview')!;

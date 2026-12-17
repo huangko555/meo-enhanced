@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import type { Page } from 'puppeteer-core';
-import { launchTestBrowser } from './browser-test-helpers';
+import { launchTestBrowser, serveBrowserFixture } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
 import { createPreviewDocument } from '../src/export/previewDocument';
 import type { SavedImagePath } from '../src/protocol/clipboardImageSave';
@@ -26,7 +26,7 @@ const resourceHints = (url: URL): string => {
   const scripts = mermaidScripts.map(file => `<link rel="preload" as="script" crossorigin="anonymous" href="/mermaid/${file}">`);
   return [...modules, ...scripts].join('');
 };
-const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
+const server = serveBrowserFixture(request => {
   const url = new URL(request.url);
   const pathname = decodeURIComponent(url.pathname);
   if (pathname === '/') return new Response(`<!doctype html>${resourceHints(url)}<link rel="stylesheet" href="/index.css"><link rel="stylesheet" href="/katex/katex-embedded.css">
@@ -39,7 +39,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
   return file.startsWith(dist + path.sep) && fs.existsSync(file) ? new Response(Bun.file(file), {
     headers: pathname.endsWith('.js') ? { 'Content-Type': 'text/javascript' } : {}
   }) : new Response('Missing', { status: 404 });
-} });
+});
 const browser = await launchTestBrowser().catch(error => { server.stop(true); throw error; });
 const frames = async (page: Page, count = 4) => {
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -74,7 +74,7 @@ async function assertStablePaint(page: Page, clip: PaintClip | readonly PaintCli
   await page.mouse.move(2, 2);
   await frames(page);
   const viewport = page.viewport()!;
-  await page.evaluate(() => {
+  const installWitness = () => page.evaluate(() => {
     const witness = document.createElement('div'); witness.id = 'presentation-paint-witness';
     witness.style.cssText = 'position:fixed;left:4px;top:4px;width:8px;height:8px;background:rgb(211,47,193);z-index:2147483647;pointer-events:none';
     document.body.append(witness);
@@ -134,7 +134,8 @@ async function assertStablePaint(page: Page, clip: PaintClip | readonly PaintCli
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     await client.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
-    await Promise.race([ready, new Promise((_, reject) => {
+    // Trigger a fresh paint after subscribing, even when the surface is idle.
+    await Promise.race([Promise.all([installWitness(), ready]), new Promise((_, reject) => {
       timeout = setTimeout(() => reject(new Error(`${label}: no settled compositor baseline`)), 5000);
     })]);
     clearTimeout(timeout);

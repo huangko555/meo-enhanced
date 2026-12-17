@@ -1,23 +1,14 @@
 import assert from 'node:assert/strict';
 import { decodeEditorCommand } from '../src/protocol/editorCommands';
 import fs from 'node:fs';
-import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
+import { closeTestBrowser, launchTestBrowser, serveBrowserFixture } from './browser-test-helpers';
 
 const build = await Bun.build({ entrypoints: ['scripts/test-mermaid-editing-entry.ts'], target: 'browser', format: 'iife' });
 assert.ok(build.success, build.logs.map(String).join('\n'));
 const fetch = () => new Response(
   '<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app" class="editor-host"></div>',
   { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
-let server: ReturnType<typeof Bun.serve>;
-for (let attempt = 0; ; attempt++) {
-  try {
-    // Windows can assign port 0 a low port that Chromium blocks (for example 6669).
-    server = Bun.serve({ hostname: '127.0.0.1', port: 40000 + process.pid % 20000 + attempt, fetch });
-    break;
-  } catch (error) {
-    if (attempt >= 9 || (error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
-  }
-}
+const server = serveBrowserFixture(fetch);
 const origin = `http://127.0.0.1:${server.port}`;
 const browser = await launchTestBrowser();
 let primary: unknown;

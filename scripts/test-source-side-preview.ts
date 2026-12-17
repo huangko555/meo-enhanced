@@ -558,6 +558,9 @@ async function assertFootnoteLinkedScroll(page: import('puppeteer-core').Page, b
   try {
     await page.setViewport({ width: 1200, height: 760 });
     await page.exposeFunction('__footnoteHost', async (message: any) => {
+      if (message.type === 'applyChanges') {
+        return { type: 'applied', requestId: message.requestId, version: message.baseVersion + 1 };
+      }
       if (message.type === 'requestPreviewRender') {
         assert.equal(Boolean(message.window), windowed, `${label}: actual rendering path`);
         layouts.push(message.layout);
@@ -940,7 +943,16 @@ try {
   await page.setViewport({ width: 1200, height: 760 });
   let previewRenderCount = 0;
   let nextPreviewRenderDelayMs = 0;
+  let hostVersion = 1;
   await page.exposeFunction('__renderSourceSidePreview', async (message: any) => {
+    if (message.type === 'applyChanges') {
+      assert.equal(message.baseVersion, hostVersion, 'Split edits must use the last acknowledged version');
+      return { type: 'applied', requestId: message.requestId, version: ++hostVersion };
+    }
+    if (message.type === 'reloadDocumentFromDisk') {
+      return { type: 'documentReloadedFromDisk', reloadId: message.reloadId, version: ++hostVersion,
+        text: message.text, topLine: message.topLine, topLineOffset: message.topLineOffset };
+    }
     if (message.type === 'getPreviewFonts') return {
       type: 'previewFontsResult', requestId: message.requestId,
       result: { ok: true, value: ['Arial', 'Georgia', 'Microsoft YaHei', 'Segoe UI'].map(family => ({ family, aliases: [] })) }
@@ -970,7 +982,24 @@ try {
   await page.exposeFunction('__getSourceSidePreviewRenderCount', () => previewRenderCount);
   await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
   await page.addStyleTag({ path: 'webview/src/styles.css' });
-  await page.addScriptTag({ content: `window.__sourceSideMessages=[];window.__sourceSideReloadId=0;window.__sourceSideUiState={sourcePreviewScrollSyncEnabled:false};window.acquireVsCodeApi=()=>({getState(){return window.__sourceSideUiState},setState(state){window.__sourceSideUiState=state},postMessage(message){window.__sourceSideMessages.push(message);if(message.type==='reloadDocumentFromDisk'){const reloadId=++window.__sourceSideReloadId;setTimeout(()=>window.dispatchEvent(new MessageEvent('message',{data:{type:'documentReloadedFromDisk',reloadId,version:reloadId+1,text:window.__sourceSideDiskText,topLine:message.topLine,topLineOffset:message.topLineOffset}})),0);return;}window.__renderSourceSidePreview(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent('message',{data:response}));});}});` });
+  await page.addScriptTag({ content: `
+    window.__sourceSideMessages = [];
+    window.__sourceSideReloadId = 0;
+    window.__sourceSideUiState = {sourcePreviewScrollSyncEnabled:false};
+    window.acquireVsCodeApi = () => ({
+      getState() { return window.__sourceSideUiState; },
+      setState(state) { window.__sourceSideUiState = state; },
+      postMessage(message) {
+        window.__sourceSideMessages.push(message);
+        const request = message.type === 'reloadDocumentFromDisk'
+          ? { ...message, reloadId: ++window.__sourceSideReloadId, text: window.__sourceSideDiskText }
+          : message;
+        window.__renderSourceSidePreview(request).then(response => {
+          if (response) window.dispatchEvent(new MessageEvent('message', { data: response }));
+        });
+      }
+    });
+  ` });
   await page.addScriptTag({ content: await build.outputs[0]!.text() });
 
   const compactComplexBlock = [

@@ -4,6 +4,17 @@ import os from 'node:os';
 import path from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 
+/** Some Windows dynamic port ranges include ports that Chromium refuses to navigate to. */
+export function serveBrowserFixture(fetch: (request: Request) => Response | Promise<Response>) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return Bun.serve({ hostname: '127.0.0.1', port: 40000 + process.pid % 20000 + attempt, fetch });
+    } catch (error) {
+      if (attempt >= 9 || (error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+    }
+  }
+}
+
 declare global {
   interface Window {
     readEditorCaretColor(element: Element): string;

@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import exportRuntime from '../src/export/runtime';
-import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
+import { closeTestBrowser, launchTestBrowser, serveBrowserFixture } from './browser-test-helpers';
 
 const builds = await Promise.all(['scripts/test-mermaid-editing-entry.ts', 'scripts/test-preview-code-update-entry.ts', 'scripts/test-tooltip-display-latency-entry.ts']
   .map(entry => Bun.build({ entrypoints: [entry], target: 'browser', format: 'iife' })));
 for (const build of builds) assert.ok(build.success, build.logs.map(String).join('\n'));
 const styles = fs.readFileSync('webview/src/styles.css', 'utf8');
-const server = Bun.serve({ hostname: '127.0.0.1', port: 40000 + process.pid % 20000, fetch: () => new Response(
+const server = serveBrowserFixture(() => new Response(
   '<!doctype html><style>' + styles + '</style><style>html,body{height:100%;margin:0}#app{height:100%}.preview-host:not([hidden]){height:calc(100% - 60px);display:flex;flex-direction:column}.preview-frame{width:100%;flex:1}#outside{height:50px}</style><button id="outside">Outside</button><div id="app"></div>',
-  { headers: { 'Content-Type': 'text/html; charset=utf-8' } }) });
+  { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
 const browser = await launchTestBrowser();
 const failures: string[] = [];
 let primary: unknown;

@@ -153,17 +153,19 @@ try {
           if (view === 'independent') await frame.click('.source-preview-scroll-sync-button');
         }
         if (view === 'preview' || view === 'linked' || view === 'independent') {
-          await frame.waitForFunction(() => document.querySelector<HTMLElement>('.preview-status')?.hidden === true && document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('p'));
+          await frame.waitForFunction(() => {
+            const preview = document.querySelector<HTMLIFrameElement>('.preview-frame');
+            return document.querySelector<HTMLElement>('.preview-status')?.hidden === true
+              && !document.querySelector('.mode-group [aria-busy="true"]')
+              && preview && !preview.closest('[inert], [hidden]') && preview.getBoundingClientRect().height > 0
+              && getComputedStyle(preview).visibility === 'visible'
+              && preview.contentDocument?.readyState === 'complete' && preview.contentDocument.querySelector('p');
+          });
         }
         await new Promise(resolve => setTimeout(resolve, 150));
         assert.equal(await frame.evaluate(() => (window as any).__readingObservations), 0,
           `${label}: opening at the retained size must not arm painted visibility tracking`);
-        if (view === 'preview') {
-          await frame.evaluate(() => {
-            const previewDocument = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
-            previewDocument.scrollingElement!.scrollTop = 1100;
-          });
-        } else {
+        if (view !== 'preview') {
           await frame.waitForFunction(() => {
             const host = document.querySelector<HTMLElement>('.editor-host');
             const content = host?.querySelector<HTMLElement>('.cm-content');
@@ -171,13 +173,19 @@ try {
               && content.getBoundingClientRect().height > 0;
           });
           await frame.focus('.cm-content');
-          const bounds = await frame.$eval('.cm-scroller', element => { const rect = element.getBoundingClientRect(); return { x: rect.x + 200, y: rect.y + 150 }; });
-          await page.mouse.move(bounds.x, bounds.y);
-          await page.mouse.wheel({ deltaY: 1100 });
         }
-        if (view === 'independent') await frame.evaluate(() => {
-          document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.scrollingElement!.scrollTop = 650;
-        });
+        // A direct scrollTop write does not signal reading intent to a pending
+        // mode-switch restore. Exercise the same trusted gesture in both panes.
+        const scrollPane = async (selector: string, deltaY: number) => {
+          const bounds = await frame.$eval(selector, element => {
+            const rect = element.getBoundingClientRect();
+            return { x: rect.x + 200, y: rect.y + 150 };
+          });
+          await page.mouse.move(bounds.x, bounds.y);
+          await page.mouse.wheel({ deltaY });
+        };
+        await scrollPane(view === 'preview' ? '.preview-frame' : '.cm-scroller', 1100);
+        if (view === 'independent') await scrollPane('.preview-frame', 650);
         await new Promise(resolve => setTimeout(resolve, 250));
         const before = await frame.evaluate(captureSurfaces);
         assert.ok(before.every(surface => surface.top > 500), `${label}: fixture must scroll: ${JSON.stringify(before)}`);
