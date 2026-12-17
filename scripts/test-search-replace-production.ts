@@ -50,6 +50,81 @@ async function main(): Promise<void> {
     for (const large of [false, true]) {
       await page.evaluate(async large => {
         const parent = document.getElementById('search')!;
+        const image = '![photo](data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==)';
+        const link = '[caption](docs/hidden-path.md)';
+        const content = '**bold** ' + link + ' `literal` $x+42$ ' + image;
+        const text = 'intro\n\n' + content + '\n\n| A | B |\n|---|---|\n| ' + content + ' | **rest** |\n\n'
+          + '## Heading\n\n**outer [inside](nested.md)** <kbd>Ctrl</kbd> [[private|alias]]\n\n'
+          + '$$\ny+77\n$$\n\n<div title="htmlTarget">HTML body</div>\n\n'
+          + '![gone](missing-photo.png)\n\n'
+          + (large ? 'Other paragraph.\n\n'.repeat(36_000) : '') + '[deep](last-target.md)';
+        const editor = (window as any).__createInputCursorEditor({ parent, text, initialMode: 'live', onApplyChanges() {} });
+        const settle = async () => {
+          for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame);
+        };
+        const check = (ok: unknown, label: string) => {
+          if (!ok) throw new Error(`Live search (large=${large}) ${label}: ${parent.innerText.slice(0, 450)}`);
+        };
+        const find = async (query: string, previous = false) => {
+          editor.setSearchQuery(query);
+          const result = previous ? editor.findPrevious(query, { focusEditor: false }) : editor.findNext(query, { focusEditor: false });
+          await settle();
+          check(result.total > 0 && !parent.querySelector('td .is-editing'), query + ' navigation');
+          const active = parent.querySelector<HTMLElement>('.meo-search-match-active');
+          check(active?.textContent === query && active.getBoundingClientRect().width > 0, query + ' visible highlight');
+        };
+        try {
+          await settle();
+          check(editor.boundedEditorWork === large, 'document policy');
+          const cell = parent.querySelector<HTMLElement>('tbody td .meo-md-html-table-cell-preview')!;
+          const photo = cell.querySelector('.meo-md-image');
+          check(photo && !photo.classList.contains('meo-md-image-fallback'), 'loaded photo');
+          await find('**');
+          check(parent.innerText.includes('**bold**') && !cell.innerText.includes('**'), 'body delimiters');
+          await find('**');
+          await find('**');
+          check(cell.innerText.includes('**bold**') && !parent.innerText.includes('**rest**'), 'cell delimiters');
+          editor.view.dispatch({ selection: { anchor: 0 } });
+          for (const query of ['bold', 'caption', 'literal']) {
+            await find(query);
+            check(!parent.innerText.includes('hidden-path') && !parent.innerText.includes('**')
+              && !parent.innerText.includes('`literal`'), query + ' must stay rendered');
+          }
+          for (const [query, source] of [['hidden-path', link], ['base64', image], ['42', '$x+42$']] as const) {
+            editor.view.dispatch({ selection: { anchor: 0 } });
+            const copies = () => parent.innerText.replace(/\n/g, '').split(source).length - 1;
+            await find(query);
+            check(copies() === 1 && !cell.innerText.includes(source), query + ' single source');
+            await find(query);
+            check(copies() === 1 && cell.innerText.includes(source) && cell.querySelector('.meo-md-image') === photo
+              && cell.querySelector('strong'), query + ' switch and preserve siblings');
+            await find(query, true);
+            editor.setSearchQuery('');
+            await settle();
+            check(copies() === 0 && editor.getText() === text, query + ' close');
+          }
+          editor.view.dispatch({ selection: { anchor: 0 } });
+          for (const query of ['Heading', 'inside', 'Ctrl', 'alias', 'HTML body']) {
+            await find(query);
+            check(!/## Heading|nested\.md|<kbd>|private|\*\*outer|htmlTarget/.test(parent.innerText), query + ' rendered label');
+          }
+          for (const [query, raw] of [['nested.md', 'nested.md'], ['private', '[[private|alias]]'],
+            ['77', '$$'], ['htmlTarget', 'htmlTarget'], ['last-target', 'last-target.md']] as const) {
+            await find(query);
+            check(parent.innerText.includes(raw) && !parent.innerText.includes('**outer'), query + ' minimum source');
+            editor.setSearchQuery('');
+            await settle();
+            check(!parent.innerText.includes(raw) && editor.getText() === text, query + ' restore');
+          }
+          await find('missing-photo');
+          check(parent.innerText.split('missing-photo').length === 2, 'failed image shown once');
+        } finally {
+          editor.destroy();
+          parent.replaceChildren();
+        }
+      }, large);
+      await page.evaluate(async large => {
+        const parent = document.getElementById('search')!;
         const cell = '**<1> 基础规则**<br>- **待确认** [详情](hidden-target.md)<br>**<2> 交互规则**<br>- `待补充` ![图](missing-image.png) \\_';
         const text = 'intro\n\n| A | B |\n| --- | --- |\n| ' + cell + ' | **待办** |\n\n'
           + (large ? 'Distant paragraph.\n\n'.repeat(36_000) : '');
@@ -86,6 +161,12 @@ async function main(): Promise<void> {
           check(preview.querySelector('.meo-search-match-active')?.textContent === 'hidden-target'
             && preview.querySelector('.meo-search-match-active')?.closest('li') === preview.querySelector('li')
             && preview.querySelectorAll('li').length === 2 && preview.querySelector('.meo-md-image') === image, 'hidden link destination');
+          editor.setSearchQuery('');
+          editor.focus();
+          await settle();
+          const input = document.activeElement;
+          check(input instanceof HTMLTextAreaElement && input.value.slice(input.selectionStart, input.selectionEnd) === 'hidden-target'
+            && !preview.innerText.includes('hidden-target') && !preview.innerText.includes('<br>'), 'close retains typing target without syntax');
           editor.setSearchQuery('missing-image');
           editor.findNext('missing-image', { focusEditor: false });
           await settle();

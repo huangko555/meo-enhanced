@@ -1,6 +1,7 @@
 import { Facet, StateEffect, StateField, type EditorState } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { editorViewportBounds } from './editorViewportBounds';
+import { searchSelection } from './searchPresentation';
 import { uiLanguageFacet } from './uiLanguage';
 import { getUiStrings } from '../application/uiLanguage';
 import { coveringFold, type Chapter } from '../application/headingFolds';
@@ -93,7 +94,7 @@ export function isInFoldedChapter(state: EditorState, pos: number): boolean {
 }
 
 export function canShowBlockEditing(state: EditorState, from: number, to: number): boolean {
-  return !isBlockReading(state, from, to) && !isInFoldedChapter(state, from);
+  return searchSelection(state) !== 'cleared' && !isBlockReading(state, from, to) && !isInFoldedChapter(state, from);
 }
 
 const blockCaretRetentionConsumer = {};

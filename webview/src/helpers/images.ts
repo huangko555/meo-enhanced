@@ -379,11 +379,12 @@ export class ImageWidget extends WidgetType {
     const mapped = changes.mapPos(from, 1);
     return mapped === from ? this : new ImageWidget(this.url, this.altText, this.linkUrl, mapped, this.presentationFactory,
       { pointerInteractionOwner: this.pointerInteractionOwner, uiLanguage: this.uiLanguage, width: this.width, height: this.height,
-        displayImageStyle: this.displayImageStyle });
+        displayImageStyle: this.displayImageStyle, sourceVisible: this.sourceVisible });
   }
   readonly width?: number;
   readonly height?: number;
   private readonly displayImageStyle: string;
+  private readonly sourceVisible: boolean;
   url: string;
   altText: string;
   linkUrl: string;
@@ -408,6 +409,7 @@ export class ImageWidget extends WidgetType {
       height?: number;
       /** Validated HTML image paint properties; applied to every loaded/fallback clone. */
       displayImageStyle?: string;
+      sourceVisible?: boolean;
     } = {}
   ) {
     super();
@@ -420,6 +422,7 @@ export class ImageWidget extends WidgetType {
     this.width = options.width;
     this.height = options.height;
     this.displayImageStyle = options.displayImageStyle ?? '';
+    this.sourceVisible = !!options.sourceVisible;
     this.pointerInteractionOwner = options.pointerInteractionOwner ?? 'widget';
     this.uiLanguage = options.uiLanguage ?? 'en';
     if (this.url) {
@@ -435,6 +438,7 @@ export class ImageWidget extends WidgetType {
       other.linkUrl === this.linkUrl &&
       other.width === this.width && other.height === this.height &&
       other.displayImageStyle === this.displayImageStyle &&
+      other.sourceVisible === this.sourceVisible &&
       other.sourceFrom === this.sourceFrom &&
       other.pointerInteractionOwner === this.pointerInteractionOwner &&
       other.uiLanguage === this.uiLanguage
@@ -449,6 +453,7 @@ export class ImageWidget extends WidgetType {
     };
     container.__meoImageMount = mount;
     container.className = 'meo-md-image';
+    if (this.sourceVisible) container.classList.add('meo-md-image-with-source');
     if (this.url.startsWith(WIKI_IMAGE_SCHEME)) container.dataset.tooltipKind = 'description';
 
     if (this.linkUrl) {

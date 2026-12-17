@@ -84,6 +84,7 @@ import { gitDiffLineFlagsFacet } from './gitDiffPresentation';
 import { UiLanguageSensitiveWidget, uiLanguageFacet } from '../editor/uiLanguage';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { createTextSearch } from '../application/searchCaseFolding';
+import { searchSelection } from '../editor/searchPresentation';
 import { getTableHistoryFocus, type TableHistoryFocusTarget } from '../adapters/tableHistoryFocus';
 import {
   getTableTransactionProvenance,
@@ -1791,12 +1792,22 @@ function markStyledTableInlineSource(element: HTMLElement, range: InlineEditRang
   tableInlineContent.set(element, { element, ...content });
 }
 
-function revealTableInlineSource(element: HTMLElement, range: InlineEditRange, source: string): void {
+function revealTableInlineSource(element: HTMLElement, range: InlineEditRange, source: string,
+  search?: { state: TableSearchState; cell: TableCellRange | null }): void {
   const projected = element.ownerDocument.createElement('span');
   projected.className = 'meo-md-table-inline-source';
   setInlineSourceRange(projected, range);
   const content = tableInlineContent.get(element);
   if (!content) {
+    if (search) {
+      appendSearchHighlightedText(projected, source.slice(range.from, range.to), range.from, search.state, search.cell);
+      if (tablePreviewImageIdentity.has(element)) {
+        projected.classList.add('meo-md-table-search-image-source');
+        element.before(projected);
+      }
+      else element.replaceWith(projected);
+      return;
+    }
     projected.textContent = source.slice(range.from, range.to);
     const sourceText = tablePreviewImageIdentity.has(element) ? element.closest('.meo-md-table-source-text') : null;
     element.replaceWith(projected);
@@ -1809,12 +1820,19 @@ function revealTableInlineSource(element: HTMLElement, range: InlineEditRange, s
 
   const { element: styled, markersInside } = content;
   const markerHost = markersInside ? styled : projected;
-  const appendMarker = (from: number, to: number) => from < to
-    ? appendInlineMappedText(markerHost, source.slice(from, to), { from, to }, 'meo-md-table-inline-marker') : null;
+  const appendMarker = (from: number, to: number) => {
+    if (from >= to) return null;
+    const marker = appendInlineMappedText(markerHost, source.slice(from, to), { from, to }, 'meo-md-table-inline-marker');
+    if (search) {
+      marker.replaceChildren();
+      appendSearchHighlightedText(marker, source.slice(from, to), from, search.state, search.cell);
+    }
+    return marker;
+  };
   element.before(projected);
   // Keep the styled DOM and nested projections. Restore source text in
   // literal payloads whose reading view trimmed spaces or decoded escapes.
-  if (content.rawText) {
+  if (content.rawText && !search) {
     const raw = source.slice(content.from, content.to);
     if (styled.textContent !== raw) {
       styled.replaceChildren();
@@ -2332,14 +2350,26 @@ function tableCellPrefixMarkers(prefix: string): TableCellRange[] {
   return markers;
 }
 
-// Destinations, delimiters and list prefixes may have no visible text. Expose
-// only the active hit beside its mapped content, leaving the reading DOM intact.
+// Share the cell editor's source mapping, without starting a native edit.
 function revealHiddenTableSearchMatch(preview: HTMLElement, text: string, hit: TableSearchMatchRange,
   search: TableSearchState, sourceRange: TableCellRange | null) {
-  if (preview.querySelector('.meo-search-match-active')) return;
+  const visible = preview.querySelectorAll('.meo-search-match-active');
+  if (visible.length && Array.from(visible, mark => mark.textContent).join('') === text.slice(hit.start, hit.end)) return;
+  const candidates = Array.from(preview.querySelectorAll<HTMLElement>('[data-meo-edit-inline]'))
+    .map(element => ({ element, ...readInlineSourceRange(element)! }));
+  const target = inlineSourceTarget(candidates, { from: hit.start, to: hit.end });
+  if (target) {
+    revealTableInlineSource(target.element, target, text, { state: search, cell: sourceRange });
+    return;
+  }
+  if (visible.length) return;
+  // Structural prefixes and logical breaks have no inline owner.
+  const line = splitTableCellLogicalLines(text).find(line => line.breakText
+    && line.from + line.text.length <= hit.start && hit.end <= line.from + line.text.length + line.breakText.length);
   const marker = document.createElement('span');
   marker.className = 'meo-md-table-search-source';
-  appendSearchHighlightedText(marker, text.slice(hit.start, hit.end), hit.start, search, sourceRange);
+  if (line) appendSearchHighlightedText(marker, line.breakText, line.from + line.text.length, search, sourceRange);
+  else appendSearchHighlightedText(marker, text.slice(hit.start, hit.end), hit.start, search, sourceRange);
   let previous: HTMLElement | undefined;
   for (const element of preview.querySelectorAll<HTMLElement>('[data-meo-source-from]')) {
     const range = readInlineSourceRange(element);
@@ -7281,7 +7311,12 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const previousTarget = previousSelection && previousSelection.from === previousSelection.to ? cached.editingInline[0] : undefined;
     const side = previousTarget?.to === from ? -1 : previousTarget?.from === from ? 1
       : cached?.selection && cached.selection.from > from ? 1 : -1;
-    const endpoints = inlineSourceEndpoints({ from, to });
+    // Closing Find returns the native selection for typing. Until it moves,
+    // keep the reading presentation instead of reopening the hidden syntax.
+    const state = this.view!.state;
+    const returned = sourceRange && searchSelection(state) === 'cleared'
+      && state.selection.main.from === sourceRange.from + from && state.selection.main.to === sourceRange.from + to;
+    const endpoints = returned ? [] : inlineSourceEndpoints({ from, to });
     const targets = (ranges: readonly InlineEditRange[]) => endpoints.map(point => inlineSourceTarget(ranges, point, side, from !== to));
     const editingInline = cached && targets(cached.inlineRanges);
     if (cached && editingInline && !force && cached.line === line && cached.editingInline.length === editingInline.length
@@ -7313,11 +7348,12 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const prefixElement = textElement.querySelector<HTMLElement>('.meo-md-table-source-prefix');
     const presentation: TableCellLinePresentation = {
       input, editorValue: input.value, source, lines, line, valueFrom: line.from + index, sourceElement, textElement,
-      prefixElement, prefixMarkers: tableCellPrefixMarkers(prefixElement?.textContent ?? ''),
+      prefixElement, prefixMarkers: returned ? [] : tableCellPrefixMarkers(prefixElement?.textContent ?? ''),
       bodyElement, bodyRuns: inlineSourceRuns(bodyElement),
       inlineRanges, editingInline: revealed, breakElement: textElement.querySelector('.meo-md-table-source-break'),
       scrollTop: 0, measurementKey: '', selection: null, highlight: null, caret: null
     };
+    if (returned && presentation.breakElement) presentation.breakElement.hidden = true;
     this.linePresentation = presentation;
     this.paintCellLineSelection(presentation, preview, from, to);
     // Use the mixed preview's source height with the same reading minimum.

@@ -15,6 +15,7 @@ import { undoDepth } from '@codemirror/commands';
 import { blockStickyHeaderExtension } from './helpers/blockStickyHeader';
 import { observeRenderedBlockImageAvailability } from './helpers/renderedBlockImage';
 import { livePointerSelectionActiveField, setLivePointerSelectionActiveEffect, sourcePresentationSelection } from './editor/livePointerSelection';
+import { searchSelection } from './editor/searchPresentation';
 import { blockReadingFocusAt, enterBlockSource, initialBlockReading, isBlockInteractionEffect, isInFoldedChapter } from './editor/blockInteraction';
 import { bindWidgetClick, disposeWidgetClick } from './editor/widgetPointer';
 import { countColumn, RangeSet, RangeSetBuilder, StateEffect, StateField, EditorState, EditorSelection, Transaction, type ChangeDesc, type ChangeSet, type ChangeSpec, type Range, type Extension, type SelectionRange } from '@codemirror/state';
@@ -1649,8 +1650,22 @@ function addInlineMarkerRange(builder: DecorationCollector, active: boolean, fro
   }
 }
 
+// A text hit inside a styled span or a label is already readable. Only its
+// hidden delimiters/destination (or a replaced object) need source.
+function hiddenInlineHit(state: EditorState, node: SyntaxNode, hit: InlineEditRange): boolean {
+  if (!rangesOverlap(node.from, node.to, hit.from, hit.to)) return false;
+  if (node.name === 'Image') return true;
+  if (node.name === 'Link') {
+    const close = node.getChildren('LinkMark').find(mark => state.sliceDoc(mark.from, mark.to) === ']');
+    return hit.from <= node.from || !close || hit.to > close.from;
+  }
+  const first = node.firstChild, last = node.lastChild;
+  return !!first && !!last && (hit.from < first.to || hit.to > last.from);
+}
+
 function liveInlineSource(state: EditorState, tree: Tree, math: readonly DocumentMathRange[], footnotes: ParsedFootnotes) {
-  const selections = state.field(liveDocumentIdleField) ? [] : sourcePresentationSelection(state).ranges;
+  const search = searchSelection(state);
+  const selections = state.field(liveDocumentIdleField) || search === 'cleared' ? [] : sourcePresentationSelection(state).ranges;
   const openingBoundaries = new Set(selections.filter(range => range.empty).map(range => range.head));
   const closingBoundaries = new Set(openingBoundaries);
   const breakSelections = new Map<number, SelectionRange[]>();
@@ -1660,7 +1675,7 @@ function liveInlineSource(state: EditorState, tree: Tree, math: readonly Documen
     if (list) list.push(selection);
     else breakSelections.set(line, [selection]);
   }
-  const endpoints = selections.flatMap(selection => inlineSourceEndpoints(selection).map(point => ({ selection, point })));
+  const endpoints = selections.flatMap(selection => (search ? [selection] : inlineSourceEndpoints(selection)).map(point => ({ selection, point })));
   const active = endpoints.map(({ selection, point }) => {
     const candidates: InlineEditRange[] = [];
     const { from } = point;
@@ -1670,12 +1685,13 @@ function liveInlineSource(state: EditorState, tree: Tree, math: readonly Documen
         if (node.name === 'Link') {
           const wiki = wikiLinkSourceRange(state, node);
           if (wiki) {
-            candidates.push(wiki);
+            const data = search && parseWikiLinkData(state, node);
+            if (!data || selection.from < data.textFrom || selection.to > data.textTo) candidates.push(wiki);
             continue;
           }
           if (!hrefFromSourceLinkNode(state, node) && !node.getChild('URL')) continue;
         }
-        candidates.push(node);
+        if (!search || hiddenInlineHit(state, node, selection)) candidates.push(node);
       }
     }
     // The Markdown parser can leave the outer Wiki brackets outside its Link node.
@@ -1692,15 +1708,20 @@ function liveInlineSource(state: EditorState, tree: Tree, math: readonly Documen
       ...inlineRangesAt(footnotes.references, point).filter(reference => reference.definition)
     ];
     const line = state.doc.lineAt(from);
-    if (hasKbdTagMarker(line.text)) candidates.push(...collectKbdTagRangesFromText(line.text, line.from));
+    if (hasKbdTagMarker(line.text)) {
+      for (const tag of collectKbdTagRangesFromText(line.text, line.from)) {
+        const start = search ? tag.from + state.sliceDoc(tag.from, tag.to).indexOf('>') + 1 : tag.from;
+        if (!search || selection.from < start || selection.to > start + tag.content.length) candidates.push(tag);
+      }
+    }
     return inlineSourceTarget([
       ...opaque,
       ...candidates.filter(candidate => !opaque.some(range => inlineSourceContains(range, candidate)))
-    ], point, selection.assoc || -1, !selection.empty);
+    ], point, selection.assoc || -1, !search && !selection.empty);
   });
   return {
     editing(from: number, to: number) {
-      return active.some(range => range && inlineSourceContains({ from, to }, range));
+      return active.some(range => range && (search ? range.from === from && range.to === to : inlineSourceContains({ from, to }, range)));
     },
     targeting(from: number, to: number) {
       return active.some(range => range?.from === from && range.to === to);
@@ -1750,13 +1771,18 @@ function inlineRangesAt<T extends InlineEditRange>(ranges: readonly T[], selecti
 }
 
 function collectActiveLines(state: EditorState): Set<number> {
-  if (state.field(liveDocumentIdleField)) {
+  if (state.field(liveDocumentIdleField) || searchSelection(state) === 'cleared') {
     return new Set();
   }
   const lines = new Set<number>();
   for (const range of sourcePresentationSelection(state).ranges) {
     // In live mode, only reveal markdown markers on the focused line.
     const focusLine = state.doc.lineAt(range.head).number;
+    if (searchSelection(state)) {
+      // A visible heading or quote hit must not expose the line prefix.
+      const node = resolvedSyntaxTree(state).resolve(range.from, 1);
+      if (!['HeaderMark', 'QuoteMark', 'HorizontalRule', 'CodeMark', 'CodeInfo'].includes(node.name)) continue;
+    }
     lines.add(focusLine);
   }
   return lines;
@@ -2759,7 +2785,8 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
         items[0].linkUrl,
         items[0].sourceFrom,
         getImagePresentationFactory(state),
-        { uiLanguage: state.facet(uiLanguageFacet) }
+        { uiLanguage: state.facet(uiLanguageFacet), width: items[0].width, height: items[0].height,
+          sourceVisible: searchSelection(state) === 'active' }
       )
       : new ImageGroupWidget(
         items,
@@ -3483,6 +3510,17 @@ function addKbdTagDecorations(
 
       const keyText = kbdRange.content.trim();
       if (!keyText) {
+        continue;
+      }
+
+      if (searchSelection(state) === 'active' && inlineSourceContains(kbdRange, state.selection.main)) {
+        const start = kbdRange.from + state.sliceDoc(kbdRange.from, kbdRange.to).indexOf('>') + 1
+          + kbdRange.content.length - kbdRange.content.trimStart().length;
+        if (state.selection.main.from >= start && state.selection.main.to <= start + keyText.length) {
+          builder.push(Decoration.replace({}).range(kbdRange.from, start));
+          builder.push(Decoration.mark({ tagName: 'kbd', class: 'meo-md-kbd' }).range(start, start + keyText.length));
+          builder.push(Decoration.replace({}).range(start + keyText.length, kbdRange.to));
+        }
         continue;
       }
 
@@ -5372,7 +5410,7 @@ function rangesOverlap(fromA: number, toA: number, fromB: number, toB: number): 
 
 function overlapsSelection(state: EditorState, from: number, to: number): boolean {
   const pointer = state.field(livePointerSelectionActiveField);
-  if ((pointer.active && !pointer.awaitingSelection) || state.field(liveDocumentIdleField)) {
+  if ((pointer.active && !pointer.awaitingSelection) || state.field(liveDocumentIdleField) || searchSelection(state) === 'cleared') {
     return false;
   }
 

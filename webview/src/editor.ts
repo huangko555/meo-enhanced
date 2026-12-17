@@ -1978,7 +1978,7 @@ function* createEditorSteps({
     isCurrent: () => boolean,
     remainingFrames = 8,
     mounting = false,
-    restoreFocus = false
+    pendingCell: 'search' | 'replace' | null = null
   ) => {
     if (remainingFrames <= 0) return;
     // CodeMirror measures a rendered table as one widget, so its position cannot
@@ -1993,8 +1993,8 @@ function* createEditorSteps({
         const match = view.dom.querySelector<HTMLElement>(matchSelector);
         if (match) {
           const active = view.dom.ownerDocument.activeElement;
-          if (restoreFocus && (active === view.contentDOM || active?.closest('.find-panel button'))) {
-            restoreTableModeSelection({ anchor: from, head: to }, true);
+          if (pendingCell && (active === view.contentDOM || active?.closest('.find-panel'))) {
+            restoreTableModeSelection({ anchor: from, head: to }, pendingCell === 'replace');
           }
           viewportController.revealVerticalBounds(() => {
             const currentMatch = view.dom.querySelector<HTMLElement>(matchSelector);
@@ -2017,14 +2017,14 @@ function* createEditorSteps({
         // An offscreen widget needs one source-position reveal to mount its DOM.
         // Only after that one-shot mount step can the measured table match own positioning.
         viewportController.revealPosition(from, { y: 'center-if-outside' }, isCurrent);
-        revealLiveTableSearchMatch(from, to, isCurrent, 8, true, restoreFocus);
+        revealLiveTableSearchMatch(from, to, isCurrent, 8, true, pendingCell);
       } else {
-        revealLiveTableSearchMatch(from, to, isCurrent, remainingFrames - 1, mounting, restoreFocus);
+        revealLiveTableSearchMatch(from, to, isCurrent, remainingFrames - 1, mounting, pendingCell);
       }
     });
   };
 
-  const selectSearchMatch = (from: number, to: number, { focusEditor = true }: { focusEditor?: boolean } = {}) => {
+  const selectSearchMatch = (from: number, to: number, { focusEditor = true, afterReplace = false } = {}) => {
     endTableCellEditing(view);
     navigation.jump(navigationOrigin(), to);
     const htmlBlock = currentMode === 'live'
@@ -2042,19 +2042,20 @@ function* createEditorSteps({
       ]
     });
     scheduleLiveSearchDecorationRefresh(to);
-    // An explicit search replaces the return point saved before opening Find.
-    // Retain a native cell only when it represents the newly selected match.
+    // Record the new return point without activating a native cell during
+    // navigation. Explicit replacement still hands typing to the next target.
     lastFocusedEditorTarget = view.contentDOM;
     lastTextareaSelection = null;
     const restoredTable = currentMode === 'live'
-      && restoreTableModeSelection({ anchor: from, head: to }, focusEditor);
+      && restoreTableModeSelection({ anchor: from, head: to }, afterReplace);
     const isRevealCurrent = viewportController.beginNavigationReveal();
     let tableNode: SyntaxNode | null = currentMode === 'live'
       ? syntaxTree(view.state).resolveInner(from, 1)
       : null;
     while (tableNode && tableNode.name !== 'Table') tableNode = tableNode.parent;
     if (tableNode) {
-      requestAnimationFrame(() => revealLiveTableSearchMatch(from, to, isRevealCurrent, 8, false, focusEditor && !restoredTable));
+      const pending = restoredTable ? null : afterReplace ? 'replace' : 'search';
+      requestAnimationFrame(() => revealLiveTableSearchMatch(from, to, isRevealCurrent, 8, false, pending));
     } else {
       viewportController.revealPosition(from, { y: 'center-if-outside', schedule: 'next-frame' }, isRevealCurrent);
     }
@@ -2426,7 +2427,7 @@ function* createEditorSteps({
       });
       searchResultCache = { doc: view.state.doc, query, wholeWord: searchQuery.wholeWord,
         caseSensitive: searchQuery.caseSensitive, matches: remainingMatches };
-      selectSearchMatch(match.start, match.end);
+      selectSearchMatch(match.start, match.end, { afterReplace: true });
       return {
         replaced: true,
         found: true,

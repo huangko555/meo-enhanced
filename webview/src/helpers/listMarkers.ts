@@ -4,6 +4,7 @@ import { hasMarkdownListPrefix, readMarkdownContainerPrefixes, readMarkdownListP
 import type { ChangeDesc } from '@codemirror/state';
 import { mapLiveWidgetPositions } from '../editor/liveWidgetPositions';
 import { sourcePresentationSelection } from '../editor/livePointerSelection';
+import { searchSelection } from '../editor/searchPresentation';
 import { isolateHistory } from '@codemirror/commands';
 import { language, syntaxTree } from '@codemirror/language';
 import type { SyntaxNode, Tree } from '@lezer/common';
@@ -607,7 +608,7 @@ export function addListMarkerDecoration(
   const markerTo = line.from + marker.toOffset;
 
   // A prefix without a separator also has no room for the widget's trailing gap.
-  const editingMarker = sourcePresentationSelection(state).ranges.some(({ from, to }) =>
+  const editingMarker = searchSelection(state) !== 'cleared' && sourcePresentationSelection(state).ranges.some(({ from, to }) =>
     selectionEditsListMarker(from, to, indentEnd, markerTo));
   if (options?.useSourceStyleLiteral || marker.toOffset === marker.markerEndOffset || editingMarker) {
     if (markerTo > indentEnd) {

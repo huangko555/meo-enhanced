@@ -30,14 +30,14 @@ async function press(page: import('puppeteer-core').Page, key: string): Promise<
   finally { await page.keyboard.up(modifier); }
 }
 
-async function assertTableMatch(page: import('puppeteer-core').Page, text: string, position: number): Promise<void> {
+async function assertTableMatch(page: import('puppeteer-core').Page, text: string, position: number, reading = false): Promise<void> {
   const lineFrom = text.lastIndexOf('\n', position - 1) + 1;
   if (!text.slice(lineFrom).startsWith('| ')) return;
   const line = text.slice(0, position).split('\n').length;
   // These fixtures deliberately put an unescaped match at offset 0 of body
   // cell (1, 0). The mounted row, native cell range and active mark establish
   // which source target owns a block-widget DOM projection.
-  await page.waitForFunction(({ line, position, text }) => {
+  await page.waitForFunction(({ line, position, text, reading }) => {
     const view = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
     if (view.state.doc.toString() !== text) return false;
     const cells = [...view.contentDOM.querySelectorAll(`.meo-md-html-table:not(.meo-md-html-table-sticky-table) tr[data-source-line-number="${line}"] textarea[data-table-row="1"][data-table-col="0"]`)] as HTMLTextAreaElement[];
@@ -46,9 +46,10 @@ async function assertTableMatch(page: import('puppeteer-core').Page, text: strin
     const table = input.closest('table')!;
     const mark = input.closest('td')?.querySelector('.meo-search-match-active');
     return Number(table.dataset.tableFrom) <= position && Number(table.dataset.tableTo) >= position + 6
-      && input === document.activeElement && input.selectionStart === 0 && input.selectionEnd === 6
+      && (reading ? input !== document.activeElement && !input.parentElement?.classList.contains('is-editing') : input === document.activeElement)
+      && input.selectionStart === 0 && input.selectionEnd === 6
       && input.value.slice(0, 6) === 'needle' && mark?.textContent === 'needle';
-  }, {}, { line, position, text });
+  }, {}, { line, position, text, reading });
 }
 
 /**
@@ -87,8 +88,7 @@ async function checkReplaceHistory(mode: 'source' | 'live', fixture: ReplaceFixt
     await press(page, 'h');
     await page.waitForSelector('.find-panel.is-visible input[aria-label="Find"]');
     await page.type('.find-panel.is-visible input[aria-label="Find"]', 'needle');
-    // Enter's focusEditor:false is intentionally not part of this receipt;
-    // the explicit next-match command establishes the editor-owned target.
+    // Exercise the arrow buttons as well as the keyboard return to editing.
     await page.click('.find-panel.is-visible button[data-tooltip="Next match"]');
     await page.waitForFunction(expected => {
       const view = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
@@ -105,11 +105,26 @@ async function checkReplaceHistory(mode: 'source' | 'live', fixture: ReplaceFixt
       return view.state.selection.main.from === expected && view.state.selection.main.to === expected + 'needle'.length
     }, {}, first);
     await frames(page, 5);
+    if (beforeFocus === 'table') {
+      // Navigation must expose the reading mark without starting an edit.
+      // Escape hands the selected match back to the native typing surface.
+      await assertTableMatch(page, beforeText, first, true);
+      await page.focus('.find-panel.is-visible input[aria-label="Find"]');
+      await page.keyboard.press('Escape');
+      await frames(page, 5);
+    }
     const before = await captureHistoryInteraction(page, surface);
     assert.equal(before.text, beforeText, id + ': initial document');
     assert.deepEqual(before.ranges, [{ anchor: first, head: first + 'needle'.length }], id + ': initial full match selection');
     assert.equal(before.focus.kind, beforeFocus, id + ': initial search surface');
-    await assertTableMatch(page, beforeText, first);
+    if (beforeFocus === 'table') {
+      assert.deepEqual(await page.evaluate(() => {
+        const input = document.activeElement as HTMLTextAreaElement;
+        return [input.value, input.selectionStart, input.selectionEnd];
+      }), ['needle first', 0, 6], id + ': exact cell selection after dismissal');
+      await press(page, 'h');
+      await page.waitForSelector('td .meo-search-match-active');
+    }
 
     await page.click('.find-panel.is-visible button[data-tooltip="Replace current match"]');
     await frames(page, 8);

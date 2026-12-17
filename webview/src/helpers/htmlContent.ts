@@ -56,6 +56,7 @@ import { formatHtmlFragment } from '../editor/htmlFormatting';
 import { addBlockMenu } from './blockActions';
 import { createSourceFormatButton, type SourceFormatOutcome } from '../editor/sourceFormatButton';
 import { isLivePointerSelectionActive, setLivePointerSelectionActiveEffect, sourcePresentationSelection } from '../editor/livePointerSelection';
+import { searchSelection } from '../editor/searchPresentation';
 import { blockReadingFocusAt, enterBlockSource, focusBlockReading } from '../editor/blockInteraction';
 import { bindWidgetClick, disposeWidgetClick } from '../editor/widgetPointer';
 
@@ -72,6 +73,74 @@ export interface RenderableHtmlBlock {
 export interface HtmlEditingRange {
   from: number;
   to: number;
+}
+
+// Map literal text only. Attribute values, comments and transformed Markdown
+// need the source, even if the same word occurs elsewhere in the preview.
+type HtmlTextHit = { text: string; offset: number; length: number; occurrence: number };
+const htmlTextHits = new WeakMap<EditorState['doc'], {
+  range: HtmlEditingRange; from: number; to: number; inline: boolean; hit: HtmlTextHit | null;
+}>();
+function htmlTextHit(state: EditorState, range: HtmlEditingRange, inline: boolean): HtmlTextHit | null {
+  if (searchSelection(state) !== 'active') return null;
+  const { from, to } = state.selection.main;
+  if (from === to || from < range.from || to > range.to) return null;
+  const cached = htmlTextHits.get(state.doc);
+  if (cached && cached.from === from && cached.to === to && cached.inline === inline
+    && cached.range.from === range.from && cached.range.to === range.to) return cached.hit;
+  const source = state.sliceDoc(range.from, range.to);
+  const occurrences = new Map<string, number>();
+  function visit(nodes: readonly ChildNode[]): HtmlTextHit | null {
+    for (const node of nodes) {
+      if (node.type === 'text' && node.startIndex !== null) {
+        const occurrence = occurrences.get(node.data) ?? 0;
+        const offset = from - range.from - node.startIndex;
+        if (offset >= 0 && offset + to - from <= node.data.length &&
+          source.startsWith(node.data, node.startIndex)) return { text: node.data, offset, length: to - from, occurrence };
+        occurrences.set(node.data, occurrence + 1);
+      } else if ('children' in node && !('attribs' in node && ('hidden' in node.attribs || node.name === 'style'))) {
+        const hit = visit(node.children);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+  let hit = visit(parseDocument(source, { withStartIndices: true }).children);
+  if (hit) {
+    const template = document.createElement('template');
+    template.innerHTML = renderHtmlMarkdown(source, inline);
+    sanitizeElementTree(template.content);
+    if (!htmlHitNode(template.content, hit)) hit = null;
+  }
+  htmlTextHits.set(state.doc, { range, from, to, inline, hit });
+  return hit;
+}
+
+function htmlHitNode(root: Node, hit: HtmlTextHit): Text | null {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let occurrence = hit.occurrence;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeValue === hit.text && !node.parentElement?.closest('[hidden], style') && occurrence-- === 0) return node as Text;
+  }
+  return null;
+}
+
+function highlightHtmlText(root: HTMLElement, hit: HtmlTextHit | null) {
+  const old = root.querySelector('.meo-search-match-active');
+  if (old) {
+    const parent = old.parentNode!;
+    old.replaceWith(old.textContent ?? '');
+    parent.normalize();
+  }
+  const node = hit && htmlHitNode(root, hit);
+  if (!node || !hit) return;
+  const mark = document.createElement('span');
+  mark.className = 'meo-search-match meo-search-match-active';
+  mark.style.setProperty('color', 'var(--meo-semantic-searchMatchActiveForeground)', 'important');
+  const range = document.createRange();
+  range.setStart(node, hit.offset);
+  range.setEnd(node, hit.offset + hit.length);
+  range.surroundContents(mark);
 }
 
 const renderableHtmlBlockCache = new WeakMap<EditorState['doc'], {
@@ -191,7 +260,7 @@ function htmlHasVisibleContent(source: string, styled = false): boolean {
 }
 
 function selectedHtmlBlock(state: EditorState): HtmlEditingRange | undefined {
-  if (blockReadingFocusAt(state)?.kind === 'html') return undefined;
+  if (blockReadingFocusAt(state)?.kind === 'html' || searchSelection(state) === 'cleared') return undefined;
   const { head } = sourcePresentationSelection(state).main;
   // This guard runs during every native edit/selection transaction. Ordinary
   // Markdown must not complete the whole parse or rediscover unrelated HTML.
@@ -249,6 +318,7 @@ export const htmlEditingRangeField = StateField.define<HtmlEditingState>({
   },
   update(value, transaction) {
     if (isExternalDocumentPresentation(transaction)) return { range: null, paste: null };
+    if (transaction.isUserEvent('select.search.clear') && searchSelection(transaction.startState)) return { range: null, paste: null };
     const previous = value.range ?? selectedHtmlBlock(transaction.startState);
     let paste = transaction.docChanged || transaction.selection ? null : value.paste;
     let replaced = false;
@@ -295,8 +365,9 @@ export function getHtmlEditingRange(state: EditorState): HtmlEditingRange | null
   const editing = state.field(htmlEditingRangeField, false);
   // Parsing can become ready during the same presentation pass. Consume the
   // owned intent immediately so the first HTML widget already opens as source.
-  return editing?.range ?? (editing?.paste && editing.paste.head === state.selection.main.head
+  const range = editing?.range ?? (editing?.paste && editing.paste.head === state.selection.main.head
     ? pastedHtmlEditingRange(state, editing.paste.inserted) : undefined) ?? selectedHtmlBlock(state) ?? null;
+  return range && htmlTextHit(state, range, false) ? null : range;
 }
 
 // Keep the new fragment open in the paste transaction itself, including when
@@ -966,7 +1037,7 @@ class HtmlBlockWidget extends UiLanguageSensitiveWidget {
   }
   private readonly height: RenderedBlockPreviewHeight;
 
-  constructor(readonly block: RenderableHtmlBlock, readonly editing = false) {
+  constructor(readonly block: RenderableHtmlBlock, readonly editing = false, readonly hit: HtmlTextHit | null = null) {
     super();
     this.height = new RenderedBlockPreviewHeight(JSON.stringify(['html', block.source, block.detailsCollapsed]));
   }
@@ -989,6 +1060,7 @@ class HtmlBlockWidget extends UiLanguageSensitiveWidget {
       this.hasSameUiLanguageEpoch(other) &&
       other.block.startLine === this.block.startLine &&
       other.editing === this.editing &&
+      other.hit === this.hit &&
       other.block.source === this.block.source &&
       other.block.detailsCollapsed === this.block.detailsCollapsed;
   }
@@ -1050,6 +1122,7 @@ class HtmlBlockWidget extends UiLanguageSensitiveWidget {
       if (align) root.style.textAlign = align;
       contentRoot.appendChild(content);
     }
+    if (this.hit) highlightHtmlText(contentRoot, this.hit);
     root.appendChild(contentRoot);
     attachHtmlResources(root, view);
 
@@ -1116,6 +1189,7 @@ class HtmlBlockWidget extends UiLanguageSensitiveWidget {
         element.dataset.meoHtmlSourceLine = String(Number(element.dataset.meoHtmlSourceLine) + delta);
       }
     }
+    if (previous.hit !== this.hit) highlightHtmlText(current, this.hit);
     this.prepareDetails(current, root, view);
     const details = current.querySelector<HTMLDetailsElement>(':scope > details');
     if (details && this.block.detailsCollapsed !== null) details.open = !this.block.detailsCollapsed;
@@ -1256,14 +1330,14 @@ class InlineHtmlWidget extends UiLanguageSensitiveWidget {
     const startLine = state.doc.lineAt(from).number;
     return from === this.from && startLine === this.startLine ? this : new InlineHtmlWidget(this.source, from, startLine);
   }
-  constructor(readonly source: string, readonly from: number, readonly startLine: number) {
+  constructor(readonly source: string, readonly from: number, readonly startLine: number, readonly hit: HtmlTextHit | null = null) {
     super();
   }
 
   eq(other: WidgetType): boolean {
     return other instanceof InlineHtmlWidget &&
       this.hasSameUiLanguageEpoch(other) &&
-      other.source === this.source && other.from === this.from;
+      other.source === this.source && other.from === this.from && other.hit === this.hit;
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -1276,6 +1350,7 @@ class InlineHtmlWidget extends UiLanguageSensitiveWidget {
       this.source, true, view.state.facet(uiLanguageFacet), view, this.from, this.startLine
     );
     if (content) contentRoot.appendChild(content);
+    if (this.hit) highlightHtmlText(contentRoot, this.hit);
     wrapper.appendChild(contentRoot);
     attachHtmlResources(wrapper, view);
     const firstElement = contentRoot.firstElementChild;
@@ -1341,10 +1416,11 @@ function addInlineHtmlDecorations(
     if (!candidates.length) continue;
     const editing = editingObjects(candidates);
     for (const candidate of candidates) {
-      if (editing.has(candidate)) continue;
+      const hit = htmlTextHit(state, candidate, true);
+      if (editing.has(candidate) && !hit) continue;
       const { from, to, source } = candidate;
       ranges.push(Decoration.replace({
-        widget: new InlineHtmlWidget(source, from, lineNo),
+        widget: new InlineHtmlWidget(source, from, lineNo, hit),
         inclusive: false
       }).range(from, to));
       inlineRanges.push({ from, to });
@@ -1401,7 +1477,7 @@ export function addHtmlContentDecorations(
       addSourceRange(block, false, true);
       continue;
     }
-    const widget = new HtmlBlockWidget(block);
+    const widget = new HtmlBlockWidget(block, false, htmlTextHit(state, block, false));
     previous?.between(block.from, block.to, (_from, _to, decoration) => {
       if (decoration.spec.widget instanceof HtmlBlockWidget) {
         widget.seedHeight(decoration.spec.widget);

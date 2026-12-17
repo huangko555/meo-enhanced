@@ -5616,6 +5616,16 @@ html[data-editor-appearance='light'] .meo-visual-control-btn {
   cursor: default;
 }
 
+.cm-editor .meo-md-table-search-image-source {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* A failed load may finish after Find has already revealed the Markdown. */
+.cm-editor :is(.meo-md-image-with-source, .meo-md-table-search-image-source + .meo-md-image):has(> .meo-md-image-fallback-text) {
+  display: none;
+}
+
 .cm-editor .meo-md-image-group {
   display: block;
   max-width: 100%;

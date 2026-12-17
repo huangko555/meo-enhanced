@@ -26,6 +26,20 @@ export type SearchMatchRange = {
 };
 
 const setSearchQueryEffect = StateEffect.define<SearchQueryState>();
+// A Find selection remains the return point after dismissing the panel. It
+// must not become an editing gesture just because its highlight went away.
+const searchSelectionField = StateField.define<'active' | 'cleared' | null>({
+  create: () => null,
+  update(value, tr) {
+    if (tr.isUserEvent('select.search.clear')) return value && 'cleared';
+    if (tr.isUserEvent('select.search')) return 'active';
+    return tr.docChanged || tr.selection ? null : value;
+  }
+});
+
+export function searchSelection(state: EditorState) {
+  return state.field(searchSelectionField, false) ?? null;
+}
 type SearchMatchCalculation = { readonly query: SearchQueryState; readonly matches: SearchMatchRange[] };
 // A command that has already calculated post-edit matches can hand that exact
 // result to the decoration field. This prevents Source replacement from
@@ -249,7 +263,7 @@ function findSelectedSearchMatchIndex(matches: SearchMatchRange[], from: number,
 
 /** Search projections stay in CodeMirror state; callers do not own its fields. */
 export const editorSearch = {
-  extension: [searchQueryField, searchAnchorField] as Extension,
+  extension: [searchQueryField, searchAnchorField, searchSelectionField] as Extension,
   highlightExtension: Prec.high([searchMatchField, searchHighlights]),
   query: (state: EditorState) => state.field(searchQueryField),
   anchor: (state: EditorState) => state.field(searchAnchorField),
