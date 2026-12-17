@@ -47,6 +47,74 @@ async function main(): Promise<void> {
     });
     await page.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
 
+    for (const large of [false, true]) {
+      await page.evaluate(async large => {
+        const parent = document.getElementById('search')!;
+        const cell = '**<1> 基础规则**<br>- **待确认** [详情](hidden-target.md)<br>**<2> 交互规则**<br>- `待补充` ![图](missing-image.png) \\_';
+        const text = 'intro\n\n| A | B |\n| --- | --- |\n| ' + cell + ' | **待办** |\n\n'
+          + (large ? 'Distant paragraph.\n\n'.repeat(36_000) : '');
+        const editor = (window as any).__createInputCursorEditor({ parent, text, initialMode: 'live', onApplyChanges() {} });
+        const settle = async () => {
+          for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame);
+        };
+        try {
+          await settle();
+          const preview = parent.querySelector<HTMLElement>('tbody td .meo-md-html-table-cell-preview')!;
+          const image = preview.querySelector('.meo-md-image');
+          const height = preview.getBoundingClientRect().height;
+          const check = (condition: unknown, message: string) => {
+            if (!condition) throw new Error(`Live table search (large=${large}): ${message}: ${preview.innerText}`);
+          };
+          check(image && preview.querySelectorAll('li').length === 2, 'formatted fixture');
+          editor.setSearchQuery('待');
+          await settle();
+          check(preview.querySelector('li strong .meo-search-match')?.textContent === '待'
+            && preview.querySelector('li code .meo-search-match')?.textContent === '待'
+            && parent.querySelectorAll('tbody strong .meo-search-match').length === 2, 'highlight formatted matches');
+          editor.findNext('待', { focusEditor: false });
+          await settle();
+          check(preview.querySelector('strong .meo-search-match-active')?.textContent === '待', 'first hit');
+          editor.findNext('待', { focusEditor: false });
+          await settle();
+          check(preview.querySelector('code .meo-search-match-active')?.textContent === '待'
+            && preview.querySelectorAll('.meo-search-match-active').length === 1, 'next hit');
+          check(preview.getBoundingClientRect().height === height && !preview.innerText.includes('<br>')
+            && !preview.innerText.includes('**') && preview.querySelector('.meo-md-image') === image, 'preserve layout and image');
+          editor.setSearchQuery('hidden-target');
+          editor.findNext('hidden-target', { focusEditor: false });
+          await settle();
+          check(preview.querySelector('.meo-search-match-active')?.textContent === 'hidden-target'
+            && preview.querySelector('.meo-search-match-active')?.closest('li') === preview.querySelector('li')
+            && preview.querySelectorAll('li').length === 2 && preview.querySelector('.meo-md-image') === image, 'hidden link destination');
+          editor.setSearchQuery('missing-image');
+          editor.findNext('missing-image', { focusEditor: false });
+          await settle();
+          check(preview.querySelector('.meo-search-match-active')?.textContent === 'missing-image'
+            && preview.innerText.split('missing-image').length === 2
+            && !preview.innerText.includes('hidden-target') && preview.querySelector('.meo-md-image') === image, 'image path only once');
+          const start = text.indexOf('待补充');
+          const regex = { key: editor.view.state.doc, matches: [{ start, end: start + 1 }] };
+          editor.setSearchQuery('待(?=补充)', { regex });
+          editor.findNext('待(?=补充)', { regex, focusEditor: false });
+          await settle();
+          check(preview.querySelector('code .meo-search-match-active')?.textContent === '待'
+            && parent.querySelectorAll('tbody .meo-search-match').length === 1, 'accepted regex coordinates');
+          editor.setSearchQuery('_');
+          editor.findNext('_', { focusEditor: false });
+          await settle();
+          check(preview.querySelector('.meo-search-match-active')?.textContent === '_'
+            && preview.innerText.split('_').length === 2, 'highlight escaped punctuation once');
+          editor.setSearchQuery('');
+          await settle();
+          check(!preview.querySelector('.meo-search-match') && !preview.innerText.includes('hidden-target')
+            && preview.querySelector('.meo-md-image') === image && editor.getText() === text, 'clear without editing');
+        } finally {
+          editor.destroy();
+          parent.replaceChildren();
+        }
+      }, large);
+    }
+
     const searchWork = await page.evaluate(async () => {
       const parent = document.getElementById('search')!;
       const line = 'needle ordinary text\n';

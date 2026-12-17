@@ -1466,10 +1466,6 @@ function adjustTableCellListIndent(input: HTMLTextAreaElement, direction: 'inden
   return true;
 }
 
-function shouldExpandTableCellForSearch(text: string, searchState: TableSearchState | null, range: TableCellRange | null): boolean {
-  return findTableSearchMatchRanges(text, searchState, range?.from).length > 0;
-}
-
 function hasSameTableSearchQuery(left: TableSearchState | null, right: TableSearchState | null): boolean {
   if (left === right) return true;
   if (!left || !right) return false;
@@ -1492,6 +1488,27 @@ function tableSearchSelectionRange(searchState: TableSearchState | null): TableC
 
 function tableSearchRangeOverlapsCell(range: TableCellRange, cellRange: TableCellRange | null): boolean {
   return Boolean(cellRange && range.from < cellRange.to && range.to > cellRange.from);
+}
+
+function markTableSearchMatch(span: HTMLElement, active: boolean) {
+  span.classList.add('meo-search-match');
+  if (active) span.classList.add('meo-search-match-active');
+  const foreground = active
+    ? 'var(--meo-semantic-searchMatchActiveForeground)'
+    : 'var(--meo-semantic-searchMatchForeground)';
+  span.style.setProperty('color', foreground, 'important');
+  span.style.setProperty('-webkit-text-fill-color', foreground, 'important');
+}
+
+function appendTableEscapedText(parent: HTMLElement, value: string, range: TableCellRange,
+  search: TableSearchState | null, source: TableCellRange | null) {
+  const span = appendInlineMappedText(parent, value, range);
+  // The visible character and its escape share one caret mapping.
+  const end = (source?.from ?? 0) + range.to;
+  if (search && findTableSearchMatchRanges(value, search, end - value.length).length) {
+    markTableSearchMatch(span, search.selectionFrom < end && search.selectionTo >= end);
+  }
+  return span;
 }
 
 function appendSearchHighlightedText(
@@ -1520,13 +1537,9 @@ function appendSearchHighlightedText(
     const span = document.createElement('span');
     const absoluteFrom = (sourceRange?.from ?? 0) + offset + match.start;
     const absoluteTo = (sourceRange?.from ?? 0) + offset + match.end;
-    const isActive = Boolean(searchState && absoluteFrom === searchState.selectionFrom && absoluteTo === searchState.selectionTo);
-    span.className = isActive ? 'meo-search-match meo-search-match-active' : 'meo-search-match';
-    const foreground = isActive
-      ? 'var(--meo-semantic-searchMatchActiveForeground)'
-      : 'var(--meo-semantic-searchMatchForeground)';
-    span.style.setProperty('color', foreground, 'important');
-    span.style.setProperty('-webkit-text-fill-color', foreground, 'important');
+    // A single accepted hit can span separate inline or diagnostic runs.
+    const isActive = Boolean(searchState && absoluteFrom >= searchState.selectionFrom && absoluteTo <= searchState.selectionTo);
+    markTableSearchMatch(span, isActive);
     span.textContent = text.slice(match.start, match.end);
     setInlineSourceRange(span, { from: offset + match.start, to: offset + match.end });
     parent.appendChild(span);
@@ -1939,10 +1952,10 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
 
     if (text[i] === '\\' && i + 1 < text.length && tableInlineEscapableChars.has(text[i + 1])) {
       flushBuffer();
-      const mapped = appendInlineMappedText(parent, text[i + 1], {
+      const mapped = appendTableEscapedText(parent, text[i + 1], {
         from: baseOffset + i,
         to: baseOffset + i + 2
-      });
+      }, searchState, sourceRange);
       mapped.dataset.meoEditInline = '';
       if (diagnostics.length) {
         const diagnostic = diagnostics.find((candidate) => candidate.from < baseOffset + i + 2 && candidate.to > baseOffset + i);
@@ -1998,7 +2011,7 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
       for (const escape of content.matchAll(/\\\|/g)) {
         const index = escape.index!;
         appendTablePlainText(el, content.slice(cursor, index), contentFrom + cursor, diagnostics, searchState, sourceRange);
-        appendInlineMappedText(el, '|', { from: contentFrom + index, to: contentFrom + index + 2 });
+        appendTableEscapedText(el, '|', { from: contentFrom + index, to: contentFrom + index + 2 }, searchState, sourceRange);
         cursor = index + 2;
       }
       appendTablePlainText(el, content.slice(cursor), contentFrom + cursor, diagnostics, searchState, sourceRange);
@@ -2172,9 +2185,9 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
       let cursor = i + 1;
       for (const escape of script.escapes) {
         appendTablePlainText(el, text.slice(cursor, escape.from), baseOffset + cursor, diagnostics, searchState, sourceRange);
-        appendInlineMappedText(el, text.slice(escape.from + 1, escape.to), {
+        appendTableEscapedText(el, text.slice(escape.from + 1, escape.to), {
           from: baseOffset + escape.from, to: baseOffset + escape.to
-        });
+        }, searchState, sourceRange);
         cursor = escape.to;
       }
       appendTablePlainText(el, text.slice(cursor, script.to - 1), baseOffset + cursor, diagnostics, searchState, sourceRange);
@@ -2319,18 +2332,32 @@ function tableCellPrefixMarkers(prefix: string): TableCellRange[] {
   return markers;
 }
 
-function appendTableCellSourcePreview(
-  previewEl: HTMLElement,
-  text: string,
-  diagnostics: TableCellDiagnostics[],
-  searchState: TableSearchState | null,
-  sourceRange: TableCellRange | null
-) {
-  for (const line of splitTableCellLogicalLines(text)) {
-    const sourceLine = line.text + line.breakText;
-    appendTablePlainText(previewEl, sourceLine, line.from, diagnostics, searchState, sourceRange);
-    if (line.breakText) previewEl.appendChild(document.createElement('br'));
+// Destinations, delimiters and list prefixes may have no visible text. Expose
+// only the active hit beside its mapped content, leaving the reading DOM intact.
+function revealHiddenTableSearchMatch(preview: HTMLElement, text: string, hit: TableSearchMatchRange,
+  search: TableSearchState, sourceRange: TableCellRange | null) {
+  if (preview.querySelector('.meo-search-match-active')) return;
+  const marker = document.createElement('span');
+  marker.className = 'meo-md-table-search-source';
+  appendSearchHighlightedText(marker, text.slice(hit.start, hit.end), hit.start, search, sourceRange);
+  let previous: HTMLElement | undefined;
+  for (const element of preview.querySelectorAll<HTMLElement>('[data-meo-source-from]')) {
+    const range = readInlineSourceRange(element);
+    if (!range) continue;
+    if (range.from <= hit.start && range.to >= hit.end) {
+      const content = tableInlineContent.get(element);
+      if (content && hit.end <= content.from) { element.before(marker); return; }
+      if (content && hit.start >= content.to) { element.after(marker); return; }
+      if (element.dataset.meoSourceAtom === 'true') { element.before(marker); return; }
+    }
+    if (range.from >= hit.end) {
+      element.before(marker);
+      return;
+    }
+    if (range.from <= hit.start) previous = element;
   }
+  if (previous) previous.after(marker);
+  else preview.append(marker);
 }
 
 function appendTableCellRenderedPreview(
@@ -2613,15 +2640,21 @@ function renderTableCellInlinePreview(
 ) {
   if (!(previewEl instanceof HTMLElement)) return;
   const text = value ?? '';
-  const isSearchExpanded = shouldExpandTableCellForSearch(text, searchState, sourceRange);
-  previewEl.classList.toggle('is-search-expanded', isSearchExpanded);
-  previewEl.parentElement?.classList.toggle('has-search-match', isSearchExpanded);
-  if (isSearchExpanded) {
-    disposeImagePresentations(previewEl);
-    previewEl.replaceChildren();
-    appendTableCellSourcePreview(previewEl, text, diagnostics, searchState, sourceRange);
-    return;
-  }
+  const start = sourceRange?.from ?? 0;
+  const matches = searchState ? findTableSearchMatchRanges(text, searchState, start) : [];
+  const active = searchState && matches.find(hit =>
+    start + hit.start === searchState.selectionFrom && start + hit.end === searchState.selectionTo);
+  // Match once against the whole source. Slicing the accepted ranges preserves
+  // word boundaries and regex context across nested formatting and line breaks.
+  const search = matches.length && searchState ? {
+    ...searchState,
+    regexRanges: searchState.regexRanges ?? matches.map(hit => ({ start: start + hit.start, end: start + hit.end })),
+    selectionFrom: active ? searchState.selectionFrom : -1,
+    selectionTo: active ? searchState.selectionTo : -1
+  } : null;
+  // Only plain textarea editing needs a matching text overlay. A formatted
+  // cell paints its own active line, including any inline search marks.
+  previewEl.parentElement?.classList.toggle('has-search-match', Boolean(search && !sourceLine && !canProjectTableCellLines(text)));
   const reusableImages: ReusableTablePreviewImages = new Map();
   for (const image of previewEl.querySelectorAll<HTMLElement>('.meo-md-image')) {
     const identity = tablePreviewImageIdentity.get(image);
@@ -2639,7 +2672,7 @@ function renderTableCellInlinePreview(
     rendered,
     text,
     diagnostics,
-    searchState,
+    search,
     sourceRange,
     presentationFactory,
     uiLanguage,
@@ -2647,6 +2680,22 @@ function renderTableCellInlinePreview(
     sourceLine,
     reusableImages
   );
+  if (search || reusableImages.size) {
+    // A failed image can already show its Markdown. Highlight that text in
+    // place instead of adding a second copy of the matched path.
+    for (const fallback of rendered.querySelectorAll<HTMLElement>('.meo-md-image-fallback-text')) {
+      const range = readInlineSourceRange(fallback.closest('.meo-md-image'));
+      const label = fallback.textContent;
+      if (!search || !range || !label || label !== text.slice(range.from, range.to)
+        || !findTableSearchMatchRanges(label, search, start + range.from).length) {
+        if (fallback.querySelector('.meo-search-match')) fallback.textContent = label;
+        continue;
+      }
+      fallback.replaceChildren();
+      appendSearchHighlightedText(fallback, label, range.from, search, sourceRange);
+    }
+  }
+  if (active && search && !sourceLine) revealHiddenTableSearchMatch(rendered, text, active, search, sourceRange);
   if (rendered !== previewEl) {
     disposeImagePresentations(previewEl);
     previewEl.replaceChildren(...rendered.childNodes);
@@ -4386,8 +4435,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         runPrimary(() => {
           const cell = this.domRefs?.cellGrid[effect.cell.row]?.[effect.cell.col];
           const input = this.cellInput(effect.cell.row, effect.cell.col);
-          const projected = !!input && this.canProjectCellLine(input)
-            && !shouldExpandTableCellForSearch(tableCellEditorValueToSource(input.value), this.searchState, this.searchState?.regexRanges ? this.cellSourceRange(effect.cell.row, effect.cell.col) : null);
+          const projected = !!input && this.canProjectCellLine(input);
           this.selectionDomAnchor = context.domCaret ? { ...context.domCaret, cell, projected } : null;
           if (effect.anchorCaret === effect.headCaret) return;
           const preview = input?.parentElement?.querySelector<HTMLElement>('.meo-md-html-table-cell-preview');
@@ -6370,7 +6418,8 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       }
       const hadSearchMatch = input.parentElement?.classList.contains('has-search-match') ?? false;
       const sourceValue = tableCellEditorValueToSource(input.value);
-      if (this.searchState && (hadSearchMatch || shouldExpandTableCellForSearch(sourceValue, this.searchState, this.searchState.regexRanges ? this.cellSourceRange(rowIndex, colIndex) : null))) {
+      if (this.searchState && !this.canProjectCellLine(input) && (hadSearchMatch ||
+        findTableSearchMatchRanges(sourceValue, this.searchState, this.searchState.regexRanges ? this.cellSourceRange(rowIndex, colIndex)?.from : 0).length)) {
         refreshPreview();
       }
       this.updateCellLinePresentation(input);
@@ -7210,7 +7259,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const coords = this.parseCellCoords(input.dataset.tableRow, input.dataset.tableCol);
     const diagnostics = coords ? this.cellDiagnostics(coords.row, coords.col) : [];
     const sourceRange = coords ? this.cellSourceRange(coords.row, coords.col) : null;
-    if (!projectLine || shouldExpandTableCellForSearch(source, this.searchState, sourceRange)) {
+    if (!projectLine) {
       if (current) {
         this.clearCellLinePresentation(input);
         this.renderCellPreview(preview, source, diagnostics, sourceRange);
@@ -7380,21 +7429,22 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     if (selectionRanges.length === 0) return;
 
     let refreshedHeader = false;
+    let changedSource = false;
     for (const inputs of this.domRefs.allRowInputs) {
       for (const input of inputs) {
         const coords = this.parseCellCoords(input.dataset.tableRow, input.dataset.tableCol);
         if (!coords) continue;
         const cellRange = this.cellSourceRange(coords.row, coords.col);
         if (selectionRanges.some((range) => tableSearchRangeOverlapsCell(range, cellRange))) {
+          const hadSource = input.parentElement?.querySelector('.meo-md-table-search-source');
           this.refreshCellPreviewFromInput(input);
+          if (hadSource || input.parentElement?.querySelector('.meo-md-table-search-source')) changedSource = true;
           if (coords.row === 0) refreshedHeader = true;
         }
       }
     }
-    if (refreshedHeader) {
-      this.stickyHeaderAdapter.update();
-      this.scheduleLayout();
-    }
+    if (refreshedHeader) this.stickyHeaderAdapter.update();
+    if (refreshedHeader || changedSource) this.scheduleLayout({ resizeRows: changedSource });
   }
 
   setSearchState(searchState: TableSearchState | null) {
