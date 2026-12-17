@@ -18,7 +18,7 @@ export function checkSettings(language: UiLanguage, markdownlint: ReturnType<typ
   const lintEnabled = () => markdownlint.mode !== 'off';
   return [
     { id: 'markdownlint', section: 'checks', title: 'markdownlint',
-      description: t('内置 Markdown 格式检查，支持项目规则，可检查标题、列表和空行等。无需安装其他扩展。', 'Check Markdown headings, lists and spacing using project rules. Built in, no extension required.'),
+      description: t('检查标题、列表和空行等格式，支持项目规则。', 'Checks headings, lists and spacing. Supports project rules.'),
       control: { kind: 'switch', get: lintEnabled, set: on => void save({ key: 'run', value: on ? 'auto' : 'off' }) } },
     { id: 'lintTrigger', parent: 'markdownlint', section: 'checks', title: t('检查时机', 'When to check'), enabled: lintEnabled,
       description: t('自动模式在停笔后检查，大文档改为保存后检查。', 'Auto checks after typing pauses, or on save for large documents.'),

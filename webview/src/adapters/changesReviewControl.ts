@@ -380,7 +380,7 @@ export function createChangesReviewControl(options: {
     snapshotCheck.className = 'changes-review-check';
     if (!state.manualSnapshot.exists) {
       snapshotCheck.classList.add('changes-review-snapshot-create-hint');
-      snapshotCheck.textContent = value.clickToCreateSnapshot;
+      snapshotCheck.textContent = value.createSnapshot;
       const createDescription = language === 'zh-CN'
         ? `${value.createSnapshot}${value.manualSnapshot}`
         : `${value.createSnapshot} ${value.manualSnapshot}`;

@@ -30,7 +30,7 @@ export function createImageLocationSettings(options: {
   let savingVersion = -1;
   let previewTimer: ReturnType<typeof setTimeout> | undefined;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
-  let status: 'loading' | 'ready' | 'editing' | 'saving' | 'saved' | 'failed' = 'loading';
+  let status: 'loading' | 'ready' | 'editing' | 'saving' | 'failed' = 'loading';
   let previewPending = false;
   let selecting = false;
   let composing = false;
@@ -174,7 +174,7 @@ export function createImageLocationSettings(options: {
   function present(nextLanguage = language) {
     language = nextLanguage;
     title.textContent = t('附件保存位置', 'Attachment folder');
-    description.textContent = t('粘贴、拖入和替换图片时保存到这里。整理附件时默认使用同一目录。', 'Pasted, dropped and replacement images go here. Attachment organization starts in the same folder.');
+    description.textContent = t('用于粘贴、拖入、替换图片和整理附件。更改目录不会移动已有文件。', 'Used for pasted, dropped and replacement images and for organizing attachments. Existing files stay in place.');
     documentLabel.textContent = t('当前文档', 'Current document');
     targetLabel.textContent = t('保存目录', 'Save folder');
     documentValue.textContent = state?.documentPath ?? t('未保存的文档', 'Unsaved document');
@@ -199,8 +199,7 @@ export function createImageLocationSettings(options: {
     picker.textContent = t('选择文件夹…', 'Choose folder…');
     picker.disabled = !loaded || selecting;
     namingTitle.textContent = t('图片命名', 'Image naming');
-    namingDescription.textContent = t('粘贴、拖入或替换图片时，新保存的图片将按以下规则命名。已有图片不会被重命名。',
-      'Choose how to name new image files when you paste, drop or replace an image. Existing files keep their names.');
+    namingDescription.textContent = t('仅影响新保存的图片。', 'Only new images are affected.');
     const namingLabels = {
       auto: t('自动（默认）', 'Automatic (default)'),
       dateTime: t('日期时间', 'Date and time'),
@@ -214,8 +213,10 @@ export function createImageLocationSettings(options: {
     for (const token of tokens) token.button.textContent = t(token.zh, token.en);
     legacy.hidden = !state?.legacy || dirty;
     legacy.textContent = t('沿用原有目录配置；主动修改后使用这里的新规则。', 'Your previous folder configuration is preserved until you change it here.');
-    notice.textContent = t('按文档分开时，自动命名为 image-1、image-2。其他目录使用文档名＋序号。设置自动保存，不移动已有文件。',
-      'Automatic uses image-1 in per-document folders and the document name plus a number elsewhere. Changes save automatically and leave existing files in place.');
+    notice.hidden = (preferences.naming ?? defaultImageStorage.naming) !== 'auto';
+    notice.textContent = preferences.mode === 'perDocument'
+      ? t('按文档分开时使用图片序号。', 'Separate folders use image numbers.')
+      : t('共用或自定义目录使用文档名＋序号。', 'Shared and custom folders use the document name and a number.');
     organizeTitle.textContent = t('附件整理', 'Organize attachments');
     organize.textContent = t('整理当前文档附件…', 'Organize attachments in this document…');
     const editable = options.canOrganize();
@@ -224,8 +225,8 @@ export function createImageLocationSettings(options: {
       : t('预览后复制本地附件并更新链接，保留原件。可临时选择其他目录。', 'Review local files before copying and updating links. Originals are kept. You can choose another folder for this operation.');
     feedback.textContent = status === 'failed' ? t('未保存：', 'Not saved: ') + errorText(failure)
       : state?.error ? t('路径无效：', 'Invalid path: ') + errorText(state.error)
-      : status === 'saving' ? t('正在保存…', 'Saving…')
-      : status === 'saved' ? t('已自动保存', 'Saved automatically') : '';
+      : status === 'saving' ? t('正在保存…', 'Saving…') : '';
+    feedback.hidden = !feedback.textContent;
     feedback.classList.toggle('is-error', status === 'failed' || !!state?.error);
     retry.textContent = t('重试保存', 'Retry saving');
     retry.hidden = status !== 'failed' || !!state?.error;
@@ -256,7 +257,7 @@ export function createImageLocationSettings(options: {
     if (disposed || current !== version) return;
     if (!result.ok) { status = 'failed'; failure = result.error.message; present(); return; }
     state = result.value.state; preferences = { ...state.preferences }; previewPending = false;
-    savedVersion = current; dirty = false; status = 'saved'; present();
+    savedVersion = current; dirty = false; status = 'ready'; present();
   }
   function edit(immediate = false) {
     ++version; dirty = true; previewPending = true; status = 'editing'; failure = ''; present();

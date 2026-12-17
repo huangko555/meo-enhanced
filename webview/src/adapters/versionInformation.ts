@@ -70,7 +70,7 @@ export function createVersionInformation(options: VersionInformationOptions & { 
     const message = copyFailed ? t('复制失败，请重试。', 'Unable to copy. Please retry.')
       : readFailed ? t('版本信息读取失败，请重试。', 'Unable to load version information. Please retry.')
       : options.compact ? t('反馈时可附上这些信息', 'Include this in your feedback.')
-      : copied ? t('版本信息已复制，可粘贴到问题反馈中。', 'Version information copied. Paste it into your feedback.')
+      : copied ? label
       : environment?.remoteName ? t('系统信息来自远程扩展运行环境。', 'System information is from the remote extension environment.') : '';
     if (status.textContent !== message) status.textContent = message;
     status.hidden = !message; status.classList.toggle('is-error', copyFailed || readFailed); status.classList.toggle('is-copy-success', copied);

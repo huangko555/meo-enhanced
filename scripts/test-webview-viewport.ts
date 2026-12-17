@@ -582,7 +582,7 @@ async function main() {
       baselineIconCount: 4,
       selectedBaselineCheckCount: 1,
       snapshotIconCount: 1,
-      snapshotCreateHint: '点击创建',
+      snapshotCreateHint: '创建',
       snapshotActionCount: 0,
       snapshotSelectAction: 'create-snapshot',
       snapshotSelectDisabled: false,
@@ -1328,7 +1328,7 @@ async function main() {
       snapshotStates.chinese.previousYear.label !== '与手动快照比较（较早）' ||
       snapshotStates.english.previousYear.label !== 'Manual Snapshot' ||
       snapshotStates.chinese.none.label !== '与手动快照比较' ||
-      snapshotStates.chinese.none.hint !== '点击创建' ||
+      snapshotStates.chinese.none.hint !== '创建' ||
       snapshotStates.chinese.none.hintColor !== snapshotStates.chinese.none.selectColor ||
       snapshotStates.chinese.none.action !== null ||
       snapshotStates.chinese.none.actionIconCount !== 0 ||
@@ -1337,7 +1337,7 @@ async function main() {
       snapshotStates.chinese.none.selectAriaLabel !== '创建手动快照' ||
       snapshotStates.chinese.none.selectDisabled ||
       snapshotStates.english.none.label !== 'Manual Snapshot' ||
-      snapshotStates.english.none.hint !== 'Click to Create' ||
+      snapshotStates.english.none.hint !== 'Create' ||
       snapshotStates.english.none.hintColor !== snapshotStates.english.none.selectColor ||
       snapshotStates.english.none.action !== null ||
       snapshotStates.english.none.actionIconCount !== 0 ||

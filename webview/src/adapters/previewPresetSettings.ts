@@ -12,6 +12,7 @@ export function createPreviewPresetSettings(options: {
   request(action: PreviewPresetAction): Promise<PreviewPresetResponse['result']>;
   toast(message: string, kind: 'success', dialog: HTMLDialogElement | null): void;
   getDiagnostics(): readonly PreviewPresetDiagnostic[];
+  getActivePreset(): string;
   changed(): void;
 }) {
   let pending = false;
@@ -62,6 +63,9 @@ export function createPreviewPresetSettings(options: {
     popover.setAttribute('role', 'dialog'); popover.setAttribute('aria-labelledby', `${popover.id}-title`);
     const title = node('p', 'settings-preset-remove-title', t(language, `移除预设“${preset.name[language]}”？`, `Remove preset “${preset.name[language]}”?`));
     title.id = `${popover.id}-title`;
+    if (options.getActivePreset() === preset.id) {
+      title.append(t(language, '移除后将切换到默认预设。', ' Preview will switch to Default.'));
+    }
     const actions = node('div', 'settings-actions');
     const cancel = button(t(language, '取消', 'Cancel')); cancel.dataset.presetConfirm = 'cancel';
     const confirm = button(t(language, '移除', 'Remove'), 'settings-button settings-warning'); confirm.dataset.presetConfirm = 'remove';
@@ -136,6 +140,19 @@ export function createPreviewPresetSettings(options: {
         const presentValue = () => {
           input.checked = pendingVisibility.get(preset.id) ?? isPreviewPresetEnabled(preset.id);
           input.disabled = pending || preset.id === 'default';
+          const hint = preset.id !== 'default' && preset.id === options.getActivePreset()
+            ? t(language, '隐藏后将切换到默认预设。', 'Hiding this preset switches Preview to Default.') : '';
+          for (const anchor of [label, input]) {
+            if (hint) {
+              anchor.dataset.tooltip = hint;
+              anchor.dataset.tooltipKind = 'description';
+            } else {
+              delete anchor.dataset.tooltip;
+              delete anchor.dataset.tooltipKind;
+            }
+          }
+          if (hint) input.setAttribute('aria-description', hint);
+          else input.removeAttribute('aria-description');
           // Native disabling would drop keyboard focus during a visibility save.
           input.setAttribute('aria-busy', String(pendingVisibility.has(preset.id)));
           input.setAttribute('aria-disabled', String(input.disabled || pendingVisibility.has(preset.id)));
@@ -179,10 +196,9 @@ export function createPreviewPresetSettings(options: {
       }
       const action = item.action!; row.dataset.presetAction = action;
       const text = node('div', 'settings-item-text');
-      text.append(node('div', 'settings-item-title', action === 'import' ? t(language, '导入预设', 'Import preset') : t(language, '制作指南', 'Creation guide')));
-      text.append(node('p', 'settings-description', action === 'import'
-        ? t(language, '选择预设文件夹；相同 ID 可更新。', 'Select a preset folder. Reuse an ID to update its preset.')
-        : t(language, '在 GitHub 查看制作步骤、配置说明和示例。', 'View authoring steps, configuration and examples on GitHub.')));
+      text.append(node('div', 'settings-item-title', action === 'import'
+        ? t(language, '从文件夹导入，相同 ID 可更新。', 'Import from a folder. A matching ID updates an existing preset.')
+        : t(language, '在 GitHub 查看制作步骤和示例。', 'View instructions and examples on GitHub.')));
       const control = actionButton(action === 'import' ? t(language, '导入预设', 'Import preset') : t(language, '制作指南', 'Creation guide'), action === 'import' ? FolderInput : BookOpen);
       control.classList.remove('settings-subtle');
       control.addEventListener('click', () => { void perform({ action, language }, control.closest('dialog')); }); row.append(text, control);
@@ -190,7 +206,7 @@ export function createPreviewPresetSettings(options: {
     },
     description(language: UiLanguage) {
       const enabled = previewPresets.filter(preset => isPreviewPresetEnabled(preset.id)).length;
-      return t(language, `已安装 ${previewPresets.length} 套，显示 ${enabled} 套。勾选后显示在预览下拉菜单中；默认预设始终显示，内置预设不能移除。隐藏或移除正在使用的预设时回到默认。`, `${previewPresets.length} installed, ${enabled} shown. Checked presets appear in the Preview menu. Default is always shown; built-in presets cannot be removed. Hiding or removing a preset in use returns its previews to Default.`);
+      return t(language, `已安装 ${previewPresets.length} 套，显示 ${enabled} 套`, `${previewPresets.length} installed, ${enabled} shown`);
     },
     clear,
     error: () => error,

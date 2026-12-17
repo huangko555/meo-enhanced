@@ -211,7 +211,10 @@ try {
         }
         if(message.type==='imageLocation') {
           window.__imageLocationHost(message).then(response => {
-            const reply = () => window.dispatchEvent(new MessageEvent('message', {data: response}));
+            const reply = () => {
+              window.dispatchEvent(new MessageEvent('message', {data: response}));
+              if (message.action === 'save' && response.result.ok) window.__imageLocationSaves = (window.__imageLocationSaves ?? 0) + 1;
+            };
             if(window.__holdImageReply && message.action==='preview') { window.__holdImageReply=false; window.__releaseImageReply=reply; }
             else reply();
           });
@@ -4328,7 +4331,7 @@ try {
   const slashSwitch = '[data-setting="slash"] [role="switch"]';
   const slashAboveSwitch = '[data-setting="slashPreferAbove"] [role="switch"]';
   assert.equal(await page.$eval(slashAboveSwitch, e => e.getAttribute('aria-label')), '候选菜单优先在上方显示');
-  assert.equal(await page.$eval('[data-setting="slashPreferAbove"] .settings-description', e => e.textContent), '斜杠、路径、表情、公式和 HTML 菜单优先显示在输入行上方，推荐输入法用户开启。');
+  assert.equal(await page.$eval('[data-setting="slashPreferAbove"] .settings-description', e => e.textContent), '减少与输入法候选窗口的重叠。');
   assert.deepEqual(await page.$$eval('.settings-item[data-setting]', items => items.map(item => (item as HTMLElement).dataset.setting).filter(key => ['documentSuggestions', 'slash', 'emoji', 'math', 'html', 'slashPreferAbove'].includes(key!))), ['documentSuggestions', 'slash', 'emoji', 'math', 'html', 'slashPreferAbove'], 'shared placement follows all menu enable switches');
   const htmlSwitch = '[data-setting="html"] [role="switch"]';
   assert.equal(await page.$eval(htmlSwitch, e => e.getAttribute('aria-checked')), 'true');
@@ -4351,7 +4354,10 @@ try {
   assert.deepEqual(await page.$$eval('.settings-paste-contexts dt', elements => elements.map(e => e.textContent)), ['正文', '已有表格', '代码']);
   assert.ok(await page.$eval('.settings-paste-contexts dd:nth-of-type(2)', e => e.textContent?.includes('不受这个开关影响')));
   const wrap = '.settings-item[data-setting="wrapSelection"]';
-  for (const pair of ['<>', '*', '_', '~', '$', '``']) assert.ok(await page.$eval(wrap + ' .settings-description', (element, pair) => element.textContent?.includes(pair), pair), 'wrapping description includes ' + pair);
+  await page.hover(wrap + ' .more-tools-option-info');
+  await page.waitForFunction(() => document.querySelector('.meo-tooltip.is-visible')?.textContent?.includes('<>'));
+  const supportedPairs = await page.$eval('.meo-tooltip.is-visible', element => element.textContent ?? '');
+  for (const pair of ['<>', '*', '_', '~', '$', '``']) assert.ok(supportedPairs.includes(pair), 'wrapping tooltip includes ' + pair);
   await page.click(wrap + ' .settings-item-title');
   assert.equal(await page.$eval(wrap + ' [role="switch"]', element => element.getAttribute('aria-checked')), 'true');
   await page.click(wrap + ' [role="switch"]');
@@ -4466,7 +4472,13 @@ try {
       (element as HTMLInputElement).value = value; element.dispatchEvent(new Event('input', { bubbles: true }));
     }, value);
   };
-  const waitImageSaved = async () => { await page.waitForFunction(() => document.querySelector('.image-location-feedback')?.textContent === '已自动保存'); };
+  const imageSaveCount = () => page.evaluate(() => (window as any).__imageLocationSaves ?? 0);
+  let imageSaves = await imageSaveCount();
+  const waitImageSaved = async () => {
+    await page.waitForFunction(count => (window as any).__imageLocationSaves > count &&
+      document.querySelector<HTMLElement>('.image-location-feedback')?.hidden, {}, imageSaves);
+    imageSaves = await imageSaveCount();
+  };
   assert.equal(await page.$eval('.image-naming-modes input:checked', element => (element as HTMLInputElement).value), 'auto');
   assert.equal(await page.$eval('.image-location-modes input:checked', element => (element as HTMLInputElement).value), 'perDocument');
   assert.equal(await page.$eval('.image-naming-preview dd', element => element.textContent), path.join(os.tmpdir(), 'meo-image-notes', 'assets', 'draft', 'image-1.png'));
@@ -4475,6 +4487,7 @@ try {
   for (const naming of ['dateTime', 'imageSequence', 'timestamp', 'documentSequence', 'auto']) {
     await page.click('.image-naming-modes input[value="' + naming + '"]'); await waitImageSaved();
     assert.equal(imageContext.imageStorage?.naming, naming);
+    assert.equal(await page.$eval('.image-location-note', element => element.hasAttribute('hidden')), naming !== 'auto');
     if (naming === 'documentSequence') assert.ok((await page.$eval('.image-naming-preview dd', element => element.textContent))?.endsWith('draft-1.png'));
   }
   await page.click('.image-location-modes input[value="perDocument"]'); await waitImageSaved();
@@ -4753,7 +4766,7 @@ try {
     }
     await page.click('.settings-tab[data-tab="typing"]');
     assert.equal(await page.$eval('[data-setting="selectionToolbar"] .settings-item-title', e => e.textContent), language === 'en' ? 'Selection toolbar' : '选区工具栏');
-    const wrappingDescription = await page.$eval(wrap + ' .settings-description', element => element.textContent ?? '');
+    const wrappingDescription = await page.$eval(wrap + ' .more-tools-option-info', element => element.getAttribute('aria-label') ?? '');
     for (const pair of ['<>', '*', '_', '~', '$', '``']) assert.ok(wrappingDescription.includes(pair), language + ': wrapping description includes ' + pair);
     assert.ok(await page.$eval('.settings-tab[aria-selected="true"]', active => {
       const idle = document.querySelector('.settings-tab[aria-selected="false"]')!;

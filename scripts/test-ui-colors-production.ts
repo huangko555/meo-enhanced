@@ -370,7 +370,8 @@ try {
   assert.deepEqual(await source(), darkSource);
   await page.click('[data-tab="general"]'); await page.click('[data-setting="language"] [data-value="en"]'); await page.click('[data-tab="appearance"]');
   assert.equal(await page.$eval(input('surface'), e => (e as HTMLInputElement).placeholder), 'Default dark palette');
-  assert.match(await page.$eval('.appearance-note', e => e.textContent!), /dark default palette/);
+  assert.ok(await page.$eval('.appearance-note', e => e.hasAttribute('hidden')));
+  assert.match(await page.$eval(input('surface'), e => e.getAttribute('data-tooltip') ?? ''), /dark default palette/);
   assert.match(await page.$eval('.appearance-color-reset', e => e.getAttribute('aria-label')!), /Default dark palette/);
   await page.click('.settings-search'); await page.keyboard.type('Default dark palette');
   assert.equal(await page.$$eval('.appearance-item', elements => elements.length), 10, 'default palette searches expose all color inputs');
@@ -533,7 +534,7 @@ try {
   });
   assert.equal(await role('surface'), 'rgb(34, 39, 46)', 'high contrast uses the native palette');
   assert.equal(await caret(), 'rgb(255, 255, 0)', 'the high-contrast theme takes precedence over the cursor override');
-  assert.ok(await page.$eval('.appearance-note', e => e.textContent?.includes('高对比度')));
+  assert.ok(await page.$eval('.appearance-note', e => !e.hasAttribute('hidden') && e.textContent?.includes('高对比度')));
   await checkPlaceholders('native high contrast', 7);
   if (screenshots) await page.screenshot({ path: path.join(screenshots, 'appearance-high-contrast.png') });
   await page.evaluate(() => {

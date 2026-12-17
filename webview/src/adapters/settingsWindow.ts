@@ -228,7 +228,19 @@ export function createSettingsWindow(options: {
     return row;
   }
   function renderTyping(item: typeof typingCatalog[number]) {
-    const row = settingRow(t(...item.title), t(...item.description)); row.dataset.setting = item.key;
+    const row = settingRow(t(...item.title), item.description && t(...item.description)); row.dataset.setting = item.key;
+    if (item.detail) {
+      const title = row.querySelector('.settings-item-title')!;
+      const info = element('span', 'more-tools-option-info');
+      info.tabIndex = 0;
+      info.setAttribute('role', 'img');
+      info.dataset.tooltip = t(...item.detail);
+      info.dataset.tooltipKind = 'description';
+      info.setAttribute('aria-label', info.dataset.tooltip);
+      info.append(icon(Info));
+      title.classList.add('settings-item-title-with-badge');
+      title.append(info);
+    }
     row.classList.toggle('is-revealed', revealedSetting === item.key);
     const value = options.getPreferences().input[item.key];
     const set = (next: boolean | 'smart' | 'always' | 'off') => { void save({ type: 'input', key: item.key, value: next }, item.key); };
@@ -314,7 +326,7 @@ export function createSettingsWindow(options: {
     const allGeneral = options.getGeneral(language);
     const matchingGeneral = allGeneral.filter(item => matches(item.id, '常规 General', ...generalText(item), ...generalText(otherGeneral.find(other => other.id === item.id)), ...sectionTitles[item.section], ...generalSearchKeywords[item.id]));
     const general = allGeneral.filter(item => matchingGeneral.includes(item) || matchingGeneral.some(child => child.parent === item.id));
-    const typing = typingCatalog.filter(item => matches(item.key, ...settingsCategories.typing, ...item.title, ...item.description, ...sectionTitles[item.section], ...typingSearchKeywords[item.key],
+    const typing = typingCatalog.filter(item => matches(item.key, ...settingsCategories.typing, ...item.title, ...(item.description ?? []), ...(item.detail ?? []), ...sectionTitles[item.section], ...typingSearchKeywords[item.key],
       ...(['pairMode', 'skipMode', 'deleteMode'].includes(item.key) ? (['zh-CN', 'en'] as const).flatMap(locale => modeOptions(item.key as 'pairMode' | 'skipMode' | 'deleteMode', locale).flatMap(option => [option.value, option.label])) : []),
       ...(item.key === 'convertTables' ? tablePasteContexts.flatMap(context => [...context.title, ...context.description]) : [])));
     const preferences = options.getPreferences();

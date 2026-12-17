@@ -40,9 +40,8 @@ export function createExtensionFeatureSettings(post: (request: ExtensionFeatures
       const titleRow = node('div', 'settings-extension-heading');
       titleRow.append(heading, node('span', 'settings-extension-version', state?.installed ? state.version : state ? t('未安装', 'Not installed') : t('正在读取…', 'Loading…')));
       text.append(titleRow);
-      text.append(node('p', 'settings-description', state?.installed
-        ? t('为编辑器提供可选功能，独立开关对所有文档生效。', 'Optional editor features, with individual switches that apply to all documents.')
-        : t('为编辑器提供可选功能。尚未发布到扩展市场。', 'Optional editor features. Not yet published to the Marketplace.')));
+      if (state?.installed) text.append(node('p', 'settings-description',
+        t('设置适用于所有文档。', 'Settings apply to all documents.')));
       const install = document.createElement('button'); install.type = 'button'; install.className = 'settings-button';
       install.textContent = state?.installed ? t('使用说明', 'User guide') : t('尚未发布', 'Not published');
       install.disabled = !state?.installed;

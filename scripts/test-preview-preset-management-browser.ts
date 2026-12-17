@@ -130,6 +130,18 @@ try {
     assert.deepEqual(await page.$eval(`[data-preset="${id}"] input`, el => ({ checked: (el as HTMLInputElement).checked, disabled: (el as HTMLInputElement).disabled })), { checked: true, disabled: id === 'default' });
     assert.equal(await page.$(`[data-preset="${id}"] [data-preset-action="remove"]`), null, 'Built-ins do not expose removal');
   }
+  assert.equal(await page.$eval('[data-preset="whitey"] input', el => el.getAttribute('aria-description')), null);
+  const waitForFallbackHint = () => page.waitForFunction(() =>
+    document.querySelector('.settings-window .meo-tooltip.is-visible')?.textContent?.includes('隐藏后将切换到默认预设'));
+  await page.hover(`[data-preset="${preset.id}"] .settings-item-title`);
+  await waitForFallbackHint();
+  await page.mouse.move(20, 20);
+  await page.focus(`[data-preset="${preset.id}"] input`);
+  await page.keyboard.press('Tab');
+  await page.keyboard.down('Shift'); await page.keyboard.press('Tab'); await page.keyboard.up('Shift');
+  assert.ok(await page.$eval(`[data-preset="${preset.id}"] input`, el => el === document.activeElement));
+  await waitForFallbackHint();
+  await page.focus('.settings-search');
   await page.hover(`[data-preset="${preset.id}"] .settings-preset-info`);
   await page.waitForFunction(description => [...document.querySelectorAll<HTMLElement>('.settings-window .meo-tooltip.is-visible')].some(el => getComputedStyle(el).opacity === '1' && el.textContent?.includes(description)), {}, preset.description['zh-CN']);
   const info = await page.$eval('.settings-window .meo-tooltip.is-visible', el => el.textContent!);

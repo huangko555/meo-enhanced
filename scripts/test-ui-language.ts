@@ -119,9 +119,18 @@ assert.deepEqual(
   ['Last Saved Version', 'Not a Git Repo', 'No Commits', 'Temporary Error', 'Update']
 );
 assert.deepEqual(
-  [chinese.clickToCreateSnapshot, english.clickToCreateSnapshot],
-  ['点击创建', 'Click to Create']
+  [chinese.createSnapshot, english.createSnapshot],
+  ['创建', 'Create']
 );
+for (const [labels, partial] of [[chinese, '已格式化，部分原文保留'], [english, 'Formatted with some original content preserved']] as const) {
+  assert.equal(labels.mathFormattedProtected, partial);
+  assert.equal(labels.htmlFormattedProtected, partial);
+  assert.notEqual(labels.formattedMath, partial);
+  assert.notEqual(labels.formattedHtml, partial);
+  assert.equal(labels.replacementReviewNote('$1', true), '');
+  assert.ok(labels.replacementReviewNote('', true));
+  assert.ok(labels.replacementReviewNote('text', false));
+}
 assert.deepEqual(
   [chinese.gitHeadStatus('not-repo'), chinese.gitHeadStatus('ignored'), chinese.gitHeadStatus('untracked'), chinese.gitHeadStatus('error'), chinese.updateSnapshot],
   ['非 Git 仓库', 'Git 已忽略', '未跟踪文件', '暂不可用', '更新']

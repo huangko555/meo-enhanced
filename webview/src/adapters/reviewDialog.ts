@@ -63,6 +63,7 @@ export function createSelectionReviewDialog(name: string, icon: typeof X, cancel
       modal.heading.textContent = labels.title;
       modal.close.setAttribute('aria-label', labels.close ?? labels.cancel);
       note.textContent = labels.note;
+      note.hidden = !labels.note;
       label.data = labels.selectAll;
       back.textContent = labels.cancel;
       confirm.textContent = labels.confirm;

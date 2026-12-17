@@ -12,7 +12,7 @@ export function chooseFixes(items: readonly (LintTarget & { message: string })[]
   const modal = createSelectionReviewDialog('meo-lint-review', ListChecks, cancel);
   modal.setLabels({
     title: t('选择修复项', 'Select fixes'),
-    note: t('按规则选择要修复的问题，仅处理当前页列出的结果。', 'Select rules to fix only the findings on this page.'),
+    note: t('仅修复当前页的选中项。', 'Only selected findings on this page will be fixed.'),
     selectAll: t('全选', 'Select all'), cancel: t('取消', 'Cancel'), confirm: t('修复选中项', 'Fix selected')
   });
   const { all, confirm } = modal;

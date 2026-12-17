@@ -715,7 +715,10 @@ export function bindTooltips(root: HTMLElement, options: {
   root.addEventListener('input', event => { if (pointer && linkModifier) enter(event); }, { signal: events.signal });
   const modifierChanged = (event: KeyboardEvent) => {
     if (!['Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) return;
-    linkModifier = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+    const next = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+    // Releasing Shift after Shift+Tab must not replace a keyboard hint with the last pointer target.
+    if (linkModifier === next) return;
+    linkModifier = next;
     if (pointer) enter({ target: doc.elementFromPoint(pointer.x, pointer.y), type: 'modifier' } as Event);
   };
   view.addEventListener('keydown', modifierChanged, { capture: true, signal: events.signal });

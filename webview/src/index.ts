@@ -4326,6 +4326,7 @@ const imageLocationSettings = createImageLocationSettings({
 const previewPresetTransport = createPreviewPresetTransport(request => vscode.postMessage(request));
 const previewPresetSettings = createPreviewPresetSettings({
   toast: editorToast.show,
+  getActivePreset: () => previewController.getPresetState().preset,
   request: action => previewPresetTransport.request(action),
   getDiagnostics: () => previewController.getPresetDiagnostics(),
   changed: () => settingsWindow?.present()

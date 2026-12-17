@@ -389,7 +389,6 @@ export type UiStrings = Readonly<{
   manualSnapshotOption: string;
   disableComparison: string;
   createSnapshot: string;
-  clickToCreateSnapshot: string;
   updateSnapshot: string;
   showChangeLocations: string;
   showBeforeChangeContent: string;
@@ -505,7 +504,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     reviewReplacements: 'Review replacements', closeReplacementReview: 'Close review',
     selectAllReplacements: 'Select all', cancelReplacementReview: 'Cancel',
     replacementReviewNote: (replacement: string, regex: boolean) => !replacement ? 'Delete the selected matches.'
-      : regex ? 'Review the replacement shown after each arrow.' : 'Replace the selected matches with “' + replacement + '”.',
+      : regex ? '' : 'Replace the selected matches with “' + replacement + '”.',
     replacementReviewSelection: (selected: number, total: number) => `${selected} of ${total} selected`,
     replacementReviewLine: (line: number) => `Line ${line}`, replacementReviewStale: 'The document changed. Review the matches again.',
     replaced: 'Replaced', findMatches: (count: number) => `${count} matches`,
@@ -579,7 +578,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     htmlBlockedUrl: (name: string) => `Blocked link or image address: ${name}`,
     formatBlock: 'Format', formattingMath: 'Formatting formula…', formattedMath: 'Formula formatted',
     mathFormatUnchanged: 'No layout changes needed',
-    mathFormattedProtected: 'Formula formatted; text, comments and definitions retained',
+    mathFormattedProtected: 'Formatted with some original content preserved',
     mathFormatBoundary: 'Cannot determine formula layout boundaries; source retained',
     mathFormatUnsafe: 'Layout changes would affect formula rendering; source retained',
     mathFormatUnsupported: 'This formula cannot be rendered; source retained',
@@ -587,7 +586,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     mathFormatUnavailable: 'Place the caret or selection inside one formula block',
     formattingHtml: 'Formatting HTML…', formattedHtml: 'HTML formatted',
     htmlFormatUnchanged: 'No layout changes needed',
-    htmlFormattedProtected: 'HTML formatted; preformatted content and inline spacing retained',
+    htmlFormattedProtected: 'Formatted with some original content preserved',
     htmlFormatBoundary: 'Cannot determine protected HTML boundaries; source retained',
     htmlFormatUnsafe: 'Formatting would change HTML content or meaningful spacing; source retained',
     htmlFormatInvalid: 'HTML is incomplete or invalid; source retained',
@@ -659,7 +658,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     gitHeadWithStatus: (status: string) => `Git HEAD (${status})`,
     gitHeadOptionWithStatus: (status: string) => `Git HEAD · ${status}`,
     createSnapshot: 'Create',
-    clickToCreateSnapshot: 'Click to Create', updateSnapshot: 'Update',
+    updateSnapshot: 'Update',
     showChangeLocations: 'Mark Change Locations',
     showBeforeChangeContent: 'Show Original · Source Only',
     noChanges: 'No Changes', noComparison: 'No comparison',
@@ -787,7 +786,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     reviewReplacements: '审阅替换', closeReplacementReview: '关闭审阅',
     selectAllReplacements: '全选', cancelReplacementReview: '取消',
     replacementReviewNote: (replacement: string, regex: boolean) => !replacement ? '将删除选中的匹配内容。'
-      : regex ? '请核对每一项箭头右侧的替换结果。' : '将选中的匹配内容替换为“' + replacement + '”。',
+      : regex ? '' : '将选中的匹配内容替换为“' + replacement + '”。',
     replacementReviewSelection: (selected: number, total: number) => `已选 ${selected} 项，共 ${total} 项`,
     replacementReviewLine: (line: number) => `第 ${line} 行`, replacementReviewStale: '文档已更改，请重新审阅匹配项。',
     replaced: '已替换', findMatches: (count: number) => `${count} 个匹配项`,
@@ -876,7 +875,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     htmlBlockedUrl: (name: string) => `已拦截的链接或图片地址：${name}`,
     formatBlock: '格式化', formattingMath: '正在格式化公式…', formattedMath: '公式已格式化',
     mathFormatUnchanged: '无需调整布局',
-    mathFormattedProtected: '公式已格式化，文字、注释和宏定义已保留',
+    mathFormattedProtected: '已格式化，部分原文保留',
     mathFormatBoundary: '无法确定公式的布局边界，已保留原文',
     mathFormatUnsafe: '布局调整会改变公式渲染结果，已保留原文',
     mathFormatUnsupported: '此公式暂时无法渲染，已保留原文',
@@ -884,7 +883,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     mathFormatUnavailable: '请将光标或选区放在一个块状公式内',
     formattingHtml: '正在格式化 HTML…', formattedHtml: 'HTML 已格式化',
     htmlFormatUnchanged: '无需调整布局',
-    htmlFormattedProtected: 'HTML 已格式化，预格式内容与行内空白已保留',
+    htmlFormattedProtected: '已格式化，部分原文保留',
     htmlFormatBoundary: '无法确定 HTML 的保护边界，已保留原文',
     htmlFormatUnsafe: '格式化会改变 HTML 内容或有意义的空白，已保留原文',
     htmlFormatInvalid: 'HTML 未完成或语法无效，已保留原文',
@@ -954,7 +953,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     })[status],
     gitHeadWithStatus: (status: string) => `Git HEAD（${status}）`,
     gitHeadOptionWithStatus: (status: string) => `与 Git HEAD 比较 · ${status}`,
-    createSnapshot: '创建', clickToCreateSnapshot: '点击创建', updateSnapshot: '更新',
+    createSnapshot: '创建', updateSnapshot: '更新',
     showChangeLocations: '标记更改位置',
     showBeforeChangeContent: '显示修改前内容 · 仅源码模式', noChanges: '无更改', noComparison: '不比较',
     comparisonUnavailable: '无法比较',

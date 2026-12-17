@@ -205,7 +205,7 @@ export function createDocumentCheck(options: {
     const batchBusy = busy && repair?.trigger === batch;
     batch.setAttribute('aria-busy', String(batchBusy));
     batch.textContent = batchBusy ? t('正在修复…', 'Fixing…') : t('批量修复…', 'Bulk fix…');
-    batch.dataset.tooltip = batchBusy ? batch.textContent : t('可修复 ' + fixes + ' 处，选择后确认修改', fixes + ' fixable. Choose fixes before applying.');
+    batch.dataset.tooltip = batchBusy ? batch.textContent : t('可修复 ' + fixes + ' 处', fixes + ' fixable');
     batch.setAttribute('aria-description', batch.dataset.tooltip);
     const page = lint.page;
     pager.hidden = !rules || !page;

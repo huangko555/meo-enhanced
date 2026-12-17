@@ -165,9 +165,8 @@ export function createAppearanceSettings(options: AppearanceSettingsOptions) {
     presenters.push(() => {
       const high = document.documentElement.dataset.meoUiContrast === 'high';
       schemeLabel.textContent = t(scheme === 'light' ? '浅色配色' : '深色配色', `${scheme === 'light' ? 'Light' : 'Dark'} colors`);
-      note.textContent = high ? t('高对比度模式使用 VS Code 配色。自定义颜色会保留，切回普通主题后生效。', 'High contrast uses VS Code colors. Custom colors are retained for other themes.')
-        : usesDefaultColors() ? t(`留空使用${colorSourceLabel()}。颜色即时生效并自动保存。`, `Leave empty to use the ${scheme} default palette. Changes take effect and save automatically.`)
-        : t('留空跟随 VS Code 主题。颜色即时生效并自动保存。', 'Leave empty to follow the VS Code theme. Changes take effect and save automatically.');
+      note.hidden = !high;
+      note.textContent = high ? t('高对比度模式使用 VS Code 配色。自定义颜色会保留，切回普通主题后生效。', 'High contrast uses VS Code colors. Custom colors are retained for other themes.') : '';
     });
     if (!cards.has('appearanceColors')) container.prepend(status);
     for (const item of visible) {
@@ -178,7 +177,10 @@ export function createAppearanceSettings(options: AppearanceSettingsOptions) {
         heading.classList.add('settings-item-title-with-badge');
         heading.append(' ', createBetaBadge(language));
       }
-      const text = node('div', 'settings-item-text'); text.append(heading, node('p', 'settings-description', t(item.description[0], item.description[1]))); row.append(text);
+      const text = node('div', 'settings-item-text');
+      text.append(heading);
+      if (item.description.length) text.append(node('p', 'settings-description', t(item.description[0], item.description[1])));
+      row.append(text);
       if (item.id === 'documentBackground') {
         const warning = node('p', 'appearance-background-warning');
         const icon = createElement(TriangleAlert, { width: 16, height: 16 });

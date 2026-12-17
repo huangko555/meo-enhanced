@@ -42,7 +42,7 @@
   "config.contentMaxWidth.value": "开启限宽时的最大内容宽度，单位为像素（400～2400）。用于实时与源码模式，窄窗口自动适配。",
   "config.table.stickyHeader": "表格正文仍在视野内时，将已滚出的表头固定显示在编辑器顶部。",
   "config.readingPosition.restoreOnOpen": "重新打开文档时恢复到上一次阅读位置。",
-  "config.performance.preferSourceForLargeDocuments": "优先用源码模式打开大文档。默认沿用上次选择的模式。各模式的性能优化始终自动生效。",
+  "config.performance.preferSourceForLargeDocuments": "优先用源码模式打开大文档。默认沿用上次选择的模式。",
   "config.performance.largeDocumentOptimizationDeprecated": "此设置已失效。若要继续用源码模式优先打开大文档，请开启 meoEnhanced.performance.preferSourceForLargeDocuments。",
   "config.gitChanges": "在编辑器中显示更改指示器。",
   "config.baseline.currentEdit": "diff: 与最新磁盘版本比较",
