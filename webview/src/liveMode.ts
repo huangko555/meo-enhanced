@@ -4237,7 +4237,8 @@ function rebuildLiveSelectionWithSyntax(decorations: DecorationSet, transaction:
   const previousMath = before.field(latexMathEditingStateField, false), nextMath = state.field(latexMathEditingStateField, false);
   includeChangedModes(previousMath?.modes, nextMath?.modes);
   includeChangedRange(previousMath?.searchReveal, nextMath?.searchReveal);
-  includeChangedRange(getHtmlEditingRange(before), getHtmlEditingRange(state));
+  const editingHtml = getHtmlEditingRange(state);
+  includeChangedRange(getHtmlEditingRange(before), editingHtml);
   includeChangedRange(blockReadingFocusAt(before), blockReadingFocusAt(state));
   const scopes: SourceRange[] = [];
   if (bandChanged) {
@@ -4272,6 +4273,17 @@ function rebuildLiveSelectionWithSyntax(decorations: DecorationSet, transaction:
   const details = getDetailsBlocks(state, tree);
   const definitions = parseFootnotes(state).definitions;
   const displays = displayLineIndex(getLiveRenderedBlocks(state, { includeSelectedMath: true, tree }));
+  // A closed window can end exactly at the source's last character. The
+  // preview belongs to that root but is attached to the following line,
+  // so walking just the entering syntax nodes would never recreate it.
+  if (previousWindow && nextWindow && nextWindow.scope.from <= previousWindow.scope.to
+    && previousWindow.scope.to < nextWindow.scope.to) {
+    const closing = previousWindow.scope.toLine;
+    if (editingHtml && state.doc.lineAt(editingHtml.to).number === closing
+      || displays.between(closing, closing).some(({ from, to }) => to === closing && isDisplayMathEditing(state, from, to))) {
+      active.add(closing);
+    }
+  }
   // Selection alone opens/closes native formula source. Its gutter must retire
   // the preview's zero-height anchor and hidden rows with the same transaction.
   for (const line of active) {

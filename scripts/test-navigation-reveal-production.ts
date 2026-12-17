@@ -118,12 +118,13 @@ async function observeReveal(page: Page, label: string, action: () => Promise<vo
   }
 }
 
-// All hits fit in the viewport. One source line moves from the body into
-// the table and back. A painted frame must show one complete layout, including
-// its active highlight and line numbers, even when the final scroll is correct.
+// Cross visible and offscreen table boundaries. Every paint must show one
+// complete layout, including the active highlight and the line numbers.
 async function checkHiddenSearchPaint(large: boolean) {
   const text = ['Start', '![pic](folder/hit-1.png)', 'Between',
-    '|Item|Photo|\n|---|---|\n|row|![pic](folder/hit-2.png)|', 'Footer', '[label](folder/hit-3.md)'].join('\n\n')
+    '|Item|Photo|\n|---|---|\n|row|![pic](folder/hit-2.png)|', 'Footer', '[label](folder/hit-3.md)',
+    'More text.\n\n'.repeat(19), '|Item|Photo|\n|---|---|\n|row|![pic](folder/hit-4.png)|',
+    'Last paragraph.\n\n'.repeat(15)].join('\n\n')
     + (large ? '\n\n' + 'Other paragraph.\n\n'.repeat(36_000) : '');
   assert.equal(assessLargeDocument(text).boundedEditorWork, large);
   const page = await browser.newPage(), host = await open(page, text, false, 'live', {
@@ -138,7 +139,7 @@ async function checkHiddenSearchPaint(large: boolean) {
       const mark = document.querySelector('.cm-content .meo-search-match-active')!;
       return getComputedStyle(mark).backgroundColor.match(/\d+/g)!.map(Number);
     });
-    for (const target of [2, 1, 3]) {
+    for (const [target, reverse] of [[2, false], [1, true], [4, true], [3, true], [4, false], [1, false]] as const) {
       const label = `hidden search large=${large} target=${target}`;
       const client = await page.createCDPSession(), shots: Buffer[] = [];
       try {
@@ -149,10 +150,10 @@ async function checkHiddenSearchPaint(large: boolean) {
         await client.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
         for (let i = 0; !shots.length && i < 120; i++) await frames(page, 1);
         assert.ok(shots.length, label + ': missing baseline');
-        if (target !== 2) await page.keyboard.down('Shift');
+        if (reverse) await page.keyboard.down('Shift');
         await page.keyboard.press('Enter');
-        if (target !== 2) await page.keyboard.up('Shift');
-        await frames(page, 10);
+        if (reverse) await page.keyboard.up('Shift');
+        await frames(page, 16);
         await client.send('Page.stopScreencast');
       } finally { await client.detach(); }
       const visible = await page.evaluate(() => ({
@@ -164,7 +165,7 @@ async function checkHiddenSearchPaint(large: boolean) {
       // Compare the gutter and the exact image/highlight footprints. Exclude
       // unrelated repaints such as the find caret and link status underlines.
       const pixels = await Promise.all(shots.map(async png => {
-        const data = await sharp(png).extract({ left: 0, top: 60, width: 430, height: 450 }).removeAlpha().raw().toBuffer();
+        const data = await sharp(png).extract({ left: 0, top: 60, width: 430, height: 840 }).removeAlpha().raw().toBuffer();
         let marked = false;
         for (let i = 0; i < data.length; i += 3) {
           if (i / 3 % 430 < 60) continue;
@@ -188,7 +189,35 @@ async function checkHiddenSearchPaint(large: boolean) {
   } finally { host.dispose(); await page.close(); }
 }
 
+async function checkDistantHtmlPreview() {
+  const text = await Bun.file('scripts/fixtures/github-readme/complex/README.md').text();
+  assert.equal(assessLargeDocument(text).boundedEditorWork, true);
+  const page = await browser.newPage(), host = await open(page, text, false, 'live', {
+    resolveImageSrc: () => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="90"/>')
+  });
+  try {
+    await page.click('[data-action="find"]'); await page.keyboard.type('assets/');
+    await page.keyboard.press('Enter'); await frames(page, 28);
+    assert.ok(await page.$('.meo-md-html-table .meo-md-table-search-image-source:has(.meo-search-match-active) + .meo-md-image .meo-md-image-img'),
+      'The table search mark must survive replacement of the loading fallback');
+    for (const attribute of ['href', 'src']) {
+      await page.keyboard.press('Enter'); await frames(page, 16);
+      const hit = await page.evaluate(() => {
+        const line = document.querySelector('.cm-content .meo-search-match-active')?.closest('.cm-line');
+        const previews = document.querySelectorAll('.meo-md-html-live-result');
+        return { line: line?.textContent, count: previews.length, image: previews[0]?.querySelector('img')?.getBoundingClientRect().height };
+      });
+      assert.ok(hit.line?.includes(attribute + '="assets/'), 'Expected HTML ' + attribute);
+      assert.equal(hit.count, 1, 'Keep the HTML preview on the first jump to ' + attribute);
+      assert.ok(hit.image && hit.image > 0, 'Image remains visible below HTML source');
+    }
+    assert.equal(host.readHost(), text);
+    assert.deepEqual(host.errors, []);
+  } finally { host.dispose(); await page.close(); }
+}
+
 try {
+  await checkDistantHtmlPreview();
   for (const large of [true, false]) await checkHiddenSearchPaint(large);
   for (const mode of ['live', 'source'] as const) for (const large of [true, false]) {
     const text = Array.from({ length: large ? 8100 : 300 }, (_, i) => `Line ${String(i + 1).padStart(3, '0')} unchanged plain text.`).join('\n');
@@ -257,6 +286,6 @@ try {
     } finally { host.dispose(); await page.close(); }
   }
   assert.equal(cases, 4 * 9, 'Every mode/scale pair must execute all nine navigation and input cases');
-  console.log(`Navigation reveal passed: ${cases} cases and 6 Live hidden search transitions, ${paintedFrames} compositor frames; history/search/line-jump/input/visible-edge/native-owner across Live/Source and ordinary/optimized Worker paths`);
+  console.log(`Navigation reveal passed: ${cases} cases, distant HTML preview and 12 Live hidden search transitions, ${paintedFrames} compositor frames; history/search/line-jump/input/visible-edge/native-owner across Live/Source and ordinary/optimized Worker paths`);
 } catch (error) { failure = error; throw error; }
 finally { server.stop(true); if (failure === undefined) await closeTestBrowser(browser); else await closeTestBrowser(browser, failure); }

@@ -1977,52 +1977,49 @@ function* createEditorSteps({
     from: number,
     to: number,
     isCurrent: () => boolean,
+    pendingCell: 'search' | 'replace' | null,
     remainingFrames = 8,
-    mounting = false,
-    pendingCell: 'search' | 'replace' | null = null
+    mountedByPosition = false
   ) => {
-    if (remainingFrames <= 0) return;
-    // CodeMirror measures a rendered table as one widget, so its position cannot
-    // reveal a match in a distant row. Wait for the table's derived search mark.
+    // A mounted table already has its search mark after the selection
+    // transaction. Join this paint instead of waiting for another layout.
     const matchSelector = '.meo-md-html-table:not(.meo-md-html-table-sticky-table) .meo-search-match-active';
-    requestAnimationFrame(() => {
-      if (editorDestroyed || currentMode !== 'live' || !isCurrent()) return;
-      const searchState = (view.dom as HTMLElement & {
-        __meoSearchState?: { selectionFrom: number; selectionTo: number };
-      }).__meoSearchState;
-      if (searchState?.selectionFrom === from && searchState.selectionTo === to) {
-        const match = view.dom.querySelector<HTMLElement>(matchSelector);
-        if (match) {
-          const active = view.dom.ownerDocument.activeElement;
-          if (pendingCell && (active === view.contentDOM || active?.closest('.find-panel'))) {
-            restoreTableModeSelection({ anchor: from, head: to }, pendingCell === 'replace');
-          }
-          viewportController.revealVerticalBounds(() => {
-            const currentMatch = view.dom.querySelector<HTMLElement>(matchSelector);
-            const rect = currentMatch?.getBoundingClientRect();
-            return rect ? { top: rect.top, bottom: rect.bottom } : null;
-          }, isCurrent, {
-            y: 'center-if-outside',
-            yMargin: 12,
-            readViewportBounds: () => {
-              const currentMatch = view.dom.querySelector<HTMLElement>(matchSelector);
-              return currentMatch
-                ? tableUsableViewportBounds(view, currentMatch)
-                : view.scrollDOM.getBoundingClientRect();
-            }
-          });
-          return;
+    if (editorDestroyed || currentMode !== 'live' || !isCurrent()) return;
+    const searchState = (view.dom as HTMLElement & {
+      __meoSearchState?: { selectionFrom: number; selectionTo: number };
+    }).__meoSearchState;
+    if (searchState?.selectionFrom === from && searchState.selectionTo === to) {
+      const match = view.dom.querySelector<HTMLElement>(matchSelector);
+      if (match) {
+        const active = view.dom.ownerDocument.activeElement;
+        if (pendingCell && (active === view.contentDOM || active?.closest('.find-panel'))) {
+          restoreTableModeSelection({ anchor: from, head: to }, pendingCell === 'replace');
         }
+        viewportController.revealVerticalBounds(() => {
+          const currentMatch = view.dom.querySelector<HTMLElement>(matchSelector);
+          const rect = currentMatch?.getBoundingClientRect();
+          return rect ? { top: rect.top, bottom: rect.bottom } : null;
+        }, isCurrent, {
+          y: 'center-if-outside',
+          yMargin: 12,
+          readViewportBounds: () => {
+            const currentMatch = view.dom.querySelector<HTMLElement>(matchSelector);
+            return currentMatch
+              ? tableUsableViewportBounds(view, currentMatch)
+              : view.scrollDOM.getBoundingClientRect();
+          }
+        });
+        return;
       }
-      if (remainingFrames === 1 && !mounting) {
-        // An offscreen widget needs one source-position reveal to mount its DOM.
-        // Only after that one-shot mount step can the measured table match own positioning.
+      if (!mountedByPosition) {
+        // A distant table needs one position reveal to mount its DOM before
+        // the measured cell can own the final placement.
         viewportController.revealPosition(from, { y: 'center-if-outside' }, isCurrent);
-        revealLiveTableSearchMatch(from, to, isCurrent, 8, true, pendingCell);
-      } else {
-        revealLiveTableSearchMatch(from, to, isCurrent, remainingFrames - 1, mounting, pendingCell);
+        mountedByPosition = true;
       }
-    });
+    }
+    if (remainingFrames > 0) requestAnimationFrame(() =>
+      revealLiveTableSearchMatch(from, to, isCurrent, pendingCell, remainingFrames - 1, mountedByPosition));
   };
 
   const selectSearchMatch = (from: number, to: number, { focusEditor = true, afterReplace = false } = {}) => {
@@ -2047,10 +2044,7 @@ function* createEditorSteps({
         ...(revealNow ? [] : [preserveLiveDecorationsForSearchEffect.of(true)])
       ]
     });
-    // A source line can change widget heights without scrolling. Commit the
-    // gutter geometry before the next paint and the existing viewport reveal.
-    if (revealNow) flushEditorLayout(view);
-    else scheduleLiveSearchDecorationRefresh(to);
+    if (!revealNow) scheduleLiveSearchDecorationRefresh(to);
     // Record the new return point without activating a native cell during
     // navigation. Explicit replacement still hands typing to the next target.
     lastFocusedEditorTarget = view.contentDOM;
@@ -2064,10 +2058,14 @@ function* createEditorSteps({
     while (tableNode && tableNode.name !== 'Table') tableNode = tableNode.parent;
     if (tableNode) {
       const pending = restoredTable ? null : afterReplace ? 'replace' : 'search';
-      requestAnimationFrame(() => revealLiveTableSearchMatch(from, to, isRevealCurrent, 8, false, pending));
+      revealLiveTableSearchMatch(from, to, isRevealCurrent, pending);
     } else {
-      viewportController.revealPosition(from, { y: 'center-if-outside', schedule: 'next-frame' }, isRevealCurrent);
+      viewportController.revealPosition(from, {
+        y: 'center-if-outside', schedule: revealNow ? 'immediate' : 'next-frame'
+      }, isRevealCurrent);
     }
+    // Commit the source height, gutter and navigation measurement together.
+    if (revealNow) flushEditorLayout(view);
     if (focusEditor && !restoredTable && !tableNode) {
       view.focus();
     }

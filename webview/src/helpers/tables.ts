@@ -2711,12 +2711,14 @@ function renderTableCellInlinePreview(
     reusableImages
   );
   if (search || reusableImages.size) {
-    // A failed image can already show its Markdown. Highlight that text in
-    // place instead of adding a second copy of the matched path.
+    // A loading image can replace its fallback at any time. Keep the active
+    // source beside the image, where it survives that swap. The same sibling
+    // suppresses the duplicate fallback if the load ultimately fails.
     for (const fallback of rendered.querySelectorAll<HTMLElement>('.meo-md-image-fallback-text')) {
       const range = readInlineSourceRange(fallback.closest('.meo-md-image'));
       const label = fallback.textContent;
       if (!search || !range || !label || label !== text.slice(range.from, range.to)
+        || active && !sourceLine && range.from <= active.start && active.end <= range.to
         || !findTableSearchMatchRanges(label, search, start + range.from).length) {
         if (fallback.querySelector('.meo-search-match')) fallback.textContent = label;
         continue;
