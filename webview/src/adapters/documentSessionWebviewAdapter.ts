@@ -94,6 +94,13 @@ export function createDocumentSessionWebviewAdapter(
       const pending = receipt;
       const input = await transport.execute(action);
       if (pending && receipt === pending && input.type === 'hostRevisionChanged' && input.version >= pending.base) retire();
+      // Deliver the verified revision behind edits already queued during save.
+      // A later native docChanged is an ordinary duplicate, and a lost one
+      // cannot leave subsequent submissions waiting for a new base forever.
+      if (input.type === 'hostSaveSucceeded' && input.cleanedRevision && !disposed) {
+        const { number, text } = input.cleanedRevision;
+        acceptSessionMessage({ type: 'docChanged', version: number, text: text.toString() });
+      }
       return input;
     },
     showNotice: dependencies.showNotice,

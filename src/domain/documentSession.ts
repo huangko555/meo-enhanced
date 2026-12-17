@@ -255,11 +255,26 @@ export function transitionDocumentSession(
         ]
       };
     }
+    // Only a correlated save can put the saved version ahead of the accepted
+    // revision. Keep disjoint cleanup, but never move input across a newline
+    // or delete spaces that became internal while the save was in flight.
+    const cleanup = state.draft !== null && state.draft.conflictBaseText === undefined
+      && state.savedRevision?.revisionNumber === revision.number
+      && equalDocumentText(state.savedRevision.text, revision.text);
     const editRebase = state.draft?.edit === undefined
-      ? null : rebaseDocumentEdit(state.draft.edit, revision.text);
+      ? null : rebaseDocumentEdit(state.draft.edit, revision.text, cleanup);
     const rebasedText = editRebase === null || editRebase.kind === 'unavailable'
-      ? reconcileDraft(state.revision.text, state.draft?.text ?? null, revision.text)
+      ? reconcileDraft(state.revision.text, state.draft?.text ?? null, revision.text, cleanup)
       : editRebase.kind === 'merged' ? editRebase.text : null;
+    if (cleanup && state.draft && rebasedText === null) {
+      // Drop obsolete offsets. The application computes a fresh replacement
+      // from the confirmed revision without touching the visible editor.
+      const draft = { baseRevision: revision.number, text: state.draft.text };
+      return {
+        state: { ...state, revision, draft, pendingChange: draft, lastRejectedExternalRevision: null },
+        effects: [{ type: 'persistDraft', draft }, { type: 'submitChange', change: draft }]
+      };
+    }
     if (rebasedText === null
       && state.draft !== null
       && !equalDocumentText(state.draft.text, revision.text)) {
@@ -315,6 +330,12 @@ export function transitionDocumentSession(
         { type: 'submitChange', change: pendingChange }
       ]
     };
+  }
+
+  // The queued cleanup receipt will settle the draft before submission.
+  if ((event.type === 'submitDraft' || event.type === 'saveRequested')
+    && (state.savedRevision?.revisionNumber ?? -1) > state.revision.number) {
+    return { state: event.type === 'saveRequested' ? { ...state, savePhase: 'awaiting-change' } : state, effects: [] };
   }
 
   if (event.type === 'saveRequested') {
@@ -420,7 +441,7 @@ type EditRebase =
  * Replays the concrete transaction ranges only when a Host revision has
  * crossed the local edit. Normal local input keeps its existing hot path.
  */
-function rebaseDocumentEdit(edit: DocumentTextEdit, incomingText: DocumentText): EditRebase {
+function rebaseDocumentEdit(edit: DocumentTextEdit, incomingText: DocumentText, cleanup = false): EditRebase {
   if (!isReplayableDocumentEdit(edit)) return { kind: 'unavailable' };
   if (equalDocumentText(edit.after, incomingText)) {
     return { kind: 'merged', text: incomingText, edit: edit.rebuild(incomingText, []) };
@@ -435,7 +456,7 @@ function rebaseDocumentEdit(edit: DocumentTextEdit, incomingText: DocumentText):
   const delta = incomingChange.insert.length - (incomingChange.to - incomingChange.from);
   const rebasedChanges: TextChange[] = [];
   for (const change of edit.changes) {
-    if (changesOverlap(change, incomingChange)) return { kind: 'conflict' };
+    if (changesOverlap(change, incomingChange, cleanup)) return { kind: 'conflict' };
     const shifted = incomingChange.to <= change.from;
     rebasedChanges.push({
       from: change.from + (shifted ? delta : 0),
@@ -474,11 +495,12 @@ function applyTextChanges(text: DocumentText, changes: readonly DocumentTextChan
   return result;
 }
 
-function reconcileDraft(baseText: DocumentText, draftText: DocumentText | null, incomingText: DocumentText): DocumentText | null {
+function reconcileDraft(baseText: DocumentText, draftText: DocumentText | null, incomingText: DocumentText,
+  cleanup = false): DocumentText | null {
   if (draftText === null || equalDocumentText(draftText, baseText) || equalDocumentText(draftText, incomingText)) return null;
   const draftChange = findTextChange(readDocumentText(baseText), readDocumentText(draftText));
   const incomingChange = findTextChange(readDocumentText(baseText), readDocumentText(incomingText));
-  if (draftChange === null || incomingChange === null || changesOverlap(draftChange, incomingChange)) return null;
+  if (draftChange === null || incomingChange === null || changesOverlap(draftChange, incomingChange, cleanup)) return null;
 
   const incomingDelta = incomingChange.insert.length - (incomingChange.to - incomingChange.from);
   const draftFrom = incomingChange.to <= draftChange.from ? draftChange.from + incomingDelta : draftChange.from;
@@ -504,7 +526,8 @@ function findTextChange(previousText: string, nextText: string): TextChange | nu
   return { from, to: previousTo, insert: nextText.slice(from, nextTo) };
 }
 
-function changesOverlap(left: TextChange, right: TextChange): boolean {
+function changesOverlap(left: TextChange, right: TextChange, cleanup: boolean): boolean {
+  if (cleanup && left.from === right.to) return true;
   if (left.from === left.to && right.from === right.to) return left.from === right.from;
   if (left.from === left.to) return right.from < left.from && left.from < right.to;
   if (right.from === right.to) return left.from < right.from && right.from < left.to;

@@ -141,6 +141,11 @@ assert.equal(transport.accept({ ...saveSuccess, requestId: postedSave.requestId 
 const cleanup = transport.execute(saveAction);
 const cleanupId = (postedMessages.at(-1) as { requestId: string }).requestId;
 const cleanedRevision = { version: 5, text: 'accepted\n' };
+for (const invalid of [null, revision, { version: 3, text: 'older' }, { version: 5, text: false }]) {
+  assert.equal(decodeHostToWebviewMessage({
+    ...saveSuccess, requestId: cleanupId, result: { ok: true, value: { revision, cleanedRevision: invalid } }
+  }), null);
+}
 const receipt = decodeSaveDocumentRevisionResponse({
   ...saveSuccess, requestId: cleanupId, result: { ok: true, value: { revision, cleanedRevision } }
 });

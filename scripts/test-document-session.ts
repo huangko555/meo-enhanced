@@ -480,6 +480,25 @@ const cleanedSave = transitionDocumentSession(typingDuringSave.state, {
 assert.deepEqual(cleanedSave.state.savedRevision, { revisionNumber: 5, text: 'draft\n' });
 assert.equal(cleanedSave.state.draft, typingDuringSave.state.draft);
 assert.equal(cleanedSave.state.savePhase, 'idle');
+const cleanupEcho = { type: 'revisionReceived', revision: { number: 5, text: 'draft\n' } } as const;
+const resave = transitionDocumentSession(cleanedSave.state, { type: 'saveRequested' });
+assert.deepEqual(resave.effects, []);
+const resumed = transitionDocumentSession(resave.state, cleanupEcho);
+assert.deepEqual(resumed.state.pendingChange, { baseRevision: 5, text: 'draft!' });
+assert.deepEqual(transitionDocumentSession(resumed.state, {
+  type: 'revisionReceived', revision: { number: 6, text: 'draft!' }
+}).effects, [
+  { type: 'persistDraft', draft: null },
+  { type: 'saveRevision', revision: { number: 6, text: 'draft!' } }
+]);
+const disjoint = transitionDocumentSession(cleanedSave.state, { type: 'draftChanged', text: '!draft' });
+assert.deepEqual(transitionDocumentSession(disjoint.state, cleanupEcho).state.pendingChange,
+  { baseRevision: 5, text: '!draft\n' }, 'keep cleanup outside the new edit');
+const external = transitionDocumentSession(cleanedSave.state, {
+  type: 'revisionReceived', revision: { number: 6, text: 'draft?' }
+});
+assert.equal(external.effects.at(-1)?.type, 'reportExternalConflict');
+assert.equal(external.state.pendingChange, null, 'a later external edit is not a save cleanup');
 
 const immediateSave = transitionDocumentSession(initial, { type: 'saveRequested' });
 assert.equal(immediateSave.state.savePhase, 'saving');

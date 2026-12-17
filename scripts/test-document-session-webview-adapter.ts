@@ -462,6 +462,65 @@ for (const order of ['local-then-host', 'host-then-local'] as const) {
   assert.deepEqual(failures, [], `${order}: closing handoff must not report an error`);
 }
 
+// The save response releases the queue before VS Code's document notifications.
+// A local edit in that queue still describes the pre-cleanup editor.
+for (const prefix of ['', 'line\n'.repeat(55_000)]) {
+  for (const suffix of ['abc', 'abc  ', 'abc\n\n']) {
+    const original = prefix + suffix;
+    const cleaned = prefix + 'abc\n';
+    const latest = original + '!';
+    const messages: WebviewToHostMessage[] = [], failures: unknown[] = [], presentations: string[] = [];
+    let host = cleaned;
+    const session = createDocumentSessionWebviewAdapter({
+      pageId, presentText(text) { presentations.push(text); }, restoreReloadedView() {},
+      showNotice: notice => failures.push(notice), reportUnexpectedError: (_, error) => failures.push(error),
+      postMessage(message) {
+        messages.push(message);
+        if (message.type === 'applyChanges') {
+          if (message.baseVersion !== 2) {
+            failures.push('submitted against stale revision');
+            return;
+          }
+          for (const change of [...message.changes].reverse()) {
+            host = host.slice(0, change.from) + change.insert + host.slice(change.to);
+          }
+          session.accept({ type: 'applied', requestId: message.requestId, version: 3 });
+        }
+        if (message.type === 'saveDocumentRevision' && message.revision.version === 3) {
+          session.accept({ type: 'saveDocumentRevisionResult', requestId: message.requestId,
+            result: { ok: true, value: { revision: message.revision } } });
+        }
+      }
+    });
+    session.start({ ...init, text: original, savedRevision: null, initialDraftCheckpoint: true });
+    session.requestSave();
+    for (let i = 0; i < 12 && !messages.length; i++) await Promise.resolve();
+    const save = messages[0];
+    assert.ok(save?.type === 'saveDocumentRevision');
+    const before = Text.of(original.split('\n'));
+    const changes = ChangeSet.of({ from: original.length, insert: '!' }, before.length);
+    session.localDraftChanged(documentEdit(changes, before, changes.apply(before)));
+    const cleanedRevision = { version: 2, text: cleaned };
+    session.accept({ type: 'saveDocumentRevisionResult', requestId: save.requestId,
+      result: { ok: true, value: { revision: save.revision, cleanedRevision } } });
+    if (suffix === 'abc') session.accept({ type: 'docChanged', ...cleanedRevision });
+    await session.whenIdle();
+    assert.deepEqual(failures, []);
+    assert.equal(host, latest);
+    assert.equal(session.readCurrentText()?.toString(), latest);
+    assert.deepEqual(presentations, [], 'do not replace the visible edit or its selection during cleanup');
+    if (prefix) assert.ok(messages.some(message => message.type === 'draftPatched'));
+    session.accept({ type: 'docChanged', ...cleanedRevision });
+    session.requestSave();
+    await session.whenIdle();
+    const retry = messages.filter(message => message.type === 'saveDocumentRevision');
+    assert.equal(retry.length, 2);
+    assert.deepEqual(retry[1]?.revision, { version: 3, text: latest });
+    assert.deepEqual(failures, []);
+    session.dispose();
+  }
+}
+
 // A Host revision may be accepted before it can be presented while a real
 // CodeMirror edit still describes the previous editor text. Both the normal
 // queue and close handoff must rebase that edit instead of replacing Host text.
