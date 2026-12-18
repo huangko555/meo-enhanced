@@ -591,11 +591,23 @@ export async function checkMermaidInputContinuity(browser: Browser, bundle: stri
       });
       await page.waitForFunction(() => { const samples = (window as any).continuitySamples; return samples.length >= 3 && samples.slice(-3).every((sample: any) => !sample.missing && sample.label === 'Alpha'); });
       const client = await page.createCDPSession(), painted: Buffer[] = [];
-      client.on('Page.screencastFrame', event => { painted.push(Buffer.from(event.data, 'base64')); void client.send('Page.screencastFrameAck', { sessionId: event.sessionId }); });
+      const acknowledgements: Promise<void>[] = [];
+      let acknowledgementError: unknown;
+      client.on('Page.screencastFrame', event => {
+        painted.push(Buffer.from(event.data, 'base64'));
+        acknowledgements.push(client.send('Page.screencastFrameAck', { sessionId: event.sessionId })
+          .catch(error => { acknowledgementError ??= error; }));
+      });
       await client.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
       await page.keyboard.type('7');
       await page.waitForFunction(() => { const samples = (window as any).continuitySamples; return samples.slice(-6).length === 6 && samples.slice(-6).every((sample: any) => !sample.missing && sample.label === 'Alpha7'); });
-      await client.send('Page.stopScreencast'); await client.detach();
+      await client.send('Page.stopScreencast');
+      // Freeze the capture before draining it. Queued frames can arrive even
+      // after stopScreencast resolves, while the last ack is in flight.
+      client.removeAllListeners('Page.screencastFrame');
+      await Promise.all(acknowledgements);
+      await client.detach();
+      if (acknowledgementError) throw acknowledgementError;
       await page.evaluate(() => { (window as any).continuityRenderRequests = []; (window as any).continuityPreviewTimeline = []; });
       await page.keyboard.type('abc', { delay: large ? 80 : 15 });
       await page.waitForFunction(() => { const samples = (window as any).continuitySamples; return samples.slice(-6).length === 6 && samples.slice(-6).every((sample: any) => !sample.missing && sample.label === 'Alpha7abc'); });
