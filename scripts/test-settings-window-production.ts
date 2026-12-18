@@ -1738,6 +1738,35 @@ try {
     assert.equal(await page.evaluate(() => (window as any).__messages.some((m: any) =>
       m.type === 'exportSnapshotResult' && ['check-zip', 'check-docx'].includes(m.requestId))), false);
     const attachmentText = (body: string) => '[First](docs/manual.pdf)\n\n' + body + '[Last](docs/manual.pdf#page=2)';
+    const openAttachmentReview = async (launch: () => Promise<void>) => {
+      const backdrop = await page.$eval('dialog:modal', el => getComputedStyle(el, '::backdrop').backgroundColor);
+      await page.evaluate(() => {
+        const w = window as any;
+        w.__holdAttachmentScan = true;
+        w.__finishScan = undefined;
+      });
+      await launch();
+      await page.waitForFunction(() => !!(window as any).__finishScan);
+      const frames = await page.evaluate(async () => {
+        const w = window as any;
+        const samples = [];
+        for (let i = 0; i < 4; i++) {
+          await new Promise(requestAnimationFrame);
+          const dialog = document.querySelector('dialog:modal');
+          const scan = document.querySelector('.meo-attachment-scan');
+          const box = scan?.getBoundingClientRect();
+          const coversWindow = box && box.left === 0 && box.top === 0 && box.width === innerWidth && box.height === innerHeight
+            && document.elementFromPoint(1, 1) === scan;
+          samples.push(dialog && !scan ? getComputedStyle(dialog, '::backdrop').backgroundColor :
+            !dialog && scan && coversWindow ? getComputedStyle(scan).backgroundColor : null);
+          if (i === 1) { w.__holdAttachmentScan = false; w.__finishScan(); }
+        }
+        return samples;
+      });
+      assert.deepEqual(frames, Array(4).fill(backdrop), 'Exactly one full-window scrim throughout the attachment scan and review');
+      await page.waitForSelector('.meo-attachment-review[open]');
+      assert.equal(await page.$('.meo-attachment-scan'), null);
+    };
     const checkOrganization = async (original: string, large: boolean) => {
       assert.equal(assessLargeDocument(original).boundedEditorWork, large);
       assert.equal(await page.evaluate(() => {
@@ -1758,10 +1787,9 @@ try {
       await page.waitForFunction(title => document.querySelector('.meo-actions [aria-selected=true]')?.textContent?.includes(title),
         {}, large ? 'Organize attachments' : '整理文档附件');
       await capture(large ? 'organize-large' : 'organize');
-      await page.keyboard.press('Enter');
+      await openAttachmentReview(() => large ? page.keyboard.press('Enter') : page.click('.meo-actions [data-command=organizeAttachments]'));
       await page.waitForFunction(() => (window as any).__messages.some((m: any) => m.action === 'organizeAttachments'));
       const modal = '.meo-attachment-review[open]';
-      await page.waitForSelector(modal);
       const check = '.meo-attachment-external input';
       const pathInput = '#meo-attachment-path';
       assert.equal(await page.$eval(check, input => getComputedStyle(input).cursor), 'pointer');
@@ -1831,6 +1859,7 @@ try {
         await page.waitForSelector(toast + '[data-kind=info]');
         await assertToastAppearance();
         assert.equal(await page.$(modal), null);
+        assert.equal(await page.$('.meo-attachment-scan'), null);
         await page.setViewport({ width: 500, height: 550 });
         await page.waitForFunction(selector => {
           const box = document.querySelector(selector)?.getBoundingClientRect();
@@ -1863,8 +1892,7 @@ try {
       await page.waitForSelector('.image-location-organize:enabled');
       await page.$eval('.image-location-organize', el => el.scrollIntoView({block: 'center'}));
       await capture(large ? 'organize-settings-light' : 'organize-settings-dark');
-      await page.click('.image-location-organize');
-      await page.waitForSelector(modal);
+      await openAttachmentReview(() => page.click('.image-location-organize'));
       assert.equal(await page.$('.settings-window[open]'), null);
       await page.keyboard.press('Escape');
       await page.waitForSelector(modal, { hidden: true });
@@ -1898,7 +1926,16 @@ try {
       assert.equal((await editor()).text, original);
       await page.evaluate(() => { (window as any).__holdAttachmentScan = true; });
       await action('整理文档附件');
+      await page.waitForSelector('.meo-attachment-scan');
+      if (large) await page.mouse.click(4, 4);
+      else await page.keyboard.press('Escape');
+      await page.waitForSelector('.meo-attachment-scan', { hidden: true });
+      await page.evaluate(() => { (window as any).__finishScan(); (window as any).__finishScan = undefined; });
+      assert.equal(await page.$(modal), null, 'a dismissed scan cannot open a review');
+      assert.deepEqual([(await editor()).text, (await editor()).focus], [original, true]);
+      await action('整理文档附件');
       await page.waitForFunction(() => !!(window as any).__finishScan);
+      await page.waitForSelector('.meo-attachment-scan [role=status]', { visible: true });
       await page.keyboard.type('y');
       await page.waitForFunction(() => {
         const messages = (window as any).__messages;
@@ -1907,6 +1944,7 @@ try {
       }, { timeout: 2000 });
       await page.evaluate(() => (window as any).__finishScan());
       assert.equal(await page.$(modal), null, 'a stale scan cannot reopen the dialog');
+      assert.equal(await page.$('.meo-attachment-scan'), null);
       await chord('z');
       assert.equal((await editor()).text, original);
     };

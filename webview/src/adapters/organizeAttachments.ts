@@ -5,7 +5,34 @@ import type { AttachmentEdit, EditorServiceValue } from '../../../src/protocol/e
 import { createReviewDialog } from './reviewDialog';
 import { createAttachmentReview, showAttachmentWarning, updatedReferenceLabel } from './attachmentReview';
 import type { ShowAttachmentReview } from './editorServicesTransport';
+import { createLoadingPresentation } from './loadingPresentation';
 import { commandTitles } from '../application/settingsCatalog';
+
+// Keep the launcher's dimming until the first Host reply, without making the
+// editor inert. Typing can still supersede a pending scan.
+function showAttachmentScan(label: string, cancel: () => void) {
+  const scrim = document.createElement('div');
+  scrim.className = 'meo-attachment-scan';
+  const status = createLoadingPresentation('meo-attachment-scan-status');
+  status.setLabel(label);
+  scrim.append(status.element);
+  document.body.append(scrim);
+  status.begin(() => scrim.isConnected, () => {});
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+  };
+  window.addEventListener('keydown', escape, true);
+  scrim.addEventListener('mousedown', event => event.preventDefault());
+  scrim.addEventListener('click', cancel);
+  return () => {
+    window.removeEventListener('keydown', escape, true);
+    status.finish();
+    scrim.remove();
+  };
+}
 
 export function createAttachmentOrganizer(options: {
   language(): UiLanguage;
@@ -21,12 +48,17 @@ export function createAttachmentOrganizer(options: {
   let active: AbortController | undefined;
   let applying = false;
   const action = {
-    async run() {
+    async run(origin?: 'dialog') {
       if (active || !options.editing()) return;
       const controller = active = new AbortController();
       const cancel = () => controller.abort();
       let dialog: ReturnType<typeof createAttachmentReview> | undefined;
       let fallback: ReturnType<typeof createReviewDialog> | undefined;
+      let disposeScan: (() => void) | undefined;
+      const finishScan = () => {
+        disposeScan?.();
+        disposeScan = undefined;
+      };
       let updated = 0;
       const warn = (warning: string) => {
         const modal = dialog?.modal ?? (fallback = createReviewDialog('meo-attachment-review', FolderInput,
@@ -37,11 +69,14 @@ export function createAttachmentOrganizer(options: {
         const snapshot = options.prepare();
         if (!snapshot) return await warn(t('请先完成输入并确认文档可编辑。', 'Finish typing and make sure the document is editable.'));
         if (snapshot.text.length > maxCheckCharacters) return await warn(t('暂不支持超过 200 万字符的文档。', 'Documents over 2 million characters are not supported.'));
+        if (origin === 'dialog') disposeScan = showAttachmentScan(t('正在扫描附件…', 'Scanning attachments…'), cancel);
         const result = await options.request(snapshot.text, controller.signal, (preview, reply) => {
           if (controller.signal.aborted) return;
+          finishScan();
           dialog ??= createAttachmentReview(preview, snapshot.text.length, t, cancel, options.registerInput);
           dialog.update(preview, reply);
         });
+        finishScan();
         if (controller.signal.aborted) return;
         if (!result || !('attachmentEdits' in result)) {
           return await warn(t('未收到整理结果。请先检查目标目录，原链接未修改。', 'No result received. Check the destination folder. Links were not changed.'));
@@ -59,6 +94,7 @@ export function createAttachmentOrganizer(options: {
         updated = attachmentEdits.length;
         if (warning) return await warn(warning);
       } finally {
+        finishScan();
         dialog?.dispose();
         fallback?.dispose();
         if (active === controller) active = undefined;

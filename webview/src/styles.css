@@ -9986,6 +9986,16 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .meo-export-review-row > span > span { display: block; margin-top: 2px; white-space: pre-wrap; }
 .meo-review-body small { flex: none; font-variant-numeric: tabular-nums; }
 .meo-export-review-body > small { display: block; margin-top: 4px; }
+.meo-attachment-scan {
+  position: fixed; inset: 0; z-index: var(--meo-layer-modal);
+  background: var(--meo-ui-scrim);
+}
+.meo-attachment-scan-status {
+  margin: auto; width: fit-content; height: fit-content; max-width: calc(100% - 24px);
+  box-sizing: border-box; flex-direction: row; padding: 12px 16px;
+  color: var(--meo-ui-text); background: var(--meo-ui-surface-raised);
+  border: 1px solid var(--meo-ui-border-float); border-radius: 12px; box-shadow: var(--meo-ui-shadow);
+}
 .meo-attachment-review { width: min(520px, calc(100vw - 24px)); }
 .meo-attachment-review h2 { display: flex; align-items: baseline; min-width: 0; gap: 10px; white-space: nowrap; }
 .meo-attachment-review h2 small { font-weight: 400; overflow: hidden; text-overflow: ellipsis; }

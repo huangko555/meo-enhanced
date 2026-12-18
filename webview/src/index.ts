@@ -3358,7 +3358,7 @@ function chapterContext() {
 }
 
 // Resolve again at execution. Opening a menu must not capture an obsolete document or edit target.
-function viewAction(id: ViewCommandId, outline?: ReturnType<typeof chapterContext>): (() => unknown) | undefined {
+function viewAction(id: ViewCommandId, outline?: ReturnType<typeof chapterContext>): ((origin?: 'dialog') => unknown) | undefined {
   const preview = getActiveEditorMode() === 'preview';
   const split = isSidePreviewVisible();
   const editing = editor && !preview;
@@ -3437,10 +3437,10 @@ function viewAction(id: ViewCommandId, outline?: ReturnType<typeof chapterContex
 function canRunViewCommand(id: ViewCommandId): boolean {
   return !!viewAction(id);
 }
-function requestViewCommand(id: ViewCommandId): boolean {
+function requestViewCommand(id: ViewCommandId, origin?: 'dialog'): boolean {
   const action = viewAction(id);
   if (!action) return false;
-  return action() !== false;
+  return action(origin) !== false;
 }
 function previewNavigationLine() {
   return getActiveEditorMode() === 'preview' ? previewController.getReadingPosition(0, true)?.topLine ?? 1 : undefined;
@@ -3468,8 +3468,9 @@ const quickActions = createQuickActions({
   customActions: availableCustomActions,
   canRun: canRunMenuAction,
   execute: action => {
-    if (typeof action === 'string') runShortcutCommand(action, shortcutHandlerContext);
-    else if (editingPreferences.customShortcuts?.includes(action)) runCustomShortcut(action, shortcutHandlerContext);
+    const context: ShortcutHandlerContext = { ...shortcutHandlerContext, requestViewCommand: id => requestViewCommand(id, 'dialog') };
+    if (typeof action === 'string') runShortcutCommand(action, context);
+    else if (editingPreferences.customShortcuts?.includes(action)) runCustomShortcut(action, context);
   },
   registerInput: input => editorFocusController.registerInput(input),
   focusEditor: () => getActiveEditorMode() === 'preview' ? quickActionsButton.focus() : editor?.focus(),
@@ -4320,7 +4321,7 @@ const imageLocationSettings = createImageLocationSettings({
   canOrganize: canOrganizeAttachments,
   organize: () => {
     settingsWindow?.close();
-    void attachmentOrganizer.action.run();
+    requestViewCommand('organizeAttachments', 'dialog');
   }
 });
 const previewPresetTransport = createPreviewPresetTransport(request => vscode.postMessage(request));
