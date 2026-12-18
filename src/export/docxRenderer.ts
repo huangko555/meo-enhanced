@@ -7,6 +7,7 @@ import JSZip from 'jszip';
 import type { UiLanguage } from '../foundation/uiLanguage';
 import { inspectHtmlStyle } from '../shared/htmlStyle';
 import { materializeDocxBodyFromHtmlExport } from './pdfRenderer';
+import { validColumnWidths, validTableWidth, type TableSizing } from '../foundation/tableLayouts';
 import { applyDocxTableWidths } from './docxTableWidths';
 
 export type WriteDocxExportOptions = {
@@ -91,7 +92,17 @@ export async function writeDocxExport(options: WriteDocxExportOptions): Promise<
     lang: options.uiLanguage === 'zh-CN' ? 'zh-CN' : 'en-US',
     title: options.title
   });
-  const output = await finalizeWordDocument(generated, headings, bookmarks);
+  // Record order after materialization, including generated frontmatter and raw HTML tables.
+  const layouts = DomUtils.findAll(node => node.name === 'table', root.children).map(table => {
+    const raw = table.attribs['data-meo-column-layout'];
+    if (!raw || table.parent?.type !== 'tag' || !classNames(table.parent).includes('meo-table-scroll')) return;
+    try {
+      const columns = JSON.parse(raw);
+      const widthPercent = Number(table.attribs['data-meo-table-width']);
+      if (validColumnWidths(columns)) return { columns, widthPercent: validTableWidth(widthPercent) ? widthPercent : undefined };
+    } catch { /* Ignore unrelated author attributes. */ }
+  });
+  const output = await finalizeWordDocument(generated, headings, bookmarks, layouts);
   await writeExportFile(options.outputDocxPath, output);
 }
 
@@ -402,7 +413,8 @@ function markerSpan(marker: string): Element {
   return new Element('span', { style: 'font-size:1px;color:#ffffff' }, [new Text(marker)]);
 }
 
-async function finalizeWordDocument(buffer: Buffer, entries: readonly TocEntry[], bookmarks: ReadonlyMap<string, Bookmark>): Promise<Buffer> {
+async function finalizeWordDocument(buffer: Buffer, entries: readonly TocEntry[], bookmarks: ReadonlyMap<string, Bookmark>,
+  layouts: readonly (TableSizing | undefined)[]): Promise<Buffer> {
   const archive = await JSZip.loadAsync(buffer);
   const documentEntry = archive.file('word/document.xml');
   const settingsEntry = archive.file('word/settings.xml');
@@ -466,7 +478,7 @@ async function finalizeWordDocument(buffer: Buffer, entries: readonly TocEntry[]
   const numberingXml = documentXml.includes('<w:tblGrid') && documentXml.includes('<w:numPr>')
     ? await archive.file('word/numbering.xml')?.async('string')
     : undefined;
-  const sizedDocument = applyDocxTableWidths(documentXml, numberingXml);
+  const sizedDocument = applyDocxTableWidths(documentXml, numberingXml, layouts);
   if (entries.length || bookmarks.size || sizedDocument !== documentXml) archive.file('word/document.xml', sizedDocument);
 
   const normalizedStylesXml = normalizeWordBodyFonts(await stylesEntry.async('string'));

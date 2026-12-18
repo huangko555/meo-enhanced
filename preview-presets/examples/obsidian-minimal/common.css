@@ -67,6 +67,8 @@
 @media (max-width: 600px) {
   .meo-export-doc { padding: 24px 20px 48px; }
 }
+.meo-export-doc { --meo-table-margin-inline: auto; }
+
 /* A quiet property list with light row dividers and no separate key surface. */
 :root {
   --meo-frontmatter-bg: color-mix(in srgb, var(--meo-fg) 2%, var(--meo-bg));

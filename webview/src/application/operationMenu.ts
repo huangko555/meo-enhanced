@@ -4,7 +4,7 @@ import { shortcutSections } from './settingsCatalog';
 
 export const documentActions: readonly (EditorCommandId | 'foldMenu')[] = [
   'checkDocument', 'navigateBack', 'navigateForward', 'lastEdit', 'organizeAttachments', 'outline',
-  'toggleSection', 'foldMenu', 'goToLine', 'sidePreview', 'scrollSync', 'exportDocument'
+  'toggleSection', 'foldMenu', 'goToLine', 'sidePreview', 'scrollSync', 'manageTableWidths', 'exportDocument'
 ];
 export const exportActions = ['exportZip', 'exportHtml', 'exportHtmlWithContents', 'exportPdf', 'exportPdfWithContents',
   'exportDocx', 'exportDocxWithContents'] as const;

@@ -21,6 +21,7 @@ import {
   type EditorFontSizeMode
 } from '../foundation/editorFontSize';
 import { decodeReadingPosition, type ReadingPositionDto } from './readingPosition';
+import { validTableLayoutState, type TableLayoutState } from '../foundation/tableLayouts';
 import { isHeadingFoldSnapshot } from '../foundation/headingFoldMemory';
 import { DEFAULT_EDITOR_LINE_HEIGHT, normalizeEditorLineHeight } from '../foundation/editorLineHeight';
 import { decodeDocumentViewState } from './documentSaveAs';
@@ -101,6 +102,7 @@ export type InitMessage = {
   readonly boldHeadingsEnabled: boolean;
   readonly restoreReadingPositionOnOpen: boolean;
   readonly readingPositionRestore: ReadingPositionDto | null;
+  readonly tableLayoutState?: TableLayoutState;
   readonly headingFoldRestore?: readonly string[];
   readonly saveAsViewState?: DocumentViewState;
   readonly findOptions: { readonly wholeWord: boolean; readonly caseSensitive: boolean };
@@ -122,6 +124,19 @@ function isPreviewAppearance(value: unknown): value is PreviewAppearance {
 export function isWebviewPageId(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 8 && value.length <= 128
     && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+export type TableLayoutsChanged = {
+  readonly type: 'tableLayoutsChanged';
+  readonly pageId: string;
+  readonly state: TableLayoutState;
+  readonly clear: boolean;
+};
+
+export function decodeTableLayoutsChanged(value: unknown): TableLayoutsChanged | null {
+  if (!isRecord(value) || value.type !== 'tableLayoutsChanged' || !isWebviewPageId(value.pageId)
+    || !validTableLayoutState(value.state) || typeof value.clear !== 'boolean') return null;
+  return { type: value.type, pageId: value.pageId, state: value.state, clear: value.clear };
 }
 
 export type HeadingFoldsChanged = {
@@ -257,6 +272,7 @@ export function decodeInitMessage(value: unknown): InitMessage | null {
     : isRecord(value) ? decodeReadingPosition(value.readingPositionRestore) : null;
   if (!isRecord(value)
     || value.type !== 'init'
+    || (value.tableLayoutState !== undefined && !validTableLayoutState(value.tableLayoutState))
     || (value.headingFoldRestore !== undefined && !isHeadingFoldSnapshot(value.headingFoldRestore))
     || !isWebviewPageId(value.pageId)
     || 'theme' in value

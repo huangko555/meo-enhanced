@@ -1,3 +1,5 @@
+import { openDocumentTableLayout } from './editor/tableLayoutPanel';
+import { tableSampleContentStyles } from './documentContentStyles';
 import { connectHostMessages, openingTextId, vscode, webviewPageId } from './adapters/webviewBootstrap';
 import { connectOpeningDocument, resolveOpeningText } from './openingDocument';
 import { cancelOpeningMarkdown, prepareOpeningMarkdown } from './editor/openingMarkdownWorker';
@@ -7,6 +9,7 @@ import { createMarkdownlint } from './adapters/markdownlint';
 import { createDocumentCheck } from './adapters/documentCheck';
 import { bindInsertMenu } from './adapters/insertMenu';
 import { createQuickActions, type QuickAction } from './adapters/quickActions';
+import { TableLayouts } from './application/tableLayouts';
 import { HeadingFolds, currentChapter, coveringFold, visibleFolds, type Chapter } from './application/headingFolds';
 import { createExtensionFeatureSettings } from './adapters/extensionFeatureSettings';
 import { createVersionInformation, createVersionInformationSource } from './adapters/versionInformation';
@@ -33,7 +36,7 @@ import { DEFAULT_EDITOR_LINE_HEIGHT, normalizeEditorLineHeight } from '../../src
 import { createUiColorsTransport } from './adapters/uiColorsTransport';
 import type { UiColors } from '../../src/foundation/uiColors';
 import { createPreviewPresetSettings } from './adapters/previewPresetSettings';
-import { decodeStoredPreviewPresetPreferences, isPreviewPresetEnabled, isPreviewPresetId, previewPresets, type PreviewPresetId } from '../../src/foundation/previewPresets';
+import { usesNativeTableWidths, decodeStoredPreviewPresetPreferences, isPreviewPresetEnabled, isPreviewPresetId, previewPresets, type PreviewPresetId } from '../../src/foundation/previewPresets';
 import { createPreviewPresetTransport } from './adapters/previewPresetTransport';
 import { bindTooltips, createTooltip, type TooltipPlacement } from './adapters/tooltip';
 import { createEditingPreferencesTransport } from './adapters/editingPreferencesTransport';
@@ -46,6 +49,7 @@ import { defaultInputAssistance, isEditorCommandId, isViewCommand, type EditorCo
 import { createElement, Command, ArrowLeftToLine, ArrowRightToLine, Pin, PinOff, FileCheck2, FileWarning, PanelTop, Heading, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, List, ListOrdered, SquareCheck, ListTree, Hash, Code, SquareCode, Terminal, Quote, Minus, Plus, Table2, Link, Unlink, Brackets, Sigma, Image, Bold, Italic, Strikethrough, Search, Undo2, Redo2, RotateCcw, Settings, Settings2, Check, ChevronRight, ChevronDown, Ellipsis, Sun, Moon, SunMoon, Languages, Type, SlidersHorizontal, CircleQuestionMark, Heart, History, Info } from 'lucide';
 import { createCodicon } from './helpers/codicons';
 import { DocumentWidth } from './helpers/documentWidthIcon';
+import { TableWidthIcon } from './helpers/tableWidthIcon';
 import { ZoomReset } from './helpers/zoomResetIcon';
 import { createSupportLinkIcon } from './helpers/supportLinkIcon';
 import { createContentWidthControl } from './adapters/contentWidthControl';
@@ -1030,19 +1034,61 @@ const exportMenuItems = exportOptionDefinitions.map(({ format, includeTableOfCon
   button.dataset.format = format;
   button.dataset.includeTableOfContents = String(includeTableOfContents);
   button.setAttribute('role', 'menuitem');
-  button.setAttribute('aria-label', activeUiStrings[labelKey]);
+  button.dataset.tooltipKind = 'description';
+  button.dataset.tooltipPlacement = 'right';
   const label = document.createElement('span');
-  label.textContent = activeUiStrings[labelKey];
   button.append(createExportFormatIcon(format), label);
   exportMenu.appendChild(button);
   return { button, label, labelKey, format, includeTableOfContents };
 });
 
 const exportControl = document.createElement('div');
-const exportMenuNote = document.createElement('div');
-exportMenuNote.className = 'preview-export-note';
-exportMenuNote.textContent = activeUiStrings.exportStyleNote;
-exportMenu.append(exportMenuNote);
+const widthSection = document.createElement('div');
+widthSection.className = 'preview-export-widths';
+const manageWidths = document.createElement('button');
+manageWidths.type = 'button';
+manageWidths.className = 'preview-dropdown-option preview-manage-widths';
+manageWidths.setAttribute('role', 'menuitem');
+manageWidths.setAttribute('aria-haspopup', 'dialog');
+manageWidths.dataset.tooltipKind = 'description';
+manageWidths.dataset.tooltipPlacement = 'right';
+const manageLabel = document.createElement('span');
+manageWidths.append(createElement(TableWidthIcon, { width: 16, height: 16, 'aria-hidden': 'true' }), manageLabel);
+widthSection.append(manageWidths);
+exportMenu.prepend(widthSection);
+function presentExportMenu(strings: ReturnType<typeof getUiStrings>) {
+  manageLabel.textContent = strings.manageTableWidths + '…';
+  for (const { button, label, labelKey } of exportMenuItems) {
+    button.setAttribute('aria-label', strings[labelKey]);
+    label.textContent = strings[labelKey];
+    button.dataset.tooltip = strings[`${labelKey}Hint`];
+  }
+}
+presentExportMenu(activeUiStrings);
+const usesNativePreviewWidths = () => usesNativeTableWidths(previewController.getPresetState().preset);
+async function manageTableWidths(targetLine?: number) {
+  dismissExportMenu();
+  commitEditorTransientEdits();
+  const { createMarkdownContentParser } = await import('../../src/shared/markdownContentParser');
+  const markdown = createMarkdownContentParser().set({ linkify: false });
+  const dialog = openDocumentTableLayout(getCurrentEditorText, tableLayouts, activeUiLanguage, usesNativePreviewWidths(), {
+    contentStyles: tableSampleContentStyles,
+    renderInline: value => markdown.renderInline(value),
+    resolveImage: async (src, signal) => markdown.validateLink(src) ? resolveImageSrc(src, signal) : null
+  }, targetLine);
+  dialog?.addEventListener('close', () => {
+    // The exporting menu and the table popup have already closed. Native
+    // dialog focus restoration can leave the document body as the only target.
+    if (document.activeElement !== document.body) return;
+    if (getActiveEditorMode() === 'preview') previewController.focus();
+    else editor?.focus();
+  }, { once: true });
+}
+manageWidths.addEventListener('click', () => manageTableWidths());
+root.addEventListener('meo-manage-table-widths', event => {
+  const { line } = (event as CustomEvent<{ line: number }>).detail;
+  void manageTableWidths(line);
+});
 exportControl.className = 'preview-export-control';
 exportControl.append(exportButton, exportMenu);
 
@@ -1057,6 +1103,7 @@ const setExportMenuExpanded = (expanded: boolean): void => {
   exportButton.setAttribute('aria-expanded', expanded ? 'true' : 'false');
 };
 const positionExportMenu = (): void => {
+  manageWidths.dataset.tooltip = usesNativePreviewWidths() ? activeUiStrings.githubTableWidthsHint : activeUiStrings.tableWidthsHint;
   exportMenu.style.left = '0px';
   const bounds = exportMenu.getBoundingClientRect();
   const viewportPadding = 8;
@@ -1098,7 +1145,7 @@ exportControl.addEventListener('focusout', (event) => {
 exportButton.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowDown') {
     event.preventDefault();
-    exportMenuItems[0]?.button.focus();
+    manageWidths.focus();
   }
 });
 const dismissExportMenu = (): void => {
@@ -1324,11 +1371,7 @@ const applyUiLanguage = (language: UiLanguage): void => {
   exportButton.setAttribute('aria-label', strings.exportDocument);
   exportButtonLabel.textContent = strings.exportDocument;
   exportMenu.setAttribute('aria-label', strings.exportDocument);
-  exportMenuNote.textContent = strings.exportStyleNote;
-  for (const { button, label, labelKey } of exportMenuItems) {
-    button.setAttribute('aria-label', strings[labelKey]);
-    label.textContent = strings[labelKey];
-  }
+  presentExportMenu(strings);
   previewFormatGroup.setAttribute('aria-label', strings.previewTools);
   previewOptionsButton.setAttribute('aria-label', strings.sidePreviewMore);
   previewOptionsLabel.textContent = strings.sidePreviewMore;
@@ -1927,8 +1970,9 @@ const acceptImageIntrinsicSizes = (entries: readonly ImageIntrinsicSize[]) => {
 let documentViews: ReturnType<typeof mountDocumentViews> | null = null;
 let openingPreview: InitMessage['openingPreview'];
 const headingFolds = new HeadingFolds();
+const tableLayouts = new TableLayouts();
 const previewController = createPreviewController({
-  headingFolds,
+  headingFolds, tableLayouts,
   takeOpeningPreview: () => { const prepared = openingPreview; openingPreview = undefined; return prepared; },
   refreshDocumentBlocks: documentBlocks.refreshPreview,
   getImageIntrinsicSize: src => imageIntrinsicSizes.get(imageDimensionSourceKey(src)) ?? null,
@@ -3389,6 +3433,7 @@ function viewAction(id: ViewCommandId, outline?: ReturnType<typeof chapterContex
       if (reading) restoreReadingPosition(reading, true);
     };
   }
+  if (id === 'manageTableWidths') return () => manageTableWidths();
   if (id === 'exportDocument') return () => quickActions.open(id);
   const output = exportOptionDefinitions.find(item => item.labelKey === id);
   if (output) return () => exportAdapter.requestExport(output.format, { includeTableOfContents: output.includeTableOfContents });
@@ -3457,6 +3502,7 @@ const canRunMenuAction = (id: EditorCommandId) =>
 const toolbarActionIcons: Partial<Record<EditorCommandId, QuickAction['icon']>> = {
   save: () => createCodicon('save'), saveAs: () => createCodicon('save-as'),
   sidePreview: () => createCodicon('open-preview'), contentWidth: DocumentWidth, resetWindowZoom: ZoomReset,
+  manageTableWidths: TableWidthIcon,
   exportDocument: createExportButtonIcon
 };
 for (const { labelKey, format } of exportOptionDefinitions) {
@@ -3549,7 +3595,7 @@ const mountEditorForMode = async (mode: 'live' | 'source', signal: AbortSignal):
   if (initialDocument === null) throw new Error('Document Session is not initialized');
 
   const options: Parameters<typeof createEditor>[0] = {
-    headingFolds,
+    headingFolds, tableLayouts,
     documentBlocks: documentBlocks.port,
     parent: editorHost,
     text: codeMirrorDocumentText(initialDocument),
@@ -4108,6 +4154,7 @@ const exportAdapter = createExportWebviewAdapter({
   getBlockRenderers: documentBlocks.getDescriptors,
   postMessage: (message) => vscode.postMessage(message),
   getCurrentText: getCurrentEditorText,
+  getTableLayouts: text => tableLayouts.output(text),
   reviewExport: (text, format, waiting) => documentCheck.reviewExport(text, format, waiting),
   getLatexDelimiters: () => latexDelimiters,
   whenDocumentIdle: () => {
@@ -4367,7 +4414,7 @@ function getSettingsWindow(): ReturnType<typeof createSettingsWindow> {
     getPreferences: () => editingPreferences, update: change => editingPreferencesTransport.update(change), returnFocus: () => getActiveEditorMode() === 'preview' ? moreToolsButton : editor ?? moreToolsButton,
     getGeneral: language => {
       const strings = getUiStrings(language);
-      const switchItem = (id: GeneralSetting['id'], section: 'display' | 'math' | 'opening', title: string, get: () => boolean, set: (value: boolean) => void, description?: string): GeneralSetting => ({ id, section, title, description, control: { kind: 'switch', get, set } });
+      const switchItem = (id: GeneralSetting['id'], section: GeneralSetting['section'], title: string, get: () => boolean, set: (value: boolean) => void, description?: string): GeneralSetting => ({ id, section, title, description, control: { kind: 'switch', get, set } });
       return [
         { id: 'language', section: 'interface', title: strings.interfaceLanguage, control: { kind: 'choice', get: () => activeUiLanguagePreference, set: value => { activeUiLanguagePreference = value as UiLanguagePreference; uiLanguageControl.setActive(activeUiLanguagePreference); applyUiLanguage(value === 'auto' ? automaticUiLanguage : value as UiLanguage); vscode.postMessage({ type: 'setUiLanguagePreference', language: activeUiLanguagePreference }); }, options: [{ value: 'auto', label: strings.auto }, { value: 'zh-CN', label: '简体中文' }, { value: 'en', label: 'English' }] } },
         { id: 'toolbarLayout', section: 'interface', title: settingsText(language, '工具栏布局', 'Toolbar layout'),
@@ -4377,12 +4424,21 @@ function getSettingsWindow(): ReturnType<typeof createSettingsWindow> {
         switchItem('lineNumbers', 'display', strings.showLineNumbers, () => pendingSourceLineNumbers !== 'off', () => sourceLineNumbersBtn.click()),
         switchItem('foldCode', 'display', strings.foldLongCodeBlocks, () => longCodeBlockFoldingEnabled, () => longCodeBlockFoldingBtn.click(),
           strings.foldLongCodeBlocksDescription),
-        switchItem('stickyHeader', 'display', strings.stickyTableHeader, () => tableStickyHeaderEnabled, setTableStickyHeaderEnabled),
         switchItem('boldHeadings', 'display', strings.boldHeadings, () => boldHeadingsEnabled, setBoldHeadingsEnabled,
           strings.boldHeadingsDescription),
         switchItem('width', 'display', strings.constrainWidth, () => contentMaxWidthEnabled, setContentMaxWidthEnabled),
         { id: 'widthValue', parent: 'width', section: 'display', title: strings.contentMaxWidthLabel, description: strings.contentMaxWidthDescription,
           control: { kind: 'contentWidth', get: () => contentMaxWidth, set: setContentMaxWidthValue, enabled: () => contentMaxWidthEnabled } },
+        switchItem('stickyHeader', 'table', strings.stickyTableHeader, () => tableStickyHeaderEnabled, setTableStickyHeaderEnabled),
+        switchItem('rememberWidths', 'table', settingsText(language, '在本地记住表格列宽', 'Remember table widths locally'),
+          () => tableLayouts.remember, value => tableLayouts.setOption('remember', value, getCurrentEditorText())),
+        { id: 'clearWidths', section: 'table', title: settingsText(language, '所有文档的列宽记忆', 'Saved widths for all documents'),
+          control: { kind: 'action', label: settingsText(language, '清除…', 'Clear…'),
+            confirmation: {
+              message: settingsText(language, '清除所有文档的列宽记忆？\n此操作无法撤销。', 'Clear saved widths for all documents?\nThis cannot be undone.'),
+              confirmLabel: settingsText(language, '全部清除', 'Clear all')
+            },
+            run: () => tableLayouts.reset(true) } },
         switchItem('restorePosition', 'opening', strings.resumeReadingPositionLabel, () => restoreReadingPositionOnOpen, setRestoreReadingPositionOnOpen),
         switchItem('latexDelimiters', 'math', strings.latexMathDelimiters, () => latexDelimiters, setLatexDelimiters, strings.latexMathDelimitersDescription),
         ...checkSettings(language, markdownlint, async change => {
@@ -4494,6 +4550,7 @@ function receiveHostMessage(input: unknown): void {
   }
 
   if (message.type === 'documentSaveStateChanged') {
+    if (!message.isDirty && editor && tableLayouts.active) tableLayouts.checkpoint(getCurrentEditorText());
     refreshSaveButton(message.isDirty);
     return;
   }
@@ -4517,6 +4574,9 @@ function receiveHostMessage(input: unknown): void {
       // Start evaluating the preloaded module while the initial state and
       // diagram are prepared. Mount still owns failures and cancellation.
       if (openingMode !== 'preview') warmEditorBundle();
+      tableLayouts.start(message.tableLayoutState, (state, clear) => vscode.postMessage({
+        type: 'tableLayoutsChanged', pageId: webviewPageId, state, clear
+      }));
       if (message.headingFoldRestore) {
         let sequence = 0;
         headingFolds.start(message.headingFoldRestore, keys => vscode.postMessage({
@@ -4763,6 +4823,10 @@ function receiveHostMessage(input: unknown): void {
 
   if (message.type === 'latexDelimitersChanged') {
     setLatexDelimiters(message.enabled, { post: false });
+    return;
+  }
+  if (message.type === 'tableLayoutOptionsChanged') {
+    tableLayouts.receiveOptions(message.remember, message.clear);
     return;
   }
   if (message.type === 'tableStickyHeaderChanged') {

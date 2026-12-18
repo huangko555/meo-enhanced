@@ -17,7 +17,7 @@
     "appearance": { "mode": "editable", "options": ["auto", "light", "dark"] },
     "codeColoring": { "mode": "editable" },
     "htmlComments": { "mode": "editable" },
-    "contentWidth": { "mode": "unsupported" }
+    "contentWidth": { "mode": "editable", "options": ["responsive", "a4"] }
   },
   "notes": []
 }

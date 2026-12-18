@@ -1,4 +1,15 @@
-import { buildMarkdownContentStyleCss } from '../../src/shared/markdownContentStyles';
+import { buildMarkdownContentStyleCss, darkDefaultLiveStrongForeground } from '../../src/shared/markdownContentStyles';
+
+const sample = 'dialog.meo-table-layout .meo-layout-list';
+export const tableSampleContentStyles = `
+${buildMarkdownContentStyleCss({
+  emphasis: `${sample} :is(em,i)`, strong: `${sample} :is(strong,b)`, strikethrough: `${sample} :is(s,del)`,
+  subscript: `${sample} sub`, superscript: `${sample} sup`, underline: `${sample} u`,
+  highlight: `${sample} mark`, inlineCode: `${sample} code`
+})}
+html[data-editor-appearance='dark'] ${sample} td :is(strong,b):not(.meo-layout-link *) {
+  color: ${darkDefaultLiveStrongForeground};
+}`;
 
 /** Host owns ordinary content appearance; contributed canvases only constrain layout. */
 const root = ':is(.mm-view-panel,.meo-contributed-canvas) .meo-document-content';

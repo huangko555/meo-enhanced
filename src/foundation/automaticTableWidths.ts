@@ -1,3 +1,5 @@
+import type { ColumnWidth } from './tableLayouts';
+
 export type AutomaticTableWidthPlan = {
   readonly widths: readonly number[];
   readonly totalWidth: number;
@@ -5,14 +7,16 @@ export type AutomaticTableWidthPlan = {
 };
 
 /**
- * Fits rendered column widths (including padding/borders) to the desired table width.
+ * Fit content within the container. Only a manual width can stretch a short table.
  * Each sizing stage only adds width, so more room never narrows a column.
  */
 export function planAutomaticTableWidths(
   preferredWidths: readonly number[],
   availableWidth: number,
   minimumColumnWidth = 90,
-  typicalWidths: readonly number[] = preferredWidths
+  typicalWidths: readonly number[] = preferredWidths,
+  columns?: readonly ColumnWidth[],
+  widthPercent?: number
 ): AutomaticTableWidthPlan {
   /** Fill columns at constant rates until they hit their own width targets. */
   function allocateReadableWidths(
@@ -46,11 +50,63 @@ export function planAutomaticTableWidths(
   }
 
   if (!preferredWidths.length) return { widths: [], totalWidth: 0, overflows: false };
-  const available = Math.max(0, availableWidth);
+  const budgetWidth = Math.max(0, availableWidth);
   const minimum = Math.max(1, minimumColumnWidth);
   const preferred = preferredWidths.map(width => Math.max(1, Number.isFinite(width) ? width : minimum));
   const typical = preferred.map((width, index) => Math.min(width, Math.max(1,
     Number.isFinite(typicalWidths[index]) ? typicalWidths[index] : width)));
+  if (columns?.length !== preferred.length) columns = undefined;
+  // Older manual layouts omitted 100%. Priority alone never requests more space.
+  const automatic = !columns || columns.every(column => column === 'auto' || column === 'expand');
+  const defaults = preferred.map(width => Math.max(width, minimum));
+  const natural = defaults.reduce((sum, width) => sum + width, 0);
+  const available = widthPercent && widthPercent > 0 && widthPercent <= 100
+    ? Math.min(budgetWidth, Math.max(24 * preferred.length, budgetWidth * widthPercent / 100))
+    : automatic ? Math.min(natural, budgetWidth) : budgetWidth;
+  const needsWrapping = preferred.reduce((sum, width) => sum + width, 0) > available;
+  // This function is also serialized into standalone HTML. Keep all runtime
+  // dependencies local. Reserve a glyph for each track before distributing space.
+  if (columns && (!automatic || (needsWrapping && columns.includes('expand') && columns.includes('auto')))) {
+    const floor = Math.min(24, available / columns.length);
+    const weights = { compact: 0.35, narrow: 0.65, auto: 1, wide: 1.6, expand: 2.6 };
+    const allDragged = columns.every(column => typeof column === 'object');
+    const targets = columns.map(column => allDragged && typeof column === 'object' ? column.share : column);
+    const flexible = targets.flatMap((column, index) => typeof column === 'number' ? [] : [index]);
+    const widths = targets.map(column => typeof column === 'number' ? Math.max(floor, available * column / 100) : floor);
+    const reserved = widths.reduce((sum, width) => sum + width, 0);
+    if (reserved > available || !flexible.length) {
+      const capacity = reserved - floor * columns.length;
+      const scale = capacity > 0 ? (available - floor * columns.length) / capacity : 0;
+      return { widths: widths.map(width => floor + (width - floor) * scale), totalWidth: available, overflows: false };
+    }
+    const budget = available - reserved + flexible.length * floor;
+    const base = allocateReadableWidths(flexible.map(i => Math.min(minimum * 4,
+      typical[i] + (Math.min(preferred[i], minimum * 4) - typical[i]) * 0.27)), budget, minimum, true);
+    const rates = flexible.map((i, j) => {
+      const mode = columns[i];
+      return typeof mode === 'object' ? Math.max(1, available * mode.share / 100 - floor)
+        : Math.max(1, base[j] - floor) * weights[typeof mode === 'string' ? mode : 'auto'];
+    });
+    // An expansion preference should not break a short automatic label when
+    // its natural width fits. Allocate the remainder among the other tracks.
+    let remaining = available - reserved;
+    let total = rates.reduce((sum, rate) => sum + rate, 0);
+    const labels = flexible.flatMap((i, j) => columns[i] === 'auto' && preferred[i] <= minimum * 1.5
+      ? [{ i, j, need: Math.max(0, preferred[i] - floor) }] : []);
+    const labelBudget = labels.reduce((sum, label) => sum + label.need, 0);
+    if (labelBudget <= remaining * 0.6) {
+      labels.sort((a, b) => b.need / rates[b.j] - a.need / rates[a.j]);
+      for (const { i, j, need } of labels) {
+        if (remaining * rates[j] >= need * total) break;
+        widths[i] += need;
+        remaining -= need;
+        total -= rates[j];
+        rates[j] = 0;
+      }
+    }
+    if (total > 0) flexible.forEach((i, j) => { widths[i] += remaining * rates[j] / total; });
+    return { widths, totalWidth: available, overflows: false };
+  }
   const readableLimit = minimum * 4;
   const readableTargets = preferred.map((width, index) => {
     const ordinaryWidth = Math.min(typical[index], readableLimit);
@@ -73,9 +129,13 @@ export function planAutomaticTableWidths(
 
   growToward(typical);
   growToward(preferred);
+  // Once content fits, give breathing room only to the short tracks.
+  if (automatic) growToward(defaults);
   if (remaining > 0) {
-    const extra = remaining / widths.length;
-    for (let index = 0; index < widths.length; index++) widths[index] += extra;
+    // Avoid generous gutters around short IDs when a paragraph column is present.
+    const rates = typical.map(width => Math.min(minimum * 2, Math.max(minimum / 2, width)));
+    const total = rates.reduce((sum, rate) => sum + rate, 0);
+    for (let index = 0; index < widths.length; index++) widths[index] += remaining * rates[index] / total;
   }
   return { widths, totalWidth: available, overflows: false };
 }

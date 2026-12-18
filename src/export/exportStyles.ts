@@ -1019,6 +1019,7 @@ tbody tr:nth-child(even) td {
   width: 100%;
   margin: 0;
 }
+.meo-table-scroll > table { margin-inline: var(--meo-table-margin-inline, 0); }
 table th,
 table td {
   overflow-wrap: anywhere;

@@ -14,14 +14,7 @@ export function continuesTableCellListItem(lineIndent: number, markerIndent: num
   return lineIndent > markerIndent;
 }
 
-export function isMarkdownTableDelimiter(text: string): boolean {
-  return /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(text);
-}
-
-/** A bare thematic underline belongs to headings/rules, never loose-table repair. */
-export function canRepairMarkdownTableDelimiter(text: string): boolean {
-  return text.includes('|') && isMarkdownTableDelimiter(text);
-}
+export { isMarkdownTableDelimiter, canRepairMarkdownTableDelimiter } from '../foundation/markdownTableRow';
 
 /** Compare already-consumed container prefixes, leaving ordinary lazy prose
  * intact. Quote spacing may vary; list indentation still has to be present. */

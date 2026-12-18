@@ -1,3 +1,5 @@
+.meo-export-doc { --meo-table-margin-inline: auto; }
+
 /* A quiet property list with light row dividers and no separate key surface. */
 :root {
   --meo-frontmatter-bg: color-mix(in srgb, var(--meo-fg) 2%, var(--meo-bg));

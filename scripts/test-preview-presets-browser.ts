@@ -358,7 +358,7 @@ try {
   assert.equal(restored.highlighted, false);
   assert.deepEqual(restored.hidden, [false, false, false, false]);
   assert.equal(await page.$eval('.preview-font-family-dropdown', button => (button as HTMLButtonElement).disabled), false);
-  assert.equal(await page.$eval('.preview-width-dropdown', button => (button as HTMLButtonElement).disabled), true);
+  assert.equal(await page.$eval('.preview-width-dropdown', button => (button as HTMLButtonElement).disabled), false, 'Default restores its A4 width choice');
   assert.deepEqual(await readScrollbar(), defaultScrollbar, 'Switching back restores all three Default scrollbar colors');
   assert.ok(await page.evaluate(() => {
     const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;

@@ -22,6 +22,7 @@ export type HostConfigurationEvent =
   | { readonly type: 'uiLanguageChanged'; readonly uiLanguage: UiLanguage; readonly uiLanguagePreference: UiLanguagePreference; readonly automaticUiLanguage: UiLanguage }
   | { readonly type: 'toggleMode' }
   | { readonly type: 'developmentStylesChanged'; readonly css: string }
+  | { readonly type: 'tableLayoutOptionsChanged'; readonly remember: boolean; readonly clear: boolean }
   | { readonly type: 'tableStickyHeaderChanged'; readonly enabled: boolean }
   | { readonly type: 'boldHeadingsChanged'; readonly enabled: boolean }
   | { readonly type: 'restoreReadingPositionOnOpenChanged'; readonly enabled: boolean }
@@ -75,6 +76,9 @@ export function decodeHostConfigurationEvent(value: unknown): HostConfigurationE
       return typeof value.value === 'number' && Number.isFinite(value.value) && normalizeEditorLineHeight(value.value) === value.value ? value as HostConfigurationEvent : null;
     case 'developmentStylesChanged':
       return typeof value.css === 'string' ? { type: 'developmentStylesChanged', css: value.css } : null;
+    case 'tableLayoutOptionsChanged':
+      return typeof value.remember === 'boolean' && typeof value.clear === 'boolean'
+        ? { type: value.type, remember: value.remember, clear: value.clear } : null;
     case 'latexDelimitersChanged':
     case 'editorMouseWheelZoomChanged':
     case 'scrollBeyondLastLineChanged':

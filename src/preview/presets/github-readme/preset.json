@@ -4,8 +4,8 @@
   "id": "github-readme",
   "name": { "en": "GitHub README", "zh-CN": "GitHub README" },
   "description": {
-    "en": "Local approximation of GitHub README.\n\nDifference from GitHub README: GitHub renders GeoJSON / TopoJSON as interactive maps and STL as interactive 3D models; this preset displays all three as code blocks.",
-    "zh-CN": "GitHub README 的本地近似预览。\n\n与真实 GitHub README 的差异：GitHub 将 GeoJSON / TopoJSON 渲染为交互地图、STL 渲染为交互 3D 模型；本预设均显示为代码块。"
+    "en": "Approximates how a README looks on GitHub.\nPreview, HTML and PDF don’t support manual column resizing.\nGeoJSON, TopoJSON and STL appear as code blocks.",
+    "zh-CN": "尽量还原 GitHub 上的 README 显示效果。\n预览、HTML 和 PDF 不支持手动调整列宽。\nGeoJSON、TopoJSON 和 STL 显示为代码块。"
   },
   "renderer": "github-readme",
   "author": "MEO Enhanced contributors",

@@ -1,12 +1,28 @@
+import type { ColumnWidth } from '../foundation/tableLayouts';
 import type { planAutomaticTableWidths } from '../foundation/automaticTableWidths';
 import type { TableColumnWidthMeasurements } from '../foundation/tableColumnWidthSamples';
 import type { readTypicalTableColumnWidths as measureColumns } from '../../webview/src/adapters/measureTableColumns';
 
 type ReadPreferences = (table: HTMLTableElement, count: number) => TableColumnWidthMeasurements | null;
 
+/** An unstyled colgroup may just describe spans. Only width declarations
+ * opt an HTML table out of fitting. Never reinterpret our own generated tracks. */
+export function canFitReadingTable(table: HTMLTableElement) {
+  if (table.parentElement?.classList.contains('meo-table-scroll')) return true;
+  if (table.querySelector(':scope > colgroup[data-meo-preview-columns]')) return true;
+  const authored = (node: HTMLElement) => node.hasAttribute('width') || !!(
+    node.style.width || node.style.minWidth || node.style.maxWidth || node.style.tableLayout
+  );
+  return !authored(table)
+    && !Array.from(table.querySelectorAll<HTMLElement>(':scope > colgroup, :scope > colgroup > col')).some(authored)
+    && !Array.from(table.rows).some(row => Array.from(row.cells).some(authored));
+}
+
 export function createReadingTableLayout(
   planWidths: typeof planAutomaticTableWidths,
-  readTypicalTableColumnWidths: typeof measureColumns
+  readTypicalTableColumnWidths: typeof measureColumns,
+  validateColumns: (columns: unknown) => columns is ColumnWidth[],
+  rememberBudget?: (table: HTMLTableElement, width: number) => void
 ) {
   const DEFAULT_MINIMUM_COLUMN_WIDTH = 90;
   const preferredWidthCache = new WeakMap<HTMLTableElement, {
@@ -98,10 +114,25 @@ export function createReadingTableLayout(
     availableWidth: number,
     authoredPadding: number
   ): void {
-    const plan = planWidths(preferred, availableWidth, DEFAULT_MINIMUM_COLUMN_WIDTH, typical);
+    rememberBudget?.(table, availableWidth);
+    let columnsSetting: ColumnWidth[] | undefined;
+    // Unmanaged HTML tables retain the existing container-fitting behavior.
+    const markdown = table.parentElement?.classList.contains('meo-table-scroll');
+    let widthPercent = markdown ? undefined : 100;
+    if (table.dataset.meoColumnLayout && markdown) {
+      try {
+        const value = JSON.parse(table.dataset.meoColumnLayout);
+        if (validateColumns(value) && value.length === columns.length) {
+          columnsSetting = value;
+          widthPercent = Number(table.dataset.meoTableWidth);
+        }
+      } catch { /* Untrusted HTML attributes do not define layout. */ }
+    }
+    const plan = planWidths(preferred, availableWidth, DEFAULT_MINIMUM_COLUMN_WIDTH, typical, columnsSetting, widthPercent);
     table.style.width = `${plan.totalWidth}px`;
     plan.widths.forEach((width, index) => { columns[index].style.width = `${width}px`; });
-    const compressed = availableWidth < DEFAULT_MINIMUM_COLUMN_WIDTH * columns.length;
+    const compressed = plan.totalWidth < DEFAULT_MINIMUM_COLUMN_WIDTH * columns.length
+      || Math.min(...plan.widths) < 18 + 2 * authoredPadding;
     // Clear the previous compact pass so it cannot feed its own
     // custom padding back into the next ResizeObserver refresh.
     table.classList.remove('meo-preview-table-compressed');

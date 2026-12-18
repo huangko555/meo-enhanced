@@ -1,7 +1,7 @@
 import { installEditorScrollbars, scrollbarColors } from '../scrollbarStyles';
 import { darkCssVariableOverrides } from '../themes/editorDarkTheme';
 import { lightCssVariableOverrides } from '../themes/editorLightTheme';
-import { defaultUiColors } from '../themes/defaultUiColors';
+import { defaultDangerButtonFill, defaultUiColors } from '../themes/defaultUiColors';
 import type { UiColorOverrides } from '../../../src/foundation/uiColors';
 
 export const contentVariable = (name: string): string => name.replace('--vscode-', '--meo-content-');
@@ -290,11 +290,12 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
       const floatBorder = nativeBorder ?? fit(mix(raised, tint, appearance === 'light' ? 0.20 : 0.19), [surface, raised], 1.3);
       const controlBorder = nativeBorder ?? fit(mix(raised, tint, appearance === 'light' ? 0.35 : 0.30), [surface, raised, field], 3.05);
       // All filled actions keep the same readable foreground through pointer states.
-      const actionColors = (fill: Rgb) => {
+      const actionColors = (fill: Rgb, preferDarker = false) => {
         const ink = endpoint([fill]);
         // If moving toward the text would clip both states to the same color,
         // move away from it instead. This matters for mid-tone theme accents.
-        const tint = contrast(mix(fill, ink, 0.14), ink) >= 4.55 ? ink : ink === white ? black : white;
+        const preferred = preferDarker ? black : ink;
+        const tint = contrast(mix(fill, preferred, 0.14), ink) >= 4.55 ? preferred : ink === white ? black : white;
         const state = (amount: number) => fit(mix(fill, tint, amount), [ink], 4.55);
         return { ink, hover: state(appearance === 'light' ? 0.08 : 0.06), pressed: state(0.14) };
       };
@@ -326,8 +327,13 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
         // A saturated hue can still miss the target at the lightness limit.
         return fit(shift(upper), carriers, 4.55);
       };
-      const dangerFill = semanticColor(danger, custom.danger, [surface, raised, hover]);
-      const destructive = actionColors(dangerFill);
+      const dangerEmphasis = semanticColor(danger, custom.danger, [surface, raised, hover]);
+      // Keep vivid error ink on small marks. A solid button has its own foreground and contrast pair.
+      // Lifting the fill against a mid-gray panel can flip white labels to black.
+      // Keep the button palette stable and correct only its boundary against the panel.
+      const dangerFill = highContrast ? dangerEmphasis : custom.danger ? danger : sample(defaultDangerButtonFill[appearance]);
+      const destructive = actionColors(dangerFill, true);
+      const dangerEdge = fit(dangerFill, [surface, raised], 3.05);
       const roles: Record<string, string> = Object.fromEntries(Object.entries({
         surface, 'document-background': documentSurface, 'surface-raised': raised, 'surface-field': field, 'surface-hover': hover,
         // Read-only examples stay within the contrast range already checked for text on raised and hover.
@@ -347,9 +353,10 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
         'text-emphasis-selected': fit(contentEmphasis, [selected], 4.55),
         success: semanticColor(success, custom.success), warning: semanticColor(warning, custom.warning), danger: semanticColor(danger, custom.danger),
         'success-emphasis': semanticColor(success, custom.success, [surface, raised, hover]),
-        'danger-emphasis': dangerFill, 'on-danger': destructive.ink,
+        'danger-emphasis': dangerEmphasis, 'danger-fill': dangerFill, 'on-danger': destructive.ink,
         'danger-hover': destructive.hover, 'danger-pressed': destructive.pressed
       }).map(([role, value]) => [role, rgb(value)]));
+      roles['danger-edge'] = dangerEdge === dangerFill ? 'transparent' : rgb(dangerEdge);
       roles['link-background'] = footnoteBackground;
       roles.shadow = appearance === 'light' ? '0 4px 12px rgb(0 0 0 / 14%)' : '0 4px 14px rgb(0 0 0 / 38%)';
       roles.scrim = appearance === 'light' ? 'rgb(0 0 0 / 28%)' : 'rgb(0 0 0 / 45%)';

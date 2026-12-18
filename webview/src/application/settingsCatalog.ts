@@ -1,6 +1,6 @@
 import { insertCurrentTimeExampleId, insertCurrentTimeExampleName, type CustomShortcut, type CustomShortcutAction, type EditorCommandId, type InputAssistance } from '../../../src/foundation/editingPreferences';
 import { DEFAULT_EDITOR_CONTENT_WIDTH } from '../../../src/foundation/editorContentWidth';
-import type { UiLanguage } from '../../../src/foundation/uiLanguage';
+import { getUiStrings, type UiLanguage } from './uiLanguage';
 export const settingsCategories = {
   general: ['常规', 'General'],
   appearance: ['外观', 'Appearance'],
@@ -63,7 +63,7 @@ export function customShortcutActionTitle(action: CustomShortcutAction, language
   if (action.type === 'snippet') return settingsText(language, ...customShortcutActionTitles.snippet);
   return settingsText(language, '切换到 ', 'Switch to ') + shortcutTargetModeLabels[action.mode];
 }
-export const generalSections = ['interface', 'display', 'opening', 'math', 'checks'] as const;
+export const generalSections = ['interface', 'display', 'table', 'opening', 'math', 'checks'] as const;
 export const typingSections = ['candidates', 'symbols', 'structure', 'paste'] as const;
 export type TypingSection = typeof typingSections[number];
 export const sectionTitles = {
@@ -135,7 +135,7 @@ export function modeOptions(key: 'pairMode' | 'skipMode' | 'deleteMode', languag
   return (['smart', 'always', 'off'] as const).map((value, index) => ({ value, label: settingsText(language, labels[index][0], labels[index][1]) }));
 }
 export const shortcutSections = {
-  document: ['save', 'saveAs', 'undo', 'redo', 'copy', 'cut', 'paste', 'plain', 'delete', 'find', 'replace', 'checkDocument', 'organizeAttachments', 'findPrevious', 'findNext', 'exportDocument', 'exportZip', 'exportHtml', 'exportHtmlWithContents', 'exportPdf', 'exportPdfWithContents', 'exportDocx', 'exportDocxWithContents'],
+  document: ['save', 'saveAs', 'undo', 'redo', 'copy', 'cut', 'paste', 'plain', 'delete', 'find', 'replace', 'checkDocument', 'organizeAttachments', 'findPrevious', 'findNext', 'manageTableWidths', 'exportDocument', 'exportZip', 'exportHtml', 'exportHtmlWithContents', 'exportPdf', 'exportPdfWithContents', 'exportDocx', 'exportDocxWithContents'],
   format: ['bold', 'italic', 'inlineCode', 'strike', 'highlight', 'underline', 'kbd', 'link', 'wikiLink', 'image', 'inlineMath', 'blockMath', 'boldItalic', 'superscript', 'subscript', 'linkTitle', 'autoLink', 'imageTitle'],
   blocks: ['heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6', 'headingUp', 'headingDown', 'bullet', 'ordered', 'taskList', 'taskDone', 'quote', 'codeBlock', 'rule', 'formatHtml', 'indent', 'enter', 'tab', 'headingId', 'lineBreak', 'definition'],
   table: ['insertTable', 'convert', 'tableNav', 'cellBreak', 'rowAbove', 'rowBelow', 'rowDelete', 'moveRowUp', 'moveRowDown', 'columnBefore', 'columnAfter', 'columnDelete', 'moveColumnLeft', 'moveColumnRight', 'alignLeft', 'alignCenter', 'alignRight', 'copyMarkdown', 'copyCsv', 'sortAscending', 'sortDescending', 'editCell'],
@@ -159,6 +159,7 @@ export const commandTitles: Record<EditorCommandId, readonly [string, string]> =
   issueActions: ['显示当前规范问题的操作', 'Show lint actions'],
   findPrevious: ['上一个查找匹配项', 'Previous search result'],
   findNext: ['下一个查找匹配项', 'Next search result'],
+  manageTableWidths: [getUiStrings('zh-CN').manageTableWidths, getUiStrings('en').manageTableWidths],
   exportDocument: ['导出文档…', 'Export document…'],
   exportZip: ['导出为 ZIP（含引用附件）', 'Export ZIP with attachments'],
   exportHtml: ['导出为 HTML', 'Export as HTML'],
@@ -233,6 +234,8 @@ export const generalSearchKeywords = {
   width: ['内容宽度 文档宽度 限制文档宽度 最大文档宽度 页面宽度 最大宽度 限宽 版心 阅读宽度', 'content width limit document width page width max width reading width wrap'],
   widthValue: [`最大内容宽度 限制文档宽度 最大文档宽度 像素 自定义宽度 版心 阅读宽度 限宽 400 ${DEFAULT_EDITOR_CONTENT_WIDTH} 2400`, `maximum document width maximum content width limit document width max document width pixels px custom reading column 400 ${DEFAULT_EDITOR_CONTENT_WIDTH} 2400`],
   boldHeadings: ['标题加粗 标题字重 标题粗细', 'heading bold weight title thickness'],
+  rememberWidths: ['表格 记忆 列宽', 'remember table column widths'],
+  clearWidths: ['清除 列宽 记忆', 'clear table column widths'],
   stickyHeader: ['表头固定 冻结表头 表头吸顶 表格滚动', 'sticky header freeze pin table header scrolling'],
   restorePosition: ['恢复位置 记住位置 继续阅读 阅读进度 上次位置', 'restore remember position resume reading progress last location'],
   language: ['语言 中文 英文 英语 简体 翻译 本地化 自动', 'language Chinese English translation localization locale automatic'],
@@ -361,6 +364,7 @@ export const shortcutSearchKeywords: Readonly<Record<EditorCommandId, SearchKeyw
   issueActions: ['规范问题操作 修复建议', 'markdownlint quick fix'],
   findPrevious: ['查找上一个 搜索上一处', 'find previous match'],
   findNext: ['查找下一个 搜索下一处', 'find next match'],
+  manageTableWidths: ['表格 列宽 管理 排版 优先展开 导出', 'table column widths manage priority expand export'],
   exportDocument: ['另存格式 输出', 'save as format'],
   exportZip: ['打包附件 压缩包', 'archive resources'],
   exportHtml: ['网页 导出网页', 'web page'],

@@ -13,7 +13,7 @@ import type { PreviewAppearance, PreviewRenderResult } from '../shared/preview';
 import type { ReadingSnapshot } from '../protocol/exportSnapshot';
 import type { CodeThemeDto } from '../protocol/hostConfigurationEvents';
 import { createExportCodeHighlighter } from './shikiCodeHighlighter';
-import { getPreviewPreset, getPreviewPresetCodeTheme, resolvePresetAppearance, resolvePreviewPresetSettings, type PreviewPresetId, type PreviewContentWidth, type PreviewPresetDefinition } from '../foundation/previewPresets';
+import { usesNativeTableWidths, getPreviewPreset, getPreviewPresetCodeTheme, resolvePresetAppearance, resolvePreviewPresetSettings, type PreviewPresetId, type PreviewContentWidth, type PreviewPresetDefinition } from '../foundation/previewPresets';
 import { buildPresetPreviewStyles } from '../preview/presetStyles';
 import type { ResolvedWikiResources } from '../foundation/wikiReference';
 import { githubPictureMedia } from '../shared/githubPicture';
@@ -55,6 +55,8 @@ async function renderExportHtmlDocument(
   // Capture the definition before asynchronous highlighting; updates cannot change this export.
   const definition = options.target === 'docx' ? getPreviewPreset('default') : options.presetDefinition ?? getPreviewPreset(preset);
   if (definition.id !== preset) throw new Error('Export preset does not match its snapshot');
+  const nativeTableWidths = usesNativeTableWidths(preset);
+  const tableLayouts = nativeTableWidths ? undefined : snapshot.tableLayouts;
   const githubStyle = definition.custom?.base === 'github-readme' || definition.renderer === 'github-readme';
   const exportAppearance = options.target === 'docx' ? 'light' : resolvePresetAppearance(definition, snapshot.appearance, snapshot.appearance);
   const styleEnvironment = options.target === 'docx' ? snapshot.environment
@@ -75,6 +77,7 @@ async function renderExportHtmlDocument(
     rendered = renderMarkdownToHtml({
       wikiResources: options.wikiResources,
       markdownText: snapshot.text,
+      tableLayouts,
       latexDelimiters: snapshot.latexDelimiters,
       exportBlockLanguages: snapshot.blockRenderers?.flatMap(view => view.codeBlockLanguages ?? []),
       markdownFilePath: options.sourceDocumentPath,
@@ -124,7 +127,7 @@ async function renderExportHtmlDocument(
     katexStylesCss,
     uiLanguage: snapshot.uiLanguage,
     hasTableOfContents: rendered.hasTableOfContents,
-    fitTableColumns: options.target !== 'docx' && definition.renderer === 'meo' && !githubStyle && /<table[\s>]/i.test(bodyHtml),
+    fitTableColumns: options.target !== 'docx' && !nativeTableWidths && /<table[\s>]/i.test(bodyHtml),
     baseHref: options.baseHref
   });
 

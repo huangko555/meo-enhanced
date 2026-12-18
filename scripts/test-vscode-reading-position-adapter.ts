@@ -4,11 +4,13 @@ import { mock } from 'bun:test';
 let enabled = true;
 mock.module('vscode', () => ({
   workspace: {
+    getWorkspaceFolder: () => undefined,
     getConfiguration: () => ({ get: (_key: string, fallback: unknown) => enabled ?? fallback })
   }
 }));
 
 const {
+  createVscodeTableLayoutMemory,
   createVscodeHeadingFoldMemory,
   createVscodeReadingPositionAdapter,
   READING_POSITION_WORKSPACE_STATE_KEY
@@ -47,6 +49,33 @@ const context = {
     }
   }
 };
+
+const layouts = (path: string) => createVscodeTableLayoutMemory({ globalState: context.workspaceState } as never,
+  { isUntitled: false, uri: createUri('file', path) } as never);
+const stored = { remember: true, layouts: [{
+  line: 1, headers: ['0123456789abcdef', '1234567890abcdef'], body: '0123456789abcdef', section: '1123456789abcdef',
+  siblings: 1, columns: [25, 75]
+}] };
+await layouts('one.md').remember(stored, false);
+assert.deepEqual(layouts('one.md').readInitial(), stored);
+assert.deepEqual(layouts('other.md').readInitial().layouts, []);
+await layouts('other.md').remember({ ...stored, remember: false }, false);
+assert.deepEqual(layouts('one.md').readInitial().layouts, []);
+await layouts('other.md').remember(stored, false);
+assert.deepEqual(layouts('one.md').readInitial(), stored, 'Turning memory off does not clear saved documents');
+assert.deepEqual(layouts('other.md').readInitial(), stored);
+const openDocument = layouts('one.md');
+let openState = openDocument.readInitial();
+const unsubscribe = openDocument.subscribe(({ remember, clear }) => {
+  openState = { remember, layouts: clear ? [] : openState.layouts };
+});
+await layouts('other.md').remember({ ...stored, layouts: [] }, true);
+unsubscribe();
+assert.deepEqual(openState, { remember: true, layouts: [] }, 'Clear reaches other open documents');
+assert.deepEqual(layouts('one.md').readInitial().layouts, []);
+assert.deepEqual(layouts('other.md').readInitial().layouts, [], 'Cleared widths stay cleared after reopening both documents');
+assert.doesNotMatch(JSON.stringify([...state.values()]), /one\.md|other\.md/);
+updates = 0;
 
 const file = createVscodeReadingPositionAdapter(context as never, {
   isUntitled: false,

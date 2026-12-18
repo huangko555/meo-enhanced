@@ -74,7 +74,13 @@ export type UiStrings = Readonly<{
   previewFailed: string;
   previewTools: string;
   exportDocument: string;
-  exportStyleNote: string;
+  exportZipHint: string;
+  exportHtmlHint: string;
+  exportHtmlWithContentsHint: string;
+  exportPdfHint: string;
+  exportPdfWithContentsHint: string;
+  exportDocxHint: string;
+  exportDocxWithContentsHint: string;
   exportHtml: string;
   exportPdf: string;
   exportDocx: string;
@@ -287,6 +293,9 @@ export type UiStrings = Readonly<{
   incomingVersion: (label: string) => string;
   alertLabel: (type: string) => string;
   tableActions: string;
+  manageTableWidths: string;
+  tableWidthsHint: string;
+  githubTableWidthsHint: string;
   returnToTableHeader: string;
   tableInsert: string;
   tableMove: string;
@@ -464,7 +473,13 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     previewFixedWidth: 'Content width is fixed by this preset', previewFixedAppearance: 'Theme is fixed by this preset',
     previewFixedCodeColorsOn: 'This preset keeps code coloring on', previewFixedCodeColorsOff: 'This preset keeps code coloring off',
     previewFixedCommentsShow: 'This preset always shows HTML comments', previewFixedCommentsHide: 'This preset always hides HTML comments',
-    exportStyleNote: 'HTML and PDF use the current preview style.\nWord uses a fixed export style.',
+    exportZipHint: 'Zip the Markdown and local attachments.\nRemote links stay unchanged.',
+    exportHtmlHint: 'Export HTML in the current preview style.',
+    exportHtmlWithContentsHint: 'Export HTML in the current preview style.\nHeadings form a sidebar table of contents.',
+    exportPdfHint: 'Export PDF in the current preview style.',
+    exportPdfWithContentsHint: 'Export PDF in the current preview style.\nHeadings form a contents page and bookmarks.',
+    exportDocxHint: 'Export an editable Word document\nusing a fixed style.',
+    exportDocxWithContentsHint: 'Export Word using a fixed style.\nHeadings form an updatable table of contents.',
     previewFontFamily: 'Body font',
     previewCodeFontFamily: 'Code font',
     previewFontSearch: 'Search fonts',
@@ -596,6 +611,9 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     currentVersion: (label: string) => `Current: ${label},`,
     incomingVersion: (label: string) => `Incoming: ${label}`,
     alertLabel: (type: string) => type,
+    manageTableWidths: 'Adjust table column widths',
+    tableWidthsHint: 'Adjust column widths in exported tables.\nThe Markdown stays unchanged.',
+    githubTableWidthsHint: 'Widths apply only in Live and Word exports.\nThe Markdown stays unchanged.',
     tableActions: 'Table actions', returnToTableHeader: 'Click to return to table header',
     tableInsert: 'Insert', tableMove: 'Move', tableDelete: 'Delete', tableBack: 'Back',
     deleteTable: 'Delete table', sortTableAscending: 'Sort ascending', sortTableDescending: 'Sort descending',
@@ -745,7 +763,13 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     previewFixedWidth: '正文宽度由此预设固定', previewFixedAppearance: '主题由此预设固定',
     previewFixedCodeColorsOn: '此预设固定开启代码着色', previewFixedCodeColorsOff: '此预设固定关闭代码着色',
     previewFixedCommentsShow: '此预设固定显示 HTML 注释', previewFixedCommentsHide: '此预设固定隐藏 HTML 注释',
-    exportStyleNote: 'HTML、PDF 沿用当前预览样式。\nWord 使用固定导出样式。',
+    exportZipHint: '将 Markdown 和本地附件打包为 ZIP。\n网络链接保持不变。',
+    exportHtmlHint: '按当前预览样式导出 HTML。',
+    exportHtmlWithContentsHint: '按当前预览样式导出 HTML。\n根据标题生成目录侧栏。',
+    exportPdfHint: '按当前预览样式导出 PDF。',
+    exportPdfWithContentsHint: '按当前预览样式导出 PDF。\n根据标题生成目录页和书签。',
+    exportDocxHint: '使用固定样式导出可编辑的 Word 文档。',
+    exportDocxWithContentsHint: '使用固定样式导出 Word 文档。\n根据标题生成可更新的目录。',
     previewFontFamily: '正文字体',
     previewCodeFontFamily: '代码字体',
     previewFontSearch: '搜索字体',
@@ -893,6 +917,9 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     currentVersion: (label: string) => `当前：${label}，`,
     incomingVersion: (label: string) => `传入：${label}`,
     alertLabel: (type: string) => ({ NOTE: '备注', TIP: '提示', IMPORTANT: '重要', WARNING: '警告', CAUTION: '注意' }[type] ?? type),
+    manageTableWidths: '调整表格列宽',
+    tableWidthsHint: '可调整导出文件中的表格列宽，\n不会修改 Markdown 原文。',
+    githubTableWidthsHint: '列宽调整仅对实时编辑和 Word 导出生效，\n不会修改 Markdown 原文。',
     tableActions: '表格操作', returnToTableHeader: '点击回到表头',
     tableInsert: '插入', tableMove: '移动', tableDelete: '删除', tableBack: '返回',
     deleteTable: '删除表格', sortTableAscending: '升序排列', sortTableDescending: '降序排列',

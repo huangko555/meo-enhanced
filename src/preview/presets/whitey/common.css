@@ -11,6 +11,7 @@
 .meo-export-doc h3 { font-size: 1.25em; font-style: italic; line-height: 1.4; }
 .meo-export-doc blockquote { border-left-width: 1px; }
 .meo-export-doc .meo-export-code-block-wrap > pre.meo-export-code-block { border: 1px solid var(--meo-code-border); border-radius: 0; background: var(--meo-bg); }
+.meo-export-doc { --meo-table-margin-inline: auto; }
 .meo-export-doc :is(th, td) { border-left: 0; border-right: 0; background: transparent; }
 /* Manuscript metadata uses the paper palette, including in Whitey's blue-code dark theme. */
 :root {

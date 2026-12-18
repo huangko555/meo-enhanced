@@ -84,7 +84,7 @@ export function decodePreviewRenderRequest(value: unknown): PreviewRenderRequest
     || !isUiLanguage(value.uiLanguage)
     || (value.preset !== undefined && !isPreviewPresetId(value.preset))
     || (value.presetRevision !== undefined && (typeof value.presetRevision !== 'string' || !/^[a-f0-9]{64}$/.test(value.presetRevision)))
-    || (value.contentWidth !== undefined && value.contentWidth !== 'responsive' && value.contentWidth !== 'reference')
+    || (value.contentWidth !== undefined && value.contentWidth !== 'responsive' && value.contentWidth !== 'reference' && value.contentWidth !== 'a4')
     || (value.layout !== undefined && value.layout !== 'side' && value.layout !== 'full')
     || (value.window !== undefined && (!isRecord(value.window) || !Number.isSafeInteger(value.window.anchorLine)
       || Number(value.window.anchorLine) < 1))) return null;

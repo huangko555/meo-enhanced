@@ -1761,7 +1761,7 @@ async function main() {
       previewToolbarLayout.segmentedCount !== 1 ||
       previewToolbarLayout.segmentedHeights.some((height) => height !== 26) ||
       JSON.stringify(previewToolbarLayout.labels) !== JSON.stringify(['预览预设', '预览主题']) ||
-      !previewToolbarLayout.widthControlDisabled ||
+      previewToolbarLayout.widthControlDisabled ||
       previewToolbarLayout.appearance !== 'light' ||
       previewToolbarLayout.colorSchemes.some((scheme) => scheme !== 'dark') ||
       previewToolbarLayout.oldAppearanceButtons !== 0 ||
@@ -1888,7 +1888,7 @@ async function main() {
       ]) ||
       JSON.stringify(exportMenuState) !== JSON.stringify({
         expanded: 'true', visible: true, belowTrigger: true, leftAligned: true,
-        itemCount: 7, surfaceMatchesToolbarMenu: true
+        itemCount: 8, surfaceMatchesToolbarMenu: true
       }) ||
       JSON.stringify(previewExportRequests) !== JSON.stringify(
         exportOptions.map(([format, includeTableOfContents]) => ({ format, includeTableOfContents }))

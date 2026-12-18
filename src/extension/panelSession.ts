@@ -172,6 +172,7 @@ type PanelSessionControllerParams = {
   diffBaselineOutput: DiffBaselineOutput<GitBaselinePayload>;
   viewNavigation: HostViewNavigationPort<vscode.TextEditor>;
   readingPosition: ReadingPositionPort;
+  tableLayoutMemory?: ReturnType<typeof import('../host/vscodeReadingPositionAdapter').createVscodeTableLayoutMemory>;
   headingFoldMemory?: { readInitial(): readonly string[]; remember(keys: readonly string[]): Promise<void> };
   saveAsViewStateHandoff?: ReturnType<typeof createDocumentSaveAsViewStateHandoff>;
   saveDocument: () => Promise<boolean>;
@@ -309,6 +310,8 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   const saveAsViewState = params.saveAsViewStateHandoff?.take(documentKey, () => document.getText()) ?? null;
   const persistedMode = context.globalState.get(EDITOR_MODE_STATE_KEY);
   const persistedEditorMode: EditorMode | null = isEditorMode(persistedMode) ? persistedMode : null;
+  let tableLayoutState = saveAsViewState?.tableLayoutState ?? params.tableLayoutMemory?.readInitial();
+  if (saveAsViewState?.tableLayoutState) void params.tableLayoutMemory?.remember(saveAsViewState.tableLayoutState, false);
   const openingModeFor = (text: string) => saveAsViewState?.mode ?? selectInitialEditorMode({
     text, persistedMode: persistedEditorMode, optimizationEnabled: getPreferSourceForLargeDocuments()
   });
@@ -411,6 +414,10 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       return false;
     }
   };
+  const stopLayoutNotifications = params.tableLayoutMemory?.subscribe(({ remember, clear }) => {
+    tableLayoutState = { remember, layouts: clear ? [] : tableLayoutState?.layouts ?? [] };
+    void postToWebview({ type: 'tableLayoutOptionsChanged', remember, clear });
+  });
   let pendingSourceSelection: {
     requestId: string;
     timer: ReturnType<typeof setTimeout>;
@@ -555,7 +562,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     markdownEditorViewType: MARKDOWN_EDITOR_VIEW_TYPE,
     isTargetEditorActive: () => !disposed && panel.active,
     runPreparedSave: save => documentSaveLifecycle.runPreparedSave(save),
-    stageViewState: (target, text, state) => params.saveAsViewStateHandoff?.stage(target.toString(), text, state) ?? (() => undefined),
+    stageViewState: (target, text, state) => params.saveAsViewStateHandoff?.stage(target.toString(), text, tableLayoutState ? { ...state, tableLayoutState } : state) ?? (() => undefined),
     onFailure: message => { void vscode.window.showErrorMessage(message); }
   });
   let requestDiffBaselineRefresh = (_options: GitBaselineRefreshOptions): void => undefined;
@@ -755,6 +762,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       boldHeadingsEnabled: getBoldHeadingsEnabled(),
       restoreReadingPositionOnOpen,
       readingPositionRestore,
+      ...(tableLayoutState ? { tableLayoutState } : {}),
       ...(headingFoldRestore ? { headingFoldRestore } : {}),
       ...(saveAsViewState ? { saveAsViewState } : {}),
       findOptions: getFindOptions(),
@@ -1190,6 +1198,11 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         await vscode.workspace
           .getConfiguration(EXTENSION_CONFIG_SECTION)
           .update(RESTORE_READING_POSITION_SETTING_KEY, raw.enabled === true, vscode.ConfigurationTarget.Global);
+        return;
+      case 'tableLayoutsChanged':
+        if (raw.pageId !== activePageId) return;
+        tableLayoutState = raw.state;
+        await params.tableLayoutMemory?.remember(raw.state, raw.clear);
         return;
       case 'headingFoldsChanged':
         if (raw.pageId !== activePageId || raw.sequence <= foldSequence) return;
@@ -1765,6 +1778,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
 
     exportSnapshotTransport.close('The editor was closed before export completed.');
     blockExportTransport.close();
+    stopLayoutNotifications?.();
     messageSubscription.dispose();
     documentChangeSubscription.dispose();
     documentSaveSubscription.dispose();

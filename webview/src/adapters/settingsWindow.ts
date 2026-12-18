@@ -6,6 +6,7 @@ import { createAboutSettings } from './aboutSettings';
 import { createCustomShortcutSettings } from './customShortcutSettings';
 import type { EditorEnvironment } from '../../../src/protocol/editorServices';
 import { createMenuSwitch } from './menuSwitch';
+import { bindSettingsConfirmation } from './settingsConfirmation';
 import { createContentWidthControl } from './contentWidthControl';
 import { createSegmentedControl } from './segmentedControl';
 import { createAppearanceSettings, type AppearanceSettingsOptions } from './appearanceSettings';
@@ -23,7 +24,7 @@ export type GeneralSetting = {
   readonly id: keyof typeof generalSearchKeywords; readonly section: typeof generalSections[number]; readonly title: string; readonly description?: string;
   readonly control: { kind: 'switch'; get: () => boolean; set: (value: boolean) => void }
     | { kind: 'choice'; get: () => string; set: (value: string) => void; options: readonly { value: string; label: string }[] }
-    | { kind: 'action'; label: string; run(): void }
+    | { kind: 'action'; label: string; confirmation?: { message: string; confirmLabel: string }; run(): void }
     | { kind: 'contentWidth'; get: () => number; set: (value: number) => void; enabled: () => boolean };
 };
 const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) => {
@@ -198,7 +199,13 @@ export function createSettingsWindow(options: {
     if (control.kind === 'switch') row.append(makeSwitch(control.get, item.title, value => { control.set(value); renderContent(); }, disabled));
     else if (control.kind === 'action') {
       const action = button(control.label);
-      action.addEventListener('click', control.run);
+      const confirmation = control.confirmation;
+      if (confirmation) {
+        controlDisposers.push(bindSettingsConfirmation(action, {
+          id: `settings-${item.id}-confirmation`, language, message: () => confirmation.message,
+          confirmLabel: confirmation.confirmLabel, run: control.run
+        }));
+      } else action.addEventListener('click', control.run);
       row.append(action);
     } else if (control.kind === 'contentWidth') {
       const width = createContentWidthControl({ ...control, language, reset: true, registerInput: options.registerInput });

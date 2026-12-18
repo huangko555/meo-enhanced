@@ -16,7 +16,7 @@ import { createEditingPreferencesTransport } from '../webview/src/adapters/editi
 import type { EditingPreferences } from '../src/foundation/editingPreferences';
 import type { UpdateEditingPreferencesRequest } from '../src/protocol/editingPreferences';
 
-assert.deepEqual(Object.keys(generalSearchKeywords).sort(), ['toolbarLayout', 'latexDelimiters', 'lineNumbers', 'foldCode', 'width', 'widthValue', 'boldHeadings', 'stickyHeader', 'restorePosition', 'language', 'markdownlint', 'lintTrigger', 'lintOnSave', 'lintRules', 'writingSuggestions'].sort());
+assert.deepEqual(Object.keys(generalSearchKeywords).sort(), ['toolbarLayout', 'latexDelimiters', 'lineNumbers', 'foldCode', 'width', 'widthValue', 'boldHeadings', 'stickyHeader', 'rememberWidths', 'clearWidths', 'restorePosition', 'language', 'markdownlint', 'lintTrigger', 'lintOnSave', 'lintRules', 'writingSuggestions'].sort());
 assert.equal(isEditingPreferencesChange({ type: 'toolbarLayout', value: 'random' }), false);
 const display = normalizeEditingPreferences({ toolbarLayout: 'compact', writingStyle: 'technical' });
 assert.equal(display.toolbarLayout, 'compact');
@@ -429,6 +429,7 @@ const curated = [...documentActions, ...editorActions, ...tableActions];
 assert.equal(new Set(curated).size, curated.length, 'Default rows and table choices have no duplicates');
 assert.ok(!curated.includes('settings') && !curated.includes('toggleToolbar'));
 for (const id of editorCommandIds) assert.doesNotMatch(actionSpellings(commandTitles[id][0])[0], /\p{Script=Han}/u, id);
+assert.deepEqual(actionSpellings(commandTitles.manageTableWidths[0]), ['tiaozhengbiaogeliekuan', 'tzbglk']);
 for (const platform of ['mac', 'windows', 'other'] as const) {
   for (const id of ['nextIssue', 'previousIssue', 'issueActions'] as const) {
     const keys = defaultShortcuts(platform)[id];

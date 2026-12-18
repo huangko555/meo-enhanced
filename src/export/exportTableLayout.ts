@@ -1,31 +1,25 @@
+import { validColumnWidths, columnModes } from '../foundation/tableLayouts';
 import { planAutomaticTableWidths } from '../foundation/automaticTableWidths';
 import { createTableColumnWidthSamples } from '../foundation/tableColumnWidthSamples';
-import { createReadingTableLayout } from '../shared/readingTableLayout';
+import { canFitReadingTable, createReadingTableLayout } from '../shared/readingTableLayout';
 import { createTableColumnMeasurer } from '../../webview/src/adapters/measureTableColumns';
 
 /** A standalone export runs without the extension or an external script file. */
 export function buildExportTableLayoutScript(): string {
   return `(() => {
     const measure = (${createTableColumnMeasurer})(${createTableColumnWidthSamples});
-    const fit = (${createReadingTableLayout})(${planAutomaticTableWidths}, measure);
-    (${mountExportTableLayout})(fit);
+    const validate = value => (${validColumnWidths})(value, ${JSON.stringify(columnModes)});
+    const fit = (${createReadingTableLayout})(${planAutomaticTableWidths}, measure, validate);
+    (${mountExportTableLayout})(fit, ${canFitReadingTable});
   })();`;
 }
 
-function mountExportTableLayout(fit: ReturnType<typeof createReadingTableLayout>): void {
+function mountExportTableLayout(fit: ReturnType<typeof createReadingTableLayout>, canFit: typeof canFitReadingTable): void {
   const root = document.getElementById('meo-export-root');
   if (!root) return;
 
   const tables = Array.from(root.querySelectorAll<HTMLTableElement>('.meo-table-scroll > table, .meo-export-html-block table'))
-    .filter(table => {
-      // Widths authored in a raw HTML table take precedence over automatic sizing.
-      if (table.parentElement?.classList.contains('meo-table-scroll')) return true;
-      const setsWidth = (element: HTMLElement) => element.hasAttribute('width') || !!(
-        element.style.width || element.style.minWidth || element.style.maxWidth || element.style.tableLayout
-      );
-      return !setsWidth(table) && !table.querySelector(':scope > colgroup')
-        && !Array.from(table.rows).some(row => Array.from(row.cells).some(setsWidth));
-    });
+    .filter(canFit);
   if (!tables.length) return;
 
   const refresh = () => fit(tables);

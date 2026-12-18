@@ -40,6 +40,7 @@ function expectedLabels(language: UiLanguage, mermaidLine: number, formulaLine: 
       strings.insertColumnLeft,
       strings.insertColumnRight,
       strings.deleteColumn,
+      strings.manageTableWidths,
       strings.deleteTable,
       strings.tableMoreActions,
       strings.tableCollapse,

@@ -92,6 +92,21 @@ try {
       assert.ok(contrastOnField(ink) > contrastOnField(hint) + 0.25, `${label}/${name}: the placeholder is visibly quieter than entered text`);
     }
   };
+  const checkDangerButton = async (expected: string, brick = false) => {
+    const [fill, hover, pressed, ink] = await Promise.all(
+      (['danger-fill', 'danger-hover', 'danger-pressed', 'on-danger'] as const).map(role));
+    assert.equal(fill, expected);
+    if (brick) {
+      assert.equal(ink, 'rgb(255, 255, 255)');
+      assert.notEqual(fill, await role('danger-emphasis'), 'Small deletion marks keep their vivid foreground');
+      assert.ok(luminance(fill!) > luminance(hover!) && luminance(hover!) > luminance(pressed!),
+        'Danger confirmation darkens on hover and press');
+    }
+    for (const background of [fill, hover, pressed]) {
+      const a = luminance(background!), b = luminance(ink!);
+      assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `Danger button: ${ink} on ${background}`);
+    }
+  };
   const checkSemanticColors = async (label: string) => {
     const surfaces = await Promise.all(['surface', 'surface-raised', 'surface-field', 'surface-hover'].map(role));
     for (const [name, floor] of [['success', 0.60], ['warning', 0.85], ['danger', 0.55]] as const) {
@@ -365,6 +380,7 @@ try {
   if (screenshots) await page.screenshot({path: path.join(screenshots, '064-default-light.png')});
   const defaultLightRoles = await uiRoles(); const lightSource = await source();
   await checkSemanticColors('default light');
+  await checkDangerButton('rgb(198, 64, 56)', true);
   await checkPlaceholders('default light');
   await checkSettingsSurfaces('light');
   if (screenshots) {
@@ -387,6 +403,7 @@ try {
   if (screenshots) await page.screenshot({path: path.join(screenshots, '065-default-dark.png')});
   const defaultDarkRoles = await uiRoles(); const darkSource = await source();
   await checkSemanticColors('default dark');
+  await checkDangerButton('rgb(189, 80, 71)', true);
   await checkPlaceholders('default dark');
   if (screenshots) {
     await page.$eval('#meo-settings-appearanceAdvanced', section => section.scrollIntoView({ block: 'start' }));
@@ -394,6 +411,7 @@ try {
     await page.$eval('#meo-settings-appearanceMode', section => section.scrollIntoView({ block: 'start' }));
   }
   await edit('danger', '#F48771');
+  await checkDangerButton('rgb(244, 135, 113)');
   assert.notEqual(await role('danger'), defaultDarkRoles.find(([key]) => key === '--meo-ui-danger')![1], 'an explicit color matching the native input bypasses chroma enhancement and invalidates the palette cache');
   assert.equal(await page.$eval('[data-setting="danger"] .appearance-color-swatch', element => (element as HTMLInputElement).value), '#f48771', 'the color picker preserves the explicit user color');
   await page.click(resetColors);
@@ -567,6 +585,7 @@ try {
     window.dispatchEvent(new MessageEvent('message', {data: {type: 'vscodeCodeThemeChanged', appearance: 'dark', vscodeTheme: {name: 'HC', type: 'dark', colors: {}, tokenColors: []}}}));
   });
   assert.equal(await role('surface'), 'rgb(34, 39, 46)', 'high contrast uses the native palette');
+  await checkDangerButton(await role('danger-emphasis'));
   assert.equal(await caret(), 'rgb(255, 255, 0)', 'the high-contrast theme takes precedence over the cursor override');
   assert.ok(await page.$eval('.appearance-note', e => !e.hasAttribute('hidden') && e.textContent?.includes('高对比度')));
   await checkPlaceholders('native high contrast', 7);
@@ -689,11 +708,20 @@ try {
       document.body.className = 'vscode-' + appearance;
       const root = document.documentElement.style;
       root.setProperty('--vscode-editor-background', appearance === 'light' ? '#FFFFFF' : '#22272E');
-      root.setProperty('--vscode-editorWidget-background', appearance === 'light' ? '#FAFAFD' : '#22272E');
+      root.setProperty('--vscode-editorWidget-background', appearance === 'light' ? '#FAFAFD' : '#303030');
       window.dispatchEvent(new MessageEvent('message', {data: {type: 'uiColorsChanged', colors: {light: {}, dark: {}}}}));
       window.dispatchEvent(new MessageEvent('message', {data: {type: 'vscodeCodeThemeChanged', appearance, vscodeTheme: {name: 'Feedback blue', type: appearance, colors: {}, tokenColors: []}}}));
     }, appearance);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.editorAppearance), appearance);
+    const expected = appearance === 'light' ? 'rgb(198, 64, 56)' : 'rgb(189, 80, 71)';
+    await checkDangerButton(expected, true);
+    if (appearance === 'dark') {
+      const edge = luminance(await role('danger-edge'));
+      for (const surface of ['surface', 'surface-raised']) {
+        assert.ok((edge + 0.05) / (luminance(await role(surface)) + 0.05) >= 3,
+          'The boundary preserves contrast on gray panels without brightening the red fill');
+      }
+    }
     const initial = await checkFeedbackAction(appearance);
     await page.evaluate(appearance => window.dispatchEvent(new MessageEvent('message', {data: {type: 'uiColorsChanged', colors: {
       light: {}, dark: {}, [appearance]: {accent: '#DD0088', textEmphasis: '#00FF00', link: '#FF0000'}
@@ -704,6 +732,35 @@ try {
       light: {}, dark: {}, [appearance]: {surface: '#777777'}
     }}})), appearance);
     await checkFeedbackAction(appearance + '/custom surface');
+    await checkDangerButton(expected, true);
+    await page.evaluate(() => {
+      window.dispatchEvent(new MessageEvent('message', {data: {type: 'uiColorsChanged', colors: {light: {}, dark: {}}}}));
+      const view = (window as any).EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.cm-editor'));
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'Test\n\n| A | B |\n| --- | --- |\n| x | y |' } });
+    });
+    await page.click('[data-mode="live"]');
+    await page.waitForSelector('tbody td');
+    const checkArmed = async (selector: string, content: string) => {
+      await page.click(selector);
+      await page.mouse.move(0, 0);
+      for (const state of ['fill', 'hover', 'pressed']) {
+        if (state === 'hover') await page.hover(selector);
+        if (state === 'pressed') await page.mouse.down();
+        const colors = await page.$eval(selector, async (button, content) => {
+          await Promise.all(button.getAnimations({ subtree: true }).map(animation => animation.finished));
+          return [getComputedStyle(button).backgroundColor, getComputedStyle(button.querySelector(content)!).color];
+        }, content);
+        assert.deepEqual(colors, [await role('danger-' + state), 'rgb(255, 255, 255)'], `${appearance} ${selector} ${state}`);
+      }
+      // Release outside so the test never confirms a reload or deletion.
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
+    };
+    await checkArmed('[data-action="discard"]', 'svg');
+    await page.click('tbody td');
+    await page.click('.meo-md-html-table-context-trigger');
+    await checkArmed('button[data-command="delete-table"]', '.meo-md-html-table-context-delete-label');
+    assert.ok(await page.$('tbody td'));
   }
   await page.evaluate(() => {
     document.body.className = 'vscode-high-contrast';

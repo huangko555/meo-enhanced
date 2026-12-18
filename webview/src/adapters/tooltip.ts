@@ -294,7 +294,10 @@ export function createTooltip(anchor: HTMLElement, options: {
     }
     const x = Math.max(area.left, Math.min((bounds.left + bounds.right - hint.width) / 2, area.right - hint.width));
     const y = Math.max(area.top, Math.min(options.sideAlign === 'start' ? bounds.top : (bounds.top + bounds.bottom - hint.height) / 2, area.bottom - hint.height));
-    const enclosing = placement && anchor.getAttribute('role') !== 'option' ? [] : menus.filter(menu => menu.contains(anchor)).map(menu => menu.getBoundingClientRect());
+    // Keep row descriptions outside the menu even when a narrow viewport forces a vertical fallback.
+    const role = anchor.getAttribute('role');
+    const menuRow = role === 'option' || (role === 'menuitem' && content.kind === 'description');
+    const enclosing = placement && !menuRow ? [] : menus.filter(menu => menu.contains(anchor)).map(menu => menu.getBoundingClientRect());
     const outer = { left: Math.min(bounds.left, list?.left ?? bounds.left, ...enclosing.map(rect => rect.left)), right: Math.max(bounds.right, list?.right ?? bounds.right, ...enclosing.map(rect => rect.right)),
       top: Math.min(bounds.top, ...enclosing.map(rect => rect.top)), bottom: Math.max(bounds.bottom, ...enclosing.map(rect => rect.bottom)) };
     const pointerX = point ? Math.max(area.left, Math.min(point.x + 12, area.right - hint.width)) : x;

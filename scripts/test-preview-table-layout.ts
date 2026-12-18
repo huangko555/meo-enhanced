@@ -1,3 +1,5 @@
+import { TableLayouts } from '../webview/src/application/tableLayouts';
+import { validColumnWidths, validTableLayoutState, type TableLayoutState } from '../src/foundation/tableLayouts';
 import assert from 'node:assert/strict';
 import { planPreviewTableWidths } from '../webview/src/helpers/previewTableLayout';
 
@@ -17,8 +19,16 @@ assert.equal(tightlyFitted.totalWidth, 220);
 assert.equal(tightlyFitted.overflows, false);
 
 const spareSpace = planPreviewTableWidths([100, 100], 500);
-assert.equal(Math.round(spareSpace.widths.reduce((sum, width) => sum + width, 0)), 500);
-assert.deepEqual(spareSpace.widths.map(Math.round), [250, 250]);
+assert.equal(spareSpace.totalWidth, 200);
+assert.deepEqual(spareSpace.widths, [100, 100]);
+assert.deepEqual(planPreviewTableWidths([40, 120], 500).widths, [90, 120]);
+assert.deepEqual(planPreviewTableWidths([40, 120], 500, 90, undefined, ['expand', 'auto']).widths, [90, 120],
+  'Priority does not stretch a table or disturb readable columns');
+assert.deepEqual(planPreviewTableWidths([40, 120], 500, 90, undefined, ['auto', 'expand'], 100).totalWidth, 500);
+for (const percent of [100, undefined]) {
+  assert.deepEqual(planPreviewTableWidths([40, 120], 500, 90, undefined, [{ share: 30 }, { share: 70 }], percent)
+    .widths, [150, 350], 'Explicit and legacy full-width drags both survive reflow');
+}
 
 const compactColumns = planPreviewTableWidths([40, 65, 900], 600);
 assert.deepEqual(compactColumns.widths.map(Math.round), [40, 65, 495],
@@ -57,12 +67,125 @@ for (const { preferred, typical } of [
 ]) {
   let previous = planPreviewTableWidths(preferred, 0, 90, typical).widths;
   for (let available = 1; available <= 1_200; available += 1) {
-    const { widths } = planPreviewTableWidths(preferred, available, 90, typical);
-    assert.ok(Math.abs(widths.reduce((sum, width) => sum + width, 0) - available) < 1e-6);
+    const { widths, totalWidth } = planPreviewTableWidths(preferred, available, 90, typical);
+    const natural = preferred.reduce((sum, width) => sum + Math.max(90, width), 0);
+    assert.equal(totalWidth, Math.min(available, natural));
+    assert.ok(Math.abs(widths.reduce((sum, width) => sum + width, 0) - totalWidth) < 1e-6);
     assert.ok(widths.every((width, column) => width >= previous[column] - 1e-6 && width > 0),
       `A wider container must not shrink a column: ${JSON.stringify({ preferred, available, previous, widths })}`);
     previous = widths;
   }
 }
 
+const equalPriority = planPreviewTableWidths([60, 300, 150], 400, 90, undefined, ['expand', 'expand', 'expand']);
+assert.deepEqual(equalPriority, planPreviewTableWidths([60, 300, 150], 400));
+const multiple = planPreviewTableWidths([260, 260, 260], 500, 90, undefined, ['expand', 'auto', 'expand']);
+assert.ok(multiple.widths[0] > multiple.widths[1] && multiple.widths[0] === multiple.widths[2]);
+const mixed = planPreviewTableWidths([80, 120, 120, 120], 600, 90, undefined, [12, 'expand', 'auto', 'compact']);
+assert.equal(mixed.widths[0], 72);
+const withLabel = planPreviewTableWidths([70, 700, 55], 650, 90, undefined, ['auto', 'expand', 'narrow']);
+assert.ok(withLabel.widths[0]! >= 70, 'An expanded description should leave room for a short automatic value');
+assert.ok(mixed.widths[1]! > mixed.widths[2]! && mixed.widths[2]! > mixed.widths[3]!);
+assert.ok(Math.abs(mixed.widths.reduce((sum, width) => sum + width, 0) - 600) < 1e-6);
+for (const invalid of [[0, 'auto'], [NaN], [101], [60, 40, 'auto'], ['unknown'], [12, 70]]) {
+  assert.equal(validColumnWidths(invalid), false);
+}
+const first = '| A | B | C |\n|---|---|---|\n| 1 | main | 3 |';
+const examples = [
+  '---\nexample: |\n  | A | B |\n  |---|---|\n---',
+  first.replace(/^/gm, '    '), '<!--\n' + first + '\n-->', '<pre>\n' + first + '\n</pre>',
+  'Chapter one\n===========', first.replace(/^/gm, '> '),
+  'Chapter two\n-----------', '- Item\n\n' + first.replace(/^/gm, '    ')
+].join('\n\n');
+const visible = new TableLayouts().describe(examples.replaceAll('\n', '\r\n'));
+assert.deepEqual(visible.map(table => [table.title, table.rows[0]]), [
+  ['Chapter one', ['A', 'B', 'C']], ['Chapter two', ['A', 'B', 'C']]
+], 'Ignore metadata, indented code, comments and HTML examples without hiding tables inside quotes or lists');
+const next = first.replace('main', 'other');
+const source = [first, next, '```md\n' + first + '\n```'].join('\n\n');
+const owner = new TableLayouts();
+const history: TableLayoutState[] = [];
+owner.start(undefined, state => history.push(state));
+owner.sync(source);
+assert.equal(owner.matches(1).length, 1);
+owner.apply(5, [30, 'wide', 'auto']);
+owner.apply(1, [12, 60, 28], 'untouched');
+assert.deepEqual(owner.get(5), [30, 'wide', 'auto']);
+owner.apply(1, [12, 60, 28], 'all');
+assert.deepEqual(owner.get(5), [12, 60, 28]);
+owner.undo();
+assert.deepEqual(owner.get(5), [30, 'wide', 'auto']);
+assert.ok(validTableLayoutState(history.at(-1)));
+assert.doesNotMatch(JSON.stringify(history), /main|other/);
+const reopened = new TableLayouts();
+reopened.start(history.at(-1), () => {});
+reopened.sync('# Added\n\n' + next + '\n\n' + first);
+assert.deepEqual(reopened.get(3), [30, 'wide', 'auto']);
+assert.deepEqual(reopened.get(7), [12, 60, 28]);
+assert.deepEqual(owner.output(source)?.find(item => item.line === 1)?.columns, owner.get(1));
+assert.deepEqual(owner.describe(source).map(item => item.line), [1, 5]);
+const compact = new TableLayouts();
+compact.start(undefined, state => history.push(state));
+const sample = '| A | B |\n|:--|--:|\n|1|2|\n|3|4|\n|5|6|';
+const excerpt = compact.describe(sample)[0]!;
+assert.deepEqual([excerpt.rowCount, excerpt.rows.length, excerpt.alignment], [3, 3, ['left', 'right']]);
+assert.deepEqual([...excerpt.remainingRows()], [['5', '6']]);
+compact.applyChanges(new Map([[1, ['auto', 'auto']]]), new Map([[1, 42]]));
+assert.ok(validTableLayoutState(history.at(-1)));
+assert.equal(compact.output('# Title\n' + sample)?.[0]?.widthPercent, 42);
+compact.apply(1, [40, 60]);
+assert.equal(compact.widthPercent(1), 42, 'Inner dividers preserve the outer edge');
+for (const widthPercent of [-1, 0, 101, '50', NaN, Infinity]) {
+  assert.equal(validTableLayoutState({ remember: true, layouts: [{ ...history.at(-1)!.layouts[0], widthPercent }] }), false);
+}
+compact.resetTable(1);
+assert.equal(compact.output(sample), undefined);
+compact.undo();
+assert.equal(compact.widthPercent(1), 42);
+owner.applyChanges(new Map([[1, ['expand', 'auto', 'auto']], [5, ['auto', 'expand', 'auto']]]));
+owner.resetTable(1);
+assert.equal(owner.get(1), undefined);
+assert.deepEqual(owner.get(5), ['auto', 'expand', 'auto']);
+owner.undo();
+assert.deepEqual(owner.get(1), ['expand', 'auto', 'auto']);
+owner.reset();
+owner.sync(first);
+owner.apply(1, [20, 'expand', 'narrow']);
+assert.deepEqual(owner.output(first.replace('A | B', 'B | A'))?.[0]?.columns, ['expand', 20, 'narrow']);
+assert.deepEqual(owner.output(first.replace('A | B', 'A | New | B').replace('---|', '---|---|'))?.[0]?.columns, [20, 'auto', 'expand', 'narrow']);
+assert.deepEqual(owner.output(first.replace('B | ', '').replace('---|', ''))?.[0]?.columns, [20, 'narrow']);
+assert.deepEqual(owner.output(first.replace('main', 'edited').replace('A |', 'AA |'))?.[0]?.columns, [20, 'expand', 'narrow']);
+assert.deepEqual(owner.output(first + '\n\n' + first), [], 'Do not guess between identical new copies');
+
+const columnOwner = new TableLayouts();
+const sheet = (headers: string) => '| ' + headers + ' |\n|' + '---|'.repeat(headers.split('|').length) + '\n| ' + headers + ' |';
+const batchSource = [sheet('ID | Notes | Date'), sheet('Notes | Team'), sheet('Cost | Owner | Notes | Status'),
+  sheet('Notes | Notes'), sheet('notes | ID'), sheet(' | ID'), sheet('ID |  '), sheet('ID | Notes | Date'),
+  '```md\n' + sheet('Notes | Ignored') + '\n```'].join('\n\n');
+const batches: TableLayoutState[] = [];
+columnOwner.start(undefined, state => batches.push(state));
+columnOwner.sync(batchSource);
+columnOwner.apply(5, ['auto', 'compact']);
+columnOwner.apply(9, ['narrow', 20, 'wide', 'auto']);
+const plan = columnOwner.columnMatches(1, 1, 'expand');
+assert.deepEqual(plan.targets.map(item => [item.table.line, item.adjusted]), [[5, false], [9, true], [29, false]]);
+assert.equal(columnOwner.columnMatches(13, 0, 'wide').targets.length, 0, 'Ambiguous source headers are skipped');
+assert.equal(columnOwner.columnMatches(21, 0, 'wide').targets.length, 0, 'Empty headers never match');
+columnOwner.apply(1, ['compact', 'expand', 'auto'], { column: 1, overwrite: false });
+assert.deepEqual(columnOwner.get(5), ['expand', 'compact']);
+assert.deepEqual(columnOwner.get(9), ['narrow', 20, 'wide', 'auto']);
+assert.deepEqual(columnOwner.get(29), ['auto', 'expand', 'auto'], 'Even identical headers receive just the selected column');
+assert.equal(batches.length, 3, 'A column batch emits one change');
+columnOwner.undo();
+assert.deepEqual(columnOwner.get(5), ['auto', 'compact']);
+assert.equal(columnOwner.get(29), undefined);
+assert.equal(columnOwner.get(1), undefined);
+columnOwner.apply(1, ['auto', 30, 'auto'], { column: 1, overwrite: true });
+assert.deepEqual(columnOwner.get(9), ['narrow', 20, 30, 'auto']);
+assert.equal(columnOwner.columnMatches(1, 1, 90).incompatible, 1);
+columnOwner.apply(1, ['auto', { share: 90 }, 'auto'], { column: 1, overwrite: true });
+assert.deepEqual(columnOwner.get(9), ['narrow', 20, 30, 'auto'], 'Conflicting fixed percentages are left untouched');
+assert.deepEqual(columnOwner.get(5), [90, 'compact']);
+assert.ok(validTableLayoutState(batches.at(-1)));
+assert.doesNotMatch(JSON.stringify(batches), /Notes|Team|Status/);
 console.log('Preview table width planning checks passed');

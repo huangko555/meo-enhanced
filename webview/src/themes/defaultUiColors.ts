@@ -30,3 +30,6 @@ export const defaultUiColors = {
     danger: '#F48771'
   }
 } as const satisfies Record<'light' | 'dark', Record<UiColorKey, string>>;
+
+// MEO button fills are independent of VS Code's error foreground palette.
+export const defaultDangerButtonFill = { light: '#C64038', dark: '#BD5047' } as const;

@@ -255,6 +255,7 @@ type SourcePositionChange = {
 
 type CreateEditorOptions = {
   headingFolds?: HeadingFolds;
+  tableLayouts?: import('./application/tableLayouts').TableLayouts;
   initialScrollBeyondLastLine?: boolean;
   parent: HTMLElement;
   text: string | Text;
@@ -338,7 +339,7 @@ export function prepareEditor(options: CreateEditorOptions) {
 }
 
 function* createEditorSteps({
-  headingFolds = new HeadingFolds(),
+  headingFolds = new HeadingFolds(), tableLayouts,
   parent,
   text: initialDocument,
   onApplyTransaction,
@@ -2468,6 +2469,7 @@ function* createEditorSteps({
   const tableColumnWidthAdapter = createCodeMirrorDomTableColumnWidthAdapter({
     root: parent,
     policy: tableColumnWidthPolicy,
+    layouts: tableLayouts,
     onResizeStart(table) {
       beginTableColumnResizeViewport(view, table, () => currentMode === 'live');
     },

@@ -6,11 +6,12 @@ import type { ExportFileFormat, ExportSnapshotResolution } from '../../../src/pr
 import { createExportSnapshotResponder } from './exportSnapshotTransport';
 import type { UiLanguage } from '../../../src/foundation/uiLanguage';
 import type { CodeThemeDto } from '../../../src/protocol/hostConfigurationEvents';
-import type { PreviewPresetId } from '../../../src/foundation/previewPresets';
+import { usesNativeTableWidths, type PreviewPresetId } from '../../../src/foundation/previewPresets';
 
 export type ExportWebviewAdapterDependencies = {
   readonly postMessage: (message: WebviewToHostMessage) => void;
   readonly getBlockRenderers?: () => readonly DocumentViewDescriptor[];
+  readonly getTableLayouts?: (text: string) => import('../../../src/protocol/exportSnapshot').ReadingSnapshot['tableLayouts'];
   readonly getCurrentText: () => string;
   readonly getLatexDelimiters?: () => boolean;
   readonly whenDocumentIdle: () => Promise<void>;
@@ -82,16 +83,21 @@ export function createExportWebviewAdapter(
           const revision = dependencies.getPresetRevision?.();
           const presetFontFamily = dependencies.getPresetFontFamily?.();
           const presetCodeFontFamily = dependencies.getPresetCodeFontFamily?.();
+          const text = dependencies.getCurrentText();
+          const preset = dependencies.getPreset?.();
+          const nativeWidths = (format === 'html' || format === 'pdf') && usesNativeTableWidths(preset);
+          const tableLayouts = format === 'zip' || nativeWidths ? undefined : dependencies.getTableLayouts?.(text);
           const snapshot = Object.freeze({
             snapshotId: requestId,
             ...(dependencies.getBlockRenderers ? { blockRenderers: structuredClone(dependencies.getBlockRenderers()) } : {}),
-            text: dependencies.getCurrentText(),
+            text,
+            ...(tableLayouts?.length ? { tableLayouts: structuredClone(tableLayouts) } : {}),
             latexDelimiters: dependencies.getLatexDelimiters?.() === true,
             appearance: dependencies.getPreviewAppearance(),
             uiLanguage: dependencies.getUiLanguage(),
             environment: Object.freeze(environment),
             codeTheme: Object.freeze(codeTheme),
-            ...(dependencies.getPreset ? { preset: dependencies.getPreset() } : {}),
+            ...(preset ? { preset } : {}),
             ...(revision ? { presetRevision: revision } : {}),
             ...(presetFontFamily !== undefined ? { presetFontFamily } : {}),
             ...(presetCodeFontFamily !== undefined ? { presetCodeFontFamily } : {})

@@ -1,7 +1,7 @@
 export const viewCommandIds = ['quickActions', 'navigateBack', 'navigateForward', 'lastEdit', 'checkDocument',
   'organizeAttachments', 'goToLine', 'toggleSection', 'foldAll', 'unfoldAll', 'foldLevel',
   'outline', 'toggleToolbar', 'settings', 'previousIssue', 'nextIssue', 'issueActions',
-  'findPrevious', 'findNext', 'exportDocument', 'exportZip', 'exportHtml', 'exportHtmlWithContents',
+  'findPrevious', 'findNext', 'manageTableWidths', 'exportDocument', 'exportZip', 'exportHtml', 'exportHtmlWithContents',
   'exportPdf', 'exportPdfWithContents', 'exportDocx', 'exportDocxWithContents', 'backToTop', 'foldLevel2',
   'foldLevel3', 'foldLevel4', 'foldLevel5', 'foldLevel6', 'liveMode', 'sourceMode',
   'previewMode', 'sidePreview', 'scrollSync', 'alignPreview', 'alignSource', 'lineNumbers',

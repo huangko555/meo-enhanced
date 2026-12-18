@@ -92,7 +92,7 @@ try {
     let release!: () => void;
     fileGate = new Promise(resolve => { release = resolve; });
     if (action === 'import') await page.click('.settings-item[data-preset-action="import"] button');
-    else { await page.click('[data-preset="user:imported-notes"] [data-preset-action="remove"]'); await page.click('[data-preset-confirm="remove"]'); }
+    else { await page.click('[data-preset="user:imported-notes"] [data-preset-action="remove"]'); await page.click('#settings-preset-remove-confirmation [data-emphasis="danger"]'); }
     await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('.settings-item[data-preset-action="guide"] button')!.disabled);
     assert.deepEqual(await inspect(), { replacedIds: [], keptControls: true }, 'Pending file operations preserve all rows, file controls and navigation');
     fileGate = undefined; release();
@@ -226,16 +226,23 @@ try {
   assert.equal(actions.at(-1)!.action, 'export');
   const beforeRemoval = actions.length;
   await page.click('[data-preset="user:imported-notes"] [data-preset-action="remove"]');
+  await page.mouse.move(0, 0);
+  assert.ok(await page.$eval('[data-preset="user:imported-notes"] [data-preset-action="remove"]', button => {
+    const sibling = button.parentElement!.querySelector('[data-preset-action="export"]')!;
+    return getComputedStyle(button).color === getComputedStyle(sibling).color
+      && getComputedStyle(button).backgroundColor === getComputedStyle(sibling).backgroundColor;
+  }), 'The Remove icon stays neutral like Export while the confirmation is open');
+  assert.ok(await page.$('#settings-preset-remove-confirmation [data-emphasis="danger"]'));
   assert.equal(actions.length, beforeRemoval, 'Opening confirmation does not send a removal request');
-  await page.click('[data-preset-confirm="cancel"]');
+  await page.click('#settings-preset-remove-confirmation button:first-child');
   assert.ok(await page.$('[data-preset="user:imported-notes"]'), 'Canceling keeps the preset');
   await page.click('[data-preset="user:imported-notes"] [data-preset-action="remove"]');
   await page.keyboard.press('Escape');
-  assert.equal(await page.$('.settings-preset-remove-popover'), null);
+  assert.equal(await page.$('#settings-preset-remove-confirmation'), null);
   assert.equal(await page.$eval('.settings-window', el => (el as HTMLDialogElement).open), true, 'Escape closes only the confirmation');
   await page.click('[data-preset="user:imported-notes"] [data-preset-action="remove"]');
   await page.click('.settings-title');
-  assert.equal(await page.$('.settings-preset-remove-popover'), null, 'Clicking outside dismisses confirmation');
+  assert.equal(await page.$('#settings-preset-remove-confirmation'), null, 'Clicking outside dismisses confirmation');
   assert.equal(actions.length, beforeRemoval, 'Dismissing confirmation does not remove a preset');
   await fileOperation('remove', [], 'error');
   await fileOperation('remove', ['user:imported-notes']);
@@ -271,7 +278,7 @@ try {
   await page.waitForSelector('[data-preset="user:imported-notes"]');
   assert.equal(await page.$$eval('.settings-preset-row[data-preset]', els => els.length), 1, 'Adding a matching preset restores only the filtered result');
   await page.click('[data-preset="user:imported-notes"] [data-preset-action="remove"]');
-  await page.click('[data-preset-confirm="remove"]');
+  await page.click('#settings-preset-remove-confirmation [data-emphasis="danger"]');
   await page.waitForSelector('.settings-empty');
   assert.equal(await page.$eval('.settings-search', el => (el as HTMLInputElement).value), 'imported-notes', 'Removing a search match retains the query');
   await page.click('.settings-search-clear');

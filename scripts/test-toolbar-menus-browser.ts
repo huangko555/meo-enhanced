@@ -64,7 +64,8 @@ try {
   await page.hover('.preview-preset-dropdown-panel [data-value="github-readme"]');
   await page.waitForFunction(() => {
     const hint = document.querySelector<HTMLElement>('.meo-tooltip.is-visible');
-    return hint?.dataset.side === 'right' && hint.textContent?.includes('与真实 GitHub README 的差异');
+    return hint?.dataset.side === 'right' && hint.textContent?.trimStart().startsWith('尽量还原 GitHub 上的 README 显示效果。')
+      && hint.textContent.includes('预览、HTML 和 PDF 不支持手动调整列宽');
   });
   assert.equal(await page.$eval('.preview-preset-dropdown-panel', element => (element as HTMLElement).hidden), false, 'Preset explanations keep the selection menu open');
   mkdirSync('tmp/preview-toolbar', { recursive: true });
@@ -96,14 +97,19 @@ try {
   assert.deepEqual(await page.$$eval('.preview-options-panel > .preview-select-control', elements => elements.map(element => ({
     visible: (element as HTMLElement).getBoundingClientRect().height > 0, label: element.querySelector('.preview-select-label')?.textContent
   }))), ['正文字体', '代码字体', '正文宽度', '代码着色', 'HTML 注释'].map(label => ({ visible: true, label })));
-  assert.equal(await page.$eval('.preview-width-dropdown', button => (button as HTMLButtonElement).disabled), true);
-  await page.hover('.preview-width-dropdown');
-  await page.waitForFunction(() => document.querySelector('.meo-tooltip.is-visible .meo-tooltip-label')?.textContent === '此预设不支持此选项');
+  assert.equal(await page.$eval('.preview-width-dropdown', button => (button as HTMLButtonElement).disabled), false);
   await page.click('.preview-width-dropdown');
-  assert.equal(await page.$eval('.preview-options-panel', panel => (panel as HTMLElement).hidden), false, 'Clicking a disabled option keeps Preview Options open');
-  assert.equal(await page.$eval('.meo-tooltip.is-visible .meo-tooltip-label', label => label.textContent), '此预设不支持此选项', 'A disabled option retains its explanation after a click');
-  await page.click('.preview-width-control .preview-select-label');
-  assert.equal(await page.$eval('.meo-tooltip.is-visible .meo-tooltip-label', label => label.textContent), '此预设不支持此选项', 'Clicking the disabled setting label also retains its explanation');
+  await page.click('.preview-width-dropdown-panel [data-value="a4"]');
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument;
+    const main = doc?.querySelector<HTMLElement>('.meo-export-doc');
+    if (!main) return false;
+    const style = doc!.defaultView!.getComputedStyle(main);
+    return Math.abs(main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 170 * 96 / 25.4) < 1;
+  });
+  assert.equal(await page.$eval('.preview-options-panel', panel => (panel as HTMLElement).hidden), false);
+  await page.click('.preview-width-dropdown');
+  await page.click('.preview-width-dropdown-panel [data-value="responsive"]');
   mkdirSync('tmp/preview-toolbar', { recursive: true });
   await page.screenshot({ path: 'tmp/preview-toolbar/options-dark-zh.png' });
   await page.keyboard.press('Escape');
@@ -144,7 +150,15 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await page.$eval('.preview-options-panel', panel => (panel as HTMLElement).hidden), true, 'Escape dismisses Preview Options while its trigger remains hovered');
   await page.mouse.move(0, 0);
-  for (const [format, includeTableOfContents] of options) {
+  const explanations = [
+    /Markdown.*本地附件.*ZIP。\n网络链接保持不变/, /当前预览样式导出 HTML。$/, /HTML。\n.*目录侧栏/,
+    /当前预览样式导出 PDF。$/, /PDF。\n.*目录页和书签/, /可编辑.*Word/, /Word.*\n.*可更新的目录/
+  ];
+  await page.hover('.preview-export-trigger');
+  await page.hover('.preview-manage-widths');
+  await page.waitForFunction(() => document.querySelector('.meo-tooltip.is-visible')?.textContent?.includes('导出文件中的表格列宽'));
+  assert.equal(await page.$eval('.meo-tooltip.is-visible', el => el.textContent), '可调整导出文件中的表格列宽，\n不会修改 Markdown 原文。');
+  for (const [index, [format, includeTableOfContents]] of options.entries()) {
     await page.hover('.preview-export-trigger');
     await page.waitForFunction(() => getComputedStyle(document.querySelector<HTMLElement>('.preview-export-menu')!).visibility === 'visible');
     const geometry = await page.evaluate(() => {
@@ -161,7 +175,12 @@ try {
       };
     });
     assert.deepEqual(geometry, { below: true, leftAligned: true, inViewport: true, sameSurface: true });
-    await page.click(`.preview-export-menu-action[data-format="${format}"][data-include-table-of-contents="${includeTableOfContents}"]`);
+    const option = `.preview-export-menu-action[data-format="${format}"][data-include-table-of-contents="${includeTableOfContents}"]`;
+    const hint = await page.$eval(option, el => (el as HTMLElement).dataset.tooltip!);
+    assert.match(hint, explanations[index]);
+    await page.hover(option);
+    await page.waitForFunction(text => document.querySelector('.meo-tooltip.is-visible')?.textContent === text, {}, hint);
+    await page.click(option);
     assert.equal(await page.$eval('.preview-export-trigger', element => element.getAttribute('aria-expanded')), 'false');
     await page.mouse.move(0, 0);
   }
@@ -198,6 +217,7 @@ try {
   assert.deepEqual(await exportState(), { expanded: 'false', opacity: '0', visibility: 'hidden' }, 'Clicking the Preview iframe also closes immediately');
   await page.$eval('.preview-export-trigger', element => (element as HTMLElement).focus());
   await page.keyboard.press('ArrowDown');
+  assert.ok(await page.$('.preview-manage-widths:focus'), 'The separate width button remains the first menu action');
   await page.mouse.move(4, 400);
   await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 450)));
   assert.equal((await exportState()).expanded, 'true', 'Keyboard focus inside the menu survives pointer exit');
@@ -217,6 +237,13 @@ try {
   });
   assert.equal(narrowMenu.visibility, 'visible');
   assert.ok(narrowMenu.left >= 0 && narrowMenu.right <= 420, JSON.stringify(narrowMenu));
+  await page.hover('.preview-export-menu-action[data-format="zip"]');
+  await page.waitForFunction(() => document.querySelector('.meo-tooltip.is-visible')?.textContent?.includes('本地附件'));
+  assert.ok(await page.$eval('.meo-tooltip.is-visible', tooltip => {
+    const menu = document.querySelector('.preview-export-menu')!.getBoundingClientRect();
+    const hint = tooltip.getBoundingClientRect();
+    return hint.bottom <= menu.top || hint.top >= menu.bottom || hint.right <= menu.left || hint.left >= menu.right;
+  }), 'The ZIP explanation stays outside the other export actions on narrow screens');
   await page.setViewport({ width: 1400, height: 700 });
   await page.click('.more-tools-wrapper > .format-button');
   const settingsChoices = [
@@ -392,6 +419,24 @@ try {
     await page.hover('.preview-export-trigger');
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.preview-export-menu')!).opacity === '1');
     assert.equal(await page.$eval('.preview-export-trigger .preview-toolbar-action-label', el => el.scrollWidth <= el.clientWidth), true, 'Export wording fits the toolbar');
+    const widthRow = await page.$eval('.preview-manage-widths', button => {
+      const title = button.querySelector('span')!;
+      const icon = button.querySelector('svg')!;
+      const format = document.querySelector('.preview-export-menu-action span')!;
+      return {
+        title: button.textContent,
+        iconMatchesTitle: getComputedStyle(icon).stroke === getComputedStyle(title).color,
+        aligned: Math.abs(title.getBoundingClientRect().left - format.getBoundingClientRect().left) < 1,
+        singleLine: button.clientHeight === format.parentElement!.clientHeight && button.scrollWidth <= button.clientWidth
+      };
+    });
+    assert.deepEqual(widthRow, {
+      title: language === 'zh-CN' ? '调整表格列宽…' : 'Adjust table column widths…',
+      iconMatchesTitle: true, aligned: true, singleLine: true
+    });
+    const descriptions = await page.$$eval('.preview-export-menu-action', nodes => nodes.map(el => (el as HTMLElement).dataset.tooltip ?? ''));
+    assert.equal(new Set(descriptions).size, options.length);
+    assert.ok(descriptions.every(text => text && /[\u4e00-\u9fff]/.test(text) === (language === 'zh-CN')));
     await page.screenshot({ path: `tmp/preview-toolbar/export-${appearance}-${language}.png` });
     await page.keyboard.press('Escape');
   }

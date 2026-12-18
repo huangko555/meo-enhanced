@@ -37,7 +37,7 @@ async function assertActionPalette(scope: string, emphasis: 'primary' | 'danger'
   const actions = await page.$$eval(scope + ' button:is([data-emphasis="primary"], [data-emphasis="danger"])', buttons =>
     buttons.map(button => {
       const style = getComputedStyle(button);
-      const role = button.getAttribute('data-emphasis') === 'danger' ? 'danger-emphasis' : 'accent';
+      const role = button.getAttribute('data-emphasis') === 'danger' ? 'danger-fill' : 'accent';
       return { emphasis: button.getAttribute('data-emphasis'), background: style.backgroundColor,
         expected: style.getPropertyValue('--meo-ui-' + role), text: style.color,
         height: style.height, radius: style.borderRadius, weight: style.fontWeight };
@@ -46,6 +46,7 @@ async function assertActionPalette(scope: string, emphasis: 'primary' | 'danger'
   const action = actions[0]!;
   assert.equal(action.emphasis, emphasis);
   assert.deepEqual(channels(action.background), channels(action.expected));
+  if (emphasis === 'danger') assert.equal(action.text, 'rgb(255, 255, 255)', scope);
   assert.ok(contrast(action.text, action.background) >= 4.5);
   assert.deepEqual([action.height, action.radius, action.weight], ['30px', '6px', '500']);
 }
@@ -416,7 +417,7 @@ try {
       assert.equal(await select(start), large);
       await openActions();
       const info = await captureActions(large ? 'large-live' : 'live');
-      assert.deepEqual(info.first, ['checkDocument', 'organizeAttachments', 'outline', 'toggleSection', 'foldMenu', 'goToLine', 'exportDocument']);
+      assert.deepEqual(info.first, ['checkDocument', 'organizeAttachments', 'outline', 'toggleSection', 'foldMenu', 'goToLine', 'manageTableWidths', 'exportDocument']);
       const bulkIds = ['foldAll', 'unfoldAll', 'foldLevel2'];
       assert.equal(await page.$(back), null);
       await page.click(panel + ' [data-command=foldMenu]');
@@ -440,6 +441,8 @@ try {
       await search('Ctrl+Shift+Z', 'redo');
       await search('PDF', 'exportPdf');
       assert.equal(await page.$$eval(panel + ' [role=option]', rows => rows.length), 2);
+      await search('列宽', 'manageTableWidths');
+      await search('调整表格列宽', 'manageTableWidths');
       await search('导出文档', 'exportDocument');
       const exportSearch = await pageState();
       await page.keyboard.press('Enter');
@@ -532,7 +535,7 @@ try {
     await openActions();
     const info = await captureActions('source-split');
     assert.deepEqual(info.first, ['checkDocument', 'navigateBack', 'navigateForward', 'lastEdit', 'organizeAttachments',
-      'outline', 'toggleSection', 'foldMenu', 'goToLine', 'sidePreview', 'scrollSync', 'exportDocument']);
+      'outline', 'toggleSection', 'foldMenu', 'goToLine', 'sidePreview', 'scrollSync', 'manageTableWidths', 'exportDocument']);
     for (let step = 1; step < info.first.length; step++) await page.keyboard.press('ArrowDown');
     await captureActions('source-split-end');
     await page.keyboard.press('End');
@@ -558,7 +561,7 @@ try {
     await openActions(); await search('打开快捷键设置', 'shortcutSettings'); await page.keyboard.press('Enter');
     await page.waitForSelector('.settings-window[open] [data-edit-command=toggleSection]');
     assert.equal(await page.$$eval('.settings-window .settings-native', rows => rows.length), 11);
-    assert.equal(await page.$$eval('.settings-window [data-edit-command]', rows => rows.length), 135);
+    assert.equal(await page.$$eval('.settings-window [data-edit-command]', rows => rows.length), 136);
     await page.locator('.settings-search').fill('折叠');
     await page.waitForSelector('.settings-window [data-command=lastEdit]', { hidden: true });
     if (process.argv.includes('--capture-writing-ui')) await page.screenshot({ path: `${screenshotDir}/shortcuts.png` });
@@ -2977,10 +2980,11 @@ try {
     const armed = await originalRemove.evaluate(button => {
       const style = getComputedStyle(button);
       return { connected: button.isConnected, label: button.getAttribute('aria-label'), fill: style.backgroundColor,
-        text: style.color, danger: style.getPropertyValue(button.matches(':hover') ? '--meo-ui-danger-hover' : '--meo-ui-danger-emphasis') };
+        text: style.color, danger: style.getPropertyValue(button.matches(':hover') ? '--meo-ui-danger-hover' : '--meo-ui-danger-fill') };
     });
     assert.ok(armed.connected && armed.label === '确认删除');
     assert.deepEqual(channels(armed.fill), channels(armed.danger), 'The same icon uses the theme danger fill for confirmation');
+    assert.equal(armed.text, 'rgb(255, 255, 255)', 'Shortcut deletion keeps the same white checkmark as reload');
     assert.ok(contrast(armed.text, armed.fill) >= 4.5);
     assert.deepEqual(await ruleLayout(), initialRuleLayout, 'Arming deletion keeps the row and both controls in place');
     assert.deepEqual(await page.evaluate(() => (window as any).__preferences.customShortcuts), saved.customShortcuts);
@@ -4365,8 +4369,9 @@ try {
   assert.equal(await page.$eval('.settings-about-copy', element => element.getAttribute('aria-label')), '复制版本信息', 'Reopening retires prior clipboard feedback');
   await page.click('.settings-tab[data-tab="general"]');
   assert.equal(await page.$eval('.settings-window', element => (element as HTMLDialogElement).open), true);
-  const generalSettingIds = ['language', 'toolbarLayout', 'lineNumbers', 'foldCode', 'stickyHeader', 'boldHeadings',
-    'width', 'widthValue', 'restorePosition', 'latexDelimiters',
+  const tableSettingIds = ['stickyHeader', 'rememberWidths', 'clearWidths'];
+  const generalSettingIds = ['language', 'toolbarLayout', 'lineNumbers', 'foldCode', 'boldHeadings',
+    'width', 'widthValue', ...tableSettingIds, 'restorePosition', 'latexDelimiters',
     'markdownlint', 'lintTrigger', 'lintOnSave', 'lintRules', 'writingSuggestions'];
   assert.equal(await page.$eval('.settings-content > :first-child', group => group.id), 'meo-settings-interface');
   assert.ok(await page.$eval('[data-setting="language"]', row => {
@@ -4374,6 +4379,58 @@ try {
     return bounds.top >= pane.top && bounds.bottom <= pane.bottom;
   }), 'Interface language is visible before scrolling');
   assert.deepEqual(await page.$$eval('.settings-item', elements => elements.map(el => el.getAttribute('data-setting'))), generalSettingIds);
+  assert.equal(await page.$eval('#meo-settings-display + #meo-settings-table h3', title => title.textContent), '表格');
+  assert.deepEqual(await page.$$eval('#meo-settings-table .settings-item', rows => rows.map(row => row.getAttribute('data-setting'))), tableSettingIds);
+  for (const query of ['表格', 'Tables']) {
+    await page.focus('.settings-search');
+    await page.keyboard.type(query);
+    assert.deepEqual(await page.$$eval('.settings-content .settings-item', rows => rows.map(row => row.getAttribute('data-setting'))), tableSettingIds);
+    await page.click('.settings-search-clear');
+  }
+  for (const [setting, option] of [['rememberWidths', 'remember']] as const) {
+    const selector = `[data-setting="${setting}"] .settings-switch`;
+    assert.equal(await page.$eval(selector, el => el.getAttribute('aria-checked')), 'true');
+    for (const checked of [false, true]) {
+      await page.locator(selector).click();
+      const change = await page.evaluate(() => (window as any).__messages.findLast((m: any) => m.type === 'tableLayoutsChanged'));
+      assert.equal(change.state[option], checked);
+      assert.equal(change.clear, false);
+    }
+  }
+  const clearWidths = '[data-setting="clearWidths"] button';
+  const confirmation = '#settings-clearWidths-confirmation';
+  const clearCount = () => page.evaluate(() => (window as any).__messages.filter((m: any) => m.type === 'tableLayoutsChanged' && m.clear).length);
+  const beforeClear = await clearCount();
+  await page.$eval(clearWidths, button => button.scrollIntoView({ block: 'center' }));
+  await page.locator(clearWidths).click();
+  await page.waitForSelector(confirmation);
+  const position = await page.$eval(clearWidths, button => {
+    const popup = document.getElementById(button.getAttribute('aria-controls')!)!;
+    const anchor = button.getBoundingClientRect(), rect = popup.getBoundingClientRect();
+    const style = getComputedStyle(button);
+    return { gap: rect.top - anchor.bottom, offset: rect.right - anchor.right,
+      color: style.color, neutral: getComputedStyle(button.parentElement!).color,
+      focus: document.activeElement?.textContent, message: popup.textContent };
+  });
+  assert.ok(Math.abs(position.gap - 6) < 1 && Math.abs(position.offset) < 1, JSON.stringify(position));
+  assert.equal(position.color, position.neutral, 'The entry stays neutral while the confirmation is open');
+  assert.equal(position.focus, '取消');
+  assert.ok(position.message?.includes('清除所有文档的列宽记忆？\n此操作无法撤销。'));
+  await assertActionPalette(confirmation, 'danger');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.$(confirmation), null);
+  assert.ok(await page.$('.settings-window[open] ' + clearWidths + ':focus'));
+  await page.click(clearWidths);
+  await page.click(confirmation + ' button:first-child');
+  assert.equal(await page.$(confirmation), null);
+  await page.click(clearWidths);
+  await page.click('.settings-title');
+  assert.equal(await page.$(confirmation), null);
+  assert.equal(await clearCount(), beforeClear, 'Dismissal must preserve saved widths');
+  await page.click(clearWidths);
+  await page.click(confirmation + ' [data-emphasis="danger"]');
+  assert.equal(await page.$(confirmation), null);
+  assert.equal(await clearCount(), beforeClear + 1, 'Only explicit confirmation clears widths, exactly once');
   for (const [setting, type] of [['boldHeadings', 'setBoldHeadings'], ['stickyHeader', 'setTableStickyHeader']]) {
     const toggle = `[data-setting="${setting}"] .settings-switch`;
     assert.equal(await page.$eval(toggle, element => element.getAttribute('aria-checked')), 'true');
@@ -4770,6 +4827,9 @@ try {
   await page.click('.settings-tab[data-tab="shortcuts"]');
   const beforeReset = await page.$eval('.settings-window', element => element.getBoundingClientRect().height);
   await page.click('.settings-footer > .settings-button');
+  assert.ok(await page.$eval('.settings-footer > .settings-button', button =>
+    getComputedStyle(button).color === getComputedStyle(button.closest('.settings-window')!).color));
+  await assertActionPalette('.settings-reset-popover', 'danger');
   assert.equal(await page.$eval('.settings-window', element => element.getBoundingClientRect().height), beforeReset);
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), '取消');
   await page.keyboard.press('Escape'); assert.equal(await page.$eval('.settings-reset-popover', element => (element as HTMLElement).hidden), true);

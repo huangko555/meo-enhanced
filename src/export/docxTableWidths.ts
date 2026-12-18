@@ -115,14 +115,17 @@ function scaleDrawings(cell: Element, availablePixels: number): void {
 
 /** The converter emits an equal native grid. Give Word a starting grid that
  * follows the same content priorities as Preview and keep every cell editable. */
-export function applyDocxTableWidths(xml: string, numberingXml?: string): string {
+export function applyDocxTableWidths(xml: string, numberingXml?: string,
+  layouts?: readonly (import('../foundation/tableLayouts').TableSizing | undefined)[]): string {
   if (!xml.includes('<w:tblGrid')) return xml;
   const document = parseDocument(xml, { xmlMode: true, withStartIndices: true, withEndIndices: true });
   const tables = DomUtils.findAll(node => node.name === 'w:tbl', document.children);
   const listIndents = numberingIndents(numberingXml);
   const cellWidths = new Map<Element, number>();
   const adjusted = new Set<Element>();
-  for (const table of tables) {
+  for (const [index, table] of tables.entries()) {
+    const sizing = layouts?.length === tables.length ? layouts[index] : undefined;
+    const preferences = sizing?.columns;
     const properties = child(table, 'w:tblPr');
     const grid = child(table, 'w:tblGrid');
     const width = child(properties, 'w:tblW');
@@ -148,7 +151,7 @@ export function applyDocxTableWidths(xml: string, numberingXml?: string): string
       columns = Math.max(columns, column + numeric(child(rowProperties, 'w:gridAfter'), 'w:val'));
       return { cells, heading: !!child(rowProperties, 'w:tblHeader') };
     });
-    if (columns < 2 || available < columns || rows.some(row => row.cells.some(({ cellProperties }) => (
+    if (columns < 1 || available < columns || rows.some(row => row.cells.some(({ cellProperties }) => (
       numeric(child(cellProperties, 'w:tcW'), 'w:w') > 0
     )))) continue;
 
@@ -173,7 +176,9 @@ export function applyDocxTableWidths(xml: string, numberingXml?: string): string
         typical[index] += missing / span;
       }
     }
-    const plan = planAutomaticTableWidths(preferred, available / TWIPS_PER_PIXEL, MINIMUM_COLUMN_WIDTH, typical);
+    const plan = planAutomaticTableWidths(preferred, available / TWIPS_PER_PIXEL, MINIMUM_COLUMN_WIDTH, typical,
+      preferences, preferences?.length === columns ? sizing?.widthPercent : undefined);
+    available = Math.min(available, Math.round(plan.totalWidth * TWIPS_PER_PIXEL));
     const compressed = available < MINIMUM_COLUMN_WIDTH * columns * TWIPS_PER_PIXEL;
     let offset = 0;
     let rounded = 0;
@@ -204,7 +209,7 @@ export function applyDocxTableWidths(xml: string, numberingXml?: string): string
       const previousWidth = child(cellPr, 'w:tcW');
       if (previousWidth) DomUtils.removeElement(previousWidth);
       DomUtils.prependChild(cellPr, new Element('w:tcW', { 'w:w': String(total), 'w:type': 'dxa' }));
-      if (compressed) compactCellPadding(cellPr, total);
+      if (compressed || total < 40 * TWIPS_PER_PIXEL) compactCellPadding(cellPr, total);
       const padding = cellPadding(cell, properties);
       const contentWidth = Math.max(1, total / TWIPS_PER_PIXEL - padding);
       cellWidths.set(cell, Math.floor(contentWidth * TWIPS_PER_PIXEL));

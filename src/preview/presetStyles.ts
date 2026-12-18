@@ -10,14 +10,26 @@ export function buildPresetPreviewStyles(
   preset: PreviewPresetId,
   environment: ExportStyleEnvironment,
   appearance: 'light' | 'dark',
-  _contentWidth: PreviewContentWidth = 'responsive',
+  contentWidth: PreviewContentWidth = 'responsive',
   definition: PreviewPresetDefinition = getPreviewPreset(preset)
 ): string {
-  const styles = buildPresetStyles(preset, environment, appearance, definition);
+  // A custom GitHub base inherits display:block. Its automatic tables need the
+  // same fixed-layout and wrapping rules as manually sized Markdown tables.
+  const table = definition.custom?.base === 'github-readme'
+    ? '.markdown-body .meo-table-scroll > table' : '.meo-table-scroll > table[data-meo-column-layout]';
+  const styles = buildPresetStyles(preset, environment, appearance, definition) + `
+${table} { display: table; }
+${table} :is(th,td) {
+  overflow-wrap: anywhere; white-space: normal;
+  padding-inline: var(--meo-preview-table-cell-inline-padding, 0.6em);
+}
+${table} :is(img,pre,code) { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+`;
   if (preset !== 'default') return styles;
 
   // The html selector lets captured :root roles and inline palette updates take precedence.
   return `${styles}
+${contentWidth === 'a4' ? '.meo-export-doc { box-sizing: content-box; width: auto; max-width: 170mm; }' : ''}
 html {
   --meo-table-row-bg: var(--meo-table-header-bg);
   --meo-table-stripe-bg: color-mix(in srgb, var(--meo-table-row-bg), var(--meo-bg) 25%);

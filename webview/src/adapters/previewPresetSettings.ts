@@ -4,6 +4,7 @@ import type { PreviewPresetAction, PreviewPresetResponse } from '../../../src/pr
 import type { UiLanguage } from '../../../src/foundation/uiLanguage';
 import { previewPresetSearchKeywords, settingsSearchMatches, settingsText } from '../application/settingsCatalog';
 import { createPreviewPresetInfo } from './previewPresetInfo';
+import { bindSettingsConfirmation } from './settingsConfirmation';
 
 export type PresetSettingItem = { readonly section: 'presetList' | 'presetFiles'; readonly preset?: PreviewPresetDefinition; readonly action?: 'import' | 'guide' };
 
@@ -21,17 +22,16 @@ export function createPreviewPresetSettings(options: {
   const pendingVisibility = new Map<string, boolean>();
   const valuePresenters = new Set<() => void>();
   const rows = new Map<PreviewPresetDefinition['id'], { element: HTMLDivElement; signature: string; dispose(): void }>();
-  let removal: { anchor: HTMLButtonElement; close(restoreFocus?: boolean): void } | undefined;
   const infos = new Map<ReturnType<typeof createPreviewPresetInfo>, () => void>();
-  const clear = () => { removal?.close(); valuePresenters.clear(); rows.clear(); for (const info of infos.keys()) info.dispose(); infos.clear(); };
+  const clear = () => { for (const row of rows.values()) row.dispose(); rows.clear(); valuePresenters.clear(); };
   const rowSignature = (preset: PreviewPresetDefinition, language: UiLanguage) => JSON.stringify([language, preset.name, preset.custom?.revision]);
   const t = (language: UiLanguage, zh: string, en: string) => settingsText(language, zh, en);
   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) => {
     const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
   };
   const button = (text: string, className = 'settings-button') => { const element = node('button', className, text); element.type = 'button'; element.disabled = pending; return element; };
-  const actionButton = (label: string, icon: typeof Download, warning = false) => {
-    const element = button(label, `settings-button settings-subtle settings-preset-button${warning ? ' settings-warning' : ''}`);
+  const actionButton = (label: string, icon: typeof Download) => {
+    const element = button(label, 'settings-button settings-preset-button');
     valuePresenters.add(() => { element.disabled = pending; });
     element.setAttribute('aria-label', label);
     element.prepend(createElement(icon, { width: 15, height: 15, 'aria-hidden': 'true' })); return element;
@@ -52,50 +52,6 @@ export function createPreviewPresetSettings(options: {
     if (action.action === 'setEnabled') pendingVisibility.delete(action.preset);
     else pending = false;
     if (!disposed) options.changed();
-  };
-  const confirmRemoval = (anchor: HTMLButtonElement, preset: PreviewPresetDefinition, language: UiLanguage) => {
-    if (pending || disposed) return;
-    if (removal?.anchor === anchor) { removal.close(true); return; }
-    removal?.close();
-    const owner = anchor.closest('dialog') ?? document.body;
-    const popover = node('div', 'settings-preset-remove-popover');
-    popover.id = 'settings-preset-remove-confirmation';
-    popover.setAttribute('role', 'dialog'); popover.setAttribute('aria-labelledby', `${popover.id}-title`);
-    const title = node('p', 'settings-preset-remove-title', t(language, `移除预设“${preset.name[language]}”？`, `Remove preset “${preset.name[language]}”?`));
-    title.id = `${popover.id}-title`;
-    if (options.getActivePreset() === preset.id) {
-      title.append(t(language, '移除后将切换到默认预设。', ' Preview will switch to Default.'));
-    }
-    const actions = node('div', 'settings-actions');
-    const cancel = button(t(language, '取消', 'Cancel')); cancel.dataset.presetConfirm = 'cancel';
-    const confirm = button(t(language, '移除', 'Remove'), 'settings-button settings-warning'); confirm.dataset.presetConfirm = 'remove';
-    actions.append(cancel, confirm); popover.append(title, actions);
-    // Keep the confirmation outside the scrolling list so it does not change row layout.
-    owner.append(popover);
-    const bounds = owner === document.body ? { left: 0, top: 0, right: innerWidth, bottom: innerHeight } : owner.getBoundingClientRect();
-    popover.style.maxWidth = `${Math.max(0, bounds.right - bounds.left - 16)}px`;
-    const target = anchor.getBoundingClientRect(); const size = popover.getBoundingClientRect();
-    const below = target.bottom + 6;
-    popover.style.left = `${Math.max(bounds.left + 8, Math.min(target.right - size.width, bounds.right - size.width - 8))}px`;
-    popover.style.top = `${Math.max(bounds.top + 8, Math.min(below + size.height <= bounds.bottom - 8 ? below : target.top - size.height - 6, bounds.bottom - size.height - 8))}px`;
-    const events = new AbortController();
-    const close = (restoreFocus = false) => {
-      events.abort(); popover.remove(); removal = undefined; anchor.setAttribute('aria-expanded', 'false'); anchor.removeAttribute('aria-controls');
-      if (restoreFocus && anchor.isConnected) anchor.focus({ preventScroll: true });
-    };
-    removal = { anchor, close };
-    anchor.setAttribute('aria-expanded', 'true'); anchor.setAttribute('aria-controls', popover.id);
-    cancel.addEventListener('click', () => close(true), { signal: events.signal });
-    confirm.addEventListener('click', () => { close(); void perform({ action: 'remove', preset: preset.id, language }); }, { signal: events.signal });
-    const dismissOutside = (event: Event) => { if (event.target instanceof Node && !popover.contains(event.target) && !anchor.contains(event.target)) close(); };
-    document.addEventListener('pointerdown', dismissOutside, { capture: true, signal: events.signal });
-    document.addEventListener('focusin', dismissOutside, { signal: events.signal });
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); } }, { capture: true, signal: events.signal });
-    window.addEventListener('scroll', () => close(), { capture: true, signal: events.signal });
-    window.addEventListener('resize', () => close(), { signal: events.signal });
-    window.addEventListener('blur', () => close(), { signal: events.signal });
-    owner.addEventListener('close', () => close(), { signal: events.signal });
-    cancel.focus({ preventScroll: true });
   };
   return {
     items(query: string): PresetSettingItem[] {
@@ -174,21 +130,29 @@ export function createPreviewPresetSettings(options: {
           infoSignature = signature; info.present(preset, language, errors);
         };
         presentInfo(); infos.set(info, presentInfo); row.append(info.element);
+        let disposeRemoval: (() => void) | undefined;
         if (!builtIn) {
           for (const action of ['export', 'remove'] as const) {
             const caption = action === 'export' ? t(language, '导出', 'Export') : t(language, '移除', 'Remove');
-            const control = button('', `settings-button settings-subtle settings-preset-button settings-preset-icon${action === 'remove' ? ' settings-warning' : ''}`);
+            const control = button('', 'settings-button settings-subtle settings-preset-button settings-preset-icon');
             presenters.push(() => { control.disabled = pending; });
             control.setAttribute('aria-label', `${preset.name[language]} · ${caption}`); control.dataset.tooltip = caption;
             control.append(createElement(action === 'export' ? Download : Trash2, { width: 15, height: 15, 'aria-hidden': 'true' }));
             control.dataset.presetAction = action;
-            if (action === 'remove') { control.setAttribute('aria-haspopup', 'dialog'); control.setAttribute('aria-expanded', 'false'); }
-            control.addEventListener('click', () => { if (action === 'remove') confirmRemoval(control, preset, language); else void perform({ action, preset: preset.id, language }); }); row.append(control);
+            if (action === 'remove') {
+              disposeRemoval = bindSettingsConfirmation(control, {
+                id: 'settings-preset-remove-confirmation', language, confirmLabel: caption,
+                message: () => t(language, `移除预设“${preset.name[language]}”？`, `Remove preset “${preset.name[language]}”?`)
+                  + (options.getActivePreset() === preset.id ? t(language, '移除后将切换到默认预设。', ' Preview will switch to Default.') : ''),
+                run: () => void perform({ action, preset: preset.id, language })
+              });
+            } else control.addEventListener('click', () => void perform({ action, preset: preset.id, language }));
+            row.append(control);
           }
         }
         for (const presenter of presenters) valuePresenters.add(presenter);
         rows.set(preset.id, { element: row, signature: rowSignature(preset, language), dispose() {
-          if (removal && row.contains(removal.anchor)) removal.close();
+          disposeRemoval?.();
           for (const presenter of presenters) valuePresenters.delete(presenter);
           infos.delete(info); info.dispose();
         } });
@@ -200,7 +164,6 @@ export function createPreviewPresetSettings(options: {
         ? t(language, '从文件夹导入，相同 ID 可更新。', 'Import from a folder. A matching ID updates an existing preset.')
         : t(language, '在 GitHub 查看制作步骤和示例。', 'View instructions and examples on GitHub.')));
       const control = actionButton(action === 'import' ? t(language, '导入预设', 'Import preset') : t(language, '制作指南', 'Creation guide'), action === 'import' ? FolderInput : BookOpen);
-      control.classList.remove('settings-subtle');
       control.addEventListener('click', () => { void perform({ action, language }, control.closest('dialog')); }); row.append(text, control);
       return row;
     },

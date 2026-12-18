@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
+import { getPreviewPreset } from '../src/foundation/previewPresets';
 import { checkHtmlTableLiveUpdates } from './html-table-live-updates';
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'meo-preview-table-layout-'));
@@ -80,6 +81,64 @@ try {
             && table.cellWidths.every(value => value > 0)), JSON.stringify({ width, theme, stage, geometry }));
         }
         await page.evaluate(() => (window as any).tableController.dispose());
+        await page.close();
+      }
+    }
+    for (const target of ['html', 'pdf'] as const) {
+      for (const preset of ['default', 'newsprint', 'whitey', 'obsidian-minimal', 'github-readme', 'user:github-paper'] as const) {
+        const page = await browser.newPage();
+        const text = ['# Document', '', '| ID | 内容 | Notes |', '|---|---|---|',
+          '| 01 | English 与中文<br>换行 | note |', '', '| A | B |', '|---|---|', '| a | b |', '',
+          '<table style="width:180px"><tr><td>raw</td><td>HTML</td></tr></table>'].join('\n');
+        const render = (manual: boolean) => exportRuntime.renderExportHtmlDocument({
+          readingSnapshot: { snapshotId: 'table', text, appearance: 'light', uiLanguage: 'en', preset,
+            environment: { previewFontFamily: '', previewSourceColoring: false },
+            tableLayouts: manual ? [{ line: 3, widthPercent: 70, columns: [{ share: 12 }, { share: 60 }, { share: 28 }] }] : undefined },
+          presetDefinition: preset === 'user:github-paper' ? {
+            ...getPreviewPreset('default'), id: preset,
+            custom: { base: 'github-readme', css: {}, codeThemes: {}, revision: 'width-test' }
+          } : undefined,
+          sourceDocumentPath: path.join(temporary, 'widths.md'), outputFilePath: path.join(temporary, 'widths.' + target),
+          title: 'Table', baseHref: '', mermaidRuntimeSrc: '', shikiLanguageAssetsRoot: '', target
+        });
+        if (preset === 'user:github-paper') {
+          await page.setContent((await render(false)).htmlDocument);
+          await page.evaluate(() => (window as any).__MEO_EXPORT_FIT_TABLES__?.());
+          assert.equal(await page.$$eval('.meo-table-scroll > table > colgroup[data-meo-preview-columns]', groups => groups.length),
+            2, target + ' fits both automatic tables in a GitHub-based custom preset without saved layouts');
+        }
+        await page.setContent((await render(true)).htmlDocument);
+        if (preset === 'github-readme') {
+          assert.equal(await page.evaluate(() => typeof (window as any).__MEO_EXPORT_FIT_TABLES__), 'undefined');
+          assert.equal(await page.$$eval('table', tables => tables.length), 3);
+          assert.equal(await page.$('table[data-meo-column-layout], table[data-meo-table-width], colgroup[data-meo-preview-columns], .meo-table-scroll > table[style*="width"]'), null,
+            target + ' must ignore even a snapshot that contains saved widths');
+          await page.close();
+          continue;
+        }
+        for (const width of [1100, 360]) {
+          await page.setViewport({ width, height: 700 });
+          await page.evaluate(() => (window as any).__MEO_EXPORT_FIT_TABLES__());
+          const info = await page.evaluate(() => Array.from(document.querySelectorAll('table'), table => ({
+            widths: Array.from(table.rows[0].cells, cell => cell.getBoundingClientRect().width),
+            fits: table.getBoundingClientRect().width <= table.parentElement!.clientWidth + 1,
+            relative: table.getBoundingClientRect().width / table.parentElement!.clientWidth,
+            left: table.getBoundingClientRect().left - table.parentElement!.getBoundingClientRect().left,
+            right: table.parentElement!.getBoundingClientRect().right - table.getBoundingClientRect().right,
+            managed: !!table.querySelector('colgroup[data-meo-preview-columns]')
+          })));
+          const widths = info[0]!.widths;
+          assert.ok(Math.abs(info[0]!.relative - 0.7) < 0.01, JSON.stringify({ target, preset, width, info }));
+          assert.ok(info[0]!.fits && Math.abs(widths[1]! / widths.reduce((a, b) => a + b) - 0.6) < 0.005, JSON.stringify(info));
+          const centered = preset === 'whitey' || preset === 'obsidian-minimal';
+          assert.ok(Math.abs(info[0]!.left - (centered ? info[0]!.right : 0)) < 1, JSON.stringify({ target, preset, info }));
+          assert.equal(info[1]!.managed, true, 'Only the built-in GitHub README preset skips automatic column fitting');
+          if (width === 1100) {
+            assert.ok(info[1]!.widths.every(w => Math.abs(w - 90) < 1), JSON.stringify({ target, preset, info }));
+            assert.ok(Math.abs(info[1]!.left - (centered ? info[1]!.right : 0)) < 1);
+          }
+          assert.equal(info[2]!.managed, false, 'An authored HTML table is never a Markdown layout target');
+        }
         await page.close();
       }
     }

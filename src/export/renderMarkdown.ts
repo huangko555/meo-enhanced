@@ -76,6 +76,7 @@ export type RenderMarkdownOptions = {
   sourceFootnotes?: boolean;
   wikiResources?: ResolvedWikiResources;
   markdownText: string;
+  tableLayouts?: readonly import('../foundation/tableLayouts').TableLayout[];
   latexDelimiters?: boolean;
   markdownFilePath: string;
   imageSearchRoots?: readonly string[];
@@ -197,7 +198,7 @@ export function prepareMarkdownPresentation(options: RenderMarkdownOptions): Mar
   const documentAnchors = installSourcePositionAndHeadingAnchorTransform(md, resolveSourceRange, (heading) => headings.push(heading), github, options.sourceFootnotes === true);
   installTableContainerTransform(md, (sourceLine) => (
     countLeadingIndentColumns(originalSourceLines[sourceLine - 1] ?? '')
-  ));
+  ), options.tableLayouts);
   installTableCellSourceTransform(md);
   if (!github) installTableCellListTransform(md);
   installTaskListTransform(md, github);
@@ -424,7 +425,7 @@ export function prepareMarkdownPresentation(options: RenderMarkdownOptions): Mar
       img: ['src', 'alt', 'title', 'width', 'height', 'loading', DEFERRED_IMAGE_ATTRIBUTE, ...(github ? githubHtmlAttributes.img : [])],
       ol: ['start', 'reversed', ...(github ? githubHtmlAttributes.ol : [])],
       li: ['value'],
-      '*': ['class', 'style', 'id', 'title', 'hidden', 'lang', 'dir', 'data-source-b64', 'data-meo-deferred-math', 'data-meo-container-part', 'data-meo-container-origin', 'data-meo-code-id', 'data-meo-code-digits', 'data-meo-code-offset', 'data-meo-code-part', 'data-meo-preview-table-widths', 'data-meo-preview-table-typical-widths', 'data-meo-preview-table-part', 'data-meo-preview-table-origin', 'data-source-line', 'data-source-end-line', 'data-meo-source-inline', 'data-meo-source-inline-end', 'data-meo-source-boundary', 'aria-hidden', ...(!github ? ['aria-*', 'data-*'] : githubHtmlAttributes['*'])],
+      '*': ['class', 'style', 'id', 'title', 'hidden', 'lang', 'dir', 'data-source-b64', 'data-meo-deferred-math', 'data-meo-container-part', 'data-meo-container-origin', 'data-meo-code-id', 'data-meo-code-digits', 'data-meo-code-offset', 'data-meo-code-part', 'data-meo-column-layout', 'data-meo-preview-table-widths', 'data-meo-preview-table-typical-widths', 'data-meo-preview-table-part', 'data-meo-preview-table-origin', 'data-source-line', 'data-source-end-line', 'data-meo-source-inline', 'data-meo-source-inline-end', 'data-meo-source-boundary', 'aria-hidden', ...(!github ? ['aria-*', 'data-*'] : githubHtmlAttributes['*'])],
       span: ['class', 'style', 'title', 'role', 'aria-label', 'aria-hidden', 'data-line-number'],
       th: ['colspan', 'rowspan', 'scope', 'style'],
       td: ['colspan', 'rowspan', 'style'],
@@ -994,11 +995,18 @@ function installSourcePositionAndHeadingAnchorTransform(
   return transforms;
 }
 
-function installTableContainerTransform(md: MarkdownIt, resolveIndent: (sourceLine: number) => number): void {
+function installTableContainerTransform(md: MarkdownIt, resolveIndent: (sourceLine: number) => number,
+  layouts?: RenderMarkdownOptions['tableLayouts']): void {
+  const byLine = new Map(layouts?.map(layout => [layout.line, layout]));
   const defaultTableOpen = md.renderer.rules.table_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
   const defaultTableClose = md.renderer.rules.table_close ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
   md.renderer.rules.table_open = (tokens, idx, options, env, self) => {
     const sourceLine = Number(tokens[idx]?.attrGet('data-source-line') ?? 0);
+    const layout = byLine.get(Number(tokens[idx]?.attrGet('data-meo-preview-table-origin') ?? sourceLine));
+    if (layout && !env?.meoFootnote) {
+      tokens[idx]!.attrSet('data-meo-column-layout', JSON.stringify(layout.columns));
+      if (layout.widthPercent) tokens[idx]!.attrSet('data-meo-table-width', String(layout.widthPercent));
+    }
     const indent = !env?.meoFootnote && tokens[idx]?.level === 0 && sourceLine > 0 ? resolveIndent(sourceLine) : 0;
     const wrapperAttributes = indent > 0
       ? ` class="meo-table-scroll meo-export-indented-table" style="--meo-table-indent:${indent}ch"`

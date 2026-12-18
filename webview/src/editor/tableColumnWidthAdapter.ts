@@ -1,6 +1,10 @@
+import type { TableLayouts } from '../application/tableLayouts';
+import { minimumColumnWidth, targetAfterResize, trackDividerHover } from './tableDividers';
+import { uiLanguageFacet } from './uiLanguage';
 import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import {
+  draggedTableSizing,
   tableColumnWidthPolicy,
   type TableColumnWidthPolicyState,
   type TableColumnWidthPolicy
@@ -28,6 +32,7 @@ export type CodeMirrorDomTableColumnWidthAdapter = {
 
 export type CodeMirrorDomTableColumnWidthAdapterOptions = {
   readonly root: HTMLElement;
+  readonly layouts?: TableLayouts;
   readonly policy?: TableColumnWidthPolicy;
   /** Captures the active cell before column writes trigger intrinsic row reflow. */
   readonly preserveLayout?: (table: HTMLTableElement, apply: () => void) => void;
@@ -57,6 +62,7 @@ type WidthIntent = {
   to: number;
   table: HTMLTableElement;
   signature: string | null;
+  layout?: string;
   source: 'automatic' | 'manual';
   snapshot: PreviewSnapshot;
 };
@@ -117,6 +123,20 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
   let mutationObserver: MutationObserver | null = null;
   let currentEpoch: LifecycleEpoch | null = null;
   let currentView: EditorView | null = null;
+  const layouts = options.layouts;
+  let indexedDocument: EditorView['state']['doc'] | undefined;
+  let mappedDocument: typeof indexedDocument;
+  const sourceLine = (table: HTMLTableElement, synchronize = false, action = false) => {
+    const doc = currentView?.state.doc;
+    const from = numberFromDataset(table, 'tableFrom');
+    if (!doc || from === null || from < 0 || from > doc.length) return 0;
+    if (layouts && synchronize && doc !== indexedDocument && (action || doc !== mappedDocument)) {
+      layouts.sync(doc.toString());
+      indexedDocument = mappedDocument = doc;
+    }
+    return doc.lineAt(from).number;
+  };
+  let committingDrag: HTMLTableElement | undefined;
   let disposed = false;
   let listensForColumnPermutation = false;
   let reconcile: (epoch: LifecycleEpoch, notifyPendingDrag?: boolean) => void;
@@ -260,17 +280,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
   };
 
   const minimumWidths = (table: HTMLTableElement): readonly number[] => (
-    Array.from(table.querySelectorAll<HTMLElement>('thead th')).map((cell) => {
-      const cellStyle = getComputedStyle(cell);
-      const preview = cell.querySelector<HTMLElement>('.meo-md-html-table-cell-preview');
-      const previewStyle = preview ? getComputedStyle(preview) : cellStyle;
-      const numeric = (value: string) => Number.parseFloat(value) || 0;
-      return numeric(previewStyle.fontSize)
-        + numeric(previewStyle.paddingLeft)
-        + numeric(previewStyle.paddingRight)
-        + numeric(cellStyle.borderLeftWidth)
-        + numeric(cellStyle.borderRightWidth);
-    })
+    Array.from(table.querySelectorAll<HTMLElement>('thead th'), minimumColumnWidth)
   );
 
   const layoutFacts = (table: HTMLTableElement): TableLayoutFacts => ({
@@ -356,13 +366,20 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     if (intents.some(intent => intent.table === table && (intent.from !== from || intent.to !== to))) {
       return;
     }
-    const intent = findIntent(table, true);
+    let intent = findIntent(table, true);
+    const line = layouts?.active ? sourceLine(table, true) : 0;
+    const columns = layouts?.get(line);
+    const layout = columns ? JSON.stringify([columns, layouts?.widthPercent(line)]) : undefined;
+    if (intent && intent.layout !== layout) {
+      intents.splice(intents.indexOf(intent), 1);
+      intent = null;
+    }
     const preferredColumnWidth = preferredDefaultColumnWidth(table);
     if (preferredColumnWidth > 0 && (!intent || intent.source === 'automatic')) {
-      const available = availableWidth(table);
-      if (available <= 0) return;
+      // A saved width is the initial projection, never the limit for the next drag.
       const facts = layoutFacts(table);
-      if (intent && sameLayoutFacts(intent.snapshot, facts)) return;
+      const available = facts.availableWidth;
+      if (available <= 0 || intent && sameLayoutFacts(intent.snapshot, facts)) return;
       let preferredWidths = intent?.snapshot.intentWidths;
       let typicalWidths = intent?.snapshot.typicalWidths;
       const metricsChanged = intent && !facts.minimumWidths.every((width, index) => width === intent.snapshot.minimumWidths[index]);
@@ -381,30 +398,10 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
         preferredWidths = baseline?.widths ?? layoutFacts(table).widths;
         typicalWidths = readTypicalTableColumnWidths(table, preferredWidths, preferredColumnWidth);
       }
-      const defaultWidths = preferredWidths.map(width => Math.max(width, preferredColumnWidth));
-      const preferredTotalWidth = defaultWidths.reduce((sum, width) => sum + width, 0);
-      const naturalTotalWidth = preferredWidths.reduce((sum, width) => sum + width, 0);
-      const targetWidth = Math.min(available, preferredTotalWidth);
+      const preferredTotalWidth = preferredWidths.reduce((sum, width) => sum + Math.max(width, preferredColumnWidth), 0);
       const constrained = preferredTotalWidth > available + 0.5;
-      let result = planAutomaticTableWidths(
-        preferredWidths,
-        Math.min(targetWidth, naturalTotalWidth),
-        preferredColumnWidth,
-        typicalWidths
-      );
-      const spareWidth = targetWidth - result.totalWidth;
-      if (spareWidth > 0) {
-        // Once content fits, restore the default breathing room only in short
-        // columns. Switching all targets at this threshold makes long columns
-        // grow while the container shrinks and causes a visible width jump.
-        const growth = defaultWidths.map((width, index) => width - preferredWidths[index]);
-        const totalGrowth = growth.reduce((sum, width) => sum + width, 0);
-        if (totalGrowth > 0) result = {
-          widths: result.widths.map((width, index) => width + spareWidth * growth[index] / totalGrowth),
-          totalWidth: targetWidth,
-          overflows: false
-        };
-      }
+      const result = planAutomaticTableWidths(preferredWidths, available, preferredColumnWidth,
+        typicalWidths, columns, layouts?.widthPercent(line));
 
       table.style.removeProperty('--meo-table-cell-inline-padding');
       const preview = table.querySelector<HTMLElement>('thead th .meo-md-html-table-cell-preview');
@@ -417,7 +414,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       render(table, result.widths, result.totalWidth);
       table.parentElement?.classList.remove('is-table-overflowing');
       storeIntent(table, {
-        source: 'automatic',
+        source: 'automatic', layout,
         snapshot: {
           widths: [...result.widths],
           intentWidths: [...preferredWidths],
@@ -564,6 +561,13 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     else intents.push(value);
   };
 
+  const unsubscribe = layouts?.subscribe(lines => {
+    for (const [table, binding] of bindings) {
+      if (table === committingDrag || lines && !lines.has(sourceLine(table))) continue;
+      if (binding.project() === 'changed') table.dispatchEvent(new CustomEvent(projectionEventName));
+    }
+  });
+
   const applyColumnPermutation = (event: Event) => {
     const table = event instanceof CustomEvent ? event.detail?.table : null;
     const permutation = event instanceof CustomEvent ? event.detail?.permutation : null;
@@ -657,6 +661,34 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       requestCurrentProjectionOnFrame(epoch);
     };
 
+    const hint = trackDividerHover(table.ownerDocument, () => currentView!.state.facet(uiLanguageFacet));
+    let dragged = false;
+    const hoverDivider = (event: PointerEvent) => {
+      const handle = handleAt(event.target);
+      if (!layouts?.active || dragPreviewActive || !handle) { hint.hide(); return; }
+      hint.schedule(handle, event, () => isCurrentBinding() && !!layouts.get(sourceLine(table, true)));
+    };
+    const onDouble = (event: MouseEvent) => {
+      if (event.button !== 0 || !handleAt(event.target) || !layouts) return;
+      event.preventDefault();
+      event.stopPropagation();
+      hint.hide();
+      // A rapid follow-up drag can also produce a native dblclick on release.
+      if (dragged) return;
+      layouts.resetTable(sourceLine(table, true, true));
+    };
+    handleRoot.addEventListener('pointermove', hoverDivider, true);
+    handleRoot.addEventListener('pointerout', hint.hide, true);
+    handleRoot.addEventListener('pointerdown', hint.hide, true);
+    handleRoot.addEventListener('dblclick', onDouble, true);
+    cleanups.push(() => {
+      hint.hide();
+      handleRoot.removeEventListener('pointermove', hoverDivider, true);
+      handleRoot.removeEventListener('pointerout', hint.hide, true);
+      handleRoot.removeEventListener('pointerdown', hint.hide, true);
+      handleRoot.removeEventListener('dblclick', onDouble, true);
+    });
+
     const start = (event: PointerEvent): void => {
       if (!isCurrentBinding() || event.button !== 0) return;
       const handle = handleAt(event.target);
@@ -667,6 +699,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       event.preventDefault();
       event.stopPropagation();
       dragCleanup?.();
+      dragged = false;
 
       const stored = findIntent(table);
       const startupBaseline = acquireStartupBaseline(table);
@@ -703,7 +736,6 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
           maximumTotalWidth: facts.availableWidth,
           ...startPolicyState
         });
-        const requestedDelta = latestClientX - startX;
         const snapshot: PreviewSnapshot = {
           widths: [...result.widths],
           // A drag is the only operation that changes the user's preferred
@@ -721,6 +753,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
           preferredTotalWidth
         };
         lastPreview = snapshot;
+        dragged = true;
         // Keep the live drag intent available to a replacement widget. A DOM rebuild
         // may otherwise project the last committed width over the active pointer preview.
         storeIntent(table, {
@@ -732,6 +765,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       };
 
       const removeDragListeners = () => {
+        window.removeEventListener('keydown', cancel, true);
         window.removeEventListener('pointermove', move, true);
         window.removeEventListener('pointerup', finish, true);
         window.removeEventListener('pointercancel', finish, true);
@@ -742,30 +776,49 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
         dragPreviewActive = false;
         dragCleanup = null;
         highlight(undefined);
-        if (pointerBoundary.hasPointerCapture?.(event.pointerId)) {
-          pointerBoundary.releasePointerCapture(event.pointerId);
+        const capture = layouts ? handle : pointerBoundary;
+        if (capture.hasPointerCapture?.(event.pointerId)) {
+          capture.releasePointerCapture(event.pointerId);
         }
         options.onResizeEnd?.(table);
+      };
+      const cancel = (key: KeyboardEvent) => {
+        if (key.key !== 'Escape') return;
+        key.preventDefault();
+        key.stopImmediatePropagation();
+        removeDragListeners();
+        const active = findIntent(table);
+        if (active) intents.splice(intents.indexOf(active), 1);
+        if (stored) intents.push(stored);
+        render(table, startFacts.widths, startFacts.widths.reduce((a, b) => a + b, 0));
+        table.dispatchEvent(new CustomEvent(projectionEventName));
       };
       const finish = (finishEvent?: PointerEvent) => {
         if (finishEvent && finishEvent.pointerId !== event.pointerId) return;
         removeDragListeners();
         if (!isCurrentBinding() || !table.isConnected) return;
-        const committedSnapshot = lastPreview ?? stored?.snapshot ?? null;
+        // A click without movement must not reapply an older projection.
+        const committedSnapshot = lastPreview ?? startFacts;
         if (lastPreview) {
+          const sizing = draggedTableSizing(lastPreview.widths, lastPreview.availableWidth);
+          if (layouts) {
+            committingDrag = table;
+            try { layouts.applySizing(sourceLine(table, true, true), sizing); }
+            finally { committingDrag = undefined; }
+          }
           storeIntent(table, {
-            source: 'manual',
+            source: 'manual', layout: layouts ? JSON.stringify([sizing.columns, sizing.widthPercent]) : undefined,
             snapshot: lastPreview
           });
           table.dispatchEvent(new CustomEvent(projectionEventName));
         }
         const currentFacts = layoutFacts(table);
-        const needsReconcile = committedSnapshot !== null
-          && (dragLayoutFactsDirty || !sameLayoutFacts(committedSnapshot, currentFacts));
+        const needsReconcile = dragLayoutFactsDirty || !sameLayoutFacts(committedSnapshot, currentFacts);
         dragLayoutFactsDirty = needsReconcile;
         if (needsReconcile) {
           requestCurrentProjectionOnFrame(epoch);
         }
+        highlight(handleAt(targetAfterResize(table.ownerDocument, finishEvent))?.dataset.tableResizeColumn);
       };
       const move = (moveEvent: PointerEvent) => {
         if (!isCurrentBinding() || moveEvent.pointerId !== event.pointerId) return;
@@ -774,6 +827,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
           return;
         }
         moveEvent.preventDefault();
+        if (!lastPreview && Math.abs(moveEvent.clientX - startX) < 2) return;
         latestClientX = moveEvent.clientX;
         renderDragPreview();
       };
@@ -784,13 +838,16 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       options.root.classList.add(resizingClassName);
       pointerBoundary.classList.add(resizingClassName);
       options.onResizeStart?.(table);
+      window.addEventListener('keydown', cancel, true);
       window.addEventListener('pointermove', move, true);
       window.addEventListener('pointerup', finish, true);
       window.addEventListener('pointercancel', finish, true);
       pointerBoundary.addEventListener('pointerleave', finish);
       pointerBoundary.addEventListener('lostpointercapture', finish);
       try {
-        pointerBoundary.setPointerCapture(event.pointerId);
+        // Capture on the actual handle so two clicks still generate a dblclick
+        // at that divider. The editor boundary owns the bubbling loss event.
+        (layouts ? handle : pointerBoundary).setPointerCapture(event.pointerId);
       } catch {
         // Keep pointerup/cancel/leave fallbacks for hosts that reject capture.
       }
@@ -894,6 +951,20 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     let shouldReconcile = false;
     for (const transaction of update.transactions) {
       if (transaction.docChanged) {
+        const before = transaction.startState.doc;
+        if (layouts?.active && before === mappedDocument && !isExternalDocumentPresentation(transaction)) {
+          const after = transaction.newDoc;
+          const mapped = layouts.mapLines(line => {
+            if (line >= before.lines) return;
+            const start = before.line(line).from;
+            const end = before.line(line + 1).to;
+            const next = transaction.changes.mapPos(start, 1);
+            if (transaction.changes.touchesRange(start, end) &&
+              before.sliceString(start, end) !== after.sliceString(next, transaction.changes.mapPos(end, -1))) return;
+            return after.lineAt(next).number;
+          });
+          if (mapped) mappedDocument = after;
+        }
         for (const intent of intents) {
           const mappedFrom = transaction.changes.mapPos(intent.from, 1);
           const mappedTo = transaction.changes.mapPos(intent.to, 1);
@@ -986,6 +1057,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       if (disposed) return;
       release();
       disposed = true;
+      unsubscribe?.();
       intents.splice(0, intents.length);
       startupBaselines.splice(0, startupBaselines.length);
     }

@@ -1,3 +1,14 @@
+import type { TableSizing } from '../../../src/foundation/tableLayouts';
+
+/** Store the table against its container, and each column against the table. */
+export function draggedTableSizing(widths: readonly number[], available: number): TableSizing {
+  const width = total(widths);
+  return {
+    columns: widths.map(value => ({ share: 100 * value / width })),
+    widthPercent: width < available - 0.5 ? 100 * width / available : 100
+  };
+}
+
 export type TableColumnWidthPolicyState =
   | { readonly elastic: false; readonly tracksAvailableWidth: false }
   | { readonly elastic: true; readonly tracksAvailableWidth: boolean };

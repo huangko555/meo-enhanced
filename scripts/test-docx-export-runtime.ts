@@ -66,6 +66,10 @@ const markdown = [
   '| --- | --- |',
   '| answer | 42 |',
   '',
+  '| Key | ID |',
+  '| --- | --- |',
+  '| Tiny | 01 |',
+  '',
   '| Check ID | Status | Review notes |',
   '| --- | --- | --- |',
   `| A01 | Ready | ${'This long explanation needs a wider editable Word column. '.repeat(9)} |`,
@@ -89,6 +93,8 @@ const render = async (sourceColoring: boolean, appearance: 'light' | 'dark' = 'l
   readingSnapshot: {
     snapshotId: `docx-${sourceColoring}`,
     text: markdown,
+    preset: 'github-readme',
+    tableLayouts: [{ line: markdown.split('\n').findIndex(row => row.startsWith('| Name |')) + 1, widthPercent: 60, columns: [24, 76] }],
     appearance,
     uiLanguage: 'en',
     environment: { previewFontFamily: '', previewSourceColoring: sourceColoring, previewShowComments: sourceColoring }
@@ -194,7 +200,15 @@ try {
   assert.match(coloredXml, /<w:tbl>/, 'Markdown tables must remain editable Word tables');
   const reviewTable = tableContaining(coloredXml, 'Review notes');
   const wordGrid = (table: string) => Array.from(table.matchAll(/<w:gridCol\b[^>]*\bw:w="(\d+)"/g), entry => Number(entry[1]));
+  const manual = wordGrid(tableContaining(coloredXml, 'answer'));
+  const compact = tableContaining(coloredXml, 'Tiny');
+  assert.deepEqual(wordGrid(compact), [1350, 1350], 'Short cells retain the 90px natural column width in Word');
+  assert.equal(Number(/<w:tblW\b[^>]*\bw:w="(\d+)"/.exec(compact)?.[1]), 2700);
+  assert.equal(manual.length, 2);
+  assert.ok(Math.abs(manual[0]! / (manual[0]! + manual[1]!) - 0.24) < 0.001, 'Native grid follows the selected Markdown table after front matter');
   const reviewWidths = wordGrid(reviewTable);
+  assert.ok(Math.abs((manual[0]! + manual[1]!) / reviewWidths.reduce((sum, width) => sum + width, 0) - 0.6) < 0.001,
+    'A table adjusted to 60% occupies that fraction of the printable Word area');
   assert.equal(reviewWidths.length, 3);
   assert.ok(reviewWidths[2]! > Math.max(reviewWidths[0]!, reviewWidths[1]!) * 2);
   assert.equal(reviewWidths.reduce((sum, width) => sum + width, 0),

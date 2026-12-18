@@ -9,8 +9,14 @@ import { normalizePreviewFontFamily } from './previewFontFamily';
 export type PreviewPresetBaseId = 'default' | 'github-readme';
 export type BuiltInPreviewPresetId = PreviewPresetBaseId | 'newsprint' | 'obsidian-minimal' | 'whitey';
 export type PreviewPresetId = BuiltInPreviewPresetId | `user:${string}`;
+
+// Custom presets can inherit GitHub styles while keeping MEO's table controls.
+export function usesNativeTableWidths(preset: PreviewPresetId | undefined): boolean {
+  return preset === 'github-readme';
+}
+
 export type PreviewPresetCodeTheme = 'light-plus' | 'dark-plus' | 'github-light-default' | 'github-dark-default';
-export type PreviewContentWidth = 'responsive' | 'reference';
+export type PreviewContentWidth = 'responsive' | 'reference' | 'a4';
 export type PreviewPresetDiagnostic = Readonly<{ preset?: PreviewPresetId; message: string }>;
 type LocalizedText = Readonly<Record<UiLanguage, string>>;
 export type PreviewControlPolicy = Readonly<{
@@ -125,7 +131,7 @@ export function decodePreviewPresetPreferencePatch(value: unknown): PreviewPrese
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const preference = value as Record<string, unknown>;
   if (!Object.values(preference).some(value => value !== undefined) || Object.keys(preference).some(key => !['contentWidth', 'fontFamily', 'codeFontFamily', 'sourceColoring', 'showComments'].includes(key))) return null;
-  if (preference.contentWidth !== undefined && !['responsive', 'reference'].includes(preference.contentWidth as string)
+  if (preference.contentWidth !== undefined && !['responsive', 'reference', 'a4'].includes(preference.contentWidth as string)
     || preference.sourceColoring !== undefined && typeof preference.sourceColoring !== 'boolean'
     || preference.showComments !== undefined && typeof preference.showComments !== 'boolean') return null;
   const fontFamily = preference.fontFamily === undefined ? undefined : normalizePreviewFontFamily(preference.fontFamily);

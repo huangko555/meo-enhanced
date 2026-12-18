@@ -819,7 +819,7 @@ async function main(): Promise<void> {
     assert.doesNotMatch(result.menuBackground, /rgba\([^)]*,\s*0(?:\.0+)?\)/, 'the menu surface must be opaque');
     assert.ok(result.menuBackdropFilter === 'none' || result.menuBackdropFilter === '');
     assert.equal(result.shellHeightStable, true, 'the floating menu must not reserve document height');
-    assert.equal(result.visibleText, '', 'the expanded toolbar must not render visible labels');
+    assert.equal(result.visibleText, '', 'Table editing controls stay icon-only');
     assert.equal(result.separatorCount, 4);
     assert.equal(result.arrangementSeparatorCount, 4);
     assert.equal(result.horizontalMenu, true);

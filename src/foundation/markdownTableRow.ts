@@ -1,3 +1,12 @@
+export function isMarkdownTableDelimiter(text: string): boolean {
+  return /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(text);
+}
+
+/** A bare thematic underline belongs to headings/rules, never loose-table repair. */
+export function canRepairMarkdownTableDelimiter(text: string): boolean {
+  return text.includes('|') && isMarkdownTableDelimiter(text);
+}
+
 /** GFM splits rows before inline parsing; only an odd backslash run escapes a pipe. */
 export function markdownTableSeparatorPipes(text: string): number[] {
   const pipes: number[] = [];

@@ -282,11 +282,18 @@ assert.equal(decodePreviewPresetsChanged({ type: 'previewPresetsChanged', preset
 assert.equal(invalidReload.list().length, 1);
 assert.deepEqual(saved.get('broken'), {}, 'Invalid records are not rewritten');
 replaceCustomPreviewPresets([]);
-for (const id of ['default', 'github-readme', 'newsprint', 'whitey', 'obsidian-minimal']) {
+for (const id of ['default', 'github-readme', 'newsprint', 'whitey', 'obsidian-minimal'] as const) {
   const example = await importExample(id);
   assert.equal(example.id, `user:${id}`, 'Standard examples import as custom copies without replacing built-ins');
   assert.deepEqual(example.controls.appearance.options, id === 'newsprint' ? ['light'] : ['auto', 'light', 'dark']);
   assert.ok(!example.description.en.includes('MEO Markdown rendering'));
+  if (id === 'newsprint' || id === 'whitey' || id === 'obsidian-minimal') {
+    const builtIn = getPreviewPreset(id);
+    assert.deepEqual(example.name, builtIn.name);
+    assert.deepEqual(example.description, builtIn.description);
+    assert.equal((saved.get(id) as StoredPreviewPreset).manifest.source, builtIn.source?.url);
+    assert.equal(example.custom?.css.common?.includes('--meo-table-margin-inline: auto'), id !== 'newsprint');
+  }
   if (id === 'default') {
     const stored = saved.get(id) as StoredPreviewPreset;
     assert.equal(stored.manifest.version, getPreviewPreset('default').version);

@@ -287,7 +287,15 @@ try {
   assert.equal(await page.$eval('.preview-preset-dropdown-panel', el => (el as HTMLElement).hidden), true);
   assert.equal((await visual()).preset, single.id, 'The management action does not become the selected preset');
   await page.click('.settings-close');
-  assert.equal(await page.$eval('.preview-export-note', el => el.textContent), 'HTML、PDF 沿用当前预览样式。\nWord 使用固定导出样式。');
+  assert.equal(await page.$('.preview-export-note'), null);
+  for (const [format, style] of [
+    ['html', /^按当前预览样式导出 HTML/], ['pdf', /^按当前预览样式导出 PDF/], ['docx', /^使用固定样式导出.*Word/]
+  ] as const) {
+    const hints = await page.$$eval('.preview-export-menu-action[data-format="' + format + '"]', items =>
+      items.map(el => (el as HTMLElement).dataset.tooltip));
+    assert.equal(hints.length, 2);
+    for (const hint of hints) assert.match(hint ?? '', style);
+  }
   const controlState = (selector: string) => page.$eval(selector, el => ({ hidden: (el as HTMLElement).hidden, reason: (el as HTMLElement).dataset.tooltip,
     buttons: [...el.querySelectorAll<HTMLButtonElement>('button')].map(button => ({ disabled: button.disabled, selected: button.getAttribute('aria-pressed') })) }));
   const waitBehavior = async (comments: boolean, coloring: boolean) => {
@@ -469,7 +477,9 @@ try {
   assert.equal(await page.$eval('.preview-font-family-control', el => (el as HTMLElement).hidden), false);
   await choose('github-readme');
   assert.equal((await visual()).background, 'rgb(13, 17, 23)');
-  assert.ok((await showInfo()).includes('与真实 GitHub README 的差异'), 'Built-in differences remain part of the description');
+  const githubInfo = await showInfo();
+  assert.match(githubInfo, /预览、HTML 和 PDF 不支持手动调整列宽/);
+  assert.match(githubInfo, /GeoJSON、TopoJSON 和 STL 显示为代码块/, 'Keep the three unsupported viewers explicit');
   await page.mouse.move(1300, 500);
   failRenderPreset = 'github-readme';
   await page.evaluate(event => window.dispatchEvent(new MessageEvent('message', { data: event })), { type: 'previewPresetsChanged', presets: library.list(), diagnostics: [] });

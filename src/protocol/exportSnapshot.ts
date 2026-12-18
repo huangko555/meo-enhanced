@@ -1,3 +1,4 @@
+import { validTableLayouts, type TableLayout } from '../foundation/tableLayouts';
 import { decodeDocumentViewsChanged, type DocumentViewDescriptor } from './documentViews';
 import { decodeEditorStyleEnvironment, normalizePreviewFontFamily, type EditorStyleEnvironment } from './editorStyleEnvironment';
 import type { PreviewAppearance } from './previewRender';
@@ -26,6 +27,7 @@ export type ReadingSnapshot = {
   readonly snapshotId: string;
   readonly blockRenderers?: readonly DocumentViewDescriptor[];
   readonly text: string;
+  readonly tableLayouts?: readonly TableLayout[];
   readonly latexDelimiters?: boolean;
   readonly appearance: PreviewAppearance;
   readonly uiLanguage: UiLanguage;
@@ -74,6 +76,7 @@ export function decodeExportSnapshotResponse(value: unknown): ExportSnapshotResp
     ? decodeRequestResult(value.result, (candidate): ExportSnapshotValue | null => {
         if (!isRecord(candidate)
           || !isNonEmptyString(candidate.snapshotId)
+          || (candidate.tableLayouts !== undefined && !validTableLayouts(candidate.tableLayouts))
           || typeof candidate.text !== 'string'
           || (candidate.latexDelimiters !== undefined && typeof candidate.latexDelimiters !== 'boolean')
           || !isUiLanguage(candidate.uiLanguage)
@@ -93,6 +96,7 @@ export function decodeExportSnapshotResponse(value: unknown): ExportSnapshotResp
           snapshotId: candidate.snapshotId,
           ...(catalog ? { blockRenderers: catalog.views } : {}),
           text: candidate.text,
+          ...(candidate.tableLayouts ? { tableLayouts: candidate.tableLayouts } : {}),
           ...(candidate.latexDelimiters === undefined ? {} : { latexDelimiters: candidate.latexDelimiters }),
           appearance: candidate.appearance,
           uiLanguage: candidate.uiLanguage,

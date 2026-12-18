@@ -46,7 +46,7 @@ import { attachLatexMathViewport, type LatexMathViewportController } from './lat
 import type { MermaidDiagramRenderResources } from '../application/mermaidDiagramRenderResources';
 import type { PreviewCodePalette } from '../application/finalCodePalette';
 import { normalizePreviewFontFamily } from '../../../src/shared/preview';
-import { decodePreviewPresetState, getPresetInitialAppearance, getPreviewPreset, getPreviewPresetCodeTheme, isPreviewPresetId, isPreviewPresetEnabled, previewPresets, replaceCustomPreviewPresets, normalizePresetAppearance, resolvePresetAppearance, type PreviewPresetDefinition, type PreviewPresetId, type PreviewContentWidth, type PreviewPresetState, type PreviewPresetPreferencePatch } from '../../../src/foundation/previewPresets';
+import { usesNativeTableWidths, decodePreviewPresetState, getPresetInitialAppearance, getPreviewPreset, getPreviewPresetCodeTheme, isPreviewPresetId, isPreviewPresetEnabled, previewPresets, replaceCustomPreviewPresets, normalizePresetAppearance, resolvePresetAppearance, type PreviewPresetDefinition, type PreviewPresetId, type PreviewContentWidth, type PreviewPresetState, type PreviewPresetPreferencePatch } from '../../../src/foundation/previewPresets';
 import githubLightTheme from '@shikijs/themes/github-light-default';
 import githubDarkTheme from '@shikijs/themes/github-dark-default';
 import lightPlusTheme from '@shikijs/themes/light-plus';
@@ -81,6 +81,7 @@ import {
 
 type PreviewControllerOptions = {
   headingFolds?: HeadingFolds;
+  tableLayouts?: import('../application/tableLayouts').TableLayouts;
   getLatexDelimiters?: () => boolean;
   refreshDocumentBlocks?: (document: Document) => void;
   vscode: { postMessage: (message: WebviewMessage) => void };
@@ -412,7 +413,7 @@ function collectPreviewKatexStyles(katexHref: string): string {
 }
 
 export function createPreviewController({
-  headingFolds = new HeadingFolds(),
+  headingFolds = new HeadingFolds(), tableLayouts,
   getLatexDelimiters,
   refreshDocumentBlocks,
   vscode,
@@ -876,6 +877,7 @@ export function createPreviewController({
       const option = document.createElement('option');
       option.value = width;
       option.textContent = widthPolicy.mode === 'unsupported' ? uiStrings.previewControlUnsupported
+        : width === 'a4' ? (uiLanguage === 'zh-CN' ? 'A4 正文宽度' : 'A4 text width')
         : width === 'reference' ? uiStrings.previewWidthReference : uiStrings.previewWidthResponsive;
       return option;
     }));
@@ -2146,7 +2148,9 @@ export function createPreviewController({
       frameDocument.documentElement.dataset.meoPreviewRenderer = preset.renderer;
       syncGithubPictures(frameDocument, appearance);
       frameDocument.documentElement.dataset.meoPreviewBracketColoring = String(preset.id === 'default');
-      previewTableLayout = preset.renderer === 'meo' ? createPreviewTableLayoutController(frameDocument, frameDocument, tableColumnPreferences) : null;
+      previewTableLayout = usesNativeTableWidths(preset.id) ? null : createPreviewTableLayoutController(
+        frameDocument, frameDocument, tableColumnPreferences, tableLayouts, renderedText,
+        () => uiLanguage, () => activeFrameDocument === frameDocument && isCurrentText?.(renderedText) !== false);
       if (payload.document) {
         let constructing = true;
         previewViewport = createPreviewViewport(mappedRoot, payload.document, {
@@ -3140,7 +3144,7 @@ export function createPreviewController({
     const width = widthSelect.value;
     if (getPreviewPreset(presetPreference).controls.contentWidth.mode !== 'editable'
       || !getPreviewPreset(presetPreference).controls.contentWidth.options?.includes(width)
-      || (width !== 'responsive' && width !== 'reference')) return;
+      || (width !== 'responsive' && width !== 'reference' && width !== 'a4')) return;
     contentWidthPreference = width;
     const text = hasPendingRequest ? pendingText : latestAcceptedText;
     if (text !== null) void requestRender(text, { force: true, preserveViewport: true, preserveFrame: true });

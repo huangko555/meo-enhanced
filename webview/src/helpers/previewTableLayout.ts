@@ -1,8 +1,10 @@
+import { bindTableDividers } from '../editor/tableDividers';
+import { validColumnWidths } from '../../../src/foundation/tableLayouts';
 import { planAutomaticTableWidths, type AutomaticTableWidthPlan } from '../../../src/foundation/automaticTableWidths';
 import { observeReadingViewport } from '../editor/readingViewportObserver';
 import { createPreviewTableColumnPreferences } from './previewTableColumns';
 import { readTypicalTableColumnWidths } from '../editor/tableColumnMeasurements';
-import { createReadingTableLayout } from '../../../src/shared/readingTableLayout';
+import { canFitReadingTable, createReadingTableLayout } from '../../../src/shared/readingTableLayout';
 
 export type PreviewTableWidthPlan = AutomaticTableWidthPlan;
 export const planPreviewTableWidths = planAutomaticTableWidths;
@@ -13,13 +15,19 @@ export type PreviewTableLayoutController = {
   dispose(): void;
 };
 
-const layoutTables = createReadingTableLayout(planAutomaticTableWidths, readTypicalTableColumnWidths);
+const budgets = new WeakMap<HTMLTableElement, number>();
+const layoutTables = createReadingTableLayout(planAutomaticTableWidths, readTypicalTableColumnWidths,
+  validColumnWidths, (table, width) => budgets.set(table, width));
 
 /** Mount after attachment and dispose with the reading document or rendered HTML widget. */
 export function createPreviewTableLayoutController(
   frameDocument: Document,
   root: Document | HTMLElement = frameDocument,
-  preferences = createPreviewTableColumnPreferences()
+  preferences = createPreviewTableColumnPreferences(),
+  layouts?: import('../application/tableLayouts').TableLayouts,
+  text = '',
+  language: () => import('../application/uiLanguage').UiLanguage = () => 'en',
+  isCurrent = () => true
 ): PreviewTableLayoutController {
   let disposed = false;
   let frame: number | null = null;
@@ -27,6 +35,23 @@ export function createPreviewTableLayoutController(
   const tables = () => Array.from(root.querySelectorAll<HTMLTableElement>(
     '.meo-table-scroll > table, .meo-export-html-block table, .meo-md-html-content table'
   ));
+  const resolve = () => new Map(layouts?.output(text)?.map(entry => [entry.line, entry]));
+  let widths = resolve();
+  const lineFor = (table: HTMLTableElement) => Number(table.dataset.meoPreviewTableOrigin ?? table.dataset.sourceLine);
+  const fit = (items: HTMLTableElement[]) => {
+    const selected = items.filter(table => {
+      if (!table.parentElement?.classList.contains('meo-table-scroll')) {
+        return canFitReadingTable(table);
+      }
+      const layout = widths.get(lineFor(table));
+      if (layout) table.dataset.meoColumnLayout = JSON.stringify(layout.columns);
+      else if (table.hasAttribute('data-meo-column-layout')) delete table.dataset.meoColumnLayout;
+      if (layout?.widthPercent) table.dataset.meoTableWidth = String(layout.widthPercent);
+      else if (table.hasAttribute('data-meo-table-width')) delete table.dataset.meoTableWidth;
+      return true;
+    });
+    if (selected.length) layoutTables(selected, preferences.read);
+  };
   const frameWindow = frameDocument.defaultView;
   const deferOffscreen = root === frameDocument
     && frameDocument.documentElement.dataset.meoPreviewLargeDocument === 'true'
@@ -38,7 +63,7 @@ export function createPreviewTableLayoutController(
   const refresh = () => {
     if (disposed) return;
     const currentTables = deferOffscreen ? [...nearbyTables].filter(table => table.isConnected) : tables();
-    layoutTables(currentTables, preferences.read);
+    fit(currentTables);
   };
   const scheduleRefresh = () => {
     if (disposed || frame !== null) return;
@@ -94,6 +119,38 @@ export function createPreviewTableLayoutController(
       else observeWidth(table, true);
     }
   };
+  const unbind = layouts && root === frameDocument ? bindTableDividers(frameDocument.body, {
+    language, isCurrent,
+    enabled: table => trackedTables.has(table) && table.parentElement?.classList.contains('meo-table-scroll') === true
+      && lineFor(table) > 0,
+    adjusted: table => widths.has(lineFor(table)),
+    available: table => budgets.get(table) ?? 0,
+    render(table, sizing) {
+      if (!sizing) { fit([table]); return; }
+      const { columns, widthPercent = 100 } = sizing;
+      const tracks = table.querySelectorAll<HTMLElement>(':scope > colgroup[data-meo-preview-columns] > col');
+      // The fitting pass sets the budget for the columns in CSS pixels. A rendered
+      // table's bounding box also includes collapsed borders. Feeding that box
+      // back into the columns would grow the table on every pointer move.
+      const total = (budgets.get(table) ?? 0) * widthPercent / 100;
+      if (tracks.length === columns.length && total > 0) {
+        table.style.width = total + 'px';
+        columns.forEach((column, index) => {
+          if (typeof column === 'object') tracks[index].style.width = total * column.share / 100 + 'px';
+        });
+      } else fit([table]);
+    },
+    apply(table, sizing) {
+      layouts.sync(text);
+      if (sizing) layouts.applySizing(lineFor(table), sizing);
+      else layouts.resetTable(lineFor(table));
+    }
+  }) : undefined;
+  const unsubscribe = layouts?.subscribe(lines => {
+    widths = resolve();
+    if (lines?.size) fit(tables().filter(table => lines.has(lineFor(table))));
+    else refresh();
+  });
   synchronizeTables();
   root.addEventListener('toggle', scheduleRefresh, true);
   refresh();
@@ -115,10 +172,12 @@ export function createPreviewTableLayoutController(
       for (const table of outerTables) {
         for (const nested of table.querySelectorAll('table')) if (active.has(nested)) affected.add(nested);
       }
-      if (affected.size) layoutTables([...affected], preferences.read);
+      if (affected.size) fit([...affected]);
     },
     dispose() {
       disposed = true;
+      unbind?.();
+      unsubscribe?.();
       observer?.disconnect();
       visibilityObserver?.disconnect();
       nearbyTables.clear();

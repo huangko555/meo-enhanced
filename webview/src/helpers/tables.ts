@@ -59,6 +59,7 @@ import { nativeInputViewportReference } from '../editor/nativeInputViewport';
 import { commitObservedEditorSize, flushEditorLayout } from '../editor/layoutMeasurement';
 import { editorViewportBounds } from '../editor/editorViewportBounds';
 import { preserveTableColumnResizeLayout } from './tableColumnResizeViewport';
+import { TableWidthIcon } from './tableWidthIcon';
 import { changedDocumentRange, runEditorHistoryCommand } from './historyCommands';
 import { createOpenLinkButton } from './linkOpenButton';
 import { MARKDOWN_TAG_PATTERN, collectHexColorRangesFromText, isHexColorLikeLiteral } from '../../../src/shared/hexColorSwatches';
@@ -234,6 +235,7 @@ interface DomRefs {
     moveColumnLeft: HTMLButtonElement;
     moveColumnRight: HTMLButtonElement;
     deleteColumn: HTMLButtonElement;
+    manageWidths: HTMLButtonElement;
     deleteTable: HTMLButtonElement;
     alignColumnLeft: HTMLButtonElement;
     alignColumnCenter: HTMLButtonElement;
@@ -7650,6 +7652,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       [contextButtons.moveColumnLeft, strings.moveColumnLeft],
       [contextButtons.moveColumnRight, strings.moveColumnRight],
       [contextButtons.deleteColumn, strings.deleteColumn],
+      [contextButtons.manageWidths, strings.manageTableWidths],
       [contextButtons.deleteTable, strings.deleteTable],
       [contextButtons.alignColumnLeft, strings.alignColumnLeft],
       [contextButtons.alignColumnCenter, strings.alignColumnCenter],
@@ -7684,6 +7687,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     contextPages.structure.hidden = page !== 'structure';
     contextPages.arrangement.hidden = page !== 'arrangement';
     contextMenu.dataset.activePage = page;
+    contextMenu.scrollLeft = 0;
     this.updateContextControlsPosition();
     if (focusFirst && !contextMenu.hidden) {
       this.visibleContextMenuButtons()[0]?.focus({ preventScroll: true });
@@ -7762,6 +7766,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     contextTrigger.style.top = `${rowCenter}px`;
     if (contextMenu.hidden) return;
     const gap = 8;
+    contextMenu.classList.toggle('is-compact', shellRect.width < 450);
     const menuWidth = contextMenu.offsetWidth;
     const menuHeight = contextMenu.offsetHeight;
     const visibleLeft = Math.max(shellRect.left, viewportRect.left);
@@ -7863,6 +7868,17 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const deleteColumn = this.createContextButton(strings.deleteColumn, 'delete-column', Columns2, () => {
       this.requestDeleteColumn(container);
     }, { icon: X, placement: 'bottom-right' });
+    const manageWidths = this.createContextButton(strings.manageTableWidths, null, TableWidthIcon, () => {
+      const view = this.view;
+      if (this.destroyed || !view || !this.domRefs) return;
+      const from = this.tableData.from;
+      if (!Number.isInteger(from) || from < 0 || from > view.state.doc.length) return;
+      const line = view.state.doc.lineAt(from).number;
+      this.setContextMenuOpen(false);
+      view.dom.dispatchEvent(new CustomEvent('meo-manage-table-widths', { bubbles: true, detail: { line } }));
+    });
+    manageWidths.dataset.tooltipCommand = 'manageTableWidths';
+    manageWidths.setAttribute('aria-haspopup', 'dialog');
     const deleteTable = this.createContextButton(strings.deleteTable, 'delete-table', Trash2, () => {
       if (this.destroyed || !this.domRefs) return;
       if (this.deleteTableConfirmationTimer !== null) {
@@ -7933,7 +7949,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     deleteRow.classList.add('meo-md-html-table-context-delete-btn');
     deleteColumn.classList.add('meo-md-html-table-context-delete-btn');
 
-    const createSeparator = (edgePosition?: 'after-leading-control' | 'before-trailing-control') => {
+    const createSeparator = (edgePosition?: 'after-leading-control' | 'before-trailing-control' | 'row-break') => {
       const separator = document.createElement('span');
       separator.className = 'meo-md-html-table-context-separator';
       if (edgePosition) separator.classList.add(`is-${edgePosition}`);
@@ -7950,10 +7966,11 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       insertRowAbove,
       insertRowBelow,
       deleteRow,
-      createSeparator(),
+      createSeparator('row-break'),
       insertColumnLeft,
       insertColumnRight,
       deleteColumn,
+      manageWidths,
       createSeparator(),
       deleteTable,
       createSeparator('before-trailing-control'),
@@ -7970,7 +7987,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       moveRowDown,
       moveColumnLeft,
       moveColumnRight,
-      createSeparator(),
+      createSeparator('row-break'),
       alignColumnLeft,
       alignColumnCenter,
       alignColumnRight,
@@ -8050,6 +8067,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         moveColumnLeft,
         moveColumnRight,
         deleteColumn,
+        manageWidths,
         deleteTable,
         alignColumnLeft,
         alignColumnCenter,
