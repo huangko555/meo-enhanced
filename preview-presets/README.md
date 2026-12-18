@@ -20,9 +20,11 @@ Each built-in style has an importable folder containing `preset.jsonc` and every
 | --- | --- | --- |
 | [Default](examples/default/) | Light, dark | `default` + `common.css` |
 | [GitHub README](examples/github-readme/) | Light, dark | `github-readme` |
-| [Typora Newsprint](examples/newsprint/) | Light | `default` + `common.css`, `light.css` |
-| [Typora Whitey](examples/whitey/) | Light, dark | `default` + `common.css`, theme CSS |
-| [Obsidian Minimal](examples/obsidian-minimal/) | Light, dark | `default` + `common.css`, theme CSS |
+| [Newsprint](examples/newsprint/) | Light | `default` + `common.css`, `light.css` |
+| [Whitey](examples/whitey/) | Light, dark | `default` + `common.css`, theme CSS |
+| [Minimal](examples/obsidian-minimal/) | Light, dark | `default` + `common.css`, theme CSS |
+
+Minimal keeps the folder name and preset ID `obsidian-minimal` so you can update existing imports. Newsprint aligns narrow tables to the left. Whitey and Minimal center them.
 
 Copy the entire folder, edit `id`, localized `name`, and CSS, then import it using the quick-start steps. This creates a custom copy without replacing a built-in preset. Default and GitHub theme files provide override entry points; the extension supplies their base CSS. The Default copy inherits a single responsive reading column and uses fixed base colors. Its `common.css` adds subtle table stripes and inline code outlines in both themes. The GitHub copy inherits reading styles, while Markdown support follows custom preset rules.
 
@@ -34,9 +36,9 @@ Newsprint, Whitey, and Minimal are style adaptations built on MEO's document str
 
 | Style | Properties appearance |
 | --- | --- |
-| Typora Newsprint | Warm gray fill, square outline, horizontal rules, and serif typography. Light only. |
-| Typora Whitey | A paper-colored property area bounded by fine top and bottom rules, with neutral property colors in both themes. |
-| Obsidian Minimal | A subtly filled rounded card, muted keys, and lightweight tags. |
+| Newsprint | Warm gray fill, square outline, horizontal rules, and serif typography. Light only. |
+| Whitey | A paper-colored property area bounded by fine top and bottom rules, with neutral property colors in both themes. |
+| Minimal | A subtly filled rounded card, muted keys, and lightweight tags. |
 
 Whitey and Minimal use the same subtle 1px horizontal rule below the Properties heading and between top-level properties, preserving an open two-column layout. Multiline values and arrays remain within one property group without internal dividers; wrapping in narrow panels does not add rules. Colors follow each preset's own light/dark palette, and Preview shares these styles with HTML/PDF exports.
 

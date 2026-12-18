@@ -133,7 +133,7 @@ Preview 外壳统一由主体铺底：默认预设使用代码块底色，其他
 
 复制图片使用正文静态结果的完整内容边界，保留源码定义的折叠，不使用全屏临时状态或视口裁剪。SVG 渲染器将完整结果组标为 `data-meo-image-content`，主体复用现有 SVG/公式图片生成和剪贴板流程。共享内容样式在隔离的 Shadow DOM 中应用；字体沿用普通文档，内容色取当前正文，操作按钮取界面色。
 
-普通 Preview 预设（默认、Newsprint、Whitey、Obsidian Minimal）支持此能力；自定义预设按实际 renderer 处理。GitHub README renderer 保持代码块，与 GitHub 阅读语义一致。HTML/PDF/Word 导出通过下述静态图块接口生成图形；缺少导出能力或渲染失败时保留源码并提示。导出文件只保存静态产物，不加载独立扩展脚本。
+普通 Preview 预设（默认、Newsprint、Whitey、Minimal）支持此能力；自定义预设按实际 renderer 处理。GitHub README renderer 保持代码块，与 GitHub 阅读语义一致。HTML/PDF/Word 导出通过下述静态图块接口生成图形；缺少导出能力或渲染失败时保留源码并提示。导出文件只保存静态产物，不加载独立扩展脚本。
 
 示例：
 

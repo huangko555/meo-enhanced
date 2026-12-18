@@ -922,7 +922,7 @@ html[data-editor-appearance='light'] .segmented-control-button:not(.is-active):i
 }
 
 .preview-preset-heading { display: inline-flex; align-items: center; flex: 0 0 auto; gap: 5px; color: var(--meo-ui-text-muted); }
-.preview-preset-heading > :is(svg, img) { flex: 0 0 auto; }
+.preview-preset-heading > svg { flex: 0 0 auto; }
 
 .preview-preset-dropdown .preview-select-label {
   color: var(--preview-select-label-foreground);

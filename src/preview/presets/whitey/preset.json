@@ -2,10 +2,10 @@
   "$schema": "../preset.schema.json",
   "schemaVersion": 1,
   "id": "whitey",
-  "name": { "en": "Typora Whitey", "zh-CN": "Typora Whitey" },
+  "name": { "en": "Whitey", "zh-CN": "Whitey" },
   "description": {
-    "en": "Centered headings and fine dividers inspired by Typora Whitey, with light and dark themes.",
-    "zh-CN": "参考 Typora Whitey 的居中标题与细分隔线，提供浅色与深色主题。"
+    "en": "Centered headings and fine dividers. Light and dark themes.",
+    "zh-CN": "居中标题与细分隔线。支持浅色和深色。"
   },
   "renderer": "meo",
   "styles": { "light": "light.css", "dark": "dark.css" },

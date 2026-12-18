@@ -61,9 +61,9 @@ HTML also embeds the styles and fonts used by LaTeX formulas. PDF export keeps t
 
 ## Choose a style, or make your own preset
 
-Five built-in preview styles are available: **Default, GitHub README, Typora Newsprint, Typora Whitey, and Obsidian Minimal**. Give the same content the feel of a project README, a printed article, or a clean set of notes.
+Five built-in preview styles are available: **Default, GitHub README, Newsprint, Whitey, and Minimal**. Give the same content the feel of a project README, a printed article, or a clean set of notes.
 
-![The same Markdown in GitHub README, Typora Newsprint, Obsidian Minimal, and Typora Whitey, with Whitey at the right of the overlapping stack](docs/readme/en/preview-styles.png)
+![The same Markdown in GitHub README, Newsprint, Minimal, and Whitey, with Whitey at the right of the overlapping stack](docs/readme/en/preview-styles.png)
 
 To customize fonts, colors, and layout, start with one of the examples in this repository:
 

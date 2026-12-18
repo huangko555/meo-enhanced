@@ -1,6 +1,6 @@
 # Preview 预设
 
-Preview 的“预设”入口依次提供 **默认**、**GitHub README**、**Typora Newsprint**、**Typora Whitey** 和 **Obsidian Minimal**。两个 Typora 预设相邻，均使用 Typora 应用图标；Minimal 使用 Obsidian 应用标识，菜单与当前选择均显示。图标随扩展打包，离线可用，来源记录在 `THIRD_PARTY_NOTICES.md`。独立预览在工具栏显示，分屏预览在右侧“更多”菜单中显示；两处使用同一组控件和状态。
+Preview 的“预设”入口依次提供 **默认**、**GitHub README**、**Newsprint**、**Whitey** 和 **Minimal**。默认使用翻开的书本图标，GitHub README 使用 GitHub 标识，三种阅读风格分别使用印本、雪山和羽毛图标。下拉列表和当前选择显示同一图标。独立预览在工具栏显示，分屏预览在右侧“更多”菜单中显示，两处共用预设和状态。
 
 三个阅读风格预设统一使用 MEO Markdown 渲染：Newsprint 为暖灰纸面与衬线正文，仅提供浅色；Whitey 采用居中标题与细分隔线，和 Minimal 一样支持自动 / 浅色 / 深色。字体初始为“预设字体”，选择其他字体后覆盖正文，代码字体保持独立。字体按预设分别记忆。默认预设继续使用 Host 的字体设置，其他预设的字体调整不会修改它。预设字体使用本地回退，不加载远程字体。
 
@@ -16,7 +16,7 @@ Preview 与 Source 分栏的正文滚动条和回到顶部按钮使用预览文�
 
 [Newsprint CSS](https://github.com/typora/typora-default-themes/blob/master/themes/newsprint.css) 没有关闭语法着色，[Whitey CSS](https://github.com/typora/typora-default-themes/blob/master/themes/whitey.css) 还调整了部分语法颜色；[Minimal 文档](https://github.com/kepano/obsidian-minimal/blob/master/docs/Plugins/Style%20Settings.md) 提供代码语法颜色设置。三个适配预设保留着色开关，使用现有 Light+／Dark+ 词法配色，代码背景与边框跟随各自主题；不复用上游编辑器的词法器。
 
-这些是针对 MEO 文档结构独立实现的风格适配，参考 [Typora 默认主题](https://github.com/typora/typora-default-themes)和 [Obsidian Minimal](https://github.com/kepano/obsidian-minimal) 的阅读外观。CSS 按本项目 MIT 许可提供，未打包上游 CSS 或字体；Minimal 上游采用 [MIT 许可](https://github.com/kepano/obsidian-minimal/blob/master/LICENSE)。
+这三套预设按 MEO 文档结构独立实现。Newsprint 和 Whitey 参考 [Typora 默认主题](https://github.com/typora/typora-default-themes)，Minimal 参考 [kepano 为 Obsidian 制作的 Minimal 主题](https://github.com/kepano/obsidian-minimal)。MEO 的 CSS 按本项目 MIT 许可提供，未打包上游 CSS 或字体。Minimal 上游采用 [MIT 许可](https://github.com/kepano/obsidian-minimal/blob/master/LICENSE)。
 
 ## 控件规则
 

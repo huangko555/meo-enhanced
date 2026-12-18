@@ -2,10 +2,10 @@
   "$schema": "../preset.schema.json",
   "schemaVersion": 1,
   "id": "newsprint",
-  "name": { "en": "Typora Newsprint", "zh-CN": "Typora Newsprint" },
+  "name": { "en": "Newsprint", "zh-CN": "Newsprint" },
   "description": {
-    "en": "Warm paper and serif typography inspired by Typora Newsprint. Light theme only.",
-    "zh-CN": "参考 Typora Newsprint 的暖灰纸面与衬线排版，仅提供浅色主题。"
+    "en": "Warm gray paper and serif text. Light theme only.",
+    "zh-CN": "暖灰纸面与衬线正文。仅支持浅色。"
   },
   "renderer": "meo",
   "styles": { "light": "light.css" },

@@ -3,12 +3,12 @@
   "schemaVersion": 1,
   "id": "obsidian-minimal",
   "name": {
-    "en": "Obsidian Minimal",
-    "zh-CN": "Obsidian Minimal"
+    "en": "Minimal",
+    "zh-CN": "Minimal"
   },
   "description": {
-    "en": "Quiet colors and compact reading typography inspired by Obsidian Minimal. Light and dark themes.",
-    "zh-CN": "参考 Obsidian Minimal 的克制配色与简洁阅读排版，支持浅色与深色主题。"
+    "en": "Muted colors and compact typography. Light and dark themes.",
+    "zh-CN": "低饱和配色与紧凑排版。支持浅色和深色。"
   },
   "base": "default",
   "controls": {

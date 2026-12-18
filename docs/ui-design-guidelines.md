@@ -358,6 +358,8 @@
 
 ## 预览预设管理
 
+- 阅读风格在中英文界面中都使用 Newsprint、Whitey、Minimal，图标分别为 Lucide 的印本（BookText）、雪山（MountainSnow）和羽毛（Feather）。列表与当前选择使用同一枚 15px 单色图标，继承相邻文字的颜色。默认沿用翻开的书本（BookOpen），GitHub README 保留平台标识，自定义预设使用文档图标。风格说明介绍排版特点和明暗主题支持范围，参考来源保留在预设元数据和文档中。
+
 - Newsprint、Whitey 和 Minimal 的 frontmatter 使用 MEO Properties 键值展示，作为本项目对来源风格的适配。Newsprint 使用暖灰直角属性区；Whitey 使用融入纸面的上下细线属性区，深色属性区保持中性；Minimal 使用淡底圆角卡片。Whitey 与 Minimal 的 Properties 标题下方和顶层属性行之间统一使用 1px 淡横线，线色由属性边线与属性背景按 70%／30% 混合；键名列保持开放，多行值、数组及自动换行内部不增横线。内置样式与 `preview-presets/examples/` 中对应 CSS 同步，深浅色、窄屏及 HTML/PDF 共用该规则。展示示例与 CSS 入口见[预设配置指南](../preview-presets/README.zh-CN.md#frontmatter--properties)。
 
 - 预设下拉菜单底部固定“自定义预设…”导航动作，前置加号图标，并复用上方预设菜单行的尺寸、圆角、文字、图标和悬停样式；分隔线放在选项列表与导航动作之间，不作为按钮描边。该动作不会成为当前预设，键盘可进入列表和管理入口。

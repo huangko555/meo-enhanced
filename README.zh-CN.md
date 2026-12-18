@@ -61,9 +61,9 @@ HTML 也会内嵌 LaTeX 公式所用的样式和字体。PDF 若有图片未能�
 
 ## 为文档选择风格，也可以制作自己的预设
 
-内置 **默认、GitHub README、Typora Newsprint、Typora Whitey、Obsidian Minimal** 五套预览风格。同一份内容可以呈现为项目说明、纸面文章或简洁笔记。
+内置 **默认、GitHub README、Newsprint、Whitey、Minimal** 五套预览风格。同一份内容可以呈现为项目说明、纸面文章或简洁笔记。
 
-![同一份 Markdown 在 GitHub README、Typora Newsprint、Obsidian Minimal 与 Typora Whitey 预设中的叠放对照，Whitey 位于最右侧](docs/readme/zh-cn/preview-styles.png)
+![同一份 Markdown 在 GitHub README、Newsprint、Minimal 与 Whitey 预设中的叠放对照，Whitey 位于最右侧](docs/readme/zh-cn/preview-styles.png)
 
 想调整字体、颜色和排版，可以从仓库提供的示例开始，制作自己的预设：
 

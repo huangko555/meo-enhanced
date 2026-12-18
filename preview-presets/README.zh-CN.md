@@ -20,9 +20,11 @@
 | --- | --- | --- |
 | [默认](examples/default/) | 浅色、深色 | `default` + `common.css` |
 | [GitHub README](examples/github-readme/) | 浅色、深色 | `github-readme` |
-| [Typora Newsprint](examples/newsprint/) | 浅色 | `default` + `common.css`、`light.css` |
-| [Typora Whitey](examples/whitey/) | 浅色、深色 | `default` + `common.css`、主题 CSS |
-| [Obsidian Minimal](examples/obsidian-minimal/) | 浅色、深色 | `default` + `common.css`、主题 CSS |
+| [Newsprint](examples/newsprint/) | 浅色 | `default` + `common.css`、`light.css` |
+| [Whitey](examples/whitey/) | 浅色、深色 | `default` + `common.css`、主题 CSS |
+| [Minimal](examples/obsidian-minimal/) | 浅色、深色 | `default` + `common.css`、主题 CSS |
+
+Minimal 的文件夹名和预设 ID 仍为 `obsidian-minimal`，方便更新已导入的副本。窄表在 Newsprint 中靠左，在 Whitey 和 Minimal 中居中。
 
 复制所需的整个文件夹，修改 `id`、中英文 `name` 与 CSS，再按“快速开始”导入。导入的是自定义副本，不会替换内置预设。默认与 GitHub 示例的主题文件提供覆写入口，基础 CSS 由扩展继承。默认副本继承统一的响应式文档列宽，使用固定的基础配色，并通过 `common.css` 为两种主题提供淡隔行底色和行内代码细描边。GitHub 副本继承阅读外观，Markdown 支持范围仍按自定义预设规则处理。
 
@@ -34,9 +36,9 @@ Newsprint、Whitey 和 Minimal 是基于 MEO 文档结构制作的风格适配�
 
 | 风格 | Properties 外观 |
 | --- | --- |
-| Typora Newsprint | 暖灰底、直角外框和横向分隔线，沿用衬线字体；仅提供浅色。 |
-| Typora Whitey | 背景融入纸面，以顶部和底部细线界定属性区；浅深色都使用中性属性配色。 |
-| Obsidian Minimal | 淡底圆角卡片、弱化的键名文字和轻量标签。 |
+| Newsprint | 暖灰底、直角外框和横向分隔线，沿用衬线字体；仅提供浅色。 |
+| Whitey | 背景融入纸面，以顶部和底部细线界定属性区；浅深色都使用中性属性配色。 |
+| Minimal | 淡底圆角卡片、弱化的键名文字和轻量标签。 |
 
 Whitey 和 Minimal 在 Properties 标题下方及各顶层属性之间使用相同的 1px 淡横线，保留开放的两列布局。多行值和数组属于同一属性组，内部保持连续；窄面板中的换行也不会增加分隔线。配色分别跟随预设自身的浅／深色方案，Preview 与 HTML/PDF 导出使用相同样式。
 

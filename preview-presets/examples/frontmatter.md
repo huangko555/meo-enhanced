@@ -10,9 +10,9 @@ source: https://example.com/notes
 
 # Frontmatter / Properties
 
-在 MEO 的 Preview 中依次选择 Typora Whitey、Obsidian Minimal 和 Typora Newsprint，查看同一份 frontmatter 的不同呈现。Whitey 与 Minimal 支持浅色和深色；Newsprint 仅支持浅色。
+在 MEO 的 Preview 中依次选择 Whitey、Minimal 和 Newsprint，查看同一份 frontmatter 的不同呈现。Whitey 与 Minimal 支持浅色和深色；Newsprint 仅支持浅色。
 
-Switch between Typora Whitey, Obsidian Minimal, and Typora Newsprint in MEO Preview to compare the same frontmatter. Whitey and Minimal support light and dark themes; Newsprint supports light only.
+Switch between Whitey, Minimal, and Newsprint in MEO Preview to compare the same frontmatter. Whitey and Minimal support light and dark themes; Newsprint supports light only.
 
 ## 分隔线与换行 / Dividers and wrapping
 

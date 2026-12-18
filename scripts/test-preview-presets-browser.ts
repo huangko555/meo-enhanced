@@ -491,14 +491,32 @@ try {
     return root && getComputedStyle(root).fontFamily.startsWith('Arial');
   });
   // Text existing in the DOM is insufficient: a zero-size ancestor used to hide every code line.
-  for (const id of ['newsprint', 'whitey', 'obsidian-minimal']) {
+  const readingIcons = new Set<string>();
+  for (const [id, name] of [['newsprint', 'Newsprint'], ['whitey', 'Whitey'], ['obsidian-minimal', 'Minimal']] as const) {
     await selectReadingPreset(id);
+    const display = await fontPage.$eval(`.preview-preset-dropdown-panel [data-value="${id}"]`, option => {
+      const trigger = document.querySelector('.preview-preset-dropdown')!;
+      const icon = option.querySelector('svg[data-preview-preset-icon]')!;
+      return {
+        label: option.getAttribute('aria-label'),
+        selected: trigger.querySelector('.preview-toolbar-dropdown-value')!.textContent,
+        stroke: icon.getAttribute('stroke'),
+        graphic: icon.innerHTML,
+        selectedGraphic: trigger.querySelector('svg[data-preview-preset-icon]')!.innerHTML
+      };
+    });
+    assert.equal(display.label, name);
+    assert.equal(display.selected, name);
+    assert.equal(display.stroke, 'currentColor');
+    assert.equal(display.graphic, display.selectedGraphic);
+    readingIcons.add(display.graphic);
     assert.ok(await fontPage.$eval('.preview-frame', frame => {
       const doc = (frame as HTMLIFrameElement).contentDocument!;
       const lines = [...doc.querySelectorAll('.meo-export-code-line-source')];
       return lines.length > 0 && lines.every(line => parseFloat(getComputedStyle(line).fontSize) > 0 && line.getBoundingClientRect().height > 0);
     }), `${id} displays its actual code text`);
   }
+  assert.equal(readingIcons.size, 3, 'Each reading style has its own icon');
   await selectReadingPreset('newsprint');
   const codeFont = await fontPage.$eval('.preview-frame', frame => getComputedStyle((frame as HTMLIFrameElement).contentDocument!.querySelector('code')!).fontFamily);
   await selectReadingPreset('obsidian-minimal');
