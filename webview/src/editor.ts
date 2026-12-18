@@ -3882,6 +3882,9 @@ function* createEditorSteps({
     if (tablePointerFocus?.pointerId === event.pointerId && !tablePointerFocus.released) tablePointerFocus = null;
   };
   onWindowBlur = () => {
+    // A quick return can fall inside CodeMirror's typing group, even after
+    // VS Code saved on window change. End the group without adding an edit.
+    view.dispatch({ annotations: isolateHistory.of('after') });
     inlineCodeClick = null;
     pendingNativeCaretHit = null;
     widgetInteractions?.resetLinkHover();

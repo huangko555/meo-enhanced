@@ -23,10 +23,51 @@ const textCases = [
   { action: 'multiline-delete', body: 'Plain **formatted** text alpha\nbeta', insert: '', remove: 'alpha\nbeta', trigger: 'toolbar' }
 ] as const;
 expectedReceipts.push(...modes.flatMap(mode => scales.flatMap(large => textCases.map(({ action }) => label(mode, large, action)))));
+expectedReceipts.push(...modes.flatMap(mode => scales.map(large => label(mode, large, 'window-return'))));
 let failure: unknown;
 
 
 try {
+  // Adjacent typing across a real window blur must not undo the text that
+  // was already present when the editor lost focus, even on a fast return.
+  for (const mode of modes) for (const large of scales) {
+    const prefix = '## HISTORY_WITNESS\n\nBefore', suffix = '\n\n' + 'Padding.\n'.repeat(large ? 8100 : 30);
+    const text = prefix + suffix, id = label(mode, large, 'window-return');
+    assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+    const other = await browser.newPage(), page = await browser.newPage(), host = await open(page, text, false, mode);
+    const surface = { witness: 'HISTORY_WITNESS' };
+    try {
+      await page.evaluate(at => {
+        const view = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
+        view.dispatch({ selection: { anchor: at } }); view.focus();
+      }, prefix.length);
+      await frames(page, 8);
+      const start = performance.now();
+      await page.keyboard.sendCharacter(' window');
+      await other.bringToFront();
+      assert.equal(await page.evaluate(() => document.hasFocus()), false);
+      await page.bringToFront();
+      const before = await captureHistoryInteraction(page, surface);
+      assert.equal(before.text, prefix + ' window' + suffix);
+      assert.deepEqual(before.ranges, [{ anchor: prefix.length + 7, head: prefix.length + 7 }]);
+      await page.keyboard.type('xy');
+      assert.ok(performance.now() - start < 500, id + ': exercise adjacent typing within the history grouping interval');
+      await frames(page, 8);
+      const after = await captureHistoryInteraction(page, surface);
+      assert.equal(after.text, prefix + ' windowxy' + suffix);
+      assert.deepEqual(after.ranges, [{ anchor: prefix.length + 9, head: prefix.length + 9 }]);
+      await assertHistoryRoundTrip(page, { ...surface, label: id, before, after,
+        settle: async direction => {
+          await frames(page, 8);
+          assert.equal(host.readHost(), direction === 'undo' ? before.text : after.text, id + ': exact Host revision');
+        } });
+      receipts.push(id);
+      await page.keyboard.type('!');
+      await frames(page, 8);
+      assert.equal(host.readHost(), prefix + ' windowxy!' + suffix);
+      assert.deepEqual(host.errors, []);
+    } finally { host.dispose(); await page.close(); await other.close(); }
+  }
   for (const mode of modes) for (const large of scales) for (const { action, body, formatted, beforeRanges, afterRanges, mainIndex } of textOnly ? [] : cases) {
     const prefix = '# Before\n\n' + 'Earlier paragraph.\n\n'.repeat(55) + '## HISTORY_WITNESS\n\nBetween witness and target.\n\n';
     const suffix = '\n\n' + (large ? 'Padding.\n'.repeat(8100) : 'After.\n\n'.repeat(30));
