@@ -4820,7 +4820,7 @@ function receiveHostMessage(input: unknown): void {
   if (message.type === 'markdownlintChanged') {
     markdownlint.accept(message);
     ruleSettings.refresh();
-    const hideCheck = markdownlint.mode === 'off';
+    const hideCheck = markdownlint.mode === 'off' && !markdownlint.preferences.writing;
     if (checkButton.hidden !== hideCheck) {
       checkButton.hidden = hideCheck;
       syncToolbarOverflow();

@@ -232,7 +232,7 @@ try {
           if (message.action==='configureDocumentCheck') {
             const prefs=window.__checkPrefs??={run:'off',fixOnSave:false,writing:false};
             const commit=()=>{
-              if (message.change.key==='rules' && (window.__rejectRules || JSON.stringify(message.change.base)!==JSON.stringify(prefs.rules??{}))) {
+              if (window.__rejectCheckChange || (message.change.key==='rules' && (window.__rejectRules || JSON.stringify(message.change.base)!==JSON.stringify(prefs.rules??{})))) {
                 window.dispatchEvent(new MessageEvent('message',{data:{type:'editorServiceResult',requestId:message.requestId,result:{ok:false,error:{code:'operation-failed',message:'fixture write failure'}}}}));
                 return;
               }
@@ -1004,7 +1004,7 @@ try {
     const groupWrites = () => page.evaluate(() => (window as any).__messages
       .filter((m: any) => m.type === 'setDocumentCheckGroup').map((m: any) => m.group));
     const checkButtonVisible = () => page.$eval(checkButton, el => !!el.getClientRects().length);
-    assert.equal(await checkButtonVisible(), false, 'no standalone button before enabling markdownlint');
+    assert.equal(await checkButtonVisible(), false, 'no standalone button when both optional checks are off');
     await action('检查文档');
     await page.waitForSelector('.meo-check-issue', { timeout: 3000 });
     assert.equal(await page.$$eval('.meo-check-issue', rows => rows.length), 3);
@@ -1021,7 +1021,7 @@ try {
     await action('检查文档');
     await page.waitForFunction(() => !!(window as any).__finishCheck);
     assert.equal(await activeGroup(), groupTab(2), 'reopen expands the saved group before results arrive');
-    assert.ok(await page.$('.meo-check-empty:not([hidden]) button:not([hidden])'), 'a disabled group keeps its settings shortcut');
+    assert.equal(await page.$eval('.meo-check-empty:not([hidden]) button:not([hidden])', el => el.textContent), '开启');
     await page.click(groupTab(1));
     await page.evaluate(() => (window as any).__finishCheck());
     await page.waitForSelector('.meo-check[aria-busy=false]');
@@ -1029,7 +1029,10 @@ try {
     assert.ok(await page.$('.meo-check-empty:not([hidden]) button:not([hidden])'));
     await capture('checks-disabled');
     const scansBeforeRules = await checkRequests();
-    const quick = '.meo-check-quick:not([hidden])';
+    const quick = '.meo-check-options';
+    const groupAction = (index: number, action: 'enable' | 'more') => groupTab(index) + ' + .meo-check-actions .meo-check-' + action;
+    const lintMore = groupAction(1, 'more');
+    const writingMore = groupAction(2, 'more');
     const timingButton = quick + ' [data-check-setting=lintTrigger] [role=combobox]';
     const timingMenu = '#meo-check-timing-options';
     const assertQuickLayout = async () => {
@@ -1037,25 +1040,21 @@ try {
       assert.equal(await page.$(quick + ' :is(header, .meo-check-all-settings)'), null);
       assert.ok(await page.$eval(quick, el => {
         const box = el.getBoundingClientRect();
-        const gear = document.querySelector('.meo-check-settings')!.getBoundingClientRect();
-        const switches = Array.from(el.querySelectorAll('.menu-switch')).filter(toggle => getComputedStyle(toggle).visibility === 'visible')
-          .map(toggle => toggle.getBoundingClientRect().right);
+        const trigger = el.previousElementSibling!.getBoundingClientRect();
         const timing = el.querySelector<HTMLButtonElement>('[role=combobox]')!;
-        const on = el.querySelector('[data-check-setting=markdownlint] button')?.getAttribute('aria-checked') === 'true';
         const gaps = Array.from(el.querySelectorAll('[data-check-setting=lintTrigger], .meo-check-toggle'), row =>
           row.lastElementChild!.getBoundingClientRect().left - row.firstElementChild!.getBoundingClientRect().right);
-        return !!el.getAttribute('aria-label') && Math.abs(Math.min(...gaps) - 24) < 1 &&
-          box.left >= 7 && box.right <= innerWidth - 7 &&
-          box.top >= gear.bottom && box.bottom <= innerHeight - 7 && el.scrollWidth <= el.clientWidth &&
+        return el.getAttribute('aria-label') === 'markdownlint' && Math.abs(Math.min(...gaps) - 24) < 1 &&
+          box.left >= 7 && box.right <= innerWidth - 7 && box.top >= 7 && box.bottom <= innerHeight - 7 &&
+          (box.top >= trigger.bottom || box.bottom <= trigger.top) && el.scrollWidth <= el.clientWidth &&
           !el.querySelector('.segmented-control, small') && el.querySelector('select')?.options.length === 4 && !!el.querySelector('select[hidden]') &&
-          timing.disabled === !on && (getComputedStyle(timing).visibility === 'visible') === on && el.querySelector<HTMLElement>('[data-check-setting=lintRules]')!.offsetHeight === (on ? 28 : 0) &&
-          box.height <= (on ? 140 + 28 : 84) &&
-          switches.length === (on ? 3 : 2) && switches.every(x => Math.abs(x - switches[0]) < 1);
-      }), 'the longest row sizes the menu, leaving only the intended control gap');
+          !timing.disabled && timing.offsetHeight > 0 && el.querySelector<HTMLElement>('[data-check-setting=lintRules]')!.offsetHeight === 28 &&
+          box.height <= 168 && el.querySelectorAll('.menu-switch').length === 1 && !!el.querySelector('.meo-check-disable');
+      }), 'the lint menu stays beside its own trigger and only contains lint controls');
     };
     const openCheckPreferences = async () => {
       await page.keyboard.press('Escape');
-      assert.ok(await page.$('.meo-check-settings[aria-expanded=false]:focus'));
+      assert.ok(await page.$(lintMore + '[aria-expanded=false]:focus'));
       assert.equal(await page.$(timingMenu), null);
       await page.click('.more-tools-wrapper > .format-button');
       await page.click('.more-tools-settings-button');
@@ -1063,29 +1062,33 @@ try {
       await page.$eval('#meo-settings-checks', el => el.scrollIntoView({ block: 'nearest' }));
     };
     const toggleCheck = async (id: string, enabled: boolean) => {
-      await page.click('.meo-check-settings');
-      await assertQuickLayout();
-      assert.equal(await page.$('.settings-window[open]'), null, 'gear opens local controls first');
-      const quickToggle = quick + ' [data-check-setting="' + id + '"] [role="switch"]';
-      assert.equal(await page.$eval(quickToggle, node => node.getAttribute('aria-checked')), String(!enabled));
+      const index = id === 'markdownlint' ? 1 : 2;
+      const more = groupAction(index, 'more');
+      assert.equal(await page.$('.meo-check-settings, .meo-check-quick'), null);
+      assert.equal(await page.$(groupTab(0) + ' ~ .meo-check-actions'), null);
       if (enabled) {
-        const width = await page.$eval(quick, el => el.getBoundingClientRect().width);
-        if (id === 'markdownlint') {
-          assert.ok(await page.$(quick + ' select:disabled'));
-          await capture('checks-quick-off');
-          assert.ok(await page.$(quick + ' [data-check-setting="lintOnSave"] button:disabled'));
-        }
-        await page.click(quickToggle);
-        await page.waitForSelector(quickToggle + '[aria-checked=true]');
+        const start = groupAction(index, 'enable');
+        assert.equal(await page.$eval(start, el => el.textContent), '开启');
+        assert.ok(await page.$(groupTab(index) + ' small[hidden]'));
+        await page.click(index === 1 ? '.meo-check-empty button' : start);
+        await page.waitForSelector(more + ':focus');
+        assert.equal(await activeGroup(), groupTab(index));
+        assert.equal(await page.$(quick + ', .settings-window[open]'), null);
+        await page.click(more);
         if (id === 'markdownlint') {
           await assertQuickLayout();
-          assert.equal(await page.$eval(quick, el => el.getBoundingClientRect().width), width, 'enabling lint keeps the popover stable');
+          const width = await page.$eval(quick, el => el.getBoundingClientRect().width);
           const info = quick + ' .more-tools-option-info';
           await page.hover(info);
           await page.waitForFunction(() => Array.from(document.querySelectorAll('.meo-tooltip')).some(el =>
             el.getClientRects().length && el.textContent?.includes('保留行尾空格和制表符')));
           await page.click(info);
-          assert.ok(await page.$(quick + ' [data-check-setting=lintOnSave] [aria-checked=false]'));
+          assert.ok(await page.$(quick + ' [data-check-setting=lintOnSave][aria-checked=false]'));
+          await page.click(quick + ' .meo-check-toggle');
+          await page.waitForSelector(quick + ' .meo-check-toggle[aria-checked=true]');
+          assert.equal(await page.evaluate(() => (window as any).__checkPrefs.fixOnSave), true);
+          await page.click(quick + ' .meo-check-toggle');
+          await page.waitForSelector(quick + ' .meo-check-toggle[aria-checked=false]');
           await page.click(timingButton);
           await page.waitForSelector(timingMenu, { visible: true });
           assert.deepEqual(await page.$$eval(timingMenu + ' [role=option]', options => options.map(o => o.textContent)),
@@ -1253,7 +1256,7 @@ try {
           assert.ok(await page.$('[data-setting=markdownlint]'));
           await page.click('.settings-navigation .settings-search-clear');
           await page.click('.settings-close');
-          await page.click('.meo-check-settings');
+          await page.click(lintMore);
           await page.click('.meo-check-rule-link');
           await page.waitForSelector('.meo-rules .settings-search:focus');
           await selectProfile('recommended');
@@ -1275,7 +1278,7 @@ try {
           await page.keyboard.press('Escape');
           assert.equal(await page.$('.meo-rules'), null);
           assert.equal(await page.evaluate(() => (window as any).__checkPrefs.rules.overrides.MD003.style), 'atx');
-          await page.click('.meo-check-settings');
+          await page.click(lintMore);
           await page.click('.meo-check-rule-link');
           await page.click('.meo-rule-category-control [role=combobox]');
           await page.click('.meo-rule-category-dropdown-panel [data-value=disabled]');
@@ -1293,20 +1296,26 @@ try {
           await page.click('.meo-rules .settings-close');
           await page.waitForSelector('.settings-window[open]', { hidden: true });
         } else {
+          assert.deepEqual(await page.$$eval(quick + ' button', nodes => nodes.map(el => el.textContent)), ['关闭写作建议']);
           await page.keyboard.press('Escape');
-          assert.ok(await page.$('.meo-check-quick[hidden]'));
+          assert.equal(await page.$(quick), null);
+          assert.ok(await page.$(writingMore + ':focus'));
           assert.ok(await page.$('.meo-check:not([hidden])'));
         }
         return;
       }
-      await openCheckPreferences();
-      const toggle = '[data-setting="' + id + '"] [role="switch"]';
-      await page.waitForSelector(toggle, { visible: true });
-      assert.equal(await page.$eval(toggle, node => node.getAttribute('aria-checked')), String(!enabled));
-      await page.click(toggle);
-      await page.waitForSelector(toggle + '[aria-checked="' + enabled + '"]');
-      await page.click('.settings-close');
+      await page.click(more);
+      await page.click(quick + ' .meo-check-disable');
+      await page.waitForSelector(groupAction(index, 'enable') + ':focus');
+      assert.equal(await page.$(quick), null);
+      assert.ok(await page.$('.meo-check:not([hidden])'));
     };
+    await page.evaluate(() => { (window as any).__rejectCheckChange = true; });
+    await page.click(groupAction(1, 'enable'));
+    await page.waitForFunction(() => document.querySelector('.meo-editor-toast [data-kind=warning]')?.textContent === '设置未保存，请重试。');
+    assert.equal(await checkButtonVisible(), false);
+    assert.ok(await page.$(groupAction(1, 'enable') + ':focus'));
+    await page.evaluate(() => { (window as any).__rejectCheckChange = false; });
     await toggleCheck('markdownlint', true);
     assert.ok(await page.$('.right-group > ' + checkButton + '[aria-pressed=true]'));
     assert.equal(await checkButtonVisible(), true);
@@ -1330,7 +1339,7 @@ try {
       assert.equal(await page.$('.meo-check-feedback'), null);
     };
     const batch = '.meo-check-batch';
-    assert.ok(await page.$(groupTab(1) + ' + ' + batch + ':not([hidden])'));
+    assert.ok(await page.$(groupTab(1) + ' + .meo-check-actions > ' + batch + ':not([hidden])'));
     assert.ok(await page.$eval(batch, node => node.getAttribute('aria-description')?.includes('可修复 3 处')));
     assert.ok(await page.$$eval('.meo-check-section', sections => sections.length === 3 && sections.every(section =>
       getComputedStyle(section).backgroundColor !== getComputedStyle(document.querySelector('.meo-check')!).backgroundColor &&
@@ -1539,13 +1548,20 @@ try {
     await waitExportReply('shared-check', 'cancelled');
     await page.waitForSelector('.meo-check[aria-busy=false]:not([hidden])');
     await toggleCheck('writingSuggestions', true);
+    assert.equal(await checkButtonVisible(), true, 'writing alone exposes the check button');
     await page.waitForFunction(() => document.querySelectorAll('.meo-check-issue').length >= 5, { timeout: 3000 });
     const total = await page.$$eval('.meo-check-issue', rows => rows.length);
     assert.ok(await page.$('.meo-check-issue[data-kind=spacing] mark'));
     assert.deepEqual(await page.$eval('.meo-check-count', el => [el.textContent, el.getAttribute('aria-label')]), ['共 ' + total + ' 项', total + ' 项结果']);
-    await page.click(groupTab(2));
+    assert.equal(await activeGroup(), groupTab(2));
     await page.waitForSelector('.meo-check-issue[data-kind=spacing]', { visible: true });
     await capture('check');
+    await toggleCheck('writingSuggestions', false);
+    await page.waitForSelector('.meo-check-issue[data-kind=spacing]', { hidden: true });
+    assert.equal(await checkButtonVisible(), false);
+    await page.click('.meo-check-empty button');
+    await page.waitForSelector(writingMore + ':focus');
+    await page.waitForSelector('.meo-check-issue[data-kind=spacing]', { visible: true });
     await page.click('.meo-check-close');
     await action('检查文档');
     await page.waitForSelector('.meo-check-issue[data-kind=spacing]', { visible: true, timeout: 3000 });
@@ -1686,7 +1702,7 @@ try {
       })), language);
       for (const width of [681, 651, 568, 486, 426, 416, 386, 370, 320]) await assertToolbarAccess(width, 'source');
       await page.click('[data-action=settings]');
-      assert.equal(await checkButtonVisible(), false, 'disabled markdownlint stays hidden in the narrow menu');
+      assert.equal(await checkButtonVisible(), true, 'writing alone exposes document check in the narrow menu');
       await page.click('.more-tools-panel [data-action=quickActions]');
       await page.waitForSelector('.meo-actions[open] input', { visible: true, timeout: 2500 });
       assert.equal(await page.$eval('.more-tools-panel', el => (el as HTMLElement).hidden), true);
@@ -2016,6 +2032,37 @@ try {
       await page.click(checkButton);
       await page.waitForSelector('.meo-lint-fix', { visible: true });
       const scans = await checkRequests();
+      await page.click(lintMore);
+      await openCheckPreferences();
+      await page.click('[data-setting=markdownlint] [aria-checked=true]');
+      await page.waitForSelector(groupAction(1, 'enable'));
+      await page.click('.settings-close');
+      await page.click(groupTab(0));
+      const lintRequests = () => page.evaluate(() => (window as any).__messages.filter((m: any) =>
+        m.type === 'editorService' && m.action === 'markdownlint').length);
+      const beforeEnable = await lintRequests();
+      await page.click(groupAction(1, 'enable'));
+      await page.waitForFunction(() => document.querySelectorAll('.meo-lint-fix:enabled').length === 55);
+      assert.equal(await activeGroup(), groupTab(1));
+      assert.equal(await lintRequests(), beforeEnable + 1, 'explicit enable checks the current draft once, including large documents');
+      assert.equal(await checkRequests(), scans, 'toggling lint reuses the reference scan');
+      await page.setViewport({ width: 480, height: 650 });
+      await page.waitForSelector(batch, { hidden: true });
+      await page.click(lintMore);
+      await page.waitForSelector('.meo-check-menu-batch', { visible: true });
+      assert.ok(await page.$(batch + ':not([hidden])'), 'width alone moves the available action to the menu');
+      await page.click('.meo-check-menu-batch');
+      await page.waitForSelector('.meo-lint-review[open]');
+      await page.keyboard.press('Escape');
+      assert.ok(await page.$(lintMore + ':focus[aria-expanded=false]'));
+      assert.equal((await editor()).text, text);
+      await page.setViewport({width: large ? 628 : 1060, height: 650});
+      await page.waitForSelector(batch, { visible: true });
+      assert.ok(await page.$eval(batch, button => {
+        const more = button.nextElementSibling!.getBoundingClientRect();
+        const title = button.closest('.meo-check-section')!.querySelector('.meo-check-heading span')!.getBoundingClientRect();
+        return title.height <= 19 && title.top < more.bottom && more.top < title.bottom && button.getBoundingClientRect().right <= more.left;
+      }), 'title, bulk fix and more actions share one row');
       const hint = '行尾有多余空格（MD009）\n应保留 0 或 2 个空格，当前有 3 个。';
       await page.hover('.cm-content .meo-diagnostic');
       await expectHint('markdownlint：' + hint);
@@ -2086,7 +2133,7 @@ try {
       await page.setViewport({ width: 320, height: 650 });
       for (const language of ['en', 'zh-CN']) {
         await changeCheckLanguage(language);
-        await page.click('.meo-check-settings');
+        await page.click(lintMore);
         await assertQuickLayout();
         await capture('checks-quick-' + language + (large ? '-dark' : '-light'));
         await page.click('.meo-check-rule-link');
@@ -2106,7 +2153,7 @@ try {
         assert.ok(await page.$eval('.meo-rules-list', el => el.scrollWidth <= el.clientWidth));
         await capture('rules-narrow-' + language + (large ? '-dark' : '-light'));
         await page.keyboard.press('Escape');
-        await page.click('.meo-check-settings');
+        await page.click(lintMore);
         await page.click(timingButton);
         await page.waitForSelector(timingMenu, { visible: true });
         assert.ok(await page.$eval(timingMenu, menu => {
@@ -2115,9 +2162,9 @@ try {
             menu.scrollWidth <= menu.clientWidth && menu.querySelectorAll('[role=option]').length === 4;
         }));
         await capture('checks-timing-' + language + (large ? '-dark' : '-light'));
-        await page.click('.meo-check-settings');
+        await page.click(lintMore);
         assert.equal(await page.$(timingMenu), null);
-        assert.ok(await page.$('.meo-check-quick[hidden]'));
+        assert.equal(await page.$(quick), null);
         assert.equal(await page.$eval('.meo-check-list', list => list.scrollTop), scroll);
         await page.click('.meo-check-batch');
         await page.click(selectAll);
@@ -2228,6 +2275,10 @@ try {
     await page.hover(cellMark);
     await expectHint('markdownlint：专有名词拼写不符（MD044）\n应为“JavaScript”，当前是“javascript”。');
     await capture('lint-hover-table');
+    await action('检查文档');
+    await page.waitForSelector('.meo-check-issue[data-source=markdownlint]');
+    assert.equal(await page.$eval(groupTab(1) + ' small:not([hidden])', el => el.textContent), '1');
+    assert.ok(await page.$(groupAction(1, 'enable')), 'external diagnostics do not imply that built-in lint is enabled');
 
     // Real engine, including the second page, full local-issue budget and a
     // heading also reported by the local checker. Nothing touches the draft on disk.

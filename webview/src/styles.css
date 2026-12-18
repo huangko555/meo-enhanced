@@ -10099,38 +10099,49 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 }
 .meo-check-header > button { flex: none; color: var(--meo-ui-text-muted); }
 .meo-check-header > button + button { margin-left: -4px; }
-.meo-check-header > .meo-check-settings[aria-expanded=true] {
+.meo-check-actions {
+  container: check-actions / inline-size;
+  display: flex; flex: 1 0 34px; align-self: stretch; align-items: center; justify-content: end;
+  pointer-events: none;
+}
+.meo-check-actions:has(.meo-check-enable) { flex-basis: 64px; }
+.meo-check-actions > * { pointer-events: auto; }
+.meo-check-actions > :is(.meo-check-more, .meo-check-enable) {
+  position: relative; flex: none; margin: 2px 7px 2px 2px;
+}
+.meo-check-actions > .meo-check-more {
+  width: 24px; height: 24px; padding: 0; color: var(--meo-ui-text);
+}
+.meo-check-actions > .meo-check-more[aria-expanded=true] {
   background: var(--meo-ui-surface-selected); color: var(--meo-ui-text-selected);
 }
-.meo-check-quick:not([hidden]) {
-  position: absolute; z-index: 2; top: calc(100% - 4px); right: 8px;
-  width: max-content; max-width: calc(100vw - 16px); max-height: calc(100cqh - 100% - 4px);
+.meo-check-options {
+  position: absolute; z-index: 2; top: 100%; right: 8px;
+  width: max-content; max-width: calc(100vw - 16px); max-height: calc(100cqh - 124px);
   box-sizing: border-box; padding: 4px; overflow: auto; overscroll-behavior: contain;
   background: var(--meo-ui-surface-raised); color: var(--meo-ui-text); user-select: none;
   box-shadow: var(--meo-ui-shadow); border: 1px solid var(--meo-ui-border-float); border-radius: 8px;
   font-size: 12px;
 }
-.meo-check-rule-link, .meo-check-toggle, .meo-check-quick .meo-check-timing-control {
+/* Headers following the expanded list sit at the bottom of the panel. */
+.meo-check-body:not([hidden]) ~ .meo-check-section .meo-check-options { top: auto; bottom: 100%; }
+.meo-check-options > :is(button, .meo-check-timing-control) {
   display: flex; align-items: center; justify-content: space-between; gap: 24px;
   box-sizing: border-box; width: 100%; min-height: 28px; padding: 2px 8px;
   background: transparent; color: inherit; font: inherit; border: 0; border-radius: 6px; cursor: pointer;
 }
-.meo-check-rule-link, .meo-check-quick .meo-check-timing-control, .meo-check-subsetting .meo-check-toggle { padding-left: 22px; }
-/* Collapsed options still size the menu, keeping the switches in place. */
-.meo-check-quick .meo-check-subsetting[inert] {
-  visibility: hidden; height: 0; min-height: 0; padding-block: 0; overflow: hidden;
-}
-.meo-check-rule-link:hover, .meo-check-toggle:hover { background: var(--meo-ui-surface-hover); }
+.meo-check-options > button:hover:enabled { background: var(--meo-ui-surface-hover); }
+.meo-check-options > button:disabled { color: var(--meo-ui-text-disabled); cursor: default; }
 .meo-check-toggle > span:first-child { display: inline-flex; align-items: center; gap: 5px; }
-.meo-check-quick .meo-check-timing-control { padding-block: 1px; cursor: default; }
+.meo-check-options .meo-check-timing-control { padding-block: 1px; cursor: default; }
 .meo-check-timing-control .preview-select-label { color: inherit; font: inherit; }
-/* Reserve the longest choice so switching modes doesn't resize the quick settings. */
 .meo-check-timing-control .meo-check-timing-dropdown { min-width: calc(3em + 34px); }
 .meo-check-timing-control:lang(en) .meo-check-timing-dropdown { min-width: calc(6em + 34px); }
-.meo-check-quick [data-check-setting=writingSuggestions]::before {
-  content: ''; display: block; margin: 4px 8px; border-top: 1px solid var(--meo-ui-separator);
+.meo-check-rule-link + .meo-check-disable { position: relative; margin-top: 9px; }
+.meo-check-rule-link + .meo-check-disable::before {
+  content: ''; position: absolute; inset: -5px 8px auto; border-top: 1px solid var(--meo-ui-separator);
 }
-.meo-check-quick [role='alert'] { color: var(--meo-ui-danger); padding: 4px 8px; }
+.meo-check-options [role='alert'] { color: var(--meo-ui-danger); padding: 4px 8px; }
 .meo-check-status {
   padding: 6px 14px; color: var(--meo-ui-text-muted); font-size: 12px; overflow-wrap: anywhere;
 }
@@ -10182,7 +10193,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   display: flex; flex-direction: column; flex: 1; min-height: 0;
 }
 .meo-check-section {
-  position: relative; display: flex; flex: none; align-items: center; flex-wrap: wrap;
+  position: relative; display: flex; flex: none; align-items: center;
   background: color-mix(in srgb, var(--meo-ui-text) 9%, var(--meo-ui-surface));
   border-top: 1px solid var(--meo-ui-separator);
 }
@@ -10193,16 +10204,16 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   line-height: 18px; cursor: pointer; overflow-wrap: anywhere;
 }
 .meo-check-heading svg { flex: none; stroke-width: 2.25; }
+.meo-check-heading:has(+ .meo-check-actions) { flex-grow: 0; }
 .meo-check-heading small {
   flex: none; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums;
   text-align: center; min-width: 10px; padding-inline: 6px; border-radius: 9px;
   background: var(--meo-ui-surface);
 }
-.meo-check-heading.is-off small { margin-left: auto; padding: 0 5px; background: transparent; color: var(--meo-ui-text-muted); }
 .meo-check-heading[aria-expanded='true'] svg { transform: rotate(90deg); }
 .meo-check-section:has(> .meo-check-heading:hover) { background: color-mix(in srgb, var(--meo-ui-text) 14%, var(--meo-ui-surface)); }
 .meo-check-heading::after { content: ''; position: absolute; inset: 0; }
-.meo-check-empty button:hover { background: var(--meo-ui-surface-hover); }
+.meo-check-empty button:hover, .meo-check-enable:hover { background: var(--meo-ui-surface-hover); }
 .meo-check [hidden] { display: none; }
 .meo-check-empty {
   display: flex; align-items: center; flex-direction: column; text-align: center; padding: 24px 14px;
@@ -10213,15 +10224,29 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   .meo-check.is-repairing .meo-check-retry svg { animation: meo-check-spin 1s linear infinite; }
 }
 @keyframes meo-check-spin { to { transform: rotate(360deg); } }
-.meo-check-empty button, .meo-check-batch {
+.meo-check-empty button, .meo-check-enable, .meo-check-batch {
   display: inline-flex; align-items: center; justify-content: center; min-height: 28px;
   flex: none; padding: 0 9px; border-radius: 5px; border: 1px solid var(--meo-ui-separator);
   color: var(--meo-ui-text); font: inherit; background: var(--meo-ui-surface); cursor: pointer;
 }
 .meo-check-empty button { margin-top: 5px; }
-.meo-check-batch {
-  position: relative; margin: 3px 8px 3px auto; min-height: 24px; padding-inline: 7px;
+.meo-check-enable, .meo-check-batch {
+  position: relative; margin: 3px 2px 3px auto; min-height: 24px; padding-inline: 7px;
   font-size: 12px; font-weight: 500; white-space: nowrap;
+}
+@container document-check (max-width: 284px) {
+  .meo-check-heading { gap: 4px; padding-inline: 7px 4px; }
+  .meo-check-heading small { padding-inline: 4px; }
+}
+/* Use the space left after the title and result count, including large totals. */
+@container check-actions (min-width: 104px) {
+  .meo-check-options > .meo-check-menu-batch { display: none; }
+}
+@container check-actions (max-width: 116px) {
+  .meo-check-batch { padding-inline: 4px; }
+}
+@container check-actions (width < 104px) {
+  .meo-check-actions > .meo-check-batch { display: none; }
 }
 @container document-check (max-height: 255px) {
   .meo-check-list { min-height: 56px; }
@@ -10253,7 +10278,6 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   .meo-lint-row .meo-check-line { grid-area: 2 / 2; padding: 0; }
   .meo-lint-row:has(.meo-lint-fix) .meo-check-line { padding-right: 0; }
   .meo-lint-row .meo-check-detail { grid-area: 3 / 2; }
-  .meo-check-batch { margin-right: 5px; padding-inline: 5px; }
 }
 .meo-check-batch:disabled { color: var(--meo-ui-text-disabled); cursor: default; }
 .meo-check .meo-check-batch[aria-busy=true], .meo-check.is-repairing .meo-lint-fix[aria-busy=true] {

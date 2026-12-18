@@ -71,14 +71,15 @@ export function createCheckGroups(language: () => UiLanguage, changed: () => voi
     if (open) list.scrollTop = groups[index].scroll;
   }
   return {
-    container, content, list, groups, select,
+    container, content, list, groups, select, choose,
     get expanded() { return expanded; },
     get active() { return active; },
     present(disabled: boolean[], pending: boolean, lintTotal?: number) {
       for (const [i, group] of groups.entries()) {
         const size = i === 1 && lintTotal !== undefined ? lintTotal : group.body.childElementCount;
-        group.tab.classList.toggle('is-off', disabled[i] && !size);
-        const value = disabled[i] && !size ? t('未开启', 'Off') : pending && !size ? '…' : String(size);
+        // External diagnostics can still provide findings when built-in lint is off.
+        group.count.hidden = disabled[i] && !size;
+        const value = pending && !size ? '…' : String(size);
         if (group.count.textContent !== value) group.count.textContent = value;
         if (group.label.textContent !== group.title()) group.label.textContent = group.title();
       }

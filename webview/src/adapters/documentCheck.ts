@@ -1,7 +1,7 @@
 import type { ChangeDesc, Text } from '@codemirror/state';
 import {
   createElement, CircleAlert, Heading, ImageOff, Lightbulb, Link2Off, MessageSquareText,
-  RotateCw, TriangleAlert, X, Ellipsis, Settings, ChevronLeft, ChevronRight
+  RotateCw, TriangleAlert, X, Ellipsis, ChevronLeft, ChevronRight
 } from 'lucide';
 import { documentCheckGroups, maxCheckCharacters, maxDocumentIssues, type DocumentCheckGroup, type DocumentIssue, type LintTarget } from '../../../src/foundation/documentIssues';
 import type { ExportFileFormat } from '../../../src/protocol/exportSnapshot';
@@ -64,11 +64,7 @@ export function createDocumentCheck(options: {
   retry.className = 'format-button meo-check-retry'; dismiss.className = 'format-button meo-check-close';
   retry.append(createElement(RotateCw, { width: 15, height: 15 }));
   dismiss.append(createElement(X, { width: 16, height: 16 }));
-  const settings = document.createElement('button');
-  settings.type = 'button'; settings.className = 'format-button meo-check-settings';
-  settings.append(createElement(Settings, { width: 15, height: 15 }));
-  const quick = createCheckSettings(settings, options);
-  header.append(title, count, retry, settings, dismiss, quick.box);
+  header.append(title, count, retry, dismiss);
   const status = document.createElement('div'); status.className = 'meo-check-status'; status.setAttribute('role', 'status');
   let preferredGroup: DocumentCheckGroup | undefined;
   const navigation = createCheckGroups(options.language, () => {
@@ -84,13 +80,13 @@ export function createDocumentCheck(options: {
   const empty = document.createElement('div'); empty.className = 'meo-check-empty';
   const emptyTitle = document.createElement('strong'), emptyDetail = document.createElement('span');
   const enable = document.createElement('button'); enable.type = 'button';
-  enable.addEventListener('click', () => quick.open(navigation.active === 2));
   empty.append(emptyTitle, emptyDetail, enable);
   const lint = options.markdownlint;
   const batch = document.createElement('button');
   batch.className = 'meo-check-batch'; batch.type = 'button'; batch.hidden = true;
-  navigation.groups[1].header.append(batch);
   batch.setAttribute('aria-haspopup', 'dialog');
+  const groupActions = createCheckSettings(navigation, batch, options);
+  enable.addEventListener('click', () => groupActions.enable(navigation.active));
   let cancelReview: (() => void) | undefined;
   const visibleFixes = () => rows.filter((row): row is Row & LintTarget =>
     isMarkdownlint(row) && !!row.code && row.fixable === true && row.resultIndex !== undefined);
@@ -222,6 +218,7 @@ export function createDocumentCheck(options: {
     retry.disabled = state === 'checking' || busy;
     panel.setAttribute('aria-busy', String(retry.disabled));
     navigation.present([false, lint.mode === 'off', !writing], state === 'checking', page?.total);
+    groupActions.syncBatch();
     const hasRows = !!navigation.groups[active].body.childElementCount;
     const off = !hasRows && (rules && lint.mode === 'off' || active === 2 && !writing);
     const repairStatus = busy || (repair?.state === 'failed' && lint.state === 'failed');
@@ -240,7 +237,7 @@ export function createDocumentCheck(options: {
         : active === 2 ? t('检查中英文间距、标点和待办内容。', 'Check spacing, punctuation and unfinished text.') : '';
       emptyDetail.hidden = !off;
       enable.hidden = !off;
-      enable.textContent = t('快捷设置', 'Quick settings');
+      enable.textContent = t('开启', 'Enable');
     }
   }
   function localize() {
@@ -249,9 +246,9 @@ export function createDocumentCheck(options: {
     setLabel(previousPage, t('上一页', 'Previous page'));
     setLabel(nextPage, t('下一页', 'Next page'));
     setLabel(dismiss, t('关闭文档检查', 'Close document check'));
-    setLabel(settings, t('快捷设置', 'Quick settings'));
-    quick.close();
+    groupActions.close();
     navigation.container.lang = options.language();
+    groupActions.present();
     if (snapshot) {
       for (const row of rows) updateRowText(row, snapshot);
       summary();
@@ -609,7 +606,7 @@ export function createDocumentCheck(options: {
   function close() {
     cancelPending();
     if (panel.hidden) return;
-    quick.close();
+    groupActions.close();
     finishWidth();
     clear();
     options.layout(() => {
@@ -644,7 +641,7 @@ export function createDocumentCheck(options: {
       if (opening && preferredGroup) navigation.select(documentCheckGroups.indexOf(preferredGroup));
       void refresh(true);
     },
-    presentSettings: quick.present,
+    presentSettings() { groupActions.settingsChanged(!panel.hidden); },
     setWriting(value: boolean) {
       if (value === writing) return;
       writing = value;
@@ -721,6 +718,6 @@ export function createDocumentCheck(options: {
       return true;
     },
     reviewExport, edited, localize, reset: close, invalidate,
-    dispose() { lifecycle.abort(); quick.close(); finishWidth(); cancelPending(); clear(); panel.hidden = true; panel.remove(); }
+    dispose() { lifecycle.abort(); groupActions.close(); finishWidth(); cancelPending(); clear(); panel.hidden = true; panel.remove(); }
   };
 }
