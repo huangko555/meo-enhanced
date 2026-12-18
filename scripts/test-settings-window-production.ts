@@ -1000,6 +1000,16 @@ try {
     await page.click('.find-close-button');
     const checkButton = '[data-action=checkDocument]';
     const groupTab = (index: number) => '#meo-check-tab-' + index;
+    const groupAction = (index: number, action: 'enable' | 'more') => groupTab(index) + ' + .meo-check-actions .meo-check-' + action;
+    const assertDisabledGroup = async (index: 1 | 2) => {
+      assert.deepEqual(await page.$$eval(groupAction(index, 'enable'), buttons =>
+        buttons.filter(button => button.getClientRects().length).map(button => button.textContent)), ['开启']);
+      assert.deepEqual(await page.$$eval('.meo-check-empty:not([hidden]) > *', nodes =>
+        nodes.filter(node => node.getClientRects().length).map(node => node.textContent)), index === 1
+          ? ['未开启 markdownlint', '检查标题、列表和空行等格式。']
+          : ['未开启写作建议', '检查中英文间距、标点和待办内容。']);
+      assert.equal(await page.$('.meo-check-empty button'), null, 'only the group heading offers Enable');
+    };
     const activeGroup = () => page.$eval('.meo-check-heading[aria-expanded=true]', el => '#' + el.id);
     const groupWrites = () => page.evaluate(() => (window as any).__messages
       .filter((m: any) => m.type === 'setDocumentCheckGroup').map((m: any) => m.group));
@@ -1021,16 +1031,15 @@ try {
     await action('检查文档');
     await page.waitForFunction(() => !!(window as any).__finishCheck);
     assert.equal(await activeGroup(), groupTab(2), 'reopen expands the saved group before results arrive');
-    assert.equal(await page.$eval('.meo-check-empty:not([hidden]) button:not([hidden])', el => el.textContent), '开启');
+    await assertDisabledGroup(2);
     await page.click(groupTab(1));
     await page.evaluate(() => (window as any).__finishCheck());
     await page.waitForSelector('.meo-check[aria-busy=false]');
     assert.equal(await activeGroup(), groupTab(1), 'late results respect the latest choice');
-    assert.ok(await page.$('.meo-check-empty:not([hidden]) button:not([hidden])'));
+    await assertDisabledGroup(1);
     await capture('checks-disabled');
     const scansBeforeRules = await checkRequests();
     const quick = '.meo-check-options';
-    const groupAction = (index: number, action: 'enable' | 'more') => groupTab(index) + ' + .meo-check-actions .meo-check-' + action;
     const lintMore = groupAction(1, 'more');
     const writingMore = groupAction(2, 'more');
     const timingButton = quick + ' [data-check-setting=lintTrigger] [role=combobox]';
@@ -1070,7 +1079,7 @@ try {
         const start = groupAction(index, 'enable');
         assert.equal(await page.$eval(start, el => el.textContent), '开启');
         assert.ok(await page.$(groupTab(index) + ' small[hidden]'));
-        await page.click(index === 1 ? '.meo-check-empty button' : start);
+        await page.click(start);
         await page.waitForSelector(more + ':focus');
         assert.equal(await activeGroup(), groupTab(index));
         assert.equal(await page.$(quick + ', .settings-window[open]'), null);
@@ -1559,7 +1568,8 @@ try {
     await toggleCheck('writingSuggestions', false);
     await page.waitForSelector('.meo-check-issue[data-kind=spacing]', { hidden: true });
     assert.equal(await checkButtonVisible(), false);
-    await page.click('.meo-check-empty button');
+    await assertDisabledGroup(2);
+    await page.keyboard.press('Enter');
     await page.waitForSelector(writingMore + ':focus');
     await page.waitForSelector('.meo-check-issue[data-kind=spacing]', { visible: true });
     await page.click('.meo-check-close');

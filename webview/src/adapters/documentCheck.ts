@@ -79,14 +79,12 @@ export function createDocumentCheck(options: {
   let repair: { state: 'working' | 'applied' | 'failed'; doc: Text; trigger?: HTMLButtonElement } | undefined;
   const empty = document.createElement('div'); empty.className = 'meo-check-empty';
   const emptyTitle = document.createElement('strong'), emptyDetail = document.createElement('span');
-  const enable = document.createElement('button'); enable.type = 'button';
-  empty.append(emptyTitle, emptyDetail, enable);
+  empty.append(emptyTitle, emptyDetail);
   const lint = options.markdownlint;
   const batch = document.createElement('button');
   batch.className = 'meo-check-batch'; batch.type = 'button'; batch.hidden = true;
   batch.setAttribute('aria-haspopup', 'dialog');
   const groupActions = createCheckSettings(navigation, batch, options);
-  enable.addEventListener('click', () => groupActions.enable(navigation.active));
   let cancelReview: (() => void) | undefined;
   const visibleFixes = () => rows.filter((row): row is Row & LintTarget =>
     isMarkdownlint(row) && !!row.code && row.fixable === true && row.resultIndex !== undefined);
@@ -236,8 +234,6 @@ export function createDocumentCheck(options: {
       emptyDetail.textContent = rules ? t('检查标题、列表和空行等格式。', 'Check heading, list and whitespace formatting.')
         : active === 2 ? t('检查中英文间距、标点和待办内容。', 'Check spacing, punctuation and unfinished text.') : '';
       emptyDetail.hidden = !off;
-      enable.hidden = !off;
-      enable.textContent = t('开启', 'Enable');
     }
   }
   function localize() {

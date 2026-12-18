@@ -78,16 +78,23 @@ export function createCheckSettings(navigation: ReturnType<typeof createCheckGro
     button.dataset.editorFocusTransfer = '';
     const icon = createElement(Ellipsis, { width: 16, height: 16, 'aria-hidden': 'true' });
     button.addEventListener('click', () => {
-      if (!enabled(key)) enable(index);
-      else if (owner === button) close(true);
-      else open(key, title(), button);
+      if (enabled(key)) {
+        if (owner === button) close(true);
+        else open(key, title(), button);
+        return;
+      }
+      if (pending.has(key)) return;
+      if (!navigation.expanded || navigation.active !== index) navigation.choose(index);
+      button.focus({ preventScroll: true });
+      if (key === 'run') enablingLint = true;
+      void save(togglePreference(key, true));
     });
     const controls = document.createElement('div');
     controls.className = 'meo-check-actions';
     if (key === 'run') controls.append(batch);
     controls.append(button);
     header.append(controls);
-    return { index, key, button, title, icon };
+    return { key, button, title, icon };
   });
 
   function present() {
@@ -128,16 +135,6 @@ export function createCheckSettings(navigation: ReturnType<typeof createCheckGro
       if (owner && origin === owner) { status.textContent = message; status.hidden = false; }
       else options.toast(message, 'warning');
     }
-  }
-  function enable(index: number) {
-    const action = actions.find(item => item.index === index);
-    if (!action || enabled(action.key)) return;
-    const change = togglePreference(action.key, true);
-    if (pending.has(change.key)) return;
-    if (!navigation.expanded || navigation.active !== index) navigation.choose(index);
-    action.button.focus({ preventScroll: true });
-    if (action.key === 'run') enablingLint = true;
-    void save(change);
   }
   function close(restore = false) {
     if (!owner) return;
@@ -255,7 +252,7 @@ export function createCheckSettings(navigation: ReturnType<typeof createCheckGro
     close(true);
   });
   return {
-    enable, close, present, syncBatch,
+    close, present, syncBatch,
     settingsChanged(visible: boolean) {
       present();
       // Wait for the authoritative preference, which can arrive before or after

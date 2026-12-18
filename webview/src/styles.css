@@ -10213,7 +10213,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .meo-check-heading[aria-expanded='true'] svg { transform: rotate(90deg); }
 .meo-check-section:has(> .meo-check-heading:hover) { background: color-mix(in srgb, var(--meo-ui-text) 14%, var(--meo-ui-surface)); }
 .meo-check-heading::after { content: ''; position: absolute; inset: 0; }
-.meo-check-empty button:hover, .meo-check-enable:hover { background: var(--meo-ui-surface-hover); }
+.meo-check-enable:hover { background: var(--meo-ui-surface-hover); }
 .meo-check [hidden] { display: none; }
 .meo-check-empty {
   display: flex; align-items: center; flex-direction: column; text-align: center; padding: 24px 14px;
@@ -10224,14 +10224,11 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   .meo-check.is-repairing .meo-check-retry svg { animation: meo-check-spin 1s linear infinite; }
 }
 @keyframes meo-check-spin { to { transform: rotate(360deg); } }
-.meo-check-empty button, .meo-check-enable, .meo-check-batch {
-  display: inline-flex; align-items: center; justify-content: center; min-height: 28px;
-  flex: none; padding: 0 9px; border-radius: 5px; border: 1px solid var(--meo-ui-separator);
-  color: var(--meo-ui-text); font: inherit; background: var(--meo-ui-surface); cursor: pointer;
-}
-.meo-check-empty button { margin-top: 5px; }
 .meo-check-enable, .meo-check-batch {
-  position: relative; margin: 3px 2px 3px auto; min-height: 24px; padding-inline: 7px;
+  display: inline-flex; align-items: center; justify-content: center; min-height: 24px;
+  position: relative; flex: none; margin: 3px 2px 3px auto; padding: 0 7px;
+  border-radius: 5px; border: 1px solid var(--meo-ui-separator);
+  color: var(--meo-ui-text); font: inherit; background: var(--meo-ui-surface); cursor: pointer;
   font-size: 12px; font-weight: 500; white-space: nowrap;
 }
 @container document-check (max-width: 284px) {
