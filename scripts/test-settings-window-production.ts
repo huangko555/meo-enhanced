@@ -528,7 +528,7 @@ try {
     await page.keyboard.up('Shift'); await page.keyboard.up('Alt');
     await openActions(); await search('侧边预览', 'sidePreview'); await page.keyboard.press('Enter');
     await page.waitForSelector('.preview-host:not([hidden]) iframe', { visible: true });
-    await page.waitForFunction(() => !!document.querySelector<HTMLIFrameElement>('.preview-host iframe')?.contentDocument?.body.textContent?.includes('徒步计划'));
+    await page.waitForFunction(() => !!document.querySelector<HTMLIFrameElement>('.preview-host iframe')?.contentDocument?.body?.textContent?.includes('徒步计划'));
     await openActions();
     const info = await captureActions('source-split');
     assert.deepEqual(info.first, ['checkDocument', 'navigateBack', 'navigateForward', 'lastEdit', 'organizeAttachments',
@@ -1594,6 +1594,11 @@ try {
       { timeout: 4200 }, total - 2);
     assert.equal(await page.$('.meo-check-issue[data-kind=fragment], .meo-check-issue[data-kind=headingLevel]'), null);
     await page.setViewport({ width: 390, height: 600 });
+    // CDP can report the new viewport while the fixture still has its previous layout size.
+    await page.waitForFunction(() => {
+      const app = document.getElementById('app')!;
+      return app.clientWidth === 390 && app.clientHeight === 600;
+    });
     assert.equal(await dockPosition(), 'overlap');
     assert.deepEqual(await dockSize(), [300, 560], 'narrow windows keep the same side panel below the toolbar');
     assert.equal(await page.$eval('.meo-check', el => el.getBoundingClientRect().right), 390);
@@ -2149,7 +2154,8 @@ try {
     await page.waitForSelector('.meo-check[aria-busy=false]:not([hidden]) .meo-lint-fix');
     assert.equal(await activeGroup(), groupTab(0), 'an empty saved group takes priority over markdownlint findings');
     assert.ok(await page.$('.meo-check-empty:not([hidden])'));
-    await page.click(groupTab(1));
+    await page.locator(groupTab(1)).click();
+    assert.equal(await activeGroup(), groupTab(1));
     await page.waitForSelector('.meo-lint-fix', { visible: true });
     assert.deepEqual(await page.$$eval('.meo-lint-row .meo-check-label', labels => labels.map(el => el.textContent)),
       ['标题上方缺少空行', '标题下方缺少空行']);
