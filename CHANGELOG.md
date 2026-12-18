@@ -5,6 +5,7 @@ Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
 ## 0.4.14
 
+- Live search keeps matches highlighted across formatting and long jumps. In paragraphs and table cells, it reveals hidden Markdown only for the current match.
 - Live tables now align cell content at the top. Images and missing-image placeholders stay visible while you edit their Markdown, just as they do outside tables.
 - In Preview and exported documents, unindented text after a list in a table cell now starts at the cell margin.
 - Fixed a false save warning when VS Code trims trailing whitespace or adjusts final newlines. Edits made while a save is in progress are preserved.
