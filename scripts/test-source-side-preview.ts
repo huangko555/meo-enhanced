@@ -1127,13 +1127,18 @@ try {
   await page.waitForSelector('.cm-content');
   await page.waitForFunction(() => {
     const button = document.querySelector<HTMLButtonElement>('.source-preview-button');
-    if (!button || button.closest('.meo-preload-toolbar') || button.disabled) return false;
+    if (!button || button.closest('.meo-preload-toolbar') || button.disabled
+      || document.querySelector('.meo-startup-loading, .mode-group [aria-busy="true"]')
+      || document.querySelector<HTMLElement>('.editor-host')?.inert !== false) return false;
     const rect = button.getBoundingClientRect();
     return button.offsetParent !== null && getComputedStyle(button).visibility !== 'hidden'
       && rect.width > 0 && rect.height > 0;
   });
   const preloadCount = previewRenderCount;
 
+  // Prove the click returns focus rather than inheriting startup focus.
+  await page.focus('.source-preview-button');
+  assert.equal(await page.$eval('.source-preview-button', button => button === document.activeElement), true);
   await page.click('.source-preview-button');
   await page.waitForFunction(() => {
     const preview = document.querySelector<HTMLIFrameElement>('.preview-frame');
