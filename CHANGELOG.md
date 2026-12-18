@@ -11,6 +11,7 @@ Optimized project. New MEO Enhanced releases start from version 0.1.0.
 - Fixed a false save warning when VS Code trims trailing whitespace or adjusts final newlines. Edits made while a save is in progress are preserved.
 - After switching back to the editor, you can undo new typing without also undoing what you typed before leaving the window.
 - Jumping to a heading immediately after undo now keeps the destination in view.
+- Aligning Source to the bottom of a side preview now accounts for wrapped lines as they come into view.
 - Simplified settings and editor messages. Settings fields follow the theme, with a distinct appearance for read-only examples.
 
 ## 0.4.13

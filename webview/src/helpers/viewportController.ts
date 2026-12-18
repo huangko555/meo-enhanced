@@ -211,6 +211,7 @@ interface NavigationRevealOptions {
   readonly schedule?: 'immediate' | 'next-frame';
   readonly settle?: boolean;
   readonly measuredLayout?: boolean;
+  readonly remeasureAfterMount?: boolean;
   readonly retainOnLayout?: boolean;
 }
 
@@ -1108,7 +1109,7 @@ export class ViewportController {
           const map = this.measureLinkedViewportMap();
           if (!map || !this.previewSurface?.readScrollTop) return { kind: 'unavailable' };
           return { kind: 'target', target: { top: map.previewToSource(previewTop) } };
-        }, { settle: true }, isCurrent);
+        }, { settle: true, remeasureAfterMount: true }, isCurrent);
       }
       return true;
     }
@@ -2764,6 +2765,8 @@ export class ViewportController {
             // A real caret reveal adopts a new Y for the native editing owner.
             const nativeOwner = this.nativeInputViewport.hasOwner();
             if (nativeOwner) this.nativeInputViewport.release();
+            const heightBeforeMount = options.remeasureAfterMount && !measuredLayout
+              ? this.view.scrollDOM.scrollHeight : null;
             const changed = this.writeScrollPosition(target);
             if (changed) {
               // The final reveal can land outside CodeMirror's mounted DOM.
@@ -2778,6 +2781,14 @@ export class ViewportController {
               this.scheduleActiveScrollFrame();
             }
             state.phase = 'settling';
+            // A distant alignment can replace estimated line heights during
+            // the mount above. Reproject the same leader before this paint.
+            if (changed && heightBeforeMount !== null && heightBeforeMount !== this.view.scrollDOM.scrollHeight
+              && attempts < MAX_SETTLE_FRAMES) {
+              stableFrames = 0;
+              measure(true);
+              return;
+            }
             completeFrame(measure, changed);
           });
         }
