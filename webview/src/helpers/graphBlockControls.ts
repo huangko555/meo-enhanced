@@ -19,11 +19,12 @@ export function createGraphBlockControls(doc: Document, language: UiLanguage, ac
   fullscreen?: (pointer: boolean) => void; close?: () => void;
 }) {
   const element = doc.createElement('div');
-  element.className = 'meo-visual-controls meo-mermaid-zoom-controls';
+  element.className = actions.close ? 'meo-visual-controls meo-fullscreen-controls' : 'meo-visual-controls meo-mermaid-zoom-controls';
   element.setAttribute('role', 'group');
   const buttons = new Map<string, HTMLButtonElement>();
+  const size = actions.close ? 18 : 15;
   const specs = [
-    ['zoom-in', ZoomIn, 'zoomIn', actions.zoomIn], ['zoom-out', ZoomOut, 'zoomOut', actions.zoomOut],
+    ['zoom-out', ZoomOut, 'zoomOut', actions.zoomOut], ['zoom-in', ZoomIn, 'zoomIn', actions.zoomIn],
     ['fit', ZoomReset, 'resetZoom', actions.fit], ['fullscreen', Maximize2, 'fullscreen', actions.fullscreen],
     ['close', X, 'exitFullscreen', actions.close]
   ] as const;
@@ -31,10 +32,10 @@ export function createGraphBlockControls(doc: Document, language: UiLanguage, ac
   for (const [id, icon, , run] of specs) {
     if (!run) continue;
     const button = doc.createElement('button'); button.type = 'button';
-    button.className = 'meo-visual-control-btn meo-mermaid-zoom-btn'; button.dataset.action = id;
+    button.className = actions.close ? 'meo-visual-control-btn' : 'meo-visual-control-btn meo-mermaid-zoom-btn'; button.dataset.action = id;
     if (id === 'fullscreen') button.classList.add('meo-mermaid-fullscreen-btn');
     if (id === 'close') button.classList.add('meo-mermaid-exit-btn');
-    button.append(doc.importNode(createElement(graphCameraIcon(id) ?? icon, { width: 16, height: 16, 'aria-hidden': 'true' }), true));
+    button.append(doc.importNode(createElement(icon, { width: size, height: size, 'aria-hidden': 'true' }), true));
     button.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); run(event.detail > 0); });
     buttons.set(id, button); element.append(button);
   }

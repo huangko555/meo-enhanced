@@ -67,15 +67,16 @@ try {
       '[![jump](jump.svg)](#image-actions)',
       '<img src="small.svg" width="18" alt="small">',
       '![broken](broken.svg)',
-      ...Array.from({ length: large ? 2800 : 30 }, (_, index) => `Paragraph ${index}: ` + 'reading content '.repeat(28))].join('\n\n');
+      ...Array.from({ length: large ? 2800 : 30 }, (_, index) => `Paragraph ${index}: ` + 'reading content '.repeat(28)),
+      '![same](local.svg)<br>![same](local.svg)<br>![last](local.svg)'].join('\n\n');
     assert.equal(assessLargeDocument(text).windowedPreview, large);
-    await page.evaluate(({ text, layout, language, appearance }) => {
-      (window as any).__applyUiTheme(appearance, false);
+    await page.evaluate(({ text, layout, language, appearance, large }) => {
+      (window as any).__applyUiTheme(large ? (appearance === 'dark' ? 'light' : 'dark') : appearance, false);
       document.body.style.backgroundColor = 'var(--meo-background)';
       const controller = (window as any).__previewController;
       controller.setUiLanguage(language); controller.setAppearance(appearance); controller.setVisible(true);
       void controller.requestRender(text, { layout });
-    }, { text, layout, language, appearance });
+    }, { text, layout, language, appearance, large });
     const frame = await (await page.waitForSelector('.preview-frame'))!.contentFrame();
     assert.ok(frame);
     const waitImage = (alt: string, height?: number) => page.waitForFunction((alt, height) => {
@@ -141,13 +142,45 @@ try {
     assert.equal(await frame.$eval('img[alt="linked"]', image => image.closest('a')!.children.length), 1,
       'Image controls retain the authored link contents');
     assert.equal(messages.some(message => message.type === 'openLink'), false, 'Image actions must not activate the enclosing link');
-    assert.deepEqual(await page.$$eval('.meo-md-image-fullscreen-controls button', nodes => nodes.map(node => node.getAttribute('aria-label'))), language === 'en'
-      ? ['Zoom in', 'Zoom out', 'Reset zoom', 'Exit fullscreen'] : ['放大', '缩小', '重置缩放', '退出全屏']);
+    await page.waitForSelector('.meo-image-counter');
+    assert.ok(await page.$eval('.meo-md-image-fullscreen', viewer => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+      const root = doc.defaultView!.getComputedStyle(doc.documentElement);
+      const expected = document.createElement('div');
+      expected.style.backgroundColor = root.getPropertyValue('--meo-bg');
+      return expected.style.backgroundColor && getComputedStyle(viewer).backgroundColor === expected.style.backgroundColor;
+    }), 'Fullscreen image canvas matches the reading theme even when the UI theme differs');
+    assert.deepEqual(await page.$$eval('.meo-md-image-fullscreen-controls button:not([hidden])', nodes => nodes.map(node => node.getAttribute('aria-label'))), language === 'en'
+      ? ['Previous image', 'Next image', 'Zoom out', 'Zoom in', 'Reset zoom', 'Exit fullscreen']
+      : ['上一张', '下一张', '缩小', '放大', '重置缩放', '退出全屏']);
     const viewerSize = await page.$eval('.meo-md-image-fullscreen', node => ({ width: node.clientWidth, height: node.clientHeight }));
     assert.ok(viewerSize.width >= (layout === 'side' ? 610 : 990) && viewerSize.height >= 790);
-    await page.click('.meo-md-image-fullscreen-controls button:first-child');
+    await page.waitForSelector('.meo-md-image-fullscreen-img:not([hidden])');
+    await page.click('.meo-md-image-fullscreen-controls [data-action="zoom-in"]');
     assert.match(await page.$eval('.meo-md-image-fullscreen-img', node => (node as HTMLElement).style.transform), /scale\(1.25\)/);
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForSelector('.meo-md-image-fullscreen-img[alt="local"]:not([hidden])');
+    assert.equal(await page.$eval('.meo-image-locate', button => getComputedStyle(button).userSelect), 'none');
+    assert.match(await page.$eval('.meo-md-image-fullscreen-img', node => (node as HTMLElement).style.transform), /scale\(1\)/);
     await page.screenshot({ path: `${output}/${large}-${layout}-${appearance}-fullscreen.png` });
+    const center = await page.$eval('.meo-md-image-fullscreen-img', image => {
+      const rect = image.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.move(center.x, center.y);
+    await page.mouse.down();
+    await page.mouse.move(center.x, 760, { steps: 4 });
+    await page.mouse.up();
+    assert.deepEqual(await page.$$eval('.meo-fullscreen-controls, .meo-image-locate', nodes => nodes.map(node => {
+      const style = getComputedStyle(node), rect = node.getBoundingClientRect();
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.fillStyle = style.backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      const behind = document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return [behind.some(el => el.matches('.meo-md-image-fullscreen-img')), ctx.getImageData(0, 0, 1, 1).data[3],
+        style.opacity, style.backdropFilter];
+    })), [[true, 255, '1', 'none'], [true, 255, '1', 'none']], 'Both floating surfaces fully cover the panned image');
+    await page.screenshot({ path: `${output}/${large}-${layout}-${appearance}-panned.png` });
     await page.keyboard.press('Escape');
     await frame.hover('img[alt="linked"]');
     await frame.click(linkedActions('linked') + ' > [data-tooltip-link-href]');
@@ -271,6 +304,30 @@ try {
     await page.mouse.move(target.x, target.y, { steps: 5 });
     assert.equal(await smallAction!.evaluate(button => getComputedStyle(button.parentElement!).opacity), '1');
     await page.screenshot({ path: `${output}/${large}-${layout}-${appearance}-small-controls.png` });
+    await clickAction('small', 2);
+    await page.waitForSelector('.meo-image-counter');
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await page.$('.meo-md-image-fullscreen-img[alt="broken"]'), 'Include the recovered image in order');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForSelector('.meo-md-image-fullscreen-img[alt="last"]:not([hidden])', { timeout: 5000 });
+    await page.click('.meo-image-locate');
+    await page.waitForFunction(() => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+      const rect = doc.querySelector('img[alt="last"][data-meo-preview-image-ready="true"]')?.getBoundingClientRect();
+      return rect && rect.top < doc.documentElement.clientHeight && rect.bottom > 0;
+    }, { timeout: 5000 });
+    await waitImage('last');
+    // Use a second user navigation, including the reverse windowed jump.
+    await clickAction('last', 2);
+    await page.waitForSelector('.meo-image-counter');
+    const last = await page.$eval('.meo-image-counter', el => el.textContent);
+    assert.equal(last, '10 / 10');
+    for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowLeft');
+    await page.waitForSelector('.meo-md-image-fullscreen-img[alt="local"]:not([hidden])', { timeout: 5000 });
+    await page.click('.meo-image-locate');
+    await waitImage('local');
     if (large) {
       await page.evaluate(() => (window as any).__previewController.restoreTopLine(4000));
       await page.waitForFunction(() => !document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.querySelector('img[alt="local"]'));

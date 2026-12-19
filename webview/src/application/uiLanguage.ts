@@ -246,6 +246,10 @@ export type UiStrings = Readonly<{
   mermaidNarrowLayout: string;
   openWithSystemApp: string;
   fullscreenImage: string;
+  previousImage: string;
+  nextImage: string;
+  locateImage: string;
+  imageLoadFailed: string;
   refreshImage: string;
   openImageInBrowser: string;
   refreshImageFailed: string;
@@ -577,6 +581,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     mermaidSideBySideAction: 'Switch to columns', mermaidStackedAction: 'Switch to rows',
     mermaidCurrentPreview: 'Current diagram', mermaidResizePreview: 'Resize source and preview',
     mermaidNarrowLayout: 'Stacked layout is used in a narrow editor',
+    previousImage: 'Previous image', nextImage: 'Next image', locateImage: 'Show in document', imageLoadFailed: 'Could not load image.',
     openWithSystemApp: 'Open with system app', fullscreenImage: 'Fullscreen image', refreshImage: 'Refresh', openImageInBrowser: 'Open in browser', refreshImageFailed: 'Could not refresh image. Try again.',
     colorLabel: (value: string) => `Color ${value}`,
     adjustColor: (value: string) => `Adjust color ${value}`,
@@ -883,6 +888,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
       };
       return `Mermaid 错误：${runtimeMessages[message] ?? `暂时无法渲染图表。\n原始错误：${message}`}`;
     },
+    previousImage: '上一张', nextImage: '下一张', locateImage: '定位原文', imageLoadFailed: '无法加载图片。',
     openWithSystemApp: '使用系统应用打开', fullscreenImage: '全屏查看图片', refreshImage: '刷新', openImageInBrowser: '用浏览器打开', refreshImageFailed: '无法刷新图片，请重试。',
     colorLabel: (value: string) => `颜色 ${value}`,
     adjustColor: (value: string) => `调整颜色 ${value}`,

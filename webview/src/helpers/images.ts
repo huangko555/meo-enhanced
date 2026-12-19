@@ -1,8 +1,9 @@
 import { EditorView, WidgetType } from '@codemirror/view';
 import type { ChangeDesc } from '@codemirror/state';
 import { mapLiveWidgetPositions } from '../editor/liveWidgetPositions';
+import { revealFoldedChapter } from '../editor/blockInteraction';
 import { AppWindow, createElement, ImagePlus, Maximize2, RefreshCw } from 'lucide';
-import { currentSyntaxTree } from './markdownSyntax';
+import { currentSyntaxTree, resolvedSyntaxTree } from './markdownSyntax';
 import { addBlockMenu, blockAction, reportBlockFailure } from './blockActions';
 import { imageAsMarkdown, imageCopyActions, imageMarkdownRange } from './imageActions';
 import { getViewportController } from './viewportController';
@@ -15,9 +16,10 @@ import type {
   ImagePresentationHandle
 } from '../editor/imagePresentation';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
+import { isSafeHtmlUrl } from '../../../src/shared/htmlPolicy';
 import { encodeMarkdownPath } from '../../../src/foundation/linkDestination';
 import { isWikiImageTarget, parseWikiReference, wikiImageSrc, wikiTargetFromImageSrc, WIKI_IMAGE_SCHEME } from '../../../src/foundation/wikiReference';
-import { openImageFullscreen, type ImageFullscreenViewer } from './imageFullscreen';
+import { openImageFullscreen, type GalleryImage, type ImageFullscreenViewer } from './imageFullscreen';
 import { placeImageToolbar } from './imageToolbarPlacement';
 import { getEnclosingSourceLinkHref, hrefFromSourceLinkNode } from './linkNavigation';
 import { isPrimaryModifierPointerClick } from '../editor/linkGesture';
@@ -372,6 +374,62 @@ export function isImageUrl(url: string | null | undefined): boolean {
   return IMAGE_EXT_RE.test(url);
 }
 
+/** Keep mounted HTML, table and linked occurrences, then fill virtualized
+ * Markdown images from the editor's existing syntax tree without fetching them. */
+function liveGallery(view: EditorView, active: ImageMount, origin: GalleryImage): GalleryImage[] {
+  const { state } = view;
+  const entries: { from: number; image: GalleryImage }[] = [];
+  const mounted = new Set<number>();
+  const locate = (from: number) => {
+    if (view.dom.isConnected && view.state.doc === state.doc) {
+      view.state.facet(revealFoldedChapter)?.(state.doc.lineAt(from).number);
+      const viewport = getViewportController(view);
+      if (viewport) viewport.revealPositionUntilStable(from, { y: 'center' }, viewport.beginNavigationReveal());
+      else view.dispatch({ effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+    }
+  };
+  for (const element of view.dom.querySelectorAll<ImageElement>('.meo-md-image')) {
+    const mount = element.__meoImageMount;
+    if (!mount || mount.disposed) continue;
+    const from = mount.sourceFrom();
+    if (from !== null) mounted.add(from);
+    const img = element.querySelector<HTMLImageElement>('.meo-md-image-img');
+    if (mount === active) entries.push({ from: from ?? 0, image: origin });
+    else if (img && !element.closest('[hidden]')) entries.push({ from: from ?? 0, image: {
+      alt: img.alt, source: () => img.currentSrc || img.src,
+      locate: () => from === null ? element.scrollIntoView({ block: 'center' }) : locate(from)
+    } });
+  }
+  if (!entries.some(entry => entry.image === origin)) return [origin];
+  const add = (from: number, url: string, alt: string) => {
+    if (url) entries.push({ from, image: {
+      alt, source: signal => resolveConfiguredImageSrc(url, signal), locate: () => locate(from)
+    } });
+  };
+  const template = document.createElement('template');
+  resolvedSyntaxTree(state).iterate({ enter(node) {
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return false;
+    if (node.name === 'Image') {
+      if (!mounted.has(node.from)) {
+        const { url, altText } = getImageData(state, node);
+        add(node.from, url, altText);
+      }
+      return false;
+    }
+    if ((node.name === 'HTMLBlock' || node.name === 'HTMLTag') && !mounted.has(node.from)) {
+      const source = state.doc.sliceString(node.from, node.to);
+      if (!/<img\b/i.test(source)) return false;
+      template.innerHTML = source;
+      for (const img of template.content.querySelectorAll<HTMLImageElement>('img[src]:not([srcset])')) {
+        const url = img.getAttribute('src')!.trim();
+        if (!img.closest('picture, [hidden]') && isSafeHtmlUrl(url, 'src')) add(node.from, url, img.alt);
+      }
+      return false;
+    }
+  } });
+  return entries.sort((a, b) => a.from - b.from).map(entry => entry.image);
+}
+
 export class ImageWidget extends WidgetType {
   [mapLiveWidgetPositions](changes: ChangeDesc): WidgetType {
     const from = this.sourceFrom;
@@ -596,7 +654,7 @@ export class ImageWidget extends WidgetType {
         ).map(element => element.__meoImageMount).find(candidate =>
           candidate && !candidate.disposed && candidate.url === this.url && candidate.sourceFrom() === sourceFrom
         );
-        if (current) this.openFullscreen(img?.currentSrc || img?.src || this.url, current);
+        if (current) this.openFullscreen(img?.currentSrc || img?.src || this.url, current, view);
       };
       activateSource();
       registerImageDoubleClickCandidate(event, openFullscreen);
@@ -806,7 +864,7 @@ export class ImageWidget extends WidgetType {
     items.push(external, ...imageCopyActions(controls, this.uiLanguage, () => img,
       () => wikiTargetFromImageSrc(this.url) ?? this.url, () => this.markdown(view), () => resolveEmbeddedImageSrc(this.url)));
     const primary = img ? blockAction(document, Maximize2, strings.fullscreenImage,
-      () => this.openFullscreen(img.currentSrc || img.src, mount)) : refresh;
+      () => this.openFullscreen(img.currentSrc || img.src, mount, view, primary)) : refresh;
     primary.className = 'meo-visual-control-btn meo-md-image-control-btn';
     primary.dataset.tooltip = primary.getAttribute('aria-label')!;
     controls.append(primary);
@@ -814,12 +872,18 @@ export class ImageWidget extends WidgetType {
     return controls;
   }
 
-  private openFullscreen(src: string, mount: ImageMount): void {
+  private openFullscreen(src: string, mount: ImageMount, view?: EditorView, trigger?: HTMLElement): void {
     if (!src || mount.disposed || mount.fullscreenViewer) return;
     clearPendingImageDoubleClick();
+    const origin: GalleryImage = { source: () => src, alt: this.altText, locate() {} };
+    const images = view ? liveGallery(view, mount, origin) : [origin];
     mount.fullscreenViewer = openImageFullscreen({
-      src, alt: this.altText, uiLanguage: this.uiLanguage, pointerDriven: true,
-      onClose: () => { mount.fullscreenViewer = null; }
+      images, initial: images.indexOf(origin), uiLanguage: this.uiLanguage,
+      pointerDriven: !trigger?.matches(':focus-visible'),
+      onClose: (userClosed, pointer) => {
+        mount.fullscreenViewer = null;
+        if (userClosed && !pointer && trigger?.isConnected) trigger.focus({ preventScroll: true });
+      }
     });
   }
 

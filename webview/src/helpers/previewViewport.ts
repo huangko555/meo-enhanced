@@ -392,6 +392,7 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
     return previewBlockAtLine(manifest.blocks, line, readingFlow) ?? 0;
   };
   const ensure = async (target: { block?: number; line?: number; anchor?: string;
+    select?: (roots: HTMLElement[]) => HTMLElement | undefined;
     align?: ScrollLogicalPosition; scroll?: boolean; readingFlow?: boolean; isCurrent?: () => boolean }): Promise<HTMLElement | null> => {
     if (target.isCurrent?.() === false || disposed) return null;
     const revision = documentGeneration;
@@ -425,11 +426,11 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
       if (!block) return null;
       const roots = elements(block);
       const anchor = target.anchor;
-      const element = anchor !== undefined ? document.getElementById(anchor) ?? document.getElementsByName(anchor)[0]
+      const element = target.select?.(roots) ?? (anchor !== undefined ? document.getElementById(anchor) ?? document.getElementsByName(anchor)[0]
         ?? (document.documentElement.dataset.meoPreviewRenderer === 'github-readme'
           ? document.getElementById(`user-content-${anchor}`) ?? document.getElementsByName(`user-content-${anchor}`)[0] : null)
         : target.line !== undefined ? roots.flatMap(root => [root, ...root.querySelectorAll<HTMLElement>('[data-source-line]')])
-          .find(element => Number(element.dataset.sourceLine) === target.line) ?? roots[0] ?? null : roots[0] ?? null;
+          .find(element => Number(element.dataset.sourceLine) === target.line) ?? roots[0] ?? null : roots[0] ?? null);
       if (element && target.scroll !== false) dependencies.reveal(element, target.align ?? 'start');
       return element;
     } catch (error) {

@@ -9,7 +9,7 @@ import { documentContentStyles } from './documentContentStyles';
 import { applyDocumentViewPalette } from './helpers/uiTheme';
 import { registerGraphImageRoot } from './helpers/renderedBlockImage';
 import { createGraphBlockControls } from './helpers/graphBlockControls';
-import { openGraphFullscreen } from './helpers/graphFullscreen';
+import { openVisualFullscreen } from './helpers/visualFullscreen';
 import { mountMermaidPreviewControls } from './helpers/renderedBlockModeControls';
 import { focusRenderedBlockAction } from './helpers/renderedBlockActionFocus';
 import { registerPreviewGraphActions, addPreviewCodeCopyControls } from './helpers/previewBlockActions';
@@ -211,7 +211,8 @@ export function createDocumentBlocks(host: Host) {
     };
   }
   function openFullscreen(input: DocumentBlockInput, trigger: HTMLElement, paletteOwner: HTMLElement, pointerDriven: boolean) {
-    const viewer = openGraphFullscreen({
+    const viewer = openVisualFullscreen({
+      kind: 'graph',
       language: host.getLanguage(), pointerDriven,
       mount(canvas) {
         const rendered = mount(canvas, input, 'fullscreen', paletteOwner);

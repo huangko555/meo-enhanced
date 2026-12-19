@@ -373,7 +373,49 @@ async function main() {
       button.closest('.meo-md-image')!.querySelector<HTMLImageElement>('img')!.src);
     await page.click(openViewer);
     await page.waitForSelector('.meo-md-image-fullscreen-img');
-    assert.equal(await page.$$eval('.meo-md-image-fullscreen-controls button', buttons => buttons.length), 4, 'Image fullscreen only exposes zoom in, zoom out, reset and close');
+    const toolbar = '.meo-md-image-fullscreen-controls';
+    assert.deepEqual(await page.$$eval(toolbar + ' button:not([hidden])', buttons => buttons.map(b => b.getAttribute('data-action'))),
+      ['previous', 'next', 'zoom-out', 'zoom-in', 'fit', 'close']);
+    assert.equal(await page.$eval('.meo-image-counter', el => el.textContent), '1 / 2');
+    assert.ok(await page.$(toolbar + ' [data-action="previous"]:disabled'));
+    await page.keyboard.press('ArrowRight');
+    await page.waitForSelector('.meo-md-image-fullscreen-img[alt="logo"]:not([hidden])');
+    assert.ok(await page.$(toolbar + ' [data-action="next"]:disabled'));
+    assert.ok(await page.$('.meo-image-locate:not([hidden])'));
+    await page.hover('.meo-image-locate');
+    assert.deepEqual(await page.$eval('.meo-image-locate', button => ({
+      decoration: getComputedStyle(button).textDecorationLine,
+      hover: getComputedStyle(button, '::before').backgroundColor !== 'rgba(0, 0, 0, 0)'
+    })), { decoration: 'none', hover: true });
+    const fittedBottom = () => page.evaluate(() => {
+      const image = document.querySelector('.meo-md-image-fullscreen-img')!.getBoundingClientRect();
+      return document.querySelector('.meo-fullscreen-controls')!.getBoundingClientRect().top - image.bottom;
+    });
+    assert.ok(await fittedBottom() >= 11, 'Initial fit leaves room above the toolbar');
+    await page.setViewport({ width: 480, height: 470, deviceScaleFactor: 1 });
+    await page.waitForFunction(() => {
+      const image = document.querySelector('.meo-md-image-fullscreen-img')!.getBoundingClientRect();
+      const locate = document.querySelector('.meo-image-locate')!.getBoundingClientRect();
+      return image.height > 0 && image.bottom + 11 <= locate.top;
+    }, { timeout: 3000 });
+    await page.setViewport({ width: 1200, height: 900, deviceScaleFactor: 1 });
+    await page.waitForFunction(() => document.querySelector('.meo-md-image-fullscreen-img')!.getBoundingClientRect().height > 800);
+    await page.mouse.move(600, 400);
+    await page.mouse.down();
+    await page.mouse.move(600, 530, { steps: 4 });
+    await page.mouse.up();
+    assert.ok(await page.evaluate(() => {
+      const image = document.querySelector('.meo-md-image-fullscreen-img')!;
+      const bar = document.querySelector('.meo-fullscreen-controls')!;
+      const rect = bar.getBoundingClientRect(), x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      return bar.contains(document.elementFromPoint(x, y)) && document.elementsFromPoint(x, y).includes(image)
+        && document.elementFromPoint(x, innerHeight - 1) === image;
+    }), 'The toolbar floats over the image and the image remains draggable down to the window edge');
+    await page.click(toolbar + ' [data-action="fit"]');
+    assert.ok(await fittedBottom() >= 11, 'Reset restores the toolbar clearance');
+    await page.click(toolbar + ' [data-action="previous"]');
+    await page.waitForSelector('.meo-md-image-fullscreen-img[alt="wide"]:not([hidden])');
+    assert.ok(await page.$('.meo-image-locate[hidden]'));
     assert.equal(await page.$eval('.meo-md-image-fullscreen-img', image => (image as HTMLImageElement).src), expectedSrc);
     const transform = () => page.$eval('.meo-md-image-fullscreen-img', image => {
       const matrix = new DOMMatrix(getComputedStyle(image).transform);
@@ -415,24 +457,24 @@ async function main() {
       Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('.meo-md-image-fullscreen-img')!).transform).a - 1.25) < 0.00001);
     const beforeRepeatedZoom = await imagePointAt();
     await page.$eval('.meo-md-image-fullscreen-controls', controls => {
-      const buttons = controls.querySelectorAll<HTMLButtonElement>('button');
-      for (let i = 0; i < 15; i++) buttons[0]!.click();
+      const button = controls.querySelector<HTMLButtonElement>('[data-action="zoom-in"]')!;
+      for (let i = 0; i < 15; i++) button.click();
     });
     const enlarged = await transform();
     assert.ok(Math.abs(enlarged.zoom - 1.25 ** 16) < 0.0001, 'Image zoom continues proportionally beyond 4x');
     assertImagePoint(await imagePointAt(), beforeRepeatedZoom, 'Repeated image zoom preserves the viewport anchor');
     await page.$eval('.meo-md-image-fullscreen-controls', controls => {
-      const buttons = controls.querySelectorAll<HTMLButtonElement>('button');
-      for (let i = 0; i < 16; i++) buttons[1]!.click();
+      const button = controls.querySelector<HTMLButtonElement>('[data-action="zoom-out"]')!;
+      for (let i = 0; i < 16; i++) button.click();
     });
     assert.ok(Math.abs((await transform()).zoom - 1) < 0.00001, 'Matching image zoom steps return to the original scale');
     const limits = await page.$eval('.meo-md-image-fullscreen-controls', controls => {
-      const buttons = controls.querySelectorAll<HTMLButtonElement>('button');
+      const buttons = controls.querySelectorAll<HTMLButtonElement>('[data-action^=zoom]');
       const image = document.querySelector<HTMLElement>('.meo-md-image-fullscreen-img')!;
       const step = (index: number) => buttons[index]!.click();
-      for (let i = 0; i < 80; i++) step(0);
-      const maximum = new DOMMatrix(image.style.transform).a;
       for (let i = 0; i < 80; i++) step(1);
+      const maximum = new DOMMatrix(image.style.transform).a;
+      for (let i = 0; i < 80; i++) step(0);
       return { maximum, minimum: new DOMMatrix(image.style.transform).a };
     });
     assert.ok(Number.isFinite(limits.maximum) && limits.maximum >= 128, 'Repeated zoom retains a finite, generous viewing range');
@@ -452,7 +494,7 @@ async function main() {
     await page.click('.meo-md-image-fullscreen button[data-tooltip="Exit fullscreen"]');
     assert.equal(await page.$('.meo-md-image-fullscreen-scrim'), null);
     assert.equal(await page.evaluate(() => (window as any).__imageLayoutEditor.view.state.doc.toString()), beforeViewer);
-    const largeSource = beforeViewer + '\nTail paragraph\n'.repeat(2400);
+    const largeSource = beforeViewer + '\nTail paragraph\n'.repeat(2400) + '\n<img src="logo.png" alt="html-far">\n\n![far](wide.avif)\n';
     assert.equal(assessLargeDocument(largeSource).boundedEditorWork, true);
     await page.evaluate(text => {
       const editor = (window as any).__imageLayoutEditor;
@@ -472,8 +514,47 @@ async function main() {
     assertImagePoint(await imagePointAt(), optimizedPoint, 'Optimized documents retain the same viewport zoom anchor');
     fs.mkdirSync(path.join(repoRoot, '.local', 'visual-zoom-acceptance'), { recursive: true });
     await page.screenshot({ path: path.join(repoRoot, '.local', 'visual-zoom-acceptance', 'image-fullscreen.png') });
-    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval('.meo-image-counter', el => el.textContent), '1 / 4');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForSelector('.meo-md-image-fullscreen-img[alt="html-far"]:not([hidden])', { timeout: 5000 });
+    await page.keyboard.press('ArrowRight');
+    await page.waitForSelector('.meo-md-image-fullscreen-img[alt="far"]:not([hidden])', { timeout: 5000 });
+    await page.click('.meo-image-locate');
+    await page.waitForFunction(() => {
+      const target = document.querySelector('.meo-md-image-img[alt="far"]')?.getBoundingClientRect();
+      return target && target.top < innerHeight && target.bottom > 0;
+    }, { timeout: 5000 });
     assert.equal(await page.evaluate(() => (window as any).__imageLayoutEditor.getText()), largeSource);
+    await page.evaluate(() => {
+      const editor = (window as any).__imageLayoutEditor;
+      editor.view.dispatch({ changes: { from: 0, to: editor.getText().length, insert: 'Intro\n\n![only](logo.png)\n' },
+        selection: { anchor: 0 }, scrollIntoView: true });
+    });
+    await page.waitForSelector('.meo-md-image-img[alt="only"]', { timeout: 5000 });
+    await page.hover('.meo-md-image-img[alt="only"]');
+    await page.click(openViewer);
+    await page.waitForSelector('.meo-md-image-fullscreen-img:not([hidden])', { timeout: 5000 });
+    assert.equal(await page.$$eval('.meo-fullscreen-controls button', nodes => nodes.length), 4);
+    assert.equal(await page.$('.meo-image-counter'), null);
+    await page.mouse.click(8, 8);
+    assert.equal(await page.$('.meo-fullscreen-scrim'), null);
+    await page.evaluate(() => {
+      const view = (window as any).__imageLayoutEditor.view;
+      view.dispatch({ changes: { from: view.state.doc.length, insert: '\n# Details\n\n![folded](wide.avif)\n' } });
+    });
+    const fold = '.meo-section-arrow[data-fold-line="5"]';
+    await page.waitForSelector(fold, { timeout: 5000 });
+    await page.$eval(fold, button => (button as HTMLElement).click());
+    await page.waitForSelector(fold + '[aria-expanded="false"]', { timeout: 5000 });
+    await page.hover('.meo-md-image-img[alt="only"]');
+    await page.click(openViewer);
+    await page.waitForSelector('.meo-image-counter', { timeout: 5000 });
+    await page.keyboard.press('ArrowRight');
+    await page.waitForSelector('.meo-md-image-fullscreen-img[alt="folded"]:not([hidden])', { timeout: 5000 });
+    await page.click('.meo-image-locate');
+    await page.waitForSelector('.meo-md-image-img[alt="folded"]', { visible: true, timeout: 5000 });
+    assert.equal(await page.$eval(fold, button => button.getAttribute('aria-expanded')), 'true');
     console.log('image layout checks passed');
   } finally {
     releaseImage();

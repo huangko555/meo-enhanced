@@ -66,7 +66,7 @@ try {
   await cycle();
   await page.waitForSelector('.meo-mermaid-editing-preview');
   await page.waitForSelector(dock);
-  await page.$eval(dock + ' button:first-child', node => (node as HTMLElement).click());
+  await page.$eval(dock + ' button[data-action="zoom-in"]', node => (node as HTMLElement).click());
   const rect = await page.$eval('.meo-mermaid-block', node => node.getBoundingClientRect().toJSON());
   await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
   await page.mouse.down();
@@ -79,16 +79,16 @@ try {
   const anchor = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   const originalPoint = await pointAt(wrapper, anchor.x, anchor.y);
   await page.$eval(dock, controls => {
-    const buttons = controls.querySelectorAll<HTMLButtonElement>('button');
-    for (let i = 0; i < 15; i++) buttons[0]!.click();
+    const button = controls.querySelector<HTMLButtonElement>('[data-action="zoom-in"]')!;
+    for (let i = 0; i < 15; i++) button.click();
   });
   assert.ok(Math.abs((await camera()).zoom - 1.25 ** 16) < 0.0001, 'Embedded Mermaid zoom continues beyond 4x');
   assertPoint(await pointAt(wrapper, anchor.x, anchor.y), originalPoint, 'Embedded zoom keeps the visible center on the same diagram point after panning');
   assert.deepEqual(await page.$eval('.meo-mermaid-block', node => node.getBoundingClientRect().toJSON()), layoutBeforeZoom,
     'Zoom does not change document block geometry');
   await page.$eval(dock, controls => {
-    const buttons = controls.querySelectorAll<HTMLButtonElement>('button');
-    for (let i = 0; i < 15; i++) buttons[1]!.click();
+    const button = controls.querySelector<HTMLButtonElement>('[data-action="zoom-out"]')!;
+    for (let i = 0; i < 15; i++) button.click();
   });
   const inverse = await camera();
   assert.ok(Math.abs(inverse.zoom - before.zoom) < 0.00000001, 'Inverse steps restore the embedded zoom');
@@ -138,7 +138,23 @@ try {
     const matrix = new DOMMatrix(getComputedStyle(node).transform);
     return { zoom: matrix.a, x: matrix.e, y: matrix.f };
   });
+  assert.deepEqual(await page.$$eval('.meo-mermaid-fullscreen-controls button', buttons => buttons.map(b => b.getAttribute('data-action'))),
+    ['zoom-out', 'zoom-in', 'fit', 'close'], 'Diagram controls never include image navigation');
   const fittedCamera = await fullscreenCamera();
+  const bottomGap = () => page.evaluate(() => document.querySelector('.meo-fullscreen-controls')!.getBoundingClientRect().top
+    - document.querySelector('.meo-mermaid-fullscreen svg')!.getBoundingClientRect().bottom);
+  assert.ok(await bottomGap() > 0, 'Fitted diagram clears the toolbar');
+  await page.mouse.move(525, 325);
+  await page.mouse.down();
+  await page.mouse.move(525, 640, { steps: 4 });
+  await page.mouse.up();
+  assert.ok(await page.evaluate(() => {
+    const diagram = document.querySelector('.meo-mermaid-fullscreen .meo-mermaid-svg-wrapper svg')!;
+    return diagram.contains(document.elementFromPoint(innerWidth / 2, innerHeight - 1));
+  }), 'A panned diagram can reach the bottom edge below the toolbar');
+  await page.click('.meo-fullscreen-controls [data-action="fit"]');
+  assert.deepEqual(await fullscreenCamera(), fittedCamera);
+  assert.ok(await bottomGap() > 0, 'Reset fits the diagram above the toolbar again');
   stage = 'fullscreen free pan and zoom anchors';
   await page.mouse.move(525, 325);
   await page.mouse.down();
@@ -146,9 +162,13 @@ try {
   await page.mouse.up();
   assertPoint(await fullscreenCamera(), { x: 1400, y: 700 }, 'Fullscreen panning is unrestricted even when the fitted diagram leaves the canvas');
   const fullscreenWrapper = '.meo-mermaid-fullscreen .meo-mermaid-svg-wrapper';
-  const fullscreenPoint = await pointAt(fullscreenWrapper, 525, 325);
-  await page.click('.meo-mermaid-fullscreen-controls button:first-child');
-  assertPoint(await pointAt(fullscreenWrapper, 525, 325), fullscreenPoint, 'Fullscreen buttons preserve the viewport center after panning');
+  const center = await page.$eval('.meo-fullscreen-canvas', element => {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  const fullscreenPoint = await pointAt(fullscreenWrapper, center.x, center.y);
+  await page.click('.meo-mermaid-fullscreen-controls button[data-action="zoom-in"]');
+  assertPoint(await pointAt(fullscreenWrapper, center.x, center.y), fullscreenPoint, 'Fullscreen buttons preserve the viewport center after panning');
   const pointerPoint = await pointAt(fullscreenWrapper, 390, 240);
   const beforeWheel = (await fullscreenCamera()).zoom;
   await page.mouse.move(390, 240);
@@ -161,7 +181,7 @@ try {
   await page.click('.meo-mermaid-fullscreen-controls button:nth-child(3)');
   assert.deepEqual(await fullscreenCamera(), fittedCamera, 'Reset brings an offscreen diagram back into view');
   await page.$eval('.meo-mermaid-fullscreen-controls', controls => {
-    for (let i = 0; i < 16; i++) controls.querySelector<HTMLButtonElement>('button')!.click();
+    for (let i = 0; i < 16; i++) controls.querySelector<HTMLButtonElement>('[data-action="zoom-in"]')!.click();
   });
   assert.ok(Math.abs((await fullscreenCamera()).zoom / fittedCamera.zoom - 1.25 ** 16) < 0.001,
     'Fullscreen Mermaid zoom continues proportionally beyond 4x');
@@ -177,7 +197,7 @@ try {
     return Math.abs(new DOMMatrix(getComputedStyle(node).transform).a - expected) < 0.001;
   }, {}, fittedCamera.zoom * 1.25 ** 16);
   await page.$eval('.meo-mermaid-fullscreen-controls', controls => {
-    for (let i = 0; i < 16; i++) controls.querySelectorAll<HTMLButtonElement>('button')[1]!.click();
+    for (let i = 0; i < 16; i++) controls.querySelector<HTMLButtonElement>('[data-action="zoom-out"]')!.click();
   });
   assert.ok(Math.abs((await fullscreenCamera()).zoom - fittedCamera.zoom) < 0.00001);
   await page.mouse.move(525, 325);
@@ -236,13 +256,13 @@ try {
   await replaceSource('flowchart LR\nA[reset retained] --> B');
   await waitForSource('flowchart LR\nA[reset retained] --> B');
   assert.deepEqual(await camera(), { zoom: 1, panX: 0, panY: 0 }, 'Reset survives the next update');
-  await page.$eval(dock + ' button:first-child', node => (node as HTMLElement).click());
+  await page.$eval(dock + ' button[data-action="zoom-in"]', node => (node as HTMLElement).click());
   await replaceSource('pie\n"First": 40\n"Second": 60');
   stage = 'type change';
   await waitForSource('pie\n"First": 40\n"Second": 60');
   assert.deepEqual(await camera(), { zoom: 1, panX: 0, panY: 0 }, 'Changing diagram type resets the camera');
 
-  await page.$eval(dock + ' button:first-child', node => (node as HTMLElement).click());
+  await page.$eval(dock + ' button[data-action="zoom-in"]', node => (node as HTMLElement).click());
   stage = 'whole block replacement';
   await page.evaluate(() => {
     const view = (window as any).viewportEditor.view;
@@ -258,7 +278,7 @@ try {
   await settle();
   assert.deepEqual(await camera(), { zoom: 1, panX: 0, panY: 0 }, 'Replacing the entire block creates a fresh camera even with identical source');
   stage = 'offscreen content persistence';
-  await page.$eval(dock + ' button:first-child', node => (node as HTMLElement).click());
+  await page.$eval(dock + ' button[data-action="zoom-in"]', node => (node as HTMLElement).click());
   const nextRect = await page.$eval('.meo-mermaid-block', node => node.getBoundingClientRect().toJSON());
   await page.mouse.move(nextRect.x + 30, nextRect.y + nextRect.height / 2);
   await page.mouse.down();
@@ -295,7 +315,7 @@ try {
   await page.waitForSelector('.meo-mermaid-svg-wrapper svg', { timeout: 15000 });
   await settle(); await cycle();
   await page.waitForSelector('.meo-mermaid-editing-preview .meo-mermaid-svg-wrapper > svg'); await settle();
-  await page.$eval(dock + ' button:first-child', node => (node as HTMLElement).click());
+  await page.$eval(dock + ' button[data-action="zoom-in"]', node => (node as HTMLElement).click());
   const realRect = await page.$eval('.meo-mermaid-block', node => node.getBoundingClientRect().toJSON());
   await page.mouse.move(realRect.x + realRect.width / 2, realRect.y + realRect.height / 2);
   await page.mouse.down();

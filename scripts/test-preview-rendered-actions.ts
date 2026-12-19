@@ -226,6 +226,7 @@ try {
       assert.ok(fullscreen.width >= 950 && fullscreen.height >= 790, 'The viewer must cover the outer Webview');
       const camera = () => page.$eval('.meo-mermaid-fullscreen .meo-mermaid-svg-wrapper', node => (node as HTMLElement).style.transform);
       const initial = await camera();
+      await page.screenshot({ path: path.join(output, `${appearance}-${language}-fullscreen.png`) });
       await page.click('.meo-mermaid-fullscreen-controls button');
       assert.notEqual(await camera(), initial, 'Zoom must change the fullscreen camera');
       assert.equal(await page.$$eval('.meo-mermaid-fullscreen .meo-copy-image-btn, .meo-mermaid-fullscreen .meo-copy-code-btn', nodes => nodes.length), 0,

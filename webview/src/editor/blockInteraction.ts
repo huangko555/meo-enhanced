@@ -86,6 +86,11 @@ export const foldedChapters = Facet.define<readonly Chapter[], readonly Chapter[
   combine: values => values[0] ?? []
 });
 
+/** Reveal a navigation destination without moving the caret into editable source. */
+export const revealFoldedChapter = Facet.define<(line: number) => void, ((line: number) => void) | undefined>({
+  combine: values => values[0]
+});
+
 // A trailing widget can sit outside the replacement at the chapter boundary.
 // Check the source it belongs to, even when a selection covers the whole fold.
 export function isInFoldedChapter(state: EditorState, pos: number): boolean {

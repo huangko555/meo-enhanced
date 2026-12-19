@@ -1,127 +1,171 @@
-import { createElement, X, ZoomIn, ZoomOut } from 'lucide';
-import { ZoomReset } from './zoomResetIcon';
+import { ChevronLeft, ChevronRight, createElement } from 'lucide';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
-import { suppressRenderedBlockPointerFocus } from './renderedBlockActionFocus';
+import { openVisualFullscreen } from './visualFullscreen';
 import { stepVisualZoom, visualZoomPanAtPoint } from './visualZoom';
 
 export type ImageFullscreenViewer = { close(): void };
-let activeViewer: ImageFullscreenViewer | null = null;
-
-/** Live and Preview share the outer Webview viewer and an independent viewing camera. */
-export function openImageFullscreen(options: {
-  src: string;
+export type GalleryImage = {
   alt: string;
+  source(signal: AbortSignal): string | Promise<string | null>;
+  locate(): void;
+};
+
+/** Entries identify occurrences, not URLs. Resolve only the selected resource. */
+export function openImageFullscreen(options: {
+  images: GalleryImage[];
+  initial: number;
+  previewDocument?: Document;
+  completeGallery?(signal: AbortSignal): Promise<GalleryImage[]>;
   uiLanguage: UiLanguage;
-  pointerDriven?: boolean;
+  pointerDriven: boolean;
   onClose: (userClosed: boolean, pointerDriven: boolean) => void;
 }): ImageFullscreenViewer {
-  activeViewer?.close();
   const strings = getUiStrings(options.uiLanguage);
-  const events = new AbortController();
-  const { signal } = events;
-  const overlay = document.createElement('div');
-  overlay.className = 'meo-md-image-fullscreen-scrim';
-  overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-label', strings.fullscreenImage);
-  overlay.tabIndex = -1;
-  const container = document.createElement('div');
-  container.className = 'meo-md-image-fullscreen';
-  const image = document.createElement('img');
-  image.className = 'meo-md-image-fullscreen-img';
-  image.alt = options.alt;
-  image.src = options.src;
-  image.draggable = false;
-  const controls = document.createElement('div');
-  controls.className = 'meo-visual-controls meo-md-image-fullscreen-controls';
-  container.append(image, controls);
-  overlay.append(container);
-  document.body.append(overlay);
+  const modal = openVisualFullscreen({
+    kind: 'image', language: options.uiLanguage, pointerDriven: options.pointerDriven,
+    decorate(element) {
+      const owner = options.previewDocument;
+      if (!owner?.defaultView || !element.classList.contains('meo-fullscreen')) return;
+      const styles = owner.defaultView.getComputedStyle(owner.documentElement);
+      element.style.backgroundColor = styles.getPropertyValue('--meo-bg');
+      element.style.color = styles.getPropertyValue('--meo-fg');
+    },
+    onClose: (cause, pointer) => options.onClose(cause === 'escape' || cause === 'user-close', pointer),
+    mount(canvas, controls, close, signal) {
+      const image = document.createElement('img');
+      image.className = 'meo-md-image-fullscreen-img';
+      image.draggable = false;
+      const status = document.createElement('span');
+      status.setAttribute('role', 'status');
+      canvas.append(image, status);
 
-  let zoom = 1, panX = 0, panY = 0;
-  let pointer: number | null = null;
-  let startX = 0, startY = 0, lastX = 0, lastY = 0;
-  let dragged = false, closeOnClick = false, closed = false;
-  let pointerDriven = options.pointerDriven ?? true;
-  const transform = () => { image.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`; };
-  const changeZoom = (direction: 1 | -1, wheel?: WheelEvent) => {
-    const next = stepVisualZoom(zoom, direction, wheel ? 'wheel' : 'button');
-    const bounds = container.getBoundingClientRect();
-    const point = wheel ? { x: wheel.clientX, y: wheel.clientY }
-      : { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
-    ({ panX, panY } = visualZoomPanAtPoint(image, { zoom, panX, panY }, next, point));
-    zoom = next; transform();
-  };
-  const close = (userClosed: boolean) => {
-    if (closed) return;
-    closed = true;
-    events.abort();
-    if (pointer !== null && container.hasPointerCapture(pointer)) container.releasePointerCapture(pointer);
-    overlay.remove();
-    if (activeViewer === viewer) activeViewer = null;
-    options.onClose(userClosed, pointerDriven);
-  };
-  const viewer: ImageFullscreenViewer = { close: () => close(false) };
-  activeViewer = viewer;
-  const button = (icon: typeof ZoomIn, label: string, action: () => void) => {
-    const element = document.createElement('button');
-    element.type = 'button';
-    element.className = 'meo-visual-control-btn meo-md-image-control-btn';
-    element.dataset.tooltip = label;
-    element.setAttribute('aria-label', label);
-    element.append(createElement(icon, { width: 16, height: 16, 'aria-hidden': 'true' }));
-    element.addEventListener('mousedown', event => event.preventDefault(), { signal });
-    element.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); action(); }, { signal });
-    controls.append(element);
-    return element;
-  };
-  button(ZoomIn, strings.zoomIn, () => changeZoom(1));
-  button(ZoomOut, strings.zoomOut, () => changeZoom(-1));
-  button(ZoomReset, strings.resetZoom, () => { zoom = 1; panX = 0; panY = 0; transform(); });
-  const exit = button(X, strings.exitFullscreen, () => close(true));
+      let zoom = 1, panX = 0, panY = 0;
+      let pointer: { id: number; x: number; y: number } | undefined;
+      const release = () => {
+        if (pointer && canvas.hasPointerCapture(pointer.id)) canvas.releasePointerCapture(pointer.id);
+        pointer = undefined;
+        canvas.classList.remove('is-dragging');
+      };
+      const transform = () => { image.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`; };
+      const fit = () => {
+        zoom = 1; panX = panY = 0;
+        transform();
+        if (!image.naturalWidth || !image.naturalHeight) return;
+        const scale = Math.min((canvas.clientWidth - 24) / image.naturalWidth, (canvas.clientHeight - 24) / image.naturalHeight);
+        image.width = Math.max(1, image.naturalWidth * scale);
+        image.height = Math.max(1, image.naturalHeight * scale);
+      };
+      const changeZoom = (direction: 1 | -1, wheel?: WheelEvent) => {
+        if (image.hidden) return;
+        const next = stepVisualZoom(zoom, direction, wheel ? 'wheel' : 'button');
+        const bounds = canvas.getBoundingClientRect();
+        const point = wheel ? { x: wheel.clientX, y: wheel.clientY }
+          : { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+        ({ panX, panY } = visualZoomPanAtPoint(image, { zoom, panX, panY }, next, point));
+        zoom = next; transform();
+      };
+      const resize = new ResizeObserver(fit);
+      resize.observe(canvas);
+      canvas.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || pointer || image.hidden) return;
+        pointer = { id: event.pointerId, x: event.clientX - panX, y: event.clientY - panY };
+        canvas.setPointerCapture(pointer.id);
+        canvas.classList.add('is-dragging');
+      }, { signal });
+      canvas.addEventListener('pointermove', event => {
+        if (event.pointerId !== pointer?.id) return;
+        panX = event.clientX - pointer.x; panY = event.clientY - pointer.y; transform();
+      }, { signal });
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+        canvas.addEventListener(type, event => { if (pointer?.id === event.pointerId) release(); }, { signal });
+      }
+      canvas.addEventListener('wheel', event => {
+        if (event.deltaY) changeZoom(event.deltaY > 0 ? -1 : 1, event);
+      }, { signal });
 
-  overlay.addEventListener('pointerdown', event => {
-    if (event.button === 0) { pointerDriven = true; suppressRenderedBlockPointerFocus(overlay); }
-  }, { capture: true, signal });
-  container.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || (event.target as Element).closest('button')) return;
-    pointer = event.pointerId;
-    startX = lastX = event.clientX; startY = lastY = event.clientY;
-    dragged = closeOnClick = false;
-    container.setPointerCapture(pointer);
-    container.classList.add('is-dragging');
-  }, { signal });
-  container.addEventListener('pointermove', event => {
-    if (pointer !== event.pointerId) return;
-    if (Math.abs(event.clientX - startX) > 3 || Math.abs(event.clientY - startY) > 3) dragged = true;
-    panX += event.clientX - lastX; panY += event.clientY - lastY;
-    lastX = event.clientX; lastY = event.clientY; transform();
-  }, { signal });
-  const release = (event: PointerEvent) => {
-    if (pointer !== event.pointerId) return;
-    closeOnClick = event.type === 'pointerup' && !dragged;
-    if (container.hasPointerCapture(pointer)) container.releasePointerCapture(pointer);
-    pointer = null; container.classList.remove('is-dragging');
-  };
-  container.addEventListener('pointerup', release, { signal });
-  container.addEventListener('pointercancel', release, { signal });
-  container.addEventListener('click', event => {
-    if (closeOnClick && !(event.target as Element).closest('button')) close(true);
-  }, { signal });
-  container.addEventListener('wheel', event => { event.preventDefault(); changeZoom(event.deltaY > 0 ? -1 : 1, event); }, { passive: false, signal });
-  document.addEventListener('keydown', event => {
-    if (['Tab', 'Enter', ' '].includes(event.key)) pointerDriven = false;
-    if (event.key === 'Escape') {
-      event.preventDefault(); event.stopImmediatePropagation(); close(true);
-    } else if (event.key === 'Tab') {
-      event.preventDefault();
-      const buttons = Array.from(controls.querySelectorAll('button'));
-      const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-      const next = current < 0 ? (event.shiftKey ? buttons.length - 1 : 0)
-        : (current + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
-      buttons[next]?.focus({ preventScroll: true });
+      let request: AbortController | undefined;
+      const show = async (entry: GalleryImage) => {
+        release();
+        request?.abort();
+        request = new AbortController();
+        const loading = request.signal;
+        image.hidden = true;
+        image.removeAttribute('src');
+        image.alt = entry.alt;
+        status.textContent = strings.loading;
+        try {
+          const src = await entry.source(loading);
+          if (loading.aborted) return;
+          if (!src) throw new Error('Missing image source');
+          image.src = src;
+          await image.decode();
+          if (loading.aborted) return;
+          status.textContent = '';
+          fit();
+          image.hidden = false;
+        } catch {
+          if (!loading.aborted) status.textContent = strings.imageLoadFailed;
+        }
+      };
+      const origin = options.images[options.initial];
+      void show(origin);
+      const navigation = (images: GalleryImage[]) => {
+        if (signal.aborted || images.length < 2) return;
+        const initial = images.indexOf(origin);
+        let index = initial;
+        const count = document.createElement('span');
+        count.className = 'meo-image-counter';
+        count.style.setProperty('--meo-counter-width', (2 * String(images.length).length + 2) + 'ch');
+        count.setAttribute('aria-live', 'polite');
+        const step = (direction: -1 | 1, label: string) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'meo-visual-control-btn';
+          button.dataset.action = direction < 0 ? 'previous' : 'next';
+          button.setAttribute('aria-label', label);
+          button.dataset.tooltip = label;
+          button.append(createElement(direction < 0 ? ChevronLeft : ChevronRight, { width: 18, height: 18, 'aria-hidden': 'true' }));
+          button.onclick = () => select(index + direction);
+          return button;
+        };
+        const previous = step(-1, strings.previousImage), next = step(1, strings.nextImage);
+        const locate = document.createElement('button');
+        locate.type = 'button';
+        locate.className = 'meo-image-locate meo-visual-surface';
+        locate.textContent = strings.locateImage;
+        locate.onclick = () => { close(); images[index].locate(); };
+        controls.prepend(previous, count, next);
+        controls.append(locate);
+        const select = (target: number) => {
+          const entry = images[target];
+          if (!entry) return;
+          if (index !== target) void show(entry);
+          index = target;
+          const focused = document.activeElement;
+          previous.disabled = index === 0;
+          next.disabled = index === images.length - 1;
+          locate.hidden = index === initial;
+          count.textContent = (index + 1) + ' / ' + images.length;
+          if ((focused === previous && previous.disabled) || (focused === next && next.disabled) || (focused === locate && locate.hidden)) {
+            (previous.disabled ? next : previous).focus({ preventScroll: true });
+          }
+        };
+        document.addEventListener('keydown', event => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault(); event.stopImmediatePropagation();
+          select(index + (event.key === 'ArrowLeft' ? -1 : 1));
+        }, { capture: true, signal });
+        select(index);
+      };
+      if (options.completeGallery) {
+        void options.completeGallery(signal).then(navigation, () => navigation(options.images));
+      } else navigation(options.images);
+      return {
+        zoomIn: () => changeZoom(1), zoomOut: () => changeZoom(-1), fit,
+        dispose() { request?.abort(); image.removeAttribute('src'); release(); resize.disconnect(); }
+      };
     }
-  }, { capture: true, signal });
-  (pointerDriven ? overlay : exit).focus({ preventScroll: true });
-  return viewer;
+  });
+  return { close: () => modal.close('external') };
 }

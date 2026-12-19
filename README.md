@@ -86,7 +86,7 @@ Presets apply to standalone Preview, Source split preview, and HTML/PDF exports.
 - **Mermaid**: Open source and a live preview in the document, choose a stacked or side-by-side layout, and resize the split. Zoom, fullscreen viewing, and image/source copying are available.
 - **LaTeX**: Click a block formula to edit its source and see the result immediately, with completion previews and formatting. You can also enable `\(...\)` and `\[...\]` math delimiters.
 - **Code blocks and HTML**: Code blocks offer syntax highlighting, copying, and folding for long code. Supported safe HTML can be edited, previewed, and formatted in place.
-- **Images**: Use local or remote images, or paste from the clipboard to save and insert a file automatically. Image folders and naming rules are configurable.
+- **Images**: Use local or remote images, or paste from the clipboard to save and insert a file automatically. Image folders and naming rules are configurable. In Live or Preview, [view images fullscreen](docs/image-storage.md#english), scroll to zoom, and use the arrow keys to browse. **Show in document** jumps to the current image.
 
 Also supports Frontmatter Properties, GitHub Alerts, footnotes, task lists, Wiki links, `==highlights==`, and merge conflict actions.
 

@@ -6,7 +6,7 @@ import { headingLevelFromName, isCompleteMarkdownStructure, preparedMarkdownStru
 import { completedBackgroundMarkdownStructure, resolveMarkdownStructureAt } from './backgroundMarkdownStructure';
 import { batchChangeMapper } from '../adapters/codeMirrorChangePositions';
 import { uiLanguageFacet } from './uiLanguage';
-import { foldedChapters } from './blockInteraction';
+import { foldedChapters, revealFoldedChapter } from './blockInteraction';
 import { bindHeadingFoldHover } from './headingFoldHover';
 import { getUiStrings } from '../application/uiLanguage';
 import type { SyntaxNode } from '@lezer/common';
@@ -156,6 +156,7 @@ export function createHeadingFolding(session: HeadingFolds, frontEnd: (state: Ed
     },
     provide: f => [
       foldedChapters.from(f, value => value.visible),
+      revealFoldedChapter.of(line => session.reveal(line)),
       EditorView.decorations.from(f, value => value.decorations),
       EditorView.atomicRanges.of(view => view.state.field(f).decorations)
     ]

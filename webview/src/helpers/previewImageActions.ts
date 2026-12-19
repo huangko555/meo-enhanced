@@ -5,7 +5,8 @@ import { previewMarkdown } from './previewCodeSource';
 import { createLinkOpenIcon } from './linkOpenButton';
 import { AppWindow, createElement, Maximize2, RefreshCw } from 'lucide';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
-import { openImageFullscreen, type ImageFullscreenViewer } from './imageFullscreen';
+import { openImageFullscreen, type GalleryImage, type ImageFullscreenViewer } from './imageFullscreen';
+import type { PreviewGalleryEntry } from './previewGallery';
 import { placeImageToolbar } from './imageToolbarPlacement';
 import { focusRenderedBlockAction, suppressRenderedBlockPointerFocus } from './renderedBlockActionFocus';
 
@@ -49,7 +50,10 @@ export function createPreviewImageActions(owner: Document, options: {
   language: () => UiLanguage;
   refresh: (image: HTMLImageElement) => Promise<void>;
   openExternally: (source: string) => void;
-  reveal: (image: HTMLImageElement) => void;
+  reveal: (image: HTMLImageElement, block?: ScrollLogicalPosition) => void;
+  resolve: (source: string, signal: AbortSignal) => Promise<string>;
+  revealLine: (line: number, image?: Pick<PreviewGalleryEntry, 'block' | 'ordinal'>) => void;
+  remainingImages: (mounted: Set<number>, signal: AbortSignal) => Promise<PreviewGalleryEntry[]>;
 }) {
   const records = new Map<HTMLImageElement, ImageActions>();
   const events = new AbortController();
@@ -144,8 +148,35 @@ export function createPreviewImageActions(owner: Document, options: {
     if (!canOpenExternally(image)) external.tabIndex = -1;
     const fullscreen = button(Maximize2, strings().fullscreenImage, pointerDriven => {
       if (!ready(record.image)) return;
+      const mounted = new Set<number>();
+      const gallery = [...owner.querySelectorAll<HTMLImageElement>('main.meo-export-doc img')].flatMap(item => {
+        const block = Number(item.closest<HTMLElement>('[data-meo-preview-block]')?.dataset.meoPreviewBlock);
+        mounted.add(block);
+        const raw = source(item);
+        if (!raw || item.dataset.meoPreviewImageReady === 'false' || item.closest('[hidden]')) return [];
+        const line = Number(item.closest<HTMLElement>('[data-source-line]')?.dataset.sourceLine);
+        const entry: GalleryImage = {
+          alt: item.alt,
+          source: signal => ready(item) ? item.currentSrc || item.src : options.resolve(raw, signal),
+          locate() {
+            if (item.isConnected) options.reveal(item, 'center');
+            else if (line) options.revealLine(line);
+          }
+        };
+        return [{ block, entry, item }];
+      });
+      const initial = gallery.findIndex(row => row.item === record.image);
+      if (initial < 0) return;
       viewer = openImageFullscreen({
-        src: record.image.currentSrc || record.image.src, alt: record.image.alt,
+        images: gallery.map(row => row.entry), initial, previewDocument: owner,
+        async completeGallery(signal) {
+          const rest = await options.remainingImages(mounted, signal);
+          const other = rest.map(({ block, line, ordinal, alt, source }) => ({ block, entry: {
+            alt, source: (signal: AbortSignal) => options.resolve(source, signal),
+            locate: () => options.revealLine(line, { block, ordinal })
+          } }));
+          return [...gallery, ...other].sort((a, b) => a.block - b.block).map(row => row.entry);
+        },
         uiLanguage: options.language(), pointerDriven,
         onClose: (userClosed, pointerExit) => {
           viewer = null; viewing = null;

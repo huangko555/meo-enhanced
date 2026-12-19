@@ -52,6 +52,16 @@ mode 可为 default、perDocument、advanced。前两种使用 folder，高级�
 
 通常写入 VS Code 用户设置；已有显式文件夹/工作区覆盖时自动保持其作用域。无效规则不替换上次有效设置。选择目录后，直到下一次粘贴才会写入图片。
 
+## 全屏看图
+
+在实时模式或预览模式下，将鼠标移到图片上，点击 **全屏查看图片**。实时模式也可以双击图片。小图会等比放大到适合窗口的尺寸。
+
+- **看细节**　把鼠标放在想看的位置滚动滚轮，按住左键拖动图片。底部的 **重置缩放** 可重新显示完整图片。
+- **连续看图**　文档有多张图片时，用底部左右箭头或键盘 ← / → 切换。序号按图片在文档中的出现顺序计算。
+- **返回正文**　按 Esc、点击空白处或 ×，回到打开时的位置。切换图片后，点击 **定位原文** 可直接跳到当前图片在文档中的位置。
+
+Mermaid 流程图也可以全屏缩放和拖动。每次只查看当前图，关闭后保留正文中原来的缩放和平移。全屏查看不会修改 Markdown。
+
 ## 拖入图片
 
 把本地图片拖到实时或源码正文会复制到上述保存位置，沿用粘贴图片的命名规则。在拖拽来源提供本地文件地址时，按住 Shift 拖入只插入原图的 `file:` 引用。若系统没有提供地址，编辑器会提示松开 Shift 重新拖入。两种方式都保留原文件。绝对路径可能包含本机目录信息，分享前请检查。
@@ -75,6 +85,8 @@ mode 可为 default、perDocument、advanced。前两种使用 folder，高级�
 范围限于文档目录、所属工作区或已识别的图片搜索根目录。跳过隐藏路径、越界链接、不支持的文件和缺失目标。不会递归打包其他 Markdown 文档，也不会下载远程文件。最多收录 512 个文件，附件原始数据合计不超过 256 MiB。未收录的引用保留原地址，导出完成时会提示数量。分享前请检查附件及保留的链接。
 
 ## English
+
+In Live or Preview, hover over an image and select **Fullscreen image**. In Live, you can also double-click the image. Scroll over a detail to zoom, drag to pan, or select **Reset zoom** to fit the whole image. Use the left and right arrows to browse multiple images in document order. Press Esc, click the background, or use × to return to your reading position. After switching images, **Show in document** takes you to the current image instead. Mermaid diagrams use the same viewing controls for one diagram at a time. Fullscreen changes leave the embedded view and Markdown untouched.
 
 In Live or Source, open a locally saved Markdown file and press **Alt+/** → **Organize attachments**. Alternatively, select **Settings → Images & files → Organize attachments in this document…**. The initial folder follows your image settings. Keep it, type a path relative to the document or an absolute path on the same drive, or click **Browse…**. Missing folders are created on confirmation. Check individual paths under **External files** to include files outside the workspace (or the document folder when no workspace is open). Expand **Missing or over limit** to see which links stay unchanged. After a successful update, the number of changed links appears briefly at the bottom of the editor. If a file fails to copy, the dialog stays open with details.
 

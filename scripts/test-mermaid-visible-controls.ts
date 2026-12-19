@@ -80,7 +80,7 @@ try {
       return { x, y, point: { x: point.x, y: point.y }, scroll: scroller.scrollTop,
         layout: root.getBoundingClientRect().toJSON(), selection: view.state.selection.toJSON(), text: view.state.doc.toString() };
     }).catch(cause => { throw new Error(context + ': visible zoom fixture', { cause }); });
-    await page.click(dock + ' button:first-child'); await settle();
+    await page.click(dock + ' button[data-action="zoom-in"]'); await settle();
     const after = await page.evaluate(point => {
       const root = document.querySelector('.meo-mermaid-block')!, svg = root.querySelector<SVGSVGElement>('svg')!;
       const screen = new DOMPoint(point.x, point.y).matrixTransform(svg.getScreenCTM()!);
@@ -267,7 +267,7 @@ try {
     text: editor.getText(), selection: editor.view.state.selection.toJSON(), height: editor.view.contentHeight, history: editor.getHistoryDepth()
   }; });
   const transform = await page.$eval('.meo-mermaid-svg-wrapper', node => (node as HTMLElement).style.transform);
-  await page.click(dock + ' button:first-child'); await settle();
+  await page.click(dock + ' button[data-action="zoom-in"]'); await settle();
   assert.notEqual(await page.$eval('.meo-mermaid-svg-wrapper', node => (node as HTMLElement).style.transform), transform);
   await page.click(dock + ' button:nth-child(3)'); await settle();
   assert.deepEqual(await page.evaluate(() => { const editor = (window as any).controlsEditor; return {
@@ -523,7 +523,7 @@ try {
       }
       await page.$eval('.meo-mermaid-mode-btn', node => (node as HTMLElement).click()); await settle();
       const beforeZoom = await page.$eval('.meo-mermaid-editing-preview .meo-mermaid-block', node => node.getBoundingClientRect().height);
-      for (let step = 0; step < 6; step++) await page.$eval(dock + ' button:first-child', node => (node as HTMLElement).click());
+      for (let step = 0; step < 6; step++) await page.$eval(dock + ' button[data-action="zoom-in"]', node => (node as HTMLElement).click());
       await settle();
       const zoomed = await page.$eval('.meo-mermaid-editing-preview .meo-mermaid-block', node => {
         const chart = node.getBoundingClientRect(), graph = node.querySelector('svg')!.getBoundingClientRect();

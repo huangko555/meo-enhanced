@@ -68,6 +68,7 @@ import { createSegmentedControl } from '../adapters/segmentedControl';
 import { createPreviewPresetInfo } from '../adapters/previewPresetInfo';
 import type { PreviewPresetDiagnostic } from '../../../src/foundation/previewPresets';
 import { resolveEmbeddedImageSrc, resolveConfiguredImageSrc } from './images';
+import { collectUnmountedImages, imageInBlock } from './previewGallery';
 import { createPreviewImageActions, previewImageActionStyles } from './previewImageActions';
 import { cacheBustedImageSource } from '../editor/imageReload';
 import { mapHtmlSrcset } from '../../../src/shared/htmlPolicy';
@@ -1701,6 +1702,17 @@ export function createPreviewController({
           || sourceUpdates.some(({ source, previous }) => !source.isConnected || source.getAttribute('srcset') !== previous)) return;
         for (const { source, next } of sourceUpdates) source.srcset = next;
         image.replaceWith(prepared);
+        if (navigationDestination === image) navigationDestination = prepared;
+        // The reading transaction restores its old anchor after inserting the
+        // decoded images. Finish the requested jump after that restoration.
+        const destination = navigationDestination;
+        if (destination?.localName === 'img' && destination.parentElement === prepared.parentElement) {
+          queueMicrotask(() => {
+            if (navigationDestination === destination && destination.isConnected && !host.hidden && !disposed) {
+              revealPreviewDocumentElement(destination, 'center');
+            }
+          });
+        }
         // The replacement was decoded off-DOM, so the mounted table may
         // never see a load event for its new intrinsic column demand.
         recordTableImageChange(prepared);
@@ -1724,7 +1736,22 @@ export function createPreviewController({
       language: () => uiLanguage,
       refresh: image => refreshPreviewImage(image),
       openExternally: url => vscode.postMessage({ type: 'openImageExternally', url }),
-      reveal: image => revealPreviewElement(image, 'nearest')
+      reveal: (image, block = 'nearest') => {
+        if (block === 'center') {
+          notifyViewportInteraction();
+          navigationDestination = image;
+        }
+        revealPreviewElement(image, block);
+      },
+      resolve: resolveEmbeddedImageSrc,
+      revealLine: (line, image) => {
+        if (!image || !previewViewport) return outlineAdapter.scrollToLine(line);
+        headingFolds.reveal(line);
+        notifyViewportInteraction();
+        revealWindowNavigation({ line, ...image });
+      },
+      remainingImages: (mounted, signal) => collectUnmountedImages(previewViewport?.manifest, frameRenderedText,
+        mounted, requestPreviewDocument, signal)
     });
     previewImageActions.sync();
     const observer = observeReadingViewport(frameDocument, entries => {
@@ -3753,13 +3780,14 @@ export function createPreviewController({
     revealPreviewElement(element, 'start');
   };
 
-  const revealWindowNavigation = (target: { line: number } | { anchor: string }): void => {
+  const revealWindowNavigation = (target: { line: number } | { anchor: string } | { line: number; block: number; ordinal: number }): void => {
     const current = previewViewport, intent = viewportInteractionGeneration;
     if (!current) return;
     const isCurrent = () => !disposed && !host.hidden && previewViewport === current
       && viewportInteractionGeneration === intent;
     const origin = getTopVisiblePosition()?.topLine;
-    void current.ensure({ ...target, align: 'start', isCurrent }).then(element => {
+    const select = 'ordinal' in target ? (roots: HTMLElement[]) => imageInBlock(roots, target.ordinal) : undefined;
+    void current.ensure({ ...target, select, align: select ? 'center' : 'start', isCurrent }).then(element => {
       if (element && isCurrent()) { recordJump(element, origin); navigationDestination = element; }
     }).catch(handleWindowError);
   };
@@ -4049,7 +4077,14 @@ export function createPreviewController({
     captureVisualReadingAnchor,
     restoreTopLine: (...args: Parameters<typeof restoreTopLine>) => {
       if (args[4]?.() === false) return;
-      if (!acceptingViewportProjection) { appearanceRetention?.release(); presentationReadingPosition = null; }
+      if (!acceptingViewportProjection) {
+        appearanceRetention?.release();
+        presentationReadingPosition = null;
+        if (navigationDestination?.localName === 'img') {
+          cancelElementReveal();
+          navigationDestination = null;
+        }
+      }
       restoreTopLine(...args);
     },
     restoreTopVisiblePosition,

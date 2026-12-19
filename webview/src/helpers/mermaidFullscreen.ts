@@ -1,8 +1,8 @@
 import { mountStaticSvgCanvas } from './staticSvgCanvas';
-import { openGraphFullscreen, type GraphFullscreenExitCause } from './graphFullscreen';
+import { openVisualFullscreen, type VisualFullscreenExitCause } from './visualFullscreen';
 import type { UiLanguage } from '../application/uiLanguage';
 
-export type MermaidFullscreenExitCause = GraphFullscreenExitCause;
+export type MermaidFullscreenExitCause = VisualFullscreenExitCause;
 export type MermaidFullscreenViewer = {
   update(svg: string): void;
   refreshTheme(): void;
@@ -16,7 +16,8 @@ export function openMermaidFullscreen(options: {
   onClose: (cause: MermaidFullscreenExitCause, pointerDriven: boolean) => void;
 }): MermaidFullscreenViewer {
   let updateSvg: (svg: string) => void;
-  const modal = openGraphFullscreen({
+  const modal = openVisualFullscreen({
+    kind: 'graph',
     language: options.uiLanguage, pointerDriven: options.pointerDriven,
     decorate: options.decorate, onClose: options.onClose,
     mount(container) {
