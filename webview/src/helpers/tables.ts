@@ -470,9 +470,6 @@ function stabilizeHistoryScrollTop(
   }
 }
 
-// Keep the upper half of the 10px column button clear of the scroller edge.
-const stickyColumnMenuSpace = 8;
-
 export function tableUsableViewportBounds(view: EditorView, element: Element) {
   const viewport = view.scrollDOM.getBoundingClientRect();
   // Editing the primary header must never compete with its passive clone.
@@ -487,12 +484,12 @@ export function tableUsableViewportBounds(view: EditorView, element: Element) {
   // History restoration can run in the same checkpoint that replaces the
   // table, before the Sticky adapter has marked the new clone visible. Infer
   // the reserved header band from the primary table during that brief gap.
-  const stickyBottom = viewport.top + stickyColumnMenuSpace + (headerRect?.height ?? 0);
+  const stickyBottom = viewport.top + (headerRect?.height ?? 0);
   const bodyOverlapsStickyBand = Boolean(
     headerRect && element.closest('tbody')
     && elementRect.top < stickyBottom
   );
-  const headerFits = !headerRect || tableHeaderFitsStickyViewport(viewport.height, headerRect.height, stickyColumnMenuSpace);
+  const headerFits = !headerRect || tableHeaderFitsStickyViewport(viewport.height, headerRect.height);
   const inferredStickyBottom = headerFits && tableRect && headerRect
     && tableRect.bottom > viewport.top
     && (headerRect.bottom <= viewport.top || bodyOverlapsStickyBand)
@@ -3593,7 +3590,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     return this.stickyHeaderAdapterFactory.create({
       scheduler: this.layoutScheduler,
       resolveElements: () => this.resolveStickyHeaderElements(),
-      controlsHeight: () => stickyColumnMenuSpace,
+      controlsHeight: () => 0,
       navigateToSourceHeader: () => this.navigateToSourceHeader()
     });
   }
@@ -5157,13 +5154,16 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       if (isEditingMenuTarget(event.target) || (event.target instanceof Element && event.target.closest('dialog[open], .mode-toolbar, .find-panel'))) {
         return;
       }
-      const isOutsideTable = !container.contains(event.target);
+      // The shell and wrap span the editor, even for a very narrow table.
+      // Their empty margins are document space, not cells or table controls.
+      const onMargin = event.target === wrap || event.target === container;
+      const isOutsideTable = onMargin || !container.contains(event.target);
       // Focus-preserving toolbar presses do not end editing in the active cell.
       if (isOutsideTable && event.defaultPrevented) return;
       const targetTableShell = event.target instanceof Element
         ? event.target.closest('.meo-md-html-table-shell')
         : null;
-      if (isOutsideTable && targetTableShell) {
+      if (isOutsideTable && targetTableShell && targetTableShell !== container) {
         pendingTableSwitchPointerId = event.pointerId;
         this.holdCellPresentation(event.pointerId);
         this.transferTableInteraction(wrap);
@@ -8781,11 +8781,13 @@ export function bindMountedTableMenus(table: HTMLTableElement, source: ColumnMen
     state() {
       const focus = document.activeElement;
       const focusedTable = focus?.closest('.meo-md-html-table-shell');
-      const active = focusedTable ? focusedTable === shell
-        : shell.classList.contains('is-interacting') && owner.cellSelection.selectedCellRange() !== null;
+      const selected = owner.cellSelection.selectedCellRange() !== null;
+      const active = (!focusedTable || focusedTable === shell) &&
+        (selected && shell.classList.contains('is-interacting') ||
+          focusedTable === shell && !!focus?.closest('.meo-md-html-table-cell-content.is-editing'));
       const target = owner.currentCommandTarget();
       return {
-        active, target: { ...target, selection: active && owner.cellSelection.selectedCellRange() ? target.selection : null },
+        active, target: { ...target, selection: active && selected ? target.selection : null },
         rows: owner.tableData.rows.length, columns: owner.tableData.colCount, alignments: owner.tableData.alignments,
         editCell: active && !refs.contextButtons.editEntireCell.hidden ? () => refs.contextButtons.editEntireCell.click() : null
       };

@@ -51,9 +51,9 @@ export function columnWidthActions(layouts: TableLayouts, line: number, first: n
         layouts.applyPriority(matches[0], enable, all);
       })));
     } else {
-      const count = last - first + 1;
-      const label = zh ? (enable ? '优先展开' : '取消优先展开') + ' ' + count + ' 列'
-        : (enable ? 'Prioritize ' : 'Remove priority from ') + count + ' columns';
+      const label = enable
+        ? zh ? '优先展开所选列' : 'Prioritize selected columns'
+        : zh ? '取消所选列优先展开' : 'Remove priority from selected columns';
       const priority = action(label, () => run(() => {
         let next = [...columns];
         for (let i = first; i <= last; i++) next = withColumnPriority(next, i, enable);

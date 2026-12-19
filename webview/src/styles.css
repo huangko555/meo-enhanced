@@ -10620,9 +10620,15 @@ dialog.meo-table-layout {
     background: var(--meo-ui-accent); color: var(--meo-ui-on-accent); box-shadow: none;
   }
 }
+/* Only the visible upper half overlaps the toolbar's bottom padding. */
+.meo-table-edge.is-flush {
+  z-index: var(--meo-layer-window-chrome);
+  &::before { top: 0; }
+}
+.mode-toolbar:has([aria-expanded='true'], .is-open) { z-index: var(--meo-layer-window-popover); }
 .meo-edge-row {
   width: 10px; height: 26px;
-  &::before { inset: 0 -4px; }
+  &::before { inset: 0 0 0 -8px; }
   &::after { inset: 4px 0; background-size: 100% 6px; }
 }
 .meo-edge-table {

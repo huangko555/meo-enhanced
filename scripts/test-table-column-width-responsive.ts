@@ -126,6 +126,47 @@ async function exerciseTableEdges(page: Page) {
     assert.ok(Math.abs(positions[0][1] - (a.y + b.y + b.height) / 2) < 1);
     assert.ok(Math.abs(positions[1][0] - (a.x + b.x + b.width) / 2) < 1);
   };
+  const leave = async (x: number, y: number) => {
+    await page.mouse.click(x, y);
+    await settle(page);
+    assert.equal(await page.$$eval('.meo-table-edge, .meo-edge-menu, .meo-md-html-table-shell.is-interacting', nodes => nodes.length), 0,
+      'No controls or cell interaction after leaving the table');
+  };
+  await start();
+  await page.hover(body(1, 0));
+  const firstLetter = await page.$eval(body(1, 0) + ' .meo-md-html-table-cell-preview', preview => {
+    const rect = preview.getBoundingClientRect();
+    const text = document.createRange();
+    const node = document.createTreeWalker(preview, NodeFilter.SHOW_TEXT).nextNode()!;
+    text.setStart(node, 0);
+    text.setEnd(node, 1);
+    const letter = text.getBoundingClientRect();
+    return { x: letter.left - 1, y: rect.top + rect.height / 2, end: letter.right };
+  });
+  await page.mouse.click(firstLetter.x, firstLetter.y);
+  await settle(page);
+  const selection = () => page.$eval('textarea:focus', el => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd]);
+  assert.deepEqual(await selection(), [0, 0], 'Click before the first character');
+  await page.click(body(2, 0));
+  await settle(page);
+  await page.mouse.move(firstLetter.x, firstLetter.y);
+  await page.mouse.down();
+  await page.mouse.move(firstLetter.end, firstLetter.y, { steps: 5 });
+  await page.mouse.up();
+  await settle(page);
+  assert.deepEqual(await selection(), [0, 1], 'Drag from before the first character');
+  await edge('row');
+  await edge('column');
+  await edge('row');
+  assert.deepEqual(await selection(), [0, 1]);
+  await leave(1100, firstLetter.y);
+  await start();
+  await select();
+  await edge('column');
+  await edge('row');
+  await edge('column');
+  assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), 4);
+  await leave(5, 300);
   const widths = () => page.$$eval(selector + ' thead th', cells => cells.map(cell => cell.getBoundingClientRect().width));
   const checkWidths = async (expected: number[], phase: string) => {
     const actual = await widths();
@@ -186,15 +227,18 @@ async function exerciseTableEdges(page: Page) {
   await select();
   await edge('row');
   assert.equal(await groups(), 'insert-row-above insert-row-below | move-row-up move-row-down | clear-cells | delete-row');
-  assert.match(await page.$eval(cmd('delete-row'), b => b.textContent!), /2/);
-  assert.match(await page.$eval(cmd('clear-cells'), b => b.textContent!), /4/);
+  assert.equal(await page.$eval(cmd('delete-row'), b => b.textContent), 'Delete selected rows');
+  assert.equal(await page.$eval(cmd('move-row-down'), b => b.textContent), 'Move selected rows down');
+  assert.equal(await page.$eval(cmd('clear-cells'), b => b.getAttribute('aria-label')), 'Clear selected cells, 4 total');
   await page.keyboard.press('Escape');
   await settle(page);
   assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), 4, 'Escape closes only the popup');
   await edge('column');
   assert.equal(await groups(), 'insert-column-left insert-column-right | move-column-left move-column-right | '
     + 'align-left align-center align-right | priority manage | clear-cells | delete-column');
-  assert.match(await page.$eval(cmd('delete-column'), b => b.textContent!), /2/);
+  assert.equal(await page.$eval(cmd('delete-column'), b => b.textContent), 'Delete selected columns');
+  assert.equal(await page.$eval(cmd('move-column-right'), b => b.textContent), 'Move selected columns right');
+  assert.equal(await page.$eval('.meo-edge-menu [data-width-action=priority]', b => b.textContent), 'Prioritize selected columns');
   assert.equal(await page.$(cmd('sort-ascending')), null, 'Multi-column sorts have no implicit key');
   await apply('align-right');
   assert.equal((await text()).split('\n')[1], '| ---: | ---: | --- |');
@@ -226,7 +270,7 @@ async function exerciseTableEdges(page: Page) {
   await page.mouse.move(1, 1);
   await settle(page);
   await edge('table');
-  assert.equal(await groups(), 'copy-table | manage | delete-table');
+  assert.equal(await groups(), 'copy-table manage delete-table');
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       async writeText(value: string) { (window as any).copiedTable = value; }
@@ -646,8 +690,8 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.ok(await page.$eval(stickyGrip, handle => {
       const row = handle.closest('th')!.getBoundingClientRect();
       const chrome = handle.closest('.meo-md-html-table-sticky-chrome')!.getBoundingClientRect();
-      return Math.abs(row.top - chrome.top - 8) <= 1 && Math.abs(row.bottom - chrome.bottom) <= 1;
-    }), 'Sticky header reserves room above the top rule');
+      return Math.abs(row.top - chrome.top) <= 1 && Math.abs(row.bottom - chrome.bottom) <= 1;
+    }), 'Sticky header is flush with the viewport');
     await page.screenshot({ path: path.resolve('tmp/table-column-sticky-' + theme + '.png') });
     await checkMenuLanguage();
     assert.equal(await page.$eval(menu, el => el.getAttribute('aria-label')), '详细说明');
