@@ -404,19 +404,40 @@ async function checkInactiveTableMenus(page: Page, frame: Frame) {
       view.scrollDOM.scrollTop = 0;
     }, fixture);
     await settle(frame, 8);
-    for (const edge of ['row', 'column']) for (const cycle of ['native', 'held', 'released']) {
+    for (const origin of ['row', 'header-row', 'column', 'table']) for (const cycle of ['native', 'held', 'released']) {
+      const edge = origin === 'header-row' ? 'row' : origin;
       const trigger = '.meo-edge-' + edge;
-      const label = edge + ' menu on activation, ' + cycle + ', large=' + large;
+      const label = origin + ' menu on activation, ' + cycle + ', large=' + large;
       await (await frame.$('.cm-line'))!.click();
       await page.focus('#host-control');
       await frame.evaluate(() => window.dispatchEvent(new MessageEvent('message', {data: {type: 'hostWindowFocusChanged', focused: false}})));
-      await (await frame.waitForSelector(edge === 'row' ? 'tbody td' : 'thead th'))!.hover();
+      await (await frame.waitForSelector(origin === 'row' ? 'tbody td' : 'thead th'))!.hover();
       const marker = (await frame.waitForSelector(trigger, {visible: true, timeout: 1500}))!;
+      if (origin === 'header-row') {
+        assert.ok(await marker.evaluate(button => {
+          const r = button.getBoundingClientRect(), head = document.querySelector('thead')!.getBoundingClientRect();
+          return Math.abs(r.top + r.height / 2 - head.top - head.height / 2) < 1;
+        }), label);
+      }
       await marker.hover();
+      await marker.evaluate(button => {
+        const anchor = button.getBoundingClientRect();
+        const state = { stable: true, panel: null as Element | null, frame: 0 };
+        (window as any).__edgeActivation = state;
+        const sample = () => {
+          const r = button.getBoundingClientRect();
+          state.panel ??= document.querySelector('.meo-edge-menu');
+          state.stable &&= button.isConnected && Math.abs(r.left - anchor.left) < 1 && Math.abs(r.top - anchor.top) < 1
+            && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button') === button
+            && (!state.panel || state.panel.isConnected);
+          state.frame = requestAnimationFrame(sample);
+        };
+        sample();
+      });
       assert.equal(await frame.evaluate(() => document.hasFocus()), false, label);
       if (edge === 'row') await activate();
       await page.mouse.down();
-      if (edge === 'column') await activate();
+      if (edge !== 'row') await activate();
       await settle(frame, 3);
       const refocus = async () => {
         await page.focus('#host-control');
@@ -428,10 +449,21 @@ async function checkInactiveTableMenus(page: Page, frame: Frame) {
       await page.mouse.up();
       await settle(frame, 4);
       if (cycle === 'released') {
+        await (await frame.waitForSelector('.meo-edge-menu button:enabled', {timeout: 1500}))!.hover();
         await refocus();
         await settle(frame, 4);
       }
+      assert.ok(await frame.evaluate(() => {
+        const state = (window as any).__edgeActivation;
+        cancelAnimationFrame(state.frame);
+        delete (window as any).__edgeActivation;
+        return state.stable;
+      }), label + ': handle or menu flickered');
       assert.equal(await frame.$$eval('[data-menu-edge]', panels => panels.map(panel => panel.getAttribute('data-menu-edge')).join()), edge, label);
+      if (origin === 'header-row') {
+        assert.ok(await frame.$('.meo-edge-menu [data-table-action="insert-row-below"]:enabled'), label);
+        assert.ok(await frame.$('.meo-edge-menu [data-table-action="delete-row"]:disabled'), label);
+      }
       await page.keyboard.press('Escape');
       await settle(frame, 2);
       assert.equal(await frame.$('.meo-edge-menu'), null, label);

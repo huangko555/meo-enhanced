@@ -248,11 +248,29 @@ async function exerciseTableEdges(page: Page) {
     const header = (await (await page.waitForSelector(floating, { visible: true, timeout: 2000 }))!.boundingBox())!;
     await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
     await settle(page);
+    assert.ok(await page.$eval('.meo-edge-row', (button, y) => {
+      const rect = button.getBoundingClientRect();
+      return Math.abs(rect.top + rect.height / 2 - y) < 1;
+    }, header.y + header.height / 2), 'A sticky header owns row zero even with an active body cell');
+    await edge('row');
+    assert.ok(await page.$(cmd('delete-row') + ':disabled'));
     await edge('column');
     await apply('insert-column-right');
     await checkInsertedCell(0, 2);
     assert.equal(await page.$('.meo-md-html-table-sticky-chrome.is-visible'), null, 'The editable header is exposed');
   }
+  await start();
+  await page.hover(selector + ' thead th:first-child');
+  await settle(page);
+  const corner = (await (await page.$('.meo-edge-table'))!.boundingBox())!;
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2, { steps: 16 });
+  await settle(page);
+  await page.mouse.click(corner.x + corner.width / 2, corner.y + corner.height / 2);
+  await page.waitForSelector('[data-menu-edge="table"]', { visible: true, timeout: 1500 });
+  await edge('row');
+  assert.ok(await page.$(cmd('delete-row') + ':disabled'));
+  await apply('insert-row-below');
+  await checkInsertedCell(1, 0);
   const leave = async (x: number, y: number) => {
     await page.mouse.click(x, y);
     await settle(page);
@@ -1398,9 +1416,13 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
           const marker = document.querySelector('.meo-column-marker')!.getBoundingClientRect();
           const popup = panel.getBoundingClientRect();
           const ideal = marker.left + (marker.width - popup.width) / 2;
-          const left = Math.max(8, Math.min(ideal, window.innerWidth - popup.width - 8));
-          return Math.abs(popup.left - left) < 1 && popup.right <= window.innerWidth - 7;
-        }), 'The complete menu stays centered when possible and clamps to either viewport edge');
+          const row = document.querySelector('.meo-edge-row.is-header-row')!;
+          const rect = row.getBoundingClientRect();
+          const overlapsRow = rect.bottom > popup.top && rect.top < popup.bottom;
+          const left = Math.max(overlapsRow ? rect.right + 5 : 8, Math.min(ideal, window.innerWidth - popup.width - 8));
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          return Math.abs(popup.left - left) < 1 && popup.right <= window.innerWidth - 7 && hit === row;
+        }), 'Center the menu within the space between the clickable header row handle and the viewport edge');
         await page.screenshot({ path: path.resolve('tmp/table-column-' + language + '-' + side + '-' + theme + '.png') });
         await page.keyboard.press('Escape');
         await page.waitForSelector(menu, { hidden: true, timeout: 2000 });
