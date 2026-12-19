@@ -68,12 +68,15 @@ try {
         const probe = document.createElement('span'); probe.style.color = `var(--meo-outline-${role})`;
         sidebar.append(probe); const result = getComputedStyle(probe).color; probe.remove(); return result;
       };
+      const panel = getComputedStyle(document.querySelector('.more-tools-panel')!);
       const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
       const scrollbarPalette = (element: Element) => {
         const style = element.ownerDocument.defaultView!.getComputedStyle(element);
         return ['rest', 'hover', 'active'].map(state => style.getPropertyValue('--meo-bar-' + state).trim());
       };
       return {
+        radius: styles.borderRadius, shadow: styles.boxShadow, borderWidth: styles.borderLeftWidth,
+        edge: normalize(styles.borderLeftColor), panelRadius: panel.borderRadius, panelShadow: panel.boxShadow,
         outlineBar: scrollbarPalette(sidebar.querySelector('.outline-content')!),
         editorBar: scrollbarPalette(document.querySelector('.editor-host .cm-scroller')!),
         previewBar: scrollbarPalette(doc.documentElement),
@@ -125,6 +128,15 @@ try {
       const current = await page.$eval('.editor-wrapper', element => (element as HTMLElement).dataset.outlineMode);
       if (current !== mode) await page.click('.outline-header-button[data-action="toggle-mode"]');
     };
+    const checkKeyboardFocus = async () => {
+      await page.focus('.outline-header-button[data-action="toggle-position"]');
+      await page.keyboard.press('Tab');
+      const focus = await page.$eval('.outline-header-button[data-action="toggle-mode"]', button => {
+        const style = getComputedStyle(button);
+        return [button.matches(':focus-visible'), style.outlineStyle, style.outlineWidth, style.outlineOffset];
+      });
+      assert.deepEqual(focus, [true, 'solid', '1px', '-1px'], 'Tab exposes an inset focus ring on the outline panel');
+    };
     const uiSurface = (await snapshot()).uiSurface;
     for (const view of ['live', 'source', 'source+preview', 'preview'] as const) {
       const mode = view === 'source+preview' ? 'source' : view;
@@ -149,6 +161,24 @@ try {
           await setOutline(position, outlineMode);
           const colors = await check(view === 'preview' || (view === 'source+preview' && position === 'right'), `${editorAppearance}/${view}/${position}/${outlineMode}`);
           assert.equal(colors.uiSurface, uiSurface, 'outline palette stays local');
+          if (view === 'live' && position === 'left') await checkKeyboardFocus();
+          if (outlineMode === 'floating') {
+            if (screenshots && (view === 'live' || view === 'source+preview')) {
+              await page.screenshot({ path: path.join(screenshots, editorAppearance + '-' + view + '-' + position + '-floating.png') });
+            }
+            assert.equal(colors.radius, colors.panelRadius, 'Floating outline uses the panel radius');
+            assert.equal(colors.borderWidth, '1px');
+            if (colors.scheme === editorAppearance) assert.equal(colors.shadow, colors.panelShadow, 'Shared floating shadow');
+            const channels = (color: string) => color.match(/\d+/g)!.map(Number);
+            const ink = channels(colors.foreground);
+            const edge = channels(colors.edge);
+            channels(colors.background).forEach((bg, i) => {
+              assert.ok(Math.abs(edge[i] - (bg * 0.87 + ink[i] * 0.13)) <= 1, 'Light panel border uses adjacent document colors');
+            });
+          } else {
+            assert.equal(colors.shadow, 'none', 'Docked outline stays flat');
+            assert.equal(colors.borderWidth, '0px');
+          }
           if (screenshots && view === 'source+preview' && outlineMode === 'fixed') {
             await page.screenshot({ path: path.join(screenshots, `${editorAppearance}-split-${position}.png`) });
           }
@@ -290,6 +320,10 @@ try {
     const highContrast = await check(true, `${editorAppearance}/high contrast`);
     assert.ok(contrast(highContrast.border, highContrast.background) >= 3, 'high contrast boundary remains visible');
     assert.equal(await page.$eval('.outline-sidebar', element => (element as HTMLElement).dataset.outlineContrast), 'high');
+    await setOutline('right', 'floating');
+    await checkKeyboardFocus();
+    const floatingContrast = await check(true, editorAppearance + '/high contrast/floating');
+    assert.equal(floatingContrast.edge, floatingContrast.border, 'High contrast keeps the outline boundary');
     await page.close();
   }
   assert.deepEqual(errors, [], 'production Webview errors');

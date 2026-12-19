@@ -14,6 +14,10 @@ export function contentColor(value: string): string {
 type Rgb = readonly [number, number, number];
 const black: Rgb = [0, 0, 0];
 const white: Rgb = [255, 255, 255];
+const panelShadow = {
+  light: '0 0 8px rgb(25 32 48 / 13%), 0 0 24px -3px rgb(25 32 48 / 10%), 0 6px 14px -5px rgb(25 32 48 / 17%)',
+  dark: '0 0 8px rgb(0 0 0 / 32%), 0 0 24px -3px rgb(0 0 0 / 23%), 0 6px 14px -5px rgb(0 0 0 / 36%)'
+};
 const rgb = (value: Rgb): string => `rgb(${value.join(' ')})`;
 const linear = (channel: number): number => {
   const value = channel / 255;
@@ -366,9 +370,7 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
       }).map(([role, value]) => [role, rgb(value)]));
       roles['danger-edge'] = dangerEdge === dangerFill ? 'transparent' : rgb(dangerEdge);
       roles['link-background'] = footnoteBackground;
-      roles.shadow = appearance === 'light'
-        ? '0 0 8px rgb(25 32 48 / 13%), 0 0 24px -3px rgb(25 32 48 / 10%), 0 6px 14px -5px rgb(25 32 48 / 17%)'
-        : '0 0 8px rgb(0 0 0 / 32%), 0 0 24px -3px rgb(0 0 0 / 23%), 0 6px 14px -5px rgb(0 0 0 / 36%)';
+      roles.shadow = panelShadow[appearance];
       roles.scrim = appearance === 'light' ? 'rgb(0 0 0 / 28%)' : 'rgb(0 0 0 / 45%)';
       const uiBar = scrollbarColors(neutral(surface)[0], highContrast);
       roles.scrollbar = uiBar.rest;
@@ -541,7 +543,7 @@ function applyDocumentSurfacePalette(sidebar: HTMLElement, input: DocumentSurfac
     sidebar.style.setProperty(prefix + 'scrollbar-thumb', bar.rest);
     sidebar.style.setProperty(prefix + 'scrollbar-thumb-hover', bar.hover);
     sidebar.style.setProperty(prefix + 'scrollbar-thumb-active', bar.active);
-    sidebar.style.setProperty(prefix + 'shadow', `0 8px 28px rgb(0 0 0 / ${dark ? 45 : 16}%)`);
+    sidebar.style.setProperty(prefix + 'shadow', panelShadow[dark ? 'dark' : 'light']);
     sidebar.style.colorScheme = dark ? 'dark' : 'light';
     outlinePaletteKeys.set(sidebar, key);
   } finally {

@@ -5910,10 +5910,13 @@ html[data-editor-appearance='light'] .meo-visual-surface {
   bottom: 16px;
   height: auto;
   max-height: calc(100% - 24px);
+  /* The floating panel sits over a document whose theme can differ from the toolbar. */
+  --meo-panel-ink: var(--meo-outline-foreground);
+  --meo-panel-surface: var(--meo-outline-background);
+  --meo-panel-shadow: var(--meo-outline-shadow, var(--meo-ui-shadow));
   border: 1px solid var(--meo-outline-border, var(--meo-content-panel-border));
   border-radius: 8px;
-  background-color: var(--meo-outline-background);
-  box-shadow: var(--meo-outline-shadow, 0 8px 28px rgb(0 0 0 / 45%));
+  box-shadow: var(--meo-panel-shadow);
 }
 
 .editor-wrapper[data-outline-mode='floating'][data-outline-position='left'] .outline-sidebar {
@@ -6051,7 +6054,8 @@ html[data-editor-appearance='light'] .meo-visual-surface {
   opacity: 0.7;
 }
 
-.outline-fold-button:hover {
+.outline-fold-button:hover,
+.outline-fold-button:focus-visible {
   color: var(--meo-outline-foreground, var(--meo-foreground));
   opacity: 1;
 }
@@ -6094,7 +6098,8 @@ html[data-editor-appearance='light'] .meo-visual-surface {
 .outline-sidebar .outline-header-button:focus-visible,
 .outline-sidebar .outline-fold-button:focus-visible,
 .outline-sidebar .outline-item:focus-visible {
-  outline: 1px solid var(--meo-outline-focus, var(--meo-ui-focus));
+  /* Restore the local keyboard indicator over the global focus reset. */
+  outline: 1px solid var(--meo-outline-focus, var(--meo-ui-focus)) !important;
   outline-offset: -1px;
 }
 
@@ -10377,17 +10382,19 @@ html[data-meo-ui-contrast='normal'] .preview-dropdown-panel:not([role='menu']) {
 }
 html[data-meo-ui-contrast='normal'] :is(
   .more-tools-panel, .preview-options-panel, .table-dropdown, .settings-reset-popover, .settings-confirm-popover,
-  .feedback-version-information, .meo-quick-actions, .cm-tooltip.meo-hex-color-adjustment
+  .feedback-version-information, .meo-quick-actions, .cm-tooltip.meo-hex-color-adjustment,
+  :where([data-outline-mode='floating']) .outline-sidebar
 ) { border-radius: 12px; }
 html[data-meo-ui-contrast='normal'] :is(
   .settings-window, .meo-table-layout, .more-tools-panel, .preview-options-panel, .table-dropdown,
   .settings-reset-popover, .settings-confirm-popover, .feedback-version-information, .meo-quick-actions,
   .cm-tooltip.meo-hex-color-adjustment, .selection-inline-menu, .meo-paste-options-trigger,
-  .meo-fullscreen-controls,
-  .meo-long-code-floating-action
+  .meo-fullscreen-controls, .meo-long-code-floating-action,
+  :where([data-outline-mode='floating']) .outline-sidebar
 ) {
-  border-color: color-mix(in srgb, var(--meo-ui-text) 13%, var(--meo-ui-surface-raised));
-  box-shadow: var(--meo-ui-shadow);
+  border-color: color-mix(in srgb, var(--meo-panel-ink, var(--meo-ui-text)) 13%,
+    var(--meo-panel-surface, var(--meo-ui-surface-raised)));
+  box-shadow: var(--meo-panel-shadow, var(--meo-ui-shadow));
 }
 html[data-meo-ui-contrast='normal'] :is(
   .more-tools-option, .changes-review-option, .changes-review-snapshot-select,
