@@ -1,5 +1,6 @@
 import type { TableLayouts } from '../application/tableLayouts';
-import { minimumColumnWidth, targetAfterResize, trackDividerHover } from './tableDividers';
+import { dividerDragThreshold, minimumColumnWidth, targetAfterResize, trackDividerHover } from './tableDividers';
+import { columnMenuDotCenter, trackColumnMenu } from './tableColumnMenu';
 import { uiLanguageFacet } from './uiLanguage';
 import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
@@ -645,7 +646,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     const updateHover = (event: PointerEvent) => {
       if (dragPreviewActive || event.pointerType === 'touch') return;
       const target = event.type === 'pointerout' ? event.relatedTarget : event.target;
-      highlight(handleAt(target)?.dataset.tableResizeColumn);
+      highlight(event.buttons ? undefined : handleAt(target)?.dataset.tableResizeColumn);
     };
     const scheduleProjection = (entries: readonly ResizeObserverEntry[]) => {
       if (!isCurrentBinding()) return;
@@ -661,10 +662,20 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       requestCurrentProjectionOnFrame(epoch);
     };
 
-    const hint = trackDividerHover(table.ownerDocument, () => currentView!.state.facet(uiLanguageFacet));
+    const language = () => currentView!.state.facet(uiLanguageFacet);
+    const hint = trackDividerHover(table.ownerDocument, language);
+    const menu = layouts && trackColumnMenu({
+      layouts, lineFor: () => sourceLine(table, true, true), isCurrent: isCurrentBinding
+    }, language);
     let dragged = false;
     const hoverDivider = (event: PointerEvent) => {
       const handle = handleAt(event.target);
+      const header = handle?.closest('th');
+      if (menu && handle && header && !dragPreviewActive && !event.buttons) {
+        hint.hide();
+        menu.hover(table, header, event, columnMenuDotCenter(handle.getBoundingClientRect().bottom));
+        return;
+      }
       if (!layouts?.active || dragPreviewActive || !handle) { hint.hide(); return; }
       hint.schedule(handle, event, () => isCurrentBinding() && !!layouts.get(sourceLine(table, true)));
     };
@@ -678,13 +689,15 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       layouts.resetTable(sourceLine(table, true, true));
     };
     handleRoot.addEventListener('pointermove', hoverDivider, true);
-    handleRoot.addEventListener('pointerout', hint.hide, true);
+    const leaveDivider = () => { hint.hide(); menu?.leave(); };
+    handleRoot.addEventListener('pointerout', leaveDivider, true);
     handleRoot.addEventListener('pointerdown', hint.hide, true);
     handleRoot.addEventListener('dblclick', onDouble, true);
     cleanups.push(() => {
       hint.hide();
+      menu?.hide();
       handleRoot.removeEventListener('pointermove', hoverDivider, true);
-      handleRoot.removeEventListener('pointerout', hint.hide, true);
+      handleRoot.removeEventListener('pointerout', leaveDivider, true);
       handleRoot.removeEventListener('pointerdown', hint.hide, true);
       handleRoot.removeEventListener('dblclick', onDouble, true);
     });
@@ -827,7 +840,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
           return;
         }
         moveEvent.preventDefault();
-        if (!lastPreview && Math.abs(moveEvent.clientX - startX) < 2) return;
+        if (!lastPreview && Math.abs(moveEvent.clientX - startX) < dividerDragThreshold) return;
         latestClientX = moveEvent.clientX;
         renderDragPreview();
       };

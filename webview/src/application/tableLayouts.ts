@@ -148,6 +148,12 @@ function resolve(saved: readonly RememberedLayout[], tables: readonly TableAncho
   return matched;
 }
 
+export function withColumnPriority(columns: readonly ColumnWidth[], index: number, enable: boolean, base = columns) {
+  const next = [...columns];
+  next[index] = enable ? 'expand' : base[index] === 'expand' ? 'auto' : base[index];
+  return next.some(c => c === 'expand') ? next.map(c => typeof c === 'number' ? { share: c } : c) : next;
+}
+
 /** One owner per editor page. Only explicit layout actions enter this undo slot. */
 export class TableLayouts {
   private text?: string;
@@ -271,21 +277,38 @@ export class TableLayouts {
     const key = this.tables.find(t => t.line === line)?.headers.join('');
     return this.tables.filter(t => t.line !== line && t.headers.join('') === key);
   }
+  columnTargets(line: number, index: number) {
+    const source = this.tables.find(table => table.line === line);
+    const key = source?.headers[index];
+    if (!source || !key) return [];
+    const targets = [{ table: source, index }];
+    if (key === digest('') || source.headers.indexOf(key) !== source.headers.lastIndexOf(key)) return targets;
+    for (const table of this.tables) {
+      if (table === source) continue;
+      const i = table.headers.indexOf(key);
+      if (i >= 0 && table.headers.lastIndexOf(key) === i) {
+        targets.push({ table, index: i });
+      }
+    }
+    return targets;
+  }
+  applyPriority(source: { table: TableAnchor; index: number }, enable: boolean, all: boolean) {
+    // External edits can rename, move or duplicate a header while the menu is open.
+    const matches = this.columnTargets(source.table.line, source.index);
+    if (matches[0]?.table.headers[source.index] !== source.table.headers[source.index]) return;
+    const targets = all ? matches : matches.slice(0, 1);
+    this.applyChanges(new Map(targets.map(({ table, index }) => {
+      const columns = this.get(table.line) ?? table.headers.map(() => 'auto' as const);
+      return [table.line, withColumnPriority(columns, index, enable)];
+    })));
+  }
   columnMatches(line: number, column: number, width: ColumnWidth) {
-    const source = this.tables.find(t => t.line === line);
-    const key = source?.headers[column];
     const targets: { table: TableAnchor; columns: ColumnWidth[]; adjusted: boolean }[] = [];
     let incompatible = 0;
-    if (!source || !key || key === digest('') || source.headers.indexOf(key) !== source.headers.lastIndexOf(key)) {
-      return { targets, incompatible };
-    }
     // A dragged share is relative to its neighbours. Transfer the actual
     // percentage rather than reinterpreting that weight in a different table.
     const value = typeof width === 'object' ? width.share : width;
-    for (const table of this.tables) {
-      if (table === source) continue;
-      const index = table.headers.indexOf(key);
-      if (index < 0 || index !== table.headers.lastIndexOf(key)) continue;
+    for (const { table, index } of this.columnTargets(line, column).slice(1)) {
       const columns: ColumnWidth[] = [...(this.get(table.line) ?? table.headers.map(() => 'auto' as const))];
       const adjusted = columns[index] !== 'auto';
       columns[index] = value;

@@ -124,7 +124,7 @@ async function main(): Promise<void> {
       '[data-setting="restorePosition"] .settings-item-title',
       (element) => element.textContent
     );
-    if (chineseLabel !== '恢复阅读位置') {
+    if (chineseLabel !== '恢复上一次阅读位置') {
       throw new Error(`Unexpected Chinese reading-position label: ${chineseLabel}`);
     }
     await page.click('[data-setting="restorePosition"] [role="switch"]');
@@ -143,7 +143,7 @@ async function main(): Promise<void> {
       '[data-setting="restorePosition"] .settings-item-title',
       (element) => element.textContent
     );
-    if (englishLabel !== 'Resume from last position') {
+    if (englishLabel !== 'Restore the last reading position') {
       throw new Error(`Unexpected English reading-position label: ${englishLabel}`);
     }
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {

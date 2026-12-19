@@ -2,6 +2,10 @@ import type { UiLanguage } from '../../../src/foundation/uiLanguage';
 import type { TableSizing } from '../../../src/foundation/tableLayouts';
 import { draggedTableSizing, tableColumnWidthPolicy } from './tableColumnWidthPolicy';
 import { createTooltip } from '../adapters/tooltip';
+import { columnMenuDotCenter, trackColumnMenu, type ColumnMenuSource } from './tableColumnMenu';
+
+export const dividerDragThreshold = 3;
+const dividerRadius = 3;
 
 // Pointer capture keeps event.target on the original cell even when a width
 // limit, wrapping or scrolling has moved the divider away from the pointer.
@@ -48,6 +52,7 @@ export function trackDividerHover(doc: Document, language: () => UiLanguage) {
 }
 
 type DividerActions = {
+  columnMenu?: ColumnMenuSource;
   language(): UiLanguage;
   enabled(table: HTMLTableElement): boolean;
   isCurrent?(): boolean;
@@ -96,8 +101,18 @@ export function bindTableDividers(owner: HTMLElement, actions: DividerActions) {
   const events = new win.AbortController();
   const options = { signal: events.signal, capture: true };
   const hint = trackDividerHover(doc, actions.language);
+  const menu = actions.columnMenu && trackColumnMenu(actions.columnMenu, actions.language);
   const bar = doc.createElement('div');
   bar.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;width:2px;background:#316dca';
+  // The preview frame has its own preset styles. Keep the marker on the
+  // existing pointer-transparent line, outside the table's layout.
+  const dots = doc.createElement('div');
+  if (menu) {
+    dots.className = 'meo-column-dots';
+    dots.style.cssText = 'position:absolute;left:-2px;width:6px;height:15px;border-radius:3px;'
+      + 'background:radial-gradient(circle,white 1px,transparent 1.25px) center/6px 5px #316dca';
+    bar.append(dots);
+  }
   let hovered: HTMLElement | undefined;
   let cursor = '';
   let dragged = false;
@@ -108,6 +123,7 @@ export function bindTableDividers(owner: HTMLElement, actions: DividerActions) {
     hovered = undefined;
     bar.remove();
     hint.hide();
+    menu?.leave();
   };
   const hit = (event: MouseEvent, target = event.target) => {
     const edge = target as HTMLElement | null;
@@ -116,7 +132,7 @@ export function bindTableDividers(owner: HTMLElement, actions: DividerActions) {
       const outer = container?.querySelector<HTMLTableElement>(':scope > table');
       if (outer?.tHead && actions.enabled(outer)) {
         const rect = outer.getBoundingClientRect();
-        if (Math.abs(event.clientX - rect.right) <= 5 && event.clientY >= rect.top && event.clientY <= rect.bottom)
+        if (Math.abs(event.clientX - rect.right) <= dividerRadius && event.clientY >= rect.top && event.clientY <= rect.bottom)
           return { cell: edge, table: outer, index: outer.tHead.rows[0].cells.length - 1 };
       }
     }
@@ -124,18 +140,26 @@ export function bindTableDividers(owner: HTMLElement, actions: DividerActions) {
     const table = cell?.closest('table');
     if (!cell || !table || !owner.contains(table) || cell.closest('tfoot')) return;
     const rect = cell.getBoundingClientRect();
-    const index = Math.abs(event.clientX - rect.right) <= 5 ? cell.cellIndex
-      : Math.abs(event.clientX - rect.left) <= 5 ? cell.cellIndex - 1 : -1;
+    const index = Math.abs(event.clientX - rect.right) <= dividerRadius ? cell.cellIndex
+      : Math.abs(event.clientX - rect.left) <= dividerRadius ? cell.cellIndex - 1 : -1;
     if (index >= 0 && table.tHead?.rows[0]?.cells[index] && actions.enabled(table)) return { cell, table, index };
   };
   const highlight = (table: HTMLTableElement, index: number) => {
     const bounds = table.getBoundingClientRect();
-    bar.style.left = table.tHead!.rows[0].cells[index].getBoundingClientRect().right - 1 + 'px';
+    const header = table.tHead!.rows[0].cells[index].getBoundingClientRect();
+    bar.style.left = header.right - 1 + 'px';
     const viewport = table.closest('.meo-layout-list')?.getBoundingClientRect();
     const top = Math.max(bounds.top, viewport?.top ?? 0);
     bar.style.top = top + 'px';
-    bar.style.height = Math.max(0, Math.min(bounds.bottom, viewport?.bottom ?? win.innerHeight) - top) + 'px';
+    const height = Math.max(0, Math.min(bounds.bottom, viewport?.bottom ?? win.innerHeight) - top);
+    bar.style.height = height + 'px';
+    const markerY = columnMenuDotCenter(header.bottom, top);
+    if (menu) {
+      dots.hidden = height < 18;
+      dots.style.top = markerY - top - 7.5 + 'px';
+    }
     if (!bar.isConnected) owner.append(bar);
+    return { header, markerY };
   };
   const hover = (event: PointerEvent, target = event.target) => {
     const divider = !event.buttons && hit(event, target);
@@ -148,15 +172,24 @@ export function bindTableDividers(owner: HTMLElement, actions: DividerActions) {
       cursor = surface.style.cursor;
       surface.style.cursor = 'col-resize';
     }
-    highlight(table, index);
+    const { header, markerY } = highlight(table, index);
     // Releasing leaves the divider ready for another drag without prompting a reset.
-    if (event.type === 'pointermove') hint.schedule(cell, event, () => actions.adjusted(table));
+    if (event.type !== 'pointermove') return;
+    if (menu) {
+      if (dots.hidden) menu.leave();
+      else if (menu.hover(table, table.tHead!.rows[0].cells[index], event, markerY)) {
+        hint.hide();
+        return;
+      }
+      if (event.clientY >= header.top && event.clientY <= header.bottom) { hint.hide(); return; }
+    }
+    hint.schedule(cell, event, () => actions.adjusted(table));
   };
   doc.addEventListener('pointermove', event => {
     if (!drag) { hover(event); return; }
     if (event.pointerId !== drag.pointer) return;
     const { table, start, index } = drag;
-    if (!dragged && Math.abs(event.clientX - start) < 2) return;
+    if (!dragged && Math.abs(event.clientX - start) < dividerDragThreshold) return;
     dragged = true;
     drag.sizing = drag.resize(event.clientX - start);
     actions.render(table, drag.sizing);
@@ -206,5 +239,5 @@ export function bindTableDividers(owner: HTMLElement, actions: DividerActions) {
   doc.addEventListener('scroll', () => { if (!drag) clear(); }, options);
   owner.addEventListener('pointerleave', () => { if (!drag) clear(); }, { signal: events.signal });
   win.addEventListener('blur', () => end(), { signal: events.signal });
-  return () => { events.abort(); clear(); };
+  return () => { events.abort(); clear(); menu?.hide(); };
 }

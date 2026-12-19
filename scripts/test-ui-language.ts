@@ -53,7 +53,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   [english.stickyTableHeader, chinese.stickyTableHeader],
-  ['Keep table headers visible', '表格浮动表头']
+  ['Keep table headers visible in Live mode', '在实时模式下显示浮动表头']
 );
 for (const strings of [english, chinese]) assert.equal('largeDocumentStartup' in strings, false);
 assert.deepEqual(

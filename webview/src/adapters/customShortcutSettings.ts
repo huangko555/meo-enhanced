@@ -7,11 +7,11 @@ import {
   customShortcutScopes, isCustomShortcut, shortcutTargetModes,
   type CustomShortcut, type CustomShortcutAction, type EditingPreferences, type EditingPreferencesChange
 } from '../../../src/foundation/editingPreferences';
-import type { UiLanguage } from '../../../src/foundation/uiLanguage';
+import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import type { EditingPreferencesUpdateResult } from '../../../src/protocol/editingPreferences';
 import {
   commandTitle, commandTitles, customShortcutActionTitle, customShortcutActionTitles, customShortcutScopeTitles, customShortcutTitle,
-  normalizeSettingsSearch, sectionTitles, settingsSearchMatches, settingsText, shortcutSearchKeywords, shortcutSections, shortcutTargetModeLabels
+  normalizeSettingsSearch, sectionTitles, settingsSearchMatches, settingsText, shortcutSearchKeywords, shortcutSections
 } from '../application/settingsCatalog';
 import { createRequestPrefix } from './requestIdentity';
 import { createSegmentedControl } from './segmentedControl';
@@ -21,18 +21,18 @@ import { filterCustomShortcuts, renderCustomShortcutList } from './customShortcu
 import { createCustomShortcutRecorder } from './customShortcutRecorder';
 
 const scopeDescriptions = {
-  global: ['Live、Source 和 Preview 中都可触发。设置、搜索等输入框里不会触发。',
+  global: ['在实时、源码和预览模式下均可使用。在设置、搜索等输入框中不生效。',
     'Works in Live, Source, and Preview. Excludes Settings, Search, and other input fields.'],
-  editor: ['在 Live 和 Source 的编辑区触发，包含普通内容和表格单元格。',
+  editor: ['在实时和源码模式下，编辑正文或表格单元格时均可使用。',
     'Works in both Live and Source, including prose and table cells.'],
-  live: ['在 Live 的编辑区触发，包含普通内容和表格单元格。',
+  live: ['仅在实时模式下编辑正文或表格单元格时可用。',
     'Works in Live, including prose and table cells.'],
-  source: ['在 Source 的编辑区触发，包含普通内容和表格单元格。',
+  source: ['仅在源码模式下编辑正文或表格单元格时可用。',
     'Works in Source, including prose and table cells.'],
 } as const satisfies Record<CustomShortcut['scope'], readonly [string, string]>;
 const actionChoices = [
   { action: { type: 'snippet', template: '' } as const, labels: customShortcutActionTitles.snippet, keywords: ['Markdown 模板', 'Markdown template'] },
-  { action: { type: 'mode', mode: 'source' } as const, labels: customShortcutActionTitles.mode, keywords: ['Live Source Preview 模式', 'Live Source Preview mode'] },
+  { action: { type: 'mode', mode: 'source' } as const, labels: customShortcutActionTitles.mode, keywords: ['实时 源码 预览 模式', 'Live Source Preview mode'] },
   ...Object.entries(shortcutSections).flatMap(([section, commands]) => commands.filter(command => canBindCommand(command) && !['liveMode', 'sourceMode', 'previewMode'].includes(command)).map(command => ({
     action: { type: 'command', command } as const,
     labels: commandTitles[command],
@@ -548,7 +548,7 @@ export function createCustomShortcutSettings(options: {
             buttonClassName: 'settings-choice-button',
             datasetKey: 'shortcutMode',
             role: 'group',
-            options: shortcutTargetModes.map(value => ({ value, label: shortcutTargetModeLabels[value] })),
+            options: shortcutTargetModes.map(value => ({ value, label: getUiStrings(language)[value] })),
           });
           mode.setActive(action.mode);
           for (const target of shortcutTargetModes) {

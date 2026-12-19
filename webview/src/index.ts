@@ -3433,7 +3433,10 @@ function viewAction(id: ViewCommandId, outline?: ReturnType<typeof chapterContex
       if (reading) restoreReadingPosition(reading, true);
     };
   }
-  if (id === 'manageTableWidths') return () => manageTableWidths();
+  if (id === 'manageTableWidths') return () => {
+    const state = editing ? editor.view.state : undefined;
+    return manageTableWidths(state?.doc.lineAt(state.selection.main.head).number);
+  };
   if (id === 'exportDocument') return () => quickActions.open(id);
   const output = exportOptionDefinitions.find(item => item.labelKey === id);
   if (output) return () => exportAdapter.requestExport(output.format, { includeTableOfContents: output.includeTableOfContents });
@@ -4421,7 +4424,8 @@ function getSettingsWindow(): ReturnType<typeof createSettingsWindow> {
           control: { kind: 'choice', get: () => editingPreferences.toolbarLayout ?? 'full',
             set: value => void changeDisplayPreference({ type: 'toolbarLayout', value: value === 'compact' ? 'compact' : 'full' }),
             options: [{ value: 'full', label: settingsText(language, '完整', 'Full') }, { value: 'compact', label: settingsText(language, '精简', 'Compact') }] } },
-        switchItem('lineNumbers', 'display', strings.showLineNumbers, () => pendingSourceLineNumbers !== 'off', () => sourceLineNumbersBtn.click()),
+        switchItem('lineNumbers', 'display', strings.showLineNumbers, () => pendingSourceLineNumbers !== 'off', () => sourceLineNumbersBtn.click(),
+          settingsText(language, '在实时和源码模式下，行号显示在正文左侧。', 'Show line numbers to the left of the text in Live and Source modes.')),
         switchItem('foldCode', 'display', strings.foldLongCodeBlocks, () => longCodeBlockFoldingEnabled, () => longCodeBlockFoldingBtn.click(),
           strings.foldLongCodeBlocksDescription),
         switchItem('boldHeadings', 'display', strings.boldHeadings, () => boldHeadingsEnabled, setBoldHeadingsEnabled,
@@ -4430,12 +4434,14 @@ function getSettingsWindow(): ReturnType<typeof createSettingsWindow> {
         { id: 'widthValue', parent: 'width', section: 'display', title: strings.contentMaxWidthLabel, description: strings.contentMaxWidthDescription,
           control: { kind: 'contentWidth', get: () => contentMaxWidth, set: setContentMaxWidthValue, enabled: () => contentMaxWidthEnabled } },
         switchItem('stickyHeader', 'table', strings.stickyTableHeader, () => tableStickyHeaderEnabled, setTableStickyHeaderEnabled),
-        switchItem('rememberWidths', 'table', settingsText(language, '在本地记住表格列宽', 'Remember table widths locally'),
-          () => tableLayouts.remember, value => tableLayouts.setOption('remember', value, getCurrentEditorText())),
-        { id: 'clearWidths', section: 'table', title: settingsText(language, '所有文档的列宽记忆', 'Saved widths for all documents'),
+        switchItem('rememberWidths', 'table', settingsText(language, '重新打开文档时恢复表格列宽', 'Restore column widths when reopening a document'),
+          () => tableLayouts.remember, value => tableLayouts.setOption('remember', value, getCurrentEditorText()),
+          settingsText(language, '列宽和优先展开设置按文档保存在本机，不修改 Markdown 原文。', 'Column widths and priorities are saved locally for each document. Your Markdown stays unchanged.')),
+        { id: 'clearWidths', section: 'table', title: settingsText(language, '清除所有文档的列宽设置', 'Clear column widths for all documents'),
+          description: settingsText(language, '表格恢复自动列宽，并取消优先展开。对已打开的文档立即生效。', 'Restores automatic widths and removes column priorities. Open documents update immediately.'),
           control: { kind: 'action', label: settingsText(language, '清除…', 'Clear…'),
             confirmation: {
-              message: settingsText(language, '清除所有文档的列宽记忆？\n此操作无法撤销。', 'Clear saved widths for all documents?\nThis cannot be undone.'),
+              message: settingsText(language, '清除本机所有文档的列宽设置？\n此操作无法撤销。', 'Clear column widths for all documents on this device?\nThis cannot be undone.'),
               confirmLabel: settingsText(language, '全部清除', 'Clear all')
             },
             run: () => tableLayouts.reset(true) } },

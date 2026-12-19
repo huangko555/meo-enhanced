@@ -29,20 +29,20 @@ export const aboutCatalog = [
 ] as const;
 
 export const appearanceCatalog = [
-  { id: 'fontSize', title: ['字号大小', 'Font size'], description: ['用于编辑、预览和导出。自动时跟随 VS Code 字号。', 'Applies to editing, preview and export. Auto uses the VS Code font size.'], keywords: ['字号 字体大小 文字大小 放大 缩小 缩放 自动字号 自定义字号 排版', 'font size text size zoom scale larger smaller auto custom typography'], advanced: false },
+  { id: 'fontSize', title: ['字号', 'Font size'], description: ['用于编辑、预览和导出。选择“自动”时跟随 VS Code 编辑器字号。', 'Applies to editing, preview and export. Auto uses the VS Code font size.'], keywords: ['字号大小 字体大小 文字大小 放大 缩小 缩放 自动字号 自定义字号 排版', 'font size text size zoom scale larger smaller auto custom typography'], advanced: false },
   { id: 'mouseWheelZoom', title: ['滚轮调整字号', 'Mouse wheel font size'], description: ['调整后切换为自定义字号。', 'Adjusting the font size switches Auto to Custom.'], keywords: ['Ctrl + 滚轮调整字号 Cmd + 滚轮调整字号 鼠标 滚轮 滚动 缩放 放大 缩小 字号 字体大小 启用 禁用 开启 关闭', 'Ctrl + wheel font size Cmd + wheel font size mouse wheel scroll zoom enable disable on off'], advanced: false },
-  { id: 'lineHeight', title: ['行间距', 'Line spacing'], description: ['用于实时、源码和默认预览。', 'Applies to Live, Source and the Default preview preset.'], keywords: ['行距 行间距 行高 Live Source 1.5 倍 疏密 紧凑 宽松 排版 倍数', 'line height line-height spacing leading density compact loose typography multiplier'], advanced: false, beta: true },
-  { id: 'mode', title: ['模式', 'Mode'], description: ['自动模式跟随 VS Code 主题。', 'Auto follows the VS Code theme.'], keywords: ['主题 深色 暗色 夜间 浅色 亮色 自动 跟随 外观', 'theme dark night light auto appearance'], advanced: false },
+  { id: 'lineHeight', title: ['行间距', 'Line spacing'], description: ['适用于实时模式、源码模式和默认预览预设。', 'Applies to Live, Source and the Default preview preset.'], keywords: ['行距 行间距 行高 Live Source 1.5 倍 疏密 紧凑 宽松 排版 倍数', 'line height line-height spacing leading density compact loose typography multiplier'], advanced: false, beta: true },
+  { id: 'mode', title: ['界面主题', 'UI theme'], description: ['自动模式跟随 VS Code 主题。', 'Auto follows the VS Code theme.'], keywords: ['模式 主题 深色 暗色 夜间 浅色 亮色 自动 跟随 外观', 'mode theme dark night light auto appearance'], advanced: false },
   { id: 'surface', title: ['界面背景', 'UI background'], description: ['工具栏、面板和弹出菜单。', 'Toolbars, panels and pop-up menus.'], keywords: ['背景 底色 面板 菜单', 'background surface panel menu'], advanced: false },
-  { id: 'documentBackground', title: ['文档背景', 'Document background'], description: ['Live、Source、目录及默认预览的背景颜色。', 'Background for Live, Source, outline and default preview.'], keywords: ['正文 文档 背景 底色 画布', 'document content background canvas live source'], advanced: false },
+  { id: 'documentBackground', title: ['文档背景', 'Document background'], description: ['用于实时模式、源码模式、文档目录和默认预览预设。', 'Background for Live, Source, outline and default preview.'], keywords: ['正文 文档 背景 底色 画布', 'document content background canvas live source'], advanced: false },
   { id: 'text', title: ['界面文字', 'UI text'], description: ['控件文字与图标共用的颜色。', 'Shared text and icon color for controls.'], keywords: ['前景 字体 图标 文字', 'foreground text font icon'], advanced: false },
   { id: 'caret', title: ['光标颜色', 'Cursor color'], description: [], keywords: ['光标 插入点 游标 实时 源码 文本', 'cursor caret insertion point Live Source text'], advanced: false },
   { id: 'accent', title: ['操作强调', 'Action accent'], description: ['开关、焦点与操作状态的强调色。', 'Accent for switches, focus and action states.'], keywords: ['强调 开关 焦点 选中', 'accent switch focus selected'], advanced: false },
-  { id: 'textEmphasis', title: ['标题与列表', 'Headings and lists'], description: ['Live 标题、列表标记、目录强调与菜单匹配，默认跟随 Source 标题色。', 'Live headings, list markers, outline emphasis and menu matches. Follows Source heading color by default.'], keywords: ['内容强调 标题 列表 圆点 编号 目录 斜杠 匹配', 'content emphasis heading list bullet number outline slash match'], advanced: false },
-  { id: 'link', title: ['链接', 'Links'], description: ['Live 正文与表格链接、脚注引用及淡底，默认跟随 Source 链接色。', 'Live text and table links, footnote references and tint. Follows Source link color by default.'], keywords: ['链接 超链接 脚注 引用 底色', 'link hyperlink footnote reference tint'], advanced: false },
+  { id: 'textEmphasis', title: ['标题与列表', 'Headings and lists'], description: ['用于实时模式下的标题和列表标记、目录高亮及菜单匹配文字。默认沿用源码模式的标题颜色。', 'Live headings, list markers, outline emphasis and menu matches. Follows Source heading color by default.'], keywords: ['内容强调 标题 列表 圆点 编号 目录 斜杠 匹配', 'content emphasis heading list bullet number outline slash match'], advanced: false },
+  { id: 'link', title: ['链接', 'Links'], description: ['用于实时模式下的正文链接、表格链接、脚注引用及其浅色背景。默认沿用源码模式的链接颜色。', 'Live text and table links, footnote references and tint. Follows Source link color by default.'], keywords: ['链接 超链接 脚注 引用 底色', 'link hyperlink footnote reference tint'], advanced: false },
   { id: 'success', title: ['成功', 'Success'], description: [], keywords: ['成功 状态 高级 文字 图标', 'success status advanced text icons'], advanced: true },
   { id: 'warning', title: ['警告', 'Warning'], description: [], keywords: ['警告 状态 高级 文字 图标', 'warning status advanced text icons'], advanced: true },
-  { id: 'danger', title: ['危险', 'Danger'], description: ['错误与危险操作的文字与图标。', 'Text and icons for errors and destructive actions.'], keywords: ['危险 错误 状态 高级', 'danger error status advanced'], advanced: true }
+  { id: 'danger', title: ['危险', 'Danger'], description: ['用于错误提示和危险操作的文字及图标。', 'Text and icons for errors and destructive actions.'], keywords: ['危险 错误 状态 高级', 'danger error status advanced'], advanced: true }
 ] as const;
 export const previewPresetSearchKeywords = {
   list: ['预览 预设 自定义 内置 启用 显示 隐藏 Preview presets custom built-in enable show hide'],
@@ -57,11 +57,11 @@ export function customShortcutTitle(shortcut: Pick<CustomShortcut, 'id' | 'name'
     ? settingsText(language, '示例 · 插入当前时间', insertCurrentTimeExampleName)
     : shortcut.name;
 }
-export const shortcutTargetModeLabels = { live: 'Live', source: 'Source', preview: 'Preview' } as const;
 export function customShortcutActionTitle(action: CustomShortcutAction, language: UiLanguage): string {
   if (action.type === 'command') return commandTitle(action.command, language);
   if (action.type === 'snippet') return settingsText(language, ...customShortcutActionTitles.snippet);
-  return settingsText(language, '切换到 ', 'Switch to ') + shortcutTargetModeLabels[action.mode];
+  const mode = getUiStrings(language)[action.mode];
+  return settingsText(language, '切换到' + mode + '模式', 'Switch to ' + mode);
 }
 export const generalSections = ['interface', 'display', 'table', 'opening', 'math', 'checks'] as const;
 export const typingSections = ['candidates', 'symbols', 'structure', 'paste'] as const;
@@ -80,9 +80,9 @@ export const sectionTitles = {
 } as const;
 export const customShortcutScopeTitles = {
   global: ['编辑器全局', 'Editor-wide'],
-  editor: ['编辑区（Live / Source）', 'Editing area (Live / Source)'],
-  live: ['仅 Live 编辑区', 'Live editing area only'],
-  source: ['仅 Source 编辑区', 'Source editing area only']
+  editor: ['编辑区（实时和源码模式）', 'Editing area (Live / Source)'],
+  live: ['仅实时模式编辑区', 'Live editing area only'],
+  source: ['仅源码模式编辑区', 'Source editing area only']
 } as const;
 export const customShortcutSearchKeywords = [
   '自定义快捷键 自定义命令 快捷键 按键 绑定 多段按键 动作 命令 模板 片段 序列',
@@ -94,18 +94,18 @@ export const customShortcutActionTitles = {
 } as const;
 export const typingCatalog: readonly { key: keyof InputAssistance; section: TypingSection; title: readonly [string, string]; description?: readonly [string, string]; detail?: readonly [string, string] }[] = [
   { key: 'selectionToolbar', section: 'symbols', title: ['选区工具栏', 'Selection toolbar'], description: ['选中文字后显示常用格式工具栏。', 'Show common formatting actions when text is selected.'] },
-  { key: 'wrapSelection', section: 'symbols', title: ['选中文字后包裹符号', 'Wrap selected text'], detail: ['支持 () [] {} <>、引号、* _ ~ $ ^ =、` 和 ``，以及（）【】“”‘’《》「」『』。= 输入两次形成高亮。反引号长度会避开选中内容中的反引号。', 'Supports () [] {} <>, quotes, * _ ~ $ ^ =, ` and ``, plus Chinese brackets and quotes. Press = twice for highlight. Backtick length adapts to the selected text.'] },
+  { key: 'wrapSelection', section: 'symbols', title: ['用符号包裹选中文字', 'Wrap selected text with symbols'], detail: ['支持 () [] {} <>、引号、* _ ~ $ ^ =、` 和 ``，以及（）【】“”‘’《》「」『』。= 输入两次形成高亮。反引号长度会避开选中内容中的反引号。', 'Supports () [] {} <>, quotes, * _ ~ $ ^ =, ` and ``, plus Chinese brackets and quotes. Press = twice for highlight. Backtick length adapts to the selected text.'] },
   { key: 'pairMode', section: 'symbols', title: ['自动补全符号', 'Complete symbol pairs'], description: ['输入左符号或 <!-- 时补出闭合标记，光标留在中间。', 'Complete an opening symbol or <!-- and leave the cursor inside.'] },
   { key: 'skipMode', section: 'symbols', title: ['跳过已有右符号', 'Skip an existing closing symbol'] },
   { key: 'deleteMode', section: 'symbols', title: ['退格删除空符号对', 'Backspace in an empty pair'] },
-  { key: 'lists', section: 'structure', title: ['自动续写列表', 'Continue lists automatically'], description: ['Enter 续写列表和任务项；空项再按 Enter 退出。', 'Enter continues lists and tasks. Enter on an empty item exits the list.'] },
+  { key: 'lists', section: 'structure', title: ['自动续写列表', 'Continue lists automatically'], description: ['按 Enter 添加下一项。在空白项上再按 Enter 退出列表。', 'Enter continues lists and tasks. Enter on an empty item exits the list.'] },
   { key: 'renumberOrderedLists', section: 'structure', title: ['自动整理有序列表编号', 'Renumber ordered lists automatically'], description: ['关闭后保留原有编号，不影响列表续写。', 'Turn off to keep existing numbers without affecting list continuation.'] },
-  { key: 'showPasteOptions', section: 'paste', title: ['显示粘贴选项', 'Show paste options'], description: ['粘贴后单按 Ctrl 可切换菜单。', 'Press Ctrl on its own after pasting to toggle the menu.'] },
-  { key: 'pasteHtml', section: 'paste', title: ['默认保留常用格式', 'Keep supported formatting by default'], description: ['普通粘贴时将网页或文档的标题、列表和文字格式转换为 Markdown。', 'Convert headings, lists and common text styles from HTML to Markdown on a regular paste.'] },
-  { key: 'convertTables', section: 'paste', title: ['默认将电子表格粘贴为表格', 'Paste spreadsheet cells as a table by default'], description: ['CSV 文本请使用“转换选中表格文本”命令。', 'For CSV text, use “Convert selected table text”.'] },
-  { key: 'pasteUrl', section: 'paste', title: ['默认将粘贴的网址转为链接', 'Turn pasted URLs into links by default'], description: ['选中文字后粘贴网址，以选中文字作为链接名称。代码中保持原样。', 'Paste a URL over selected text to use it as the link label. Code remains literal.'] },
-  { key: 'documentSuggestions', section: 'candidates', title: ['文档、路径和标题候选', 'Document, path and heading suggestions'], description: ['输入链接或双链时显示候选，选择后插入。', 'Show suggestions while writing a link or wiki link. Choose one to insert it.'] },
-  { key: 'slash', section: 'candidates', title: ['斜杠命令', 'Slash commands'], description: ['在正文输入 / 搜索命令；/table3x4 插入 3 数据行 × 4 列的表格。', 'Type / in prose to search commands. /table3x4 inserts 3 data rows × 4 columns.'] },
+  { key: 'showPasteOptions', section: 'paste', title: ['显示粘贴选项', 'Show paste options'], description: ['粘贴后，单按 Ctrl 可展开或收起粘贴选项。', 'Press Ctrl on its own after pasting to open or close the menu.'] },
+  { key: 'pasteHtml', section: 'paste', title: ['粘贴时保留常用格式', 'Keep common formatting when pasting'], description: ['将网页或文档中的标题、列表和文字格式转换为 Markdown。', 'Convert headings, lists and common text styles from HTML to Markdown.'] },
+  { key: 'convertTables', section: 'paste', title: ['将粘贴的单元格转为 Markdown 表格', 'Paste spreadsheet cells as a Markdown table'], description: ['粘贴到正文时，第一行用作表头。CSV 文本请使用“转换选中表格文本”命令。', 'When pasting into the document body, the first row becomes the header. For CSV text, use “Convert selected table text”.'] },
+  { key: 'pasteUrl', section: 'paste', title: ['粘贴网址时为选中文字添加链接', 'Link selected text when pasting a URL'], description: ['保留选中的文字作为链接名称。在代码中粘贴时保留网址原文。', 'The selected text becomes the link label. URLs pasted into code stay as plain text.'] },
+  { key: 'documentSuggestions', section: 'candidates', title: ['文档、路径和标题候选', 'Document, path and heading suggestions'], description: ['输入链接或双链时，列出可插入的文档、路径和标题。', 'Show suggestions while writing a link or wiki link. Choose one to insert it.'] },
+  { key: 'slash', section: 'candidates', title: ['斜杠命令', 'Slash commands'], description: ['在正文中输入 / 搜索命令。输入 /table3x4 可插入 4 列、3 行数据的表格。', 'Type / in prose to search commands. /table3x4 inserts 3 data rows × 4 columns.'] },
   { key: 'emoji', section: 'candidates', title: ['表情名称候选', 'Emoji name suggestions'], description: ['输入 :名称 并选择候选后插入表情；未选择时保留原文。', 'Type :name and choose a suggestion to insert an emoji. Unselected text stays literal.'] },
   { key: 'math', section: 'candidates', title: ['公式自动补全', 'Math autocomplete'], description: ['在公式内输入反斜杠和命令名称显示候选，选择后用 Tab 填写参数。', 'Type a backslash and command name in math to show suggestions. Use Tab to fill template arguments.'] },
   { key: 'html', section: 'candidates', title: ['HTML 自动补全', 'HTML autocomplete'], description: ['编辑 HTML 时显示标签、属性和预设属性值候选；Ctrl+Space 可手动唤起。', 'Suggest tags, attributes and predefined values while editing HTML. Press Ctrl+Space to open manually.'] },
@@ -234,24 +234,24 @@ export const generalSearchKeywords = {
   width: ['内容宽度 文档宽度 限制文档宽度 最大文档宽度 页面宽度 最大宽度 限宽 版心 阅读宽度', 'content width limit document width page width max width reading width wrap'],
   widthValue: [`最大内容宽度 限制文档宽度 最大文档宽度 像素 自定义宽度 版心 阅读宽度 限宽 400 ${DEFAULT_EDITOR_CONTENT_WIDTH} 2400`, `maximum document width maximum content width limit document width max document width pixels px custom reading column 400 ${DEFAULT_EDITOR_CONTENT_WIDTH} 2400`],
   boldHeadings: ['标题加粗 标题字重 标题粗细', 'heading bold weight title thickness'],
-  rememberWidths: ['表格 记忆 列宽', 'remember table column widths'],
-  clearWidths: ['清除 列宽 记忆', 'clear table column widths'],
-  stickyHeader: ['表头固定 冻结表头 表头吸顶 表格滚动', 'sticky header freeze pin table header scrolling'],
-  restorePosition: ['恢复位置 记住位置 继续阅读 阅读进度 上次位置', 'restore remember position resume reading progress last location'],
+  rememberWidths: ['在本地记住表格列宽 记住列宽 保存列宽 列宽记忆 恢复列宽 本地 优先展开', 'remember table widths locally save restore column widths priorities'],
+  clearWidths: ['清除列宽 清除所有文档的列宽记忆 重置列宽 恢复自动列宽 取消优先展开', 'clear saved widths reset table column widths automatic priorities'],
+  stickyHeader: ['表格浮动表头 表头固定 固定表头 冻结表头 表头吸顶 表格滚动 实时模式', 'live sticky header freeze pin table header scrolling'],
+  restorePosition: ['恢复阅读位置 恢复位置 记住位置 继续阅读 阅读进度 上次位置 上次阅读位置', 'restore remember position resume reading progress last location'],
   language: ['语言 中文 英文 英语 简体 翻译 本地化 自动', 'language Chinese English translation localization locale automatic'],
 } as const satisfies Record<string, SearchKeywords>;
 export const typingSearchKeywords: Readonly<Record<keyof InputAssistance, SearchKeywords>> = {
   selectionToolbar: ['浮动工具栏 选中工具条 格式工具栏 选区菜单', 'floating toolbar selection menu formatting popover'],
-  wrapSelection: ['符号包裹 环绕选区 成对包围 括号 引号 中文符号 高亮', 'surround selection enclosing brackets quotes Chinese pairs highlight'],
+  wrapSelection: ['选中文字后包裹符号 符号包裹 环绕选区 成对包围 括号 引号 中文符号 高亮', 'surround selection enclosing brackets quotes Chinese pairs highlight'],
   pairMode: ['括号补全 引号补全 自动闭合 配对符号 成对输入 智能补全', 'auto close auto-close autocomplete bracket quote pairing smart completion'],
   skipMode: ['跳过括号 跳过引号 跳出符号 右括号 覆盖输入 移动光标 插入新符号', 'skip closing bracket quote overtype overwrite jump'],
   deleteMode: ['成对删除 配对删除 一起删除 空括号 退格 单个字符', 'paired deletion delete together empty brackets backspace character'],
   lists: ['列表续写 自动列表 有序 无序 任务 清单 回车', 'list continuation ordered unordered bullet tasks checklist enter'],
   renumberOrderedLists: ['自动编号 重新编号 重编号 自动整理 序号 保留编号 Markdown', 'auto numbering renumbering ordered list numbering preserve literal source list numbers'],
   showPasteOptions: ['粘贴 浮层 剪贴板 清除格式 仅保留文字 纯文本 Ctrl', 'paste clipboard popup menu remove formatting keep text only plain text Ctrl'],
-  convertTables: ['电子表格 Excel 表格转换 单元格 矩阵 多行多列 制表符', 'spreadsheet Excel cells table conversion tab separated TSV matrix'],
-  pasteUrl: ['网址粘贴 贴链接 超链接 网络地址 地址栏', 'paste URL hyperlink web address selected text link'],
-  pasteHtml: ['网页粘贴 富文本 保留格式 样式转换 HTML Markdown', 'paste rich text formatting HTML webpage Markdown conversion'],
+  convertTables: ['默认将电子表格粘贴为表格 电子表格 Excel 表格转换 单元格 矩阵 多行多列 制表符', 'spreadsheet Excel cells table conversion tab separated TSV matrix'],
+  pasteUrl: ['默认将粘贴的网址转为链接 网址粘贴 贴链接 超链接 网络地址 地址栏', 'paste URL hyperlink web address selected text link'],
+  pasteHtml: ['默认保留常用格式 网页粘贴 富文本 保留格式 样式转换 HTML Markdown', 'paste rich text formatting HTML webpage Markdown conversion'],
   documentSuggestions: ['自动完成 文件候选 路径补全 标题补全 双向链接 双链 维基链接 锚点', 'autocomplete file path heading completion wiki link backlink anchor suggestions'],
   slash: ['斜线 斜杠 快速插入 命令菜单 命令面板 /table', 'slash quick insert command menu command palette /table'],
   slashPreferAbove: ['候选菜单 斜杠 路径 文档 标题 表情 公式 HTML 上方 向上 输入法 候选窗 排列 顺序', 'suggestion menus slash path document heading emoji math HTML above upward IME input method candidate order placement'],

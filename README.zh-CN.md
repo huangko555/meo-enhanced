@@ -43,7 +43,7 @@ Write, preview, and review complex Markdown in VS Code. Move freely between Live
 
 在预览模式中点击 **导出为…**。HTML、PDF、Word 各自保留普通和含目录两个直接入口。要连同引用的本地附件一起分享 Markdown，选择 **导出为 ZIP（含引用附件）**。
 
-在实时或预览中拖动表格分隔线，也可以在导出菜单中选择[调整表格列宽](docs/table-column-widths.md)，为同名列批量设置优先展开。**列宽设置不会修改 Markdown 原文**。HTML、PDF 和 Word 沿用这些设置。内置 GitHub README 的预览、HTML 和 PDF 保持原生列宽。
+在实时或预览中拖动分隔线调整列宽。鼠标停在表头右下角的三点上，可优先展开这一列或全部同名列。也可以从导出菜单打开[调整表格列宽](docs/table-column-widths.md)面板。**列宽设置不会修改 Markdown 原文**。HTML、PDF 和 Word 沿用这些设置。内置 GitHub README 的预览、HTML 和 PDF 保持原生列宽。
 
 所有导出都会在选择保存位置前检查当前正文。发现问题时，选 **继续导出** 使用已检查的内容，选 **去修改** 则切到实时模式并定位第一处问题。按 Esc 取消导出。开启“写作建议”后，导出前也会检查这类提示。
 

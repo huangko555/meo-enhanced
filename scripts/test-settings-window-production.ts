@@ -2737,8 +2737,8 @@ try {
       ['global', 'editor', 'live', 'source'], 'New actions have a unified editing area');
     assert.ok(await page.$eval(scopeOption + '[aria-selected="true"]', element => element.childElementCount === 0));
     for (const [value, text] of [
-      ['global', 'Live、Source 和 Preview 中都可触发。设置、搜索等输入框里不会触发。'], ['editor', '在 Live 和 Source 的编辑区触发，包含普通内容和表格单元格。'],
-      ['live', '在 Live 的编辑区触发，包含普通内容和表格单元格。'], ['source', '在 Source 的编辑区触发，包含普通内容和表格单元格。'],
+      ['global', '在实时、源码和预览模式下均可使用。在设置、搜索等输入框中不生效。'], ['editor', '在实时和源码模式下，编辑正文或表格单元格时均可使用。'],
+      ['live', '仅在实时模式下编辑正文或表格单元格时可用。'], ['source', '仅在源码模式下编辑正文或表格单元格时可用。'],
     ]) {
       const option = '[data-shortcut-scope-option="' + value + '"]';
       await page.hover(option);
@@ -2761,7 +2761,7 @@ try {
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    assert.match(await page.$eval(scope, element => element.textContent ?? ''), /Source/);
+    assert.match(await page.$eval(scope, element => element.textContent ?? ''), /仅源码模式编辑区/);
     assert.ok(await page.$eval(scope, element => element === document.activeElement));
     const stepsLayout = () => page.$eval('.settings-shortcut-actions-list', element => ({
       steps: element.getBoundingClientRect().toJSON(),
@@ -2854,7 +2854,7 @@ try {
         separated: bounds.top > reason.getBoundingClientRect().bottom && bounds.width > 0 && bounds.height === 1 };
     });
     assert.deepEqual(scopeHint, { reason: '这个动作在预览中没有可执行的步骤。',
-      description: 'Live、Source 和 Preview 中都可触发。设置、搜索等输入框里不会触发。', separated: true });
+      description: '在实时、源码和预览模式下均可使用。在设置、搜索等输入框中不生效。', separated: true });
     await page.screenshot({ path: screenshots + '/shortcut-conditional-scope.png' });
     await page.keyboard.press('Escape');
     const removeTableStep = '[data-shortcut-action-remove="0"]';
@@ -3241,7 +3241,7 @@ try {
     const exampleName = example + ' .settings-item-title';
     assert.equal(await page.$$eval('[data-custom-shortcut]', actions => actions.length), 1);
     assert.equal(await page.$eval(exampleName, element => element.textContent), '示例 · 插入当前时间');
-    assert.equal(await page.$eval(example + ' .settings-custom-shortcut-summary', element => element.textContent), '编辑区（Live / Source） · 插入片段');
+    assert.equal(await page.$eval(example + ' .settings-custom-shortcut-summary', element => element.textContent), '编辑区（实时和源码模式） · 插入片段');
     assert.equal(await page.$eval(example + ' kbd', element => element.textContent), 'Ctrl + Alt + T');
     await page.screenshot({ path: screenshots + '/shortcut-example.png' });
     await page.locator('.settings-search').fill('insert current time');
@@ -4381,6 +4381,10 @@ try {
   assert.deepEqual(await page.$$eval('.settings-item', elements => elements.map(el => el.getAttribute('data-setting'))), generalSettingIds);
   assert.equal(await page.$eval('#meo-settings-display + #meo-settings-table h3', title => title.textContent), '表格');
   assert.deepEqual(await page.$$eval('#meo-settings-table .settings-item', rows => rows.map(row => row.getAttribute('data-setting'))), tableSettingIds);
+  assert.deepEqual(await page.$$eval('#meo-settings-table .settings-item-title', titles => titles.map(el => el.textContent)),
+    ['在实时模式下显示浮动表头', '重新打开文档时恢复表格列宽', '清除所有文档的列宽设置']);
+  assert.match(await page.$eval('[data-setting="rememberWidths"] .settings-description', el => el.textContent!), /优先展开.*本机.*不修改 Markdown 原文/);
+  assert.match(await page.$eval('[data-setting="clearWidths"] .settings-description', el => el.textContent!), /自动列宽.*取消优先展开.*已打开的文档/);
   for (const query of ['表格', 'Tables']) {
     await page.focus('.settings-search');
     await page.keyboard.type(query);
@@ -4415,7 +4419,7 @@ try {
   assert.ok(Math.abs(position.gap - 6) < 1 && Math.abs(position.offset) < 1, JSON.stringify(position));
   assert.equal(position.color, position.neutral, 'The entry stays neutral while the confirmation is open');
   assert.equal(position.focus, '取消');
-  assert.ok(position.message?.includes('清除所有文档的列宽记忆？\n此操作无法撤销。'));
+  assert.ok(position.message?.includes('清除本机所有文档的列宽设置？\n此操作无法撤销。'));
   await assertActionPalette(confirmation, 'danger');
   await page.keyboard.press('Escape');
   assert.equal(await page.$(confirmation), null);
@@ -5476,6 +5480,8 @@ try {
       await page.$eval('.settings-content', element => { element.scrollTop = 0; });
       await page.mouse.move(0, 0);
       await page.screenshot({ path: path.join(directory, `general-${language}-${appearance}.png`) });
+      await page.$eval('#meo-settings-table', section => section.scrollIntoView({ block: 'center' }));
+      await page.screenshot({ path: path.join(directory, `tables-${language}-${appearance}.png`) });
       await page.click('.settings-tab[data-tab="about"]');
       await page.screenshot({ path: path.join(directory, `about-${language}-${appearance}.png`) });
       await page.setViewport({ width: 430, height: 740 });

@@ -43,7 +43,7 @@ To keep images, media, PDFs and other files alongside your document, press **Alt
 
 Open Preview and choose **Export as…**. HTML, PDF, and Word each have separate entries with and without a table of contents. Choose **Export ZIP with attachments** to share the Markdown with its local files.
 
-Drag a table divider in Live or Preview, or choose **Adjust table column widths** in the export menu to prioritize matching columns across tables. **Width settings leave your Markdown unchanged.** HTML, PDF, and Word use these settings. The built-in GitHub README preset keeps native table widths in Preview, HTML, and PDF.
+Drag a table divider in Live or Preview. Hover over the three dots at the bottom right of a header to prioritize that column or all matching columns. You can also choose **Adjust table column widths** in the export menu. **Width settings leave your Markdown unchanged.** HTML, PDF, and Word use these settings. The built-in GitHub README preset keeps native table widths in Preview, HTML, and PDF.
 
 Each export checks the current draft before asking where to save it. If there are findings, select **Export anyway** to use the checked text or **Review issues** to open Live mode at the first finding. Esc cancels the export. Writing suggestions are included only when enabled in Document check.
 

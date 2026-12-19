@@ -121,6 +121,7 @@ export function createPreviewTableLayoutController(
   };
   const unbind = layouts && root === frameDocument ? bindTableDividers(frameDocument.body, {
     language, isCurrent,
+    columnMenu: { layouts, isCurrent, lineFor(table) { layouts.sync(text); return lineFor(table); } },
     enabled: table => trackedTables.has(table) && table.parentElement?.classList.contains('meo-table-scroll') === true
       && lineFor(table) > 0,
     adjusted: table => widths.has(lineFor(table)),

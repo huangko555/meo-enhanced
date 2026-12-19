@@ -3,7 +3,8 @@ import { planAutomaticTableWidths } from '../../../src/foundation/automaticTable
 import { createTableColumnWidthSamples } from '../../../src/foundation/tableColumnWidthSamples';
 import type { ColumnWidth, TableSizing } from '../../../src/foundation/tableLayouts';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
-import type { TableLayouts } from '../application/tableLayouts';
+import { withColumnPriority, type TableLayouts } from '../application/tableLayouts';
+import { priorityButtons } from './tableColumnMenu';
 import { bindSettingsConfirmation } from '../adapters/settingsConfirmation';
 import { beginColumnDrag, bindTableDividers } from './tableDividers';
 import { createTableSampleRenderer, type SampleServices } from './tableLayoutSample';
@@ -148,32 +149,16 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
     anchor = control;
     control.setAttribute('aria-expanded', 'true');
     const enable = item.columns[index] !== 'expand';
-    const name = item.headers[index];
-    const matches: [Preview, number][] = [[item, index]];
-    if (name && item.headers.lastIndexOf(name) === item.headers.indexOf(name)) {
-      for (const other of previews.values()) {
-        if (other === item) continue;
-        const i = other.headers.indexOf(name);
-        if (i >= 0 && other.headers.lastIndexOf(name) === i) matches.push([other, i]);
-      }
-    }
-    const prioritize = (targets: [Preview, number][]) => {
+    const matches = layouts.columnTargets(item.line, index);
+    menu.replaceChildren(...priorityButtons(language, enable, matches.length, all => {
       dismiss(true);
-      for (const [entry, i] of targets) {
-        const next = [...entry.columns];
-        next[i] = enable ? 'expand' : entry.base[i] === 'expand' ? 'auto' : entry.base[i];
-        change(entry, next.some(c => c === 'expand')
-          ? next.map(c => typeof c === 'number' ? { share: c } : c) : next, false);
+      const targets = new Map((all ? matches : matches.slice(0, 1)).map(target => [target.table.line, target.index]));
+      for (const entry of previews.values()) {
+        const i = targets.get(entry.line);
+        if (i !== undefined) change(entry, withColumnPriority(entry.columns, i, enable, entry.base), false);
       }
       refresh();
-    };
-    menu.replaceChildren(button(enable ? t('优先展开此列', 'Prioritize this column') : t('取消此列优先', 'Remove priority'),
-      () => prioritize([[item, index]]), ''));
-    if (matches.length > 1) {
-      const count = matches.length;
-      menu.append(button(enable ? t('优先展开全部 ' + count + ' 个同名列', 'Prioritize all ' + count + ' matching columns')
-        : t('取消全部 ' + count + ' 个同名列的优先', 'Remove priority from all ' + count + ' matches'), () => prioritize(matches), ''));
-    }
+    }));
     dialog.append(menu);
     positionMenu();
     menu.querySelector('button')!.focus({ preventScroll: true });
@@ -212,6 +197,8 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
       initialTarget = undefined;
       list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top
         - Number.parseFloat(getComputedStyle(list).paddingTop);
+      // Start the highlight once the target is in view, after initial layout.
+      target.setAttribute('aria-current', 'true');
       target.querySelector<HTMLButtonElement>('.meo-layout-header')?.focus({ preventScroll: true });
     }
   });
@@ -222,8 +209,7 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
   for (const [number, { line, title, rows, rowCount, alignment, remainingRows }] of tables.entries()) {
     const section = node('section');
     section.dataset.line = String(line);
-    if (line === targetLine) {
-      section.setAttribute('aria-current', 'true');
+    if (targetLine !== undefined && targetLine >= line && targetLine <= line + 1 + rowCount) {
       initialTarget = section;
     }
     const caption = node('div', 'meo-layout-caption');
