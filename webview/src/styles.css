@@ -1025,13 +1025,14 @@ html[data-editor-appearance='light'] .segmented-control-button:not(.is-active):i
 
 /* Inset only persistent choices. Commands, including the preset manager, stay full-width. */
 .preview-dropdown-option[role='option'],
-.changes-review-panel [role='menuitemradio'] {
+.changes-review-option[role='menuitemradio'],
+.changes-review-snapshot-row {
   box-sizing: border-box;
   width: calc(100% - 8px);
   margin-inline: 4px;
-  padding-inline: 12px;
   border-radius: 5px;
 }
+.preview-dropdown-option[role='option'] { padding-inline: 12px; }
 /* Presets have a dedicated icon column. Reserve the same space on all other rows. */
 .preview-dropdown-panel:not(.preview-preset-dropdown-panel) .preview-dropdown-option[role='option']::after {
   content: '';
@@ -1688,8 +1689,12 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 2px;
+  overflow: clip;
   min-height: 28px;
+}
+
+.changes-review-snapshot-row:not(.is-empty):is(:hover, :has(:focus-visible, [aria-checked='true'])) {
+  background: color-mix(in srgb, var(--meo-ui-surface-hover) 50%, var(--meo-ui-surface-raised));
 }
 
 .changes-review-snapshot-row.is-empty {
@@ -1698,6 +1703,7 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
 
 .changes-review-snapshot-select {
   min-width: 0;
+  border-radius: 0;
 }
 
 .changes-review-snapshot-select.is-empty {
@@ -1723,19 +1729,27 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
 }
 
 .changes-review-snapshot-action {
+  position: relative;
   height: 28px;
   min-height: 28px;
-  margin-right: 0;
-  min-width: 40px;
-  padding: 0 4px;
+  min-width: 44px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0;
   color: var(--meo-ui-text);
   background: transparent;
   font: inherit;
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.changes-review-snapshot-action::before {
+  content: '';
+  position: absolute;
+  inset: 7px auto 7px 0;
+  width: 1px;
+  background: var(--meo-ui-separator);
 }
 
 .changes-review-snapshot-action:hover,
@@ -10684,13 +10698,7 @@ html[data-meo-ui-contrast='normal'] :is(
 .more-tools-panel > .more-tools-width-row::before { left: 36px; }
 .changes-review-panel [role='menuitemradio'] { padding-inline: 8px; }
 .changes-review-panel :is(.changes-review-header, .changes-review-section-label) { padding-inline: 12px; }
-.changes-review-snapshot-row:not(.is-empty) .changes-review-snapshot-select {
-  width: auto;
-  justify-self: stretch;
-  margin-inline-end: 0;
-  padding-right: 4px;
-}
-.changes-review-snapshot-action { margin-right: 8px; border-radius: 0; }
+.changes-review-snapshot-row:not(.is-empty) .changes-review-snapshot-select { padding-right: 4px; }
 :is(.preview-toolbar-dropdown, .settings-shortcut-scope, .settings-shortcut-action-name) {
   border-radius: 8px;
   background-color: var(--meo-ui-surface-field);

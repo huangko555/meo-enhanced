@@ -350,11 +350,10 @@ async function main(): Promise<void> {
       const lastOptionRect = displaySection.querySelector('.changes-review-toggle')!.getBoundingClientRect();
       const modes = Array.from(panel.querySelectorAll<HTMLElement>('[role=menuitemradio]'));
       const insetModes = modes.length === 5 && modes.every(mode => {
-        const rect = mode.getBoundingClientRect();
-        const action = mode.parentElement!.querySelector(':scope > .changes-review-snapshot-action');
-        const end = action ? action.getBoundingClientRect().left - 2 : panelRect.right - 4;
-        return getComputedStyle(mode).borderRadius === '5px' &&
-          Math.abs(rect.left - panelRect.left - 4) < 0.5 && Math.abs(end - rect.right) < 0.5;
+        const row = mode.closest('.changes-review-snapshot-row') ?? mode;
+        const rect = row.getBoundingClientRect();
+        return getComputedStyle(row).borderRadius === '5px' &&
+          Math.abs(rect.left - panelRect.left - 4) < 0.5 && Math.abs(panelRect.right - rect.right - 4) < 0.5;
       });
       const headerDivider = getComputedStyle(header, '::after');
       const sectionDivider = getComputedStyle(displaySection, '::before');
@@ -565,7 +564,8 @@ async function main(): Promise<void> {
       assert.ok(contrast(selectedState.background, idle.backgrounds[1]!) > contrast(settingsHover.background, idle.backgrounds[1]!), `${appearance}: selected radio background is stronger than hover`);
       for (const { selector, state, radio } of hoverStates) {
         const expected = radio === 'true' ? selectedState : settingsHover;
-        assert.deepEqual(state, { ...expected, radius: radio === null ? '0px' : '5px' }, `${appearance}: ${selector} preserves its radio-selection/hover state`);
+        const radius = radio !== null && selector !== '.changes-review-snapshot-select' ? '5px' : '0px';
+        assert.deepEqual(state, { ...expected, radius }, `${appearance}: ${selector} preserves its radio-selection/hover state`);
       }
       const headings = await page.$$eval('.changes-review-panel .changes-review-section-label', elements => elements.map(element => getComputedStyle(element).color));
       assert.equal(headings.length, 2, 'Changes retains two group headings');

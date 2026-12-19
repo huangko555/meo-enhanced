@@ -1161,7 +1161,11 @@ async function main() {
       const selectRect = select.getBoundingClientRect();
       const actionRect = action.getBoundingClientRect();
       const checkRect = select.querySelector<HTMLElement>('.changes-review-check')!.getBoundingClientRect();
+      const divider = getComputedStyle(action, '::before');
       return {
+      sharedCorners: getComputedStyle(row).overflow === 'clip' && getComputedStyle(row).borderRadius === '5px' &&
+        getComputedStyle(select).borderRadius === '0px' && getComputedStyle(action).borderRadius === '0px',
+      hasDivider: divider.width === '1px' && divider.height === '14px' && divider.backgroundColor !== 'rgba(0, 0, 0, 0)',
       selected: select.classList.contains('is-selected'),
       actionSelected: action.classList.contains('is-selected'),
       rowSelected: row.classList.contains('is-selected'),
@@ -1217,7 +1221,8 @@ async function main() {
       activeSnapshot.actionTitle !== '' ||
       activeSnapshot.selectHeight !== 28 ||
       activeSnapshot.actionHeight !== 28 ||
-      activeSnapshot.actionGap !== 2 ||
+      !activeSnapshot.sharedCorners || !activeSnapshot.hasDivider ||
+      activeSnapshot.actionGap !== 0 ||
       activeSnapshot.checkRightInset !== 4 ||
       activeSnapshot.actionBackground !== 'rgba(0, 0, 0, 0)' ||
       activeSnapshot.matchingSelectedBackground ||
