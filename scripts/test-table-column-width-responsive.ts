@@ -190,9 +190,38 @@ async function exerciseTableEdges(page: Page) {
     }
     await edge('column');
     await checkIcons();
+    const checkRow = async (center: number) => {
+      const rect = (await (await page.$('.meo-edge-row[aria-expanded=false]'))?.boundingBox());
+      assert.ok(rect && Math.abs(rect.y + rect.height / 2 - center) < 1, 'Approach the intended row with a menu open');
+    };
+    await move(row.x - 43, y);
+    await checkRow(y);
+    assert.equal(await page.$eval('[data-menu-edge=column]', menu => menu.ariaLabel), 'Beta');
+    await edge('row');
+    await move(x, head.y - 16);
+    assert.equal(await page.$eval('.meo-edge-column', b => b.ariaLabel), 'Beta', 'Approach from above while the row menu is open');
+    await edge('column');
+    const third = (await (await page.$(selector + ' th:nth-child(3)'))!.boundingBox())!;
+    await move(third.x + third.width / 2, third.y - 16);
+    assert.equal(await page.$eval('[data-menu-edge=column]', menu => menu.ariaLabel), 'Beta', 'Hover cannot retarget an open menu');
+    assert.equal(await page.$eval('.meo-edge-column[aria-expanded=true]', b => b.ariaLabel), 'Beta');
+    await page.click('.meo-edge-column[aria-expanded=false]');
+    assert.equal(await page.$$eval('.meo-edge-column', buttons => buttons.length), 1);
+    assert.equal(await page.$eval('[data-menu-edge=column]', menu => menu.ariaLabel), 'Gamma');
     await page.keyboard.press('Escape');
     await move(row.x - 42, head.y - 15);
     await edge('table');
+    await move(row.x - 43, y);
+    await checkRow(y);
+    await edge('row');
+    const pinnedRow = (await page.$('.meo-edge-row[aria-expanded=true]'))!;
+    await move(row.x - 43, y + row.height);
+    assert.ok(await pinnedRow.evaluate(b => b.isConnected && b.ariaExpanded === 'true'));
+    await checkRow(y + row.height);
+    await page.click('.meo-edge-row[aria-expanded=false]');
+    assert.ok(await pinnedRow.evaluate(b => !b.isConnected));
+    assert.equal(await page.$$eval('.meo-edge-row[aria-expanded=true]', buttons => buttons.length), 1);
+    assert.equal(await page.$eval('[data-menu-edge=row] [data-table-action=move-row-down]', el => (el as HTMLButtonElement).disabled), !large);
     await page.keyboard.press('Escape');
     await move(row.x - 54, y);
     assert.equal(await page.$('.meo-table-edge'), null);
@@ -989,6 +1018,18 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.ok(await page.$(marker), 'Preview also reveals a column handle from above');
     await page.mouse.move(approach.x + approach.width / 2, approach.y - 12);
     await clickMarker(approach.x + approach.width / 2, approach.y);
+    for (const index of [2, 1]) {
+      const next = (await frame!.$('.meo-table-scroll > table thead th:nth-child(' + index + ')'))!;
+      const bounds = (await next.boundingBox())!;
+      const before = await page.$eval(menu, el => el.ariaLabel);
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y - 16);
+      await settle(page);
+      assert.equal(await page.$eval(menu, el => el.ariaLabel), before);
+      assert.ok(await page.$(marker + '[aria-expanded=true]'));
+      await page.click(marker + '[aria-expanded=false]');
+      assert.equal(await page.$$eval(menu, nodes => nodes.length), 1);
+      assert.equal(await page.$eval(menu, el => el.ariaLabel), await next.evaluate(el => (el as HTMLElement).innerText.trim()));
+    }
     await checkMenuLanguage();
     assert.equal(await page.$eval(menu + ' button', item => item.textContent), 'Remove priority');
     await page.click(menu + ' [data-width-action=matching]');

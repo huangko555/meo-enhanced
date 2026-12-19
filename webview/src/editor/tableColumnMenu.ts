@@ -79,19 +79,21 @@ export function columnWidthActions(layouts: TableLayouts, line: number, first: n
 export const headerApproach = 20;
 
 // The trigger and popup live in the editor document, even over a sandboxed Preview.
-let shown: { owner: HTMLElement; cell: HTMLTableCellElement; marker: HTMLButtonElement; close(): void } | undefined;
+type ColumnHandle = { owner: HTMLElement; cell: HTMLTableCellElement; marker: HTMLButtonElement; close(): void };
+let shown: ColumnHandle | undefined;
+let opened: ColumnHandle | undefined;
 
 export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, language: () => UiLanguage,
   resolve: (cell: HTMLTableCellElement) => HTMLTableElement | null) {
   const doc = owner.ownerDocument;
   const frame = doc === document ? null : doc.defaultView!.frameElement as HTMLElement | null;
   const hover = (event: PointerEvent) => {
-    if (event.buttons || event.pointerType === 'touch' || shown?.marker.ariaExpanded === 'true') return;
+    if (event.buttons || event.pointerType === 'touch') return;
     const target = event.target as Element;
     const cell = target.closest<HTMLTableCellElement>('thead th')
       ?? (!target.closest('table, button') && doc.elementFromPoint(event.clientX, event.clientY + headerApproach)
         ?.closest<HTMLTableCellElement>('thead th'));
-    if (!cell || shown?.cell === cell || cell.style.cursor === 'col-resize'
+    if (!cell || opened?.cell === cell || shown?.cell === cell || cell.style.cursor === 'col-resize'
       || target.closest('[data-table-resize-column]')) return;
     const table = resolve(cell);
     if (!table || !source.isCurrent()) return;
@@ -127,7 +129,8 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       events.abort();
       menu?.remove();
       marker.remove();
-      shown = undefined;
+      if (shown?.marker === marker) shown = undefined;
+      if (opened?.marker === marker) opened = undefined;
     };
     shown?.close();
     shown = { owner, cell, marker, close };
@@ -170,6 +173,10 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
     marker.onmousedown = e => e.preventDefault();
     marker.onclick = () => {
       if (menu) { close(); return; }
+      if (shown?.marker !== marker) return;
+      opened?.close();
+      opened = shown;
+      shown = undefined;
       marker.ariaExpanded = 'true';
       render();
       if (events.signal.aborted) return;
@@ -186,6 +193,7 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
           || (e.target as Element).closest('[data-table-resize-column]')) close();
       }, options);
       root.addEventListener('pointerdown', e => {
+        if (menu && shown?.marker.contains(e.target as Node)) return;
         if (!marker.contains(e.target as Node) && !menu?.contains(e.target as Node)) close();
       }, options);
       root.addEventListener('scroll', e => { if (!menu?.contains(e.target as Node)) close(); }, options);
@@ -202,5 +210,6 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
   return () => {
     owner.removeEventListener('pointermove', hover, true);
     if (shown?.owner === owner) shown.close();
+    if (opened?.owner === owner) opened.close();
   };
 }

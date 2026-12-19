@@ -175,8 +175,9 @@ function approachTable(event: PointerEvent) {
   const probe = (dx: number, dy: number) => {
     const hit = document.elementFromPoint(x + dx, y + dy);
     const selector = dy ? 'th[data-table-col]' : 'th[data-table-col], td[data-table-row]';
-    // A newly visible handle can itself cover the probe point.
-    const cell = hit?.closest('.meo-table-edge')
+    // A visible handle or menu can cover the probe point, even though
+    // the pointer itself is in the unobstructed margin.
+    const cell = hit?.closest('.meo-table-edge, .meo-edge-menu')
       ? document.elementsFromPoint(x + dx, y + dy).find((el): el is HTMLTableCellElement => el.matches(selector))
       : hit?.closest<HTMLTableCellElement>(selector);
     const shell = cell?.closest('.meo-md-html-table-shell');
@@ -203,7 +204,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   let hovered: HTMLTableCellElement | null = null;
   let overControls = false;
   let corner: { left: number; right: number; y: number } | undefined;
-  let popup: { panel: HTMLElement; trigger: HTMLButtonElement; events: AbortController } | undefined;
+  let popup: { panel: HTMLElement; trigger: HTMLButtonElement; scope: Scope; events: AbortController } | undefined;
   let tracking: AbortController | undefined;
   let frame = 0;
   let held = false;
@@ -216,6 +217,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     if (!popup) return;
     popup.events.abort();
     popup.trigger.ariaExpanded = 'false';
+    if (controls.get(popup.scope.edge)?.button !== popup.trigger) popup.trigger.remove();
     popup.panel.remove();
     overControls = false;
     popup = undefined;
@@ -236,7 +238,6 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   function open(edge: Edge) {
     const control = controls.get(edge);
     if (!control || !source.isCurrent()) return;
-    if (popup?.trigger === control.button) { close(); return; }
     close();
     const { button, scope } = control;
     const state = commands.state();
@@ -246,7 +247,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     panel.dataset.menuEdge = edge;
     panel.setAttribute('role', 'group');
     const events = new AbortController();
-    popup = { panel, trigger: button, events };
+    popup = { panel, trigger: button, scope, events };
     button.ariaExpanded = 'true';
     panel.onmousedown = e => e.preventDefault();
     const run = (apply: () => void) => {
@@ -289,7 +290,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     events.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
-  const inside = (target: Node) => popup?.panel.contains(target)
+  const inside = (target: Node) => popup?.panel.contains(target) || popup?.trigger.contains(target)
     || Array.from(controls.values()).some(({ button }) => button.contains(target));
   function track() {
     if (tracking) return;
@@ -373,14 +374,24 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     const zh = language() === 'zh-CN';
     const at = (scope: Scope, x: number, y: number, name: string) => {
       const edge = scope.edge;
-      if (popup && popup.trigger === controls.get(edge)?.button) return;
-      const button = controls.get(edge)?.button ?? marker(edge);
+      // Keep the clicked handle and its command scope pinned. A second
+      // handle can follow the pointer without retargeting the open menu.
+      const current = controls.get(edge);
+      if (popup?.scope.edge === edge && (edge === 'table' || !hovered ||
+        (popup.scope.first === scope.first && popup.scope.last === scope.last))) {
+        if (current?.button !== popup.trigger) {
+          current?.button.remove();
+          controls.set(edge, { button: popup.trigger, scope: popup.scope });
+        }
+        return;
+      }
+      const button = current && current.button !== popup?.trigger ? current.button : marker(edge);
       if (!button.isConnected) {
         // Handles live outside the editor DOM and bypass its border hit policy.
         button.onpointerdown = event => {
           if (event.button === 0) commands.preserveFocus(event.pointerId);
         };
-        button.onclick = () => open(edge);
+        button.onclick = () => popup?.trigger === button ? close() : open(edge);
         document.body.append(button);
       }
       button.classList.toggle('is-header-row', edge === 'row' && scope.last === 0);
@@ -403,7 +414,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       corner = undefined;
       remove('table');
     }
-    const col = hovered && (hovered.tagName === 'TH' || (popup && !state.active)) ? hovered.cellIndex
+    const col = hovered && (hovered.tagName === 'TH' || (popup && popup.scope.edge !== 'column' && !state.active)) ? hovered.cellIndex
       : state.active ? range?.fromColumn ?? state.target.column : null;
     if (showHeader && col !== null) {
       const scope = scopeFor('column', col, state);
@@ -433,7 +444,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     at(scope, Math.max(5, left - 3), (y1 + y2) / 2, name);
   }
   const unbindApproach = bindApproach(viewport, shell, cell => {
-    if (held || popup || hovered === cell) return;
+    if (held || hovered === cell) return;
     hovered = cell;
     refresh();
   });
@@ -447,7 +458,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     // At the document start the shell itself owns the gap above the header.
     if (target === shell && hovered?.tagName === 'TH' && event.clientY < wrap.getBoundingClientRect().top
       && event.clientX < table.getBoundingClientRect().right) return;
-    if (popup && (!cell || popup.trigger.dataset.tableEdge === (cell.tagName === 'TH' ? 'column' : 'row'))) return;
+    if (popup && !cell) return;
     if (hovered === cell) return;
     hovered = cell;
     project();
