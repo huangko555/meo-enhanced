@@ -192,14 +192,15 @@ try {
 
   await page.waitForSelector('.meo-md-html-table-shell tbody textarea');
   await page.focus('.meo-md-html-table-shell tbody textarea');
-  const trigger = '.meo-md-html-table-context-trigger';
+  const trigger = '.meo-edge-row';
+  await page.waitForSelector(trigger, { visible: true });
   const triggerHint = await show(trigger);
   assert.equal(triggerHint.side, 'top', 'the document table trigger uses automatic placement');
   assert.equal(await page.$eval(trigger, element => element.getAttribute('data-tooltip-placement')), null);
   await page.click(trigger);
-  const menu = '.meo-md-html-table-context-menu:not([hidden])';
+  const menu = '.meo-edge-menu[data-menu-edge=row]';
   await page.waitForSelector(menu);
-  const menuButton = menu + ' [data-command="insert-row-below"]';
+  const menuButton = menu + ' [data-table-action="insert-row-below"]';
   const menuHint = await show(menuButton);
   assert.equal(menuHint.side, 'top', 'ordinary document table actions automatically prefer available space above');
   assert.equal(menuHint.inside, true);
@@ -223,12 +224,29 @@ try {
   assert.equal(await tableHintKey(), 'Ctrl + Alt + N', 'rebinding updates the open hint without another hover');
   assert.equal(await page.$eval('[data-action="save"]', element => (element as HTMLElement).dataset.tooltipShortcut), undefined);
   await setShortcuts({ rowBelow: [] });
-  assert.equal(await tableHintKey(), null, 'clearing a binding removes only its badge');
-  assert.equal(await page.$eval('.meo-tooltip.is-visible .meo-tooltip-label', element => element.textContent), menuHint.text);
+  assert.equal(await tableHintKey(), null, 'clearing a binding removes its badge');
+  assert.equal(await page.$eval(menuButton, element => element.textContent), menuHint.text);
+  assert.equal(await page.$('.meo-tooltip.is-visible'), null, 'Without a shortcut the hint would repeat the visible command label');
+  await page.keyboard.press('Escape');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('F10');
+  await page.keyboard.up('Shift');
+  const iconOnly = '.meo-md-html-table-context-menu:not([hidden]) [data-command="insert-row-below"]';
+  await page.waitForSelector(iconOnly, { visible: true, timeout: 2000 });
+  await page.waitForFunction(selector => {
+    const item = document.querySelector(selector);
+    if (!item) return false;
+    const r = item.getBoundingClientRect();
+    return item.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }, { timeout: 2500 }, iconOnly);
+  const fallback = await show(iconOnly);
+  assert.equal(fallback.text, menuHint.text, 'Keyboard menu icons still need the original hint when unbound');
+  assert.equal(fallback.shortcut, null);
 
   await setShortcuts({ rowBelow: ['Ctrl + Alt + R'] });
   await page.keyboard.press('Escape');
   await page.mouse.move(0, 0);
+  phase = 'new table after shortcut changes';
   // A table mounted after preferences change must not depend on an earlier toolbar scan.
   await page.evaluate(() => {
     const view = (window as any).EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor'));
@@ -236,10 +254,17 @@ try {
     view.dispatch({ changes: { from: view.state.doc.length, insert: '\n\n| New | Table |\n| --- | --- |\n| C | D |' } });
   });
   await page.waitForFunction(() => document.querySelectorAll('.meo-md-html-table-shell').length === 2);
-  const newTrigger = await page.$$('.meo-md-html-table-context-trigger');
   const newInputs = await page.$$('.meo-md-html-table-shell tbody textarea');
-  await newInputs[newInputs.length - 1]!.focus();
-  await newTrigger[1]!.click();
+  const newInput = newInputs.at(-1)!;
+  await newInput.evaluate(input => input.closest('tr')!.scrollIntoView({ block: 'center' }));
+  await newInput.focus();
+  phase = 'new active row';
+  await page.waitForFunction(() => {
+    const row = document.activeElement?.closest('tr')?.getBoundingClientRect();
+    const button = document.querySelector('.meo-edge-row')?.getBoundingClientRect();
+    return document.querySelectorAll('.meo-edge-row').length === 1 && row && button && Math.abs(button.y + button.height / 2 - row.y - row.height / 2) < 1;
+  }, { timeout: 2500 });
+  await page.click(trigger);
   assert.equal((await show(menuButton)).shortcut, 'Ctrl + Alt + R', 'new tables resolve the current binding');
   await page.keyboard.press('Escape');
   await page.evaluate(() => {
@@ -253,6 +278,7 @@ try {
   await page.keyboard.down('Control'); await page.keyboard.down('Alt'); await page.keyboard.press('r');
   await page.keyboard.up('Alt'); await page.keyboard.up('Control');
   await page.waitForFunction(count => document.querySelectorAll('.meo-md-html-table-shell tbody tr').length === count + 1, {}, rowsBefore);
+  await page.waitForSelector(trigger, { visible: true });
   await page.click(trigger);
   assert.equal((await show(menuButton)).shortcut, 'Ctrl + Alt + R', 'the displayed shortcut still executes the table action');
   await setShortcuts({});
@@ -260,7 +286,12 @@ try {
   assert.equal(await tableHintKey(), defaultRowBelow, 'reset restores the platform table default');
   assert.equal(await page.$eval('[data-action="save"]', element => (element as HTMLElement).dataset.tooltipShortcut), 'Ctrl + S', 'reset restores the platform default');
   phase = 'collapsed table delete hint';
-  const deleteTable = menu + ' [data-command="delete-table"]';
+  await page.keyboard.press('Escape');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('F10');
+  await page.keyboard.up('Shift');
+  const deleteTable = '.meo-md-html-table-context-menu:not([hidden]) [data-command="delete-table"]';
+  await page.waitForSelector(deleteTable, { visible: true, timeout: 2500 });
   const waitForDeleteHint = async () => {
     await page.hover(deleteTable);
     await page.waitForFunction(selector => {

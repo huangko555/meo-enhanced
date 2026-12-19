@@ -1,6 +1,7 @@
 import type { TableLayouts } from '../application/tableLayouts';
 import { createDividerDwell, dividerDragThreshold, minimumColumnWidth, targetAfterResize, trackDividerHover } from './tableDividers';
-import { trackColumnMenu } from './tableColumnMenu';
+import type { ColumnMenuSource } from './tableColumnMenu';
+import type { UiLanguage } from '../application/uiLanguage';
 import { uiLanguageFacet } from './uiLanguage';
 import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
@@ -34,6 +35,7 @@ export type CodeMirrorDomTableColumnWidthAdapter = {
 export type CodeMirrorDomTableColumnWidthAdapterOptions = {
   readonly root: HTMLElement;
   readonly layouts?: TableLayouts;
+  readonly bindTableMenus?: (table: HTMLTableElement, source: ColumnMenuSource, language: () => UiLanguage) => () => void;
   readonly policy?: TableColumnWidthPolicy;
   /** Captures the active cell before column writes trigger intrinsic row reflow. */
   readonly preserveLayout?: (table: HTMLTableElement, apply: () => void) => void;
@@ -679,13 +681,9 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
 
     const language = () => currentView!.state.facet(uiLanguageFacet);
     const hint = trackDividerHover(table.ownerDocument, language);
-    if (layouts) cleanups.push(trackColumnMenu(handleRoot, {
+    if (layouts && options.bindTableMenus) cleanups.push(options.bindTableMenus(table, {
       layouts, lineFor: () => sourceLine(table, true, true), isCurrent: isCurrentBinding
-    }, language, cell => {
-      if (dragPreviewActive) return null;
-      const surface = cell.closest('table');
-      return surface === table || surface === stickyTableFor(table) ? table : null;
-    }));
+    }, language));
     let dragged = false;
     const hoverDivider = (event: PointerEvent) => {
       const handle = handleAt(event.target);

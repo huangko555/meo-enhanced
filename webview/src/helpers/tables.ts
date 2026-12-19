@@ -114,6 +114,9 @@ import {
   type TableCommandTargetRegistration,
   type TableCommandTransactionPlan
 } from '../editor/tableCommandAdapter';
+import { bindTableEdgeMenus } from '../editor/tableEdgeMenus';
+import type { ColumnMenuSource } from '../editor/tableColumnMenu';
+import { copyBlockText } from './blockActions';
 import { tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { TableCellComposition } from '../editor/tableCellComposition';
 import {
@@ -845,7 +848,7 @@ function isTableControlTarget(target: EventTarget | null): boolean {
 
 
 function isEditingMenuTarget(target: EventTarget | null): boolean {
-  return Boolean(target instanceof Element && target.closest('.selection-inline-menu, .meo-input-suggestions, .meo-hex-color-adjustment, .meo-column-marker, .meo-column-menu'));
+  return Boolean(target instanceof Element && target.closest('.selection-inline-menu, .meo-input-suggestions, .meo-hex-color-adjustment, .meo-column-marker, .meo-table-edge, .meo-column-menu'));
 }
 
 function targetElementFrom(target: EventTarget | null): Element | null {
@@ -3514,6 +3517,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   readonly cellSymbolSnapshots = new Map<number, readonly AutomaticSymbolPair[]>();
   private readonly composition = new TableCellComposition();
   pendingCellSwitchCommit: boolean;
+  refreshEdgeMenus?: () => void;
   activeTarget: TableActionTarget;
   searchState: TableSearchState | null;
   stickyHeaderAdapterFactory: TableStickyHeaderAdapterFactory;
@@ -4359,6 +4363,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
   applySelection(range: TableSelectionRange | null) {
     if (!this.domRefs) return;
+    this.refreshEdgeMenus?.();
     const showSelectionStyle = this.cellSelection.selectedCellRange() !== null;
     const { table, cellGrid } = this.domRefs;
     table.classList.toggle('has-table-cell-selection', range !== null && showSelectionStyle);
@@ -7702,6 +7707,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     contextMenu.hidden = !open;
     contextTrigger.setAttribute('aria-expanded', String(open));
     shell.classList.toggle('is-context-menu-open', open);
+    this.refreshEdgeMenus?.();
     if (!open) return;
     this.setContextPage(this.contextPage);
     this.updateContextMenuState();
@@ -7716,6 +7722,8 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     // layout will position controls; measuring here or during disposal only
     // flushes unrelated document layout for geometry we cannot use.
     if (this.destroyed || !this.domRefs?.shell.isConnected) return;
+    this.refreshEdgeMenus?.();
+    if (this.refreshEdgeMenus && this.domRefs.contextMenu.hidden) return;
     const { shell, wrap, contextTrigger, contextMenu } = this.domRefs;
     const rowIndex = this.cellSelection.snapshot().anchor?.row ?? this.activeTarget.row;
     const row = this.domRefs.allRowInputs[rowIndex]?.[0]?.closest('tr');
@@ -8768,6 +8776,39 @@ export const sourceTableHeaderLineField = StateField.define<DecorationSet>({
   },
   provide: (field) => EditorView.decorations.from(field)
 });
+
+export function bindMountedTableMenus(table: HTMLTableElement, source: ColumnMenuSource, language: () => UiLanguage) {
+  const shell = table.closest<HTMLElement>('.meo-md-html-table-shell');
+  const owner = shell && tableDomOwners.get(shell);
+  if (!shell || !owner?.domRefs) return () => {};
+  const refs = owner.domRefs;
+  const menus = bindTableEdgeMenus(shell, table, source, language, {
+    state() {
+      const focus = document.activeElement;
+      const focusedTable = focus?.closest('.meo-md-html-table-shell');
+      const active = focusedTable ? focusedTable === shell
+        : shell.classList.contains('is-interacting') && owner.cellSelection.selectedCellRange() !== null;
+      const target = owner.currentCommandTarget();
+      return {
+        active, target: { ...target, selection: active && owner.cellSelection.selectedCellRange() ? target.selection : null },
+        rows: owner.tableData.rows.length, columns: owner.tableData.colCount, alignments: owner.tableData.alignments,
+        editCell: active && !refs.contextButtons.editEntireCell.hidden ? () => refs.contextButtons.editEntireCell.click() : null
+      };
+    },
+    cell: (row, col) => refs.cellGrid[row]?.[col],
+    command: (command, target) => { void owner.requestTableCommand(command, true, target); },
+    clear: () => owner.clearSelectedCellContents(),
+    copy() {
+      const matrix = owner.readCellMatrix();
+      void copyBlockText(serializeTableMarkdown(owner.tableData.indent, matrix.headerCells, matrix.alignments ?? [], matrix.rows));
+    }
+  });
+  owner.refreshEdgeMenus = menus.refresh;
+  return () => {
+    if (owner.refreshEdgeMenus === menus.refresh) owner.refreshEdgeMenus = undefined;
+    menus.dispose();
+  };
+}
 
 export function mountedTableControl(view: EditorView, command: EditorCommandId) {
   const active = view.dom.ownerDocument.activeElement;

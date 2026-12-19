@@ -345,6 +345,13 @@ async function localUnitCase(large: boolean, action: string, rich = false) {
   } finally { host.dispose(); await page.close(); }
 }
 
+async function openTableCommand(page: Page, command: string) {
+  const edge = command === 'delete-table' ? 'table' : command.includes('-row') ? 'row' : 'column';
+  await page.waitForSelector('.meo-edge-' + edge, { visible: true, timeout: 2500 });
+  await page.click('.meo-edge-' + edge);
+  return '[data-table-action="' + command + '"]';
+}
+
 async function columnFrameCase(large: boolean) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1000, height: 900 });
@@ -367,8 +374,7 @@ async function columnFrameCase(large: boolean) {
       sample();
     });
     for (const command of ['insert-row-above', 'insert-row-below', 'delete-row', 'insert-column-left', 'insert-column-right']) {
-      if (await page.$eval('.meo-md-html-table-context-menu', element => element.hasAttribute('hidden'))) await page.click('.meo-md-html-table-context-trigger');
-      await page.click(`[data-command="${command}"]`);
+      await page.click(await openTableCommand(page, command));
       await frames(page, 24);
     }
     const samples = await page.evaluate(() => {
@@ -550,9 +556,7 @@ async function tableCase(large: boolean, command: string, selected = false) {
     let beforeInteraction: HistoryInteractionState;
     const clip = await observe(page);
     await assertStablePaint(page, clip, async () => {
-      await page.click('.meo-md-html-table-context-trigger');
-      if (/^(move|align|sort)-/.test(command)) await page.click('[data-page-action="next"]');
-      const selector = `[data-command="${command}"]`;
+      const selector = await openTableCommand(page, command);
       assert.equal(await page.$eval(selector, element => (element as HTMLButtonElement).disabled), false, label + ': enabled command');
       if (command === 'delete-table') await page.click(selector); // First click only confirms.
       beforeInteraction = await captureHistoryAction(page, { witness: 'Controls' }, selector);
@@ -605,8 +609,7 @@ async function longTableCase(command: string) {
     await frames(page, 20);
     await page.click(`tbody tr:nth-child(${row + 1}) td:nth-child(2) .meo-md-html-table-cell-preview`);
     await frames(page, 8);
-    await page.click('.meo-md-html-table-context-trigger');
-    if (command === 'align-center' || command === 'sort-descending') await page.click('[data-page-action="next"]');
+    const commandButton = await openTableCommand(page, command);
     await page.evaluate(() => {
       const scope = window as any;
       scope.__presentationFrames = [];
@@ -618,8 +621,8 @@ async function longTableCase(command: string) {
       };
       sample();
     });
-    await page.click(`[data-command="${command}"]`);
-    if (command === 'delete-table') await page.click('[data-command="delete-table"]');
+    await page.click(commandButton);
+    if (command === 'delete-table') await page.click(commandButton);
     await frames(page, 80); // Include delayed geometry/focus settlement, not just dispatch.
     const result = await page.evaluate(() => {
       const scope = window as any, view = scope.__commandView;

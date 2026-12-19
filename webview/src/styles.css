@@ -10023,7 +10023,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 
 /* Armed icon actions keep their original hit area while sharing confirmation colors. */
 :is(.settings-actions > button[data-emphasis='danger'], .format-button.is-discard-armed,
-    .settings-shortcut-icon.is-delete-armed,
+    .settings-shortcut-icon.is-delete-armed, .meo-edge-menu button.is-armed,
     .cm-editor .meo-md-html-table-context-menu .meo-md-html-table-context-delete-table.is-delete-armed):enabled {
   color: var(--meo-ui-on-danger);
   background: var(--meo-ui-danger-fill);
@@ -10604,7 +10604,8 @@ dialog.meo-table-layout {
   color: var(--meo-ui-text-muted-on-raised);
   font-size: 12px;
 }
-.meo-column-marker {
+.cm-editor .has-table-edges .meo-md-html-table-context-trigger { display: none; }
+.meo-column-marker, .meo-table-edge {
   position: fixed; z-index: var(--meo-layer-document-popover);
   transform: translate(-50%, -50%); width: 26px; height: 10px;
   border: 0; border-radius: 5px; padding: 0; cursor: pointer;
@@ -10618,6 +10619,26 @@ dialog.meo-table-layout {
   &:is(:hover, :focus-visible, [aria-expanded='true']) {
     background: var(--meo-ui-accent); color: var(--meo-ui-on-accent); box-shadow: none;
   }
+}
+.meo-edge-row {
+  width: 10px; height: 26px;
+  &::before { inset: 0 -4px; }
+  &::after { inset: 4px 0; background-size: 100% 6px; }
+}
+.meo-edge-table {
+  display: grid; place-items: center; width: 17px; height: 17px; border-radius: 5px;
+  &::before { inset: -2px; }
+  &::after { content: none; }
+}
+.meo-edge-menu .meo-column-actions {
+  min-width: 158px;
+  & button:disabled { color: var(--meo-ui-text-disabled); cursor: default; background: transparent; }
+  & .meo-table-alignments {
+    display: flex; padding: 0 8px; gap: 2px;
+    & button { flex: 1; padding: 3px 6px; justify-content: center; gap: 4px; border-radius: 5px; white-space: nowrap; }
+    & button[aria-pressed='true'] { background: var(--meo-ui-surface-selected); color: var(--meo-ui-text-selected); }
+  }
+  & button[data-table-action='delete-table'] { min-width: 184px; }
 }
 .meo-column-menu {
   z-index: var(--meo-layer-document-popover); width: max-content; max-width: min(300px, 100vw - 26px);

@@ -1,8 +1,8 @@
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
-import type { TableLayouts } from '../application/tableLayouts';
+import { withColumnPriority, type TableLayouts } from '../application/tableLayouts';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 
-function action(label: string, run: () => void) {
+export function action(label: string, run: () => void) {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = label;
@@ -15,11 +15,13 @@ export function priorityButtons(language: UiLanguage, enable: boolean, count: nu
   const buttons = [action(enable
     ? zh ? '优先展开此列' : 'Prioritize this column'
     : zh ? '取消此列优先' : 'Remove priority', () => apply(false))];
+  buttons[0].dataset.widthAction = 'priority';
   if (count > 1) {
     const batch = action(enable
       ? zh ? '优先展开同名列' : 'Prioritize matching columns'
       : zh ? '取消同名列优先' : 'Remove priority from matching columns',
     () => apply(true));
+    batch.dataset.widthAction = 'matching';
     const total = document.createElement('span');
     total.className = 'meo-column-count';
     total.textContent = zh ? `共 ${count} 列` : `${count} total`;
@@ -34,6 +36,45 @@ export type ColumnMenuSource = {
   lineFor(table: HTMLTableElement): number;
   isCurrent(): boolean;
 };
+
+export function columnWidthActions(layouts: TableLayouts, line: number, first: number | null, last: number,
+  language: UiLanguage, anchor: HTMLElement, run: (apply: () => void) => void) {
+  const zh = language === 'zh-CN';
+  const items: HTMLElement[] = [];
+  if (first !== null) {
+    const matches = layouts.columnTargets(line, first);
+    if (!matches.length) return [];
+    const columns = layouts.get(line) ?? matches[0].table.headers.map(() => 'auto' as const);
+    const enable = columns.slice(first, last + 1).some(value => value !== 'expand');
+    if (first === last) {
+      items.push(...priorityButtons(language, enable, matches.length, all => run(() => {
+        layouts.applyPriority(matches[0], enable, all);
+      })));
+    } else {
+      const count = last - first + 1;
+      const label = zh ? (enable ? '优先展开' : '取消优先展开') + ' ' + count + ' 列'
+        : (enable ? 'Prioritize ' : 'Remove priority from ') + count + ' columns';
+      const priority = action(label, () => run(() => {
+        let next = [...columns];
+        for (let i = first; i <= last; i++) next = withColumnPriority(next, i, enable);
+        layouts.applyChanges(new Map([[line, next]]));
+      }));
+      priority.dataset.widthAction = 'priority';
+      items.push(priority);
+    }
+  }
+  if (layouts.get(line)) {
+    const reset = action(zh ? '恢复整表自动列宽' : 'Reset all widths in this table', () => run(() => layouts.resetTable(line)));
+    reset.dataset.widthAction = 'reset';
+    items.push(reset);
+  }
+  const manage = action(getUiStrings(language).manageTableWidths + '…', () => run(() => {
+    anchor.dispatchEvent(new CustomEvent('meo-manage-table-widths', { bubbles: true, detail: { line } }));
+  }));
+  manage.dataset.widthAction = 'manage';
+  items.push(manage);
+  return items;
+}
 
 // The trigger and popup live in the editor document, even over a sandboxed Preview.
 let shown: { owner: HTMLElement; cell: HTMLTableCellElement; marker: HTMLButtonElement; close(): void } | undefined;
@@ -91,11 +132,7 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       if (!current() || !cell.getClientRects().length) { close(); return; }
       const { layouts } = source;
       const line = source.lineFor(table);
-      const matches = layouts.columnTargets(line, index);
-      if (!matches.length) { close(); return; }
       const lang = language();
-      const zh = lang === 'zh-CN';
-      const enable = layouts.get(line)?.[index] !== 'expand';
       const run = (apply: () => void) => {
         close();
         if (current() && source.lineFor(table) === line) apply();
@@ -108,14 +145,8 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       const actions = document.createElement('div');
       actions.className = 'meo-column-actions';
       overlayScrollbar(actions);
-      actions.append(...priorityButtons(lang, enable, matches.length, all => run(() => {
-        layouts.applyPriority(matches[0], enable, all);
-      })), document.createElement('hr'));
-      if (layouts.get(line)) actions.append(action(zh ? '恢复整表自动列宽' : 'Reset all widths in this table',
-        () => run(() => layouts.resetTable(line))));
-      actions.append(action(getUiStrings(lang).manageTableWidths + '…', () => run(() => {
-        (frame ?? table).dispatchEvent(new CustomEvent('meo-manage-table-widths', { bubbles: true, detail: { line } }));
-      })));
+      actions.append(...columnWidthActions(layouts, line, index, index, lang, frame ?? table, run));
+      if (!actions.childElementCount) { close(); return; }
       menu.replaceChildren(actions);
       menu.onmousedown = e => e.preventDefault();
       if (!menu.isConnected) document.body.append(menu);

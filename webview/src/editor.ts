@@ -26,7 +26,7 @@ import type { TableCommand, TableCommandTarget } from './application/tableComman
 import { webviewShortcutPlatform } from './helpers/shortcuts';
 import { bindEditorWidgetInteractions } from './editor/editorWidgetInteractions';
 import { emptyMarkdownTable, parseMarkdownTable, serializeDelimitedTable } from './application/delimitedTable';
-import { mountedTableControl, requestMountedTableShortcut, mountedTableClipboardText } from './helpers/tables';
+import { bindMountedTableMenus, mountedTableControl, requestMountedTableShortcut, mountedTableClipboardText } from './helpers/tables';
 import { htmlCommentEditing } from './editor/htmlCommentEditing';
 import { nativeSymbolInput, planNativeHtmlCommentToggle } from './editor/nativeTypingAssistance';
 import { canRunCustomEditorCommand, formatMultipleSelections, toggleMarkdownComment, runEditorCommand, secondarySelections } from './editor/commands';
@@ -2470,6 +2470,7 @@ function* createEditorSteps({
     root: parent,
     policy: tableColumnWidthPolicy,
     layouts: tableLayouts,
+    bindTableMenus: bindMountedTableMenus,
     onResizeStart(table) {
       beginTableColumnResizeViewport(view, table, () => currentMode === 'live');
     },

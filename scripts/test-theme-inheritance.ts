@@ -456,9 +456,9 @@ try {
         await page.click('.meo-hex-color-adjustment-close');
         await page.waitForSelector('.meo-md-html-table textarea');
         await page.click('.meo-md-html-table textarea');
-        await page.waitForSelector('.meo-md-html-table-context-trigger', { visible: true });
-        await page.click('.meo-md-html-table-context-trigger');
-        await page.waitForSelector('.meo-md-html-table-context-menu:not([hidden])');
+        await page.waitForSelector('.meo-edge-column', { visible: true });
+        await page.click('.meo-edge-column');
+        await page.waitForSelector('.meo-edge-menu[data-menu-edge=column]');
         await screenshot(profile.id + '-table-menu.png');
         await page.keyboard.press('Escape');
         await page.evaluate(() => {
