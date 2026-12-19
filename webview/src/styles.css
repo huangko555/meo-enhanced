@@ -7881,7 +7881,6 @@ html .cm-editor .meo-md-html-table-context-menu {
 }
 
 .cm-editor .meo-md-html-table-context-btn {
-  --meo-table-context-control-surface: var(--meo-table-context-surface);
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -7920,20 +7919,17 @@ html .cm-editor .meo-md-html-table-context-menu {
 }
 
 .cm-editor :is(.meo-md-html-table-context-trigger, .meo-md-html-table-context-btn):hover:not(:disabled) {
-  --meo-table-context-control-surface: var(--meo-table-context-hover-surface);
   color: var(--meo-ui-text);
   background: var(--meo-table-context-hover-surface);
 }
 
 .cm-editor :is(.meo-md-html-table-context-trigger, .meo-md-html-table-context-btn):is(.is-active, [aria-expanded='true']):not(:disabled) {
-  --meo-table-context-control-surface: var(--meo-table-context-selected-surface);
   color: var(--meo-ui-text-selected);
   background: var(--meo-table-context-selected-surface);
   box-shadow: inset 0 0 0 1px var(--meo-ui-selection-border);
 }
 
 .cm-editor :is(.meo-md-html-table-context-trigger, .meo-md-html-table-context-btn):active:not(:disabled) {
-  --meo-table-context-control-surface: var(--meo-ui-surface-pressed);
   color: var(--meo-ui-text);
   background: var(--meo-ui-surface-pressed);
   box-shadow: none;
@@ -7958,10 +7954,6 @@ html[data-meo-ui-contrast='high'] .cm-editor :is(.meo-md-html-table-context-trig
   cursor: default;
   background: transparent;
   box-shadow: none;
-}
-
-.cm-editor .meo-md-html-table-context-btn:disabled .meo-md-html-table-context-icon-badge {
-  color: inherit;
 }
 
 .cm-editor .meo-md-html-table-context-delete-table {
@@ -8018,74 +8010,6 @@ html[data-meo-ui-contrast='high'] .cm-editor :is(.meo-md-html-table-context-trig
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
-}
-
-.cm-editor .meo-md-html-table-context-btn .meo-md-html-table-context-icon-badge {
-  position: absolute;
-  z-index: 1;
-  width: 10px;
-  height: 10px;
-  color: var(--meo-ui-success-emphasis, var(--meo-ui-success, #89d185));
-  border-radius: 2px;
-  background-color: transparent;
-  filter:
-    drop-shadow(1px 0 0 var(--meo-table-context-control-surface))
-    drop-shadow(-1px 0 0 var(--meo-table-context-control-surface))
-    drop-shadow(0 1px 0 var(--meo-table-context-control-surface))
-    drop-shadow(0 -1px 0 var(--meo-table-context-control-surface));
-  stroke-width: 3.5;
-}
-
-.cm-editor .meo-md-html-table-context-btn .meo-md-html-table-context-icon-badge.is-top {
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.cm-editor .meo-md-html-table-context-btn .meo-md-html-table-context-icon-badge.is-bottom {
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.cm-editor .meo-md-html-table-context-btn .meo-md-html-table-context-icon-badge.is-left {
-  top: 50%;
-  left: 0;
-  transform: translateY(-50%);
-}
-
-.cm-editor .meo-md-html-table-context-btn .meo-md-html-table-context-icon-badge.is-right {
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
-}
-
-.cm-editor .meo-md-html-table-context-btn .meo-md-html-table-context-icon-badge.is-bottom-right {
-  right: 0;
-  bottom: 0;
-}
-
-.cm-editor .meo-md-html-table-context-align-left > svg:first-child path:nth-child(2),
-.cm-editor .meo-md-html-table-context-align-center > svg:first-child path:nth-child(2),
-.cm-editor .meo-md-html-table-context-align-right > svg:first-child path:nth-child(2) {
-  transform: scaleX(0.65);
-  transform-box: fill-box;
-}
-
-.cm-editor .meo-md-html-table-context-align-left > svg:first-child path:nth-child(2) {
-  transform-origin: left;
-}
-
-.cm-editor .meo-md-html-table-context-align-center > svg:first-child path:nth-child(2) {
-  transform-origin: center;
-}
-
-.cm-editor .meo-md-html-table-context-align-right > svg:first-child path:nth-child(2) {
-  transform-origin: right;
-}
-
-.cm-editor .meo-md-html-table-context-delete-btn:not(:disabled) .meo-md-html-table-context-icon-badge {
-  color: var(--meo-ui-danger-emphasis, var(--meo-ui-danger));
 }
 
 .cm-editor .meo-md-html-table-context-trigger svg {

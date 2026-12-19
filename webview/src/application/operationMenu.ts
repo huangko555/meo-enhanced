@@ -16,9 +16,14 @@ export const editorActions: readonly (EditorCommandId | 'tableMenu')[] = [
   'addCursor', 'splitCursors', 'lineComment', 'selectionComment', 'previousIssue', 'nextIssue', 'issueActions', 'mode', 'preview'
 ];
 export const tableActions = shortcutSections.table.filter(id => commandContext(id) === 'table' && !editorActions.includes(id));
-export const excludedActions = new Set<EditorCommandId>([
+const excludedIds = [
   'quickActions', 'copy', 'cut', 'paste', 'selection', 'home', 'enter', 'tab', 'escape', 'delete', 'indent', 'tableNav'
-]);
+] as const;
+export const excludedActions = new Set<EditorCommandId>(excludedIds);
+export type ActionCommandId = Exclude<EditorCommandId, typeof excludedIds[number]>;
+export function isActionCommand(id: EditorCommandId): id is ActionCommandId {
+  return !excludedActions.has(id);
+}
 
 // The host supplies Uri.toString() and checks file existence again before planning edits.
 export function canOrganizeLocalAttachments(uri: string | null, editable: boolean): boolean {

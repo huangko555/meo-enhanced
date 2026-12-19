@@ -563,6 +563,10 @@ try {
     await search('设置', 'settings');
     assert.deepEqual(await page.$$eval(panel + ' [data-command]', rows => rows.map(row => row.getAttribute('data-command'))),
       ['settings', 'shortcutSettings', 'presetSettings']);
+    const iconShape = (selector: string) => page.$eval(selector + ' svg', svg => svg.innerHTML);
+    const settingsIcon = await iconShape(panel + ' [data-command=settings]');
+    assert.equal(settingsIcon, await iconShape('.more-tools-settings-button'));
+    assert.notEqual(settingsIcon, await iconShape('.mode-toolbar [data-action=settings]'), 'Quick settings opens a different panel');
     await captureActions('search-settings');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.settings-window[open]');
@@ -581,12 +585,18 @@ try {
     // The middle cell makes all four move commands available in Quick Actions.
     await page.locator('tbody tr:nth-child(2) td:nth-child(2) .meo-md-html-table-cell-preview').click();
     await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement);
-    const shapes = new Map<string, string>();
+    const renderedIcons = (selector: string, attribute: string) => page.$$eval(selector, (buttons, key) =>
+      buttons.filter(button => button.getClientRects().length).map(button => {
+        const icon = button.querySelector(':scope > svg')!;
+        return [button.getAttribute(key)!, { shape: icon.innerHTML,
+          transforms: Array.from(icon.children, child => getComputedStyle(child).transform) }] as const;
+      }), attribute);
+    const shapes = new Map<string, { shape: string; transforms: readonly string[] }>();
     for (const edge of ['row', 'column']) {
       await page.locator('.meo-edge-' + edge).setTimeout(2500).click();
-      const icons = await page.$$eval('.meo-edge-menu [data-table-action]', buttons => buttons.map(button =>
-        [button.getAttribute('data-table-action')!, button.querySelector('svg')!.innerHTML] as const));
-      for (const [command, shape] of icons) shapes.set(command, shape);
+      for (const [command, icon] of await renderedIcons('.meo-edge-menu [data-table-action]', 'data-table-action')) {
+        shapes.set(command, icon);
+      }
     }
     await page.keyboard.press('Escape');
     await openActions();
@@ -596,12 +606,23 @@ try {
     for (let i = 0; i < tableIndex; i++) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await captureActions('table-menu');
+    const quickIcons = new Map(await renderedIcons(panel + ' [data-command]', 'data-command'));
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.click('tbody tr:nth-child(2) td:nth-child(2)');
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('F10');
+    await page.keyboard.up('Shift');
+    const keyboardButtons = '.meo-md-html-table-context-btn[data-command]';
+    const keyboard = new Map(await renderedIcons(keyboardButtons, 'data-command'));
+    await page.locator('.meo-md-html-table-context-next').setTimeout(2500).click();
+    for (const [command, icon] of await renderedIcons(keyboardButtons, 'data-command')) keyboard.set(command, icon);
+    await page.keyboard.press('Escape');
     for (const [id, command] of Object.entries(tableShortcutCommands)) {
-      const shape = await page.$eval(panel + ' [data-command="' + id + '"] > svg:first-child', svg => svg.innerHTML);
-      assert.equal(shape, shapes.get(command), id + ' must match its table edge menu icon');
+      assert.ok(shapes.has(command), command);
+      assert.deepEqual(quickIcons.get(id), shapes.get(command), id + ' must match its table edge menu icon');
+      assert.deepEqual(keyboard.get(command), shapes.get(command), id + ' must match the keyboard toolbar');
     }
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
     await page.locator('tbody tr:first-child .meo-md-html-table-cell-preview').click();
     await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement && document.activeElement.value === 'B');
     await openActions();

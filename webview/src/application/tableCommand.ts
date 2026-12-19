@@ -22,13 +22,18 @@ export const tableCommands = [
 export type TableCommand = typeof tableCommands[number];
 
 // Keyboard execution and toolbar hints share the same command correspondence.
-export const tableShortcutCommands: Partial<Record<EditorCommandId, TableCommand>> = {
+const shortcuts = {
   rowAbove: 'insert-row-above', rowBelow: 'insert-row-below', rowDelete: 'delete-row',
   columnBefore: 'insert-column-left', columnAfter: 'insert-column-right', columnDelete: 'delete-column',
   moveRowUp: 'move-row-up', moveRowDown: 'move-row-down', moveColumnLeft: 'move-column-left', moveColumnRight: 'move-column-right',
   alignLeft: 'align-left', alignCenter: 'align-center', alignRight: 'align-right',
   sortAscending: 'sort-ascending', sortDescending: 'sort-descending'
-};
+} as const satisfies Partial<Record<EditorCommandId, TableCommand>>;
+export type TableShortcutId = keyof typeof shortcuts;
+export const tableShortcutCommands: typeof shortcuts & Partial<Record<EditorCommandId, TableCommand>> = shortcuts;
+export function isTableShortcut(id: EditorCommandId): id is TableShortcutId {
+  return Object.hasOwn(shortcuts, id);
+}
 
 export type TableCommandSelection = {
   readonly fromRow: number;

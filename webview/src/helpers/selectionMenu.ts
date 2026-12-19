@@ -1,6 +1,6 @@
-import { createElement, Bold, Italic, Strikethrough, Highlighter, Terminal, Link, Brackets, Keyboard, Underline } from 'lucide';
+import { createElement } from 'lucide';
+import { commandIcons } from '../adapters/commandIcons';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
-import type { EditorCommandId } from '../../../src/foundation/editingPreferences';
 
 export interface SelectionMenuElements {
   menu: HTMLDivElement;
@@ -16,19 +16,19 @@ export type SelectionMenuState = {
 };
 
 const createSelectionActionButton = (
-  action: EditorCommandId | 'lineover',
+  action: keyof typeof commandIcons | 'lineover',
   label: string,
-  Icon: any,
   iconAttributes: Record<string, string | number> = {}
 ): HTMLButtonElement => {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'selection-inline-button';
   button.dataset.action = action;
-  button.dataset.tooltipCommand = action === 'lineover' ? 'strike' : action;
+  const command = action === 'lineover' ? 'strike' : action;
+  button.dataset.tooltipCommand = command;
   button.dataset.tooltip = label;
   button.setAttribute('aria-label', label);
-  button.appendChild(createElement(Icon, { width: 16, height: 16, ...iconAttributes }));
+  button.appendChild(createElement(commandIcons[command], { width: 16, height: 16, ...iconAttributes }));
   return button;
 };
 
@@ -38,15 +38,15 @@ export const createSelectionMenu = (): SelectionMenuElements => {
   menu.setAttribute('role', 'toolbar');
   menu.setAttribute('aria-label', 'Inline markdown formatting');
 
-  const selectionBoldBtn = createSelectionActionButton('bold', 'Bold', Bold, { 'stroke-width': 2.75 });
-  const selectionItalicBtn = createSelectionActionButton('italic', 'Italic', Italic);
-  const selectionLineoverBtn = createSelectionActionButton('lineover', 'Lineover', Strikethrough);
-  const selectionHighlightBtn = createSelectionActionButton('highlight', 'Highlight', Highlighter);
-  const selectionInlineCodeBtn = createSelectionActionButton('inlineCode', 'Inline Code', Terminal);
-  const selectionLinkBtn = createSelectionActionButton('link', 'Link', Link);
-  const selectionWikiLinkBtn = createSelectionActionButton('wikiLink', 'Wiki Link', Brackets);
-  const selectionKbdBtn = createSelectionActionButton('kbd', 'Kbd', Keyboard);
-  const selectionUnderlineBtn = createSelectionActionButton('underline', 'Underline', Underline);
+  const selectionBoldBtn = createSelectionActionButton('bold', 'Bold', { 'stroke-width': 2.75 });
+  const selectionItalicBtn = createSelectionActionButton('italic', 'Italic');
+  const selectionLineoverBtn = createSelectionActionButton('lineover', 'Lineover');
+  const selectionHighlightBtn = createSelectionActionButton('highlight', 'Highlight');
+  const selectionInlineCodeBtn = createSelectionActionButton('inlineCode', 'Inline Code');
+  const selectionLinkBtn = createSelectionActionButton('link', 'Link');
+  const selectionWikiLinkBtn = createSelectionActionButton('wikiLink', 'Wiki Link');
+  const selectionKbdBtn = createSelectionActionButton('kbd', 'Kbd');
+  const selectionUnderlineBtn = createSelectionActionButton('underline', 'Underline');
   menu.append(
     selectionBoldBtn,
     selectionItalicBtn,

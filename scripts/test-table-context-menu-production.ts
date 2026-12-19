@@ -466,8 +466,11 @@ async function main(): Promise<void> {
         const probe = document.createElement('span'); document.body.append(probe);
         const color = (role: string) => { probe.style.color = `var(--meo-ui-${role})`; return getComputedStyle(probe).color; };
         const palette = { background: color('surface-raised'), selected: color('surface-selected'),
-          foreground: color('text'), selectedForeground: color('text-selected'), border: color('border-float') };
-        probe.remove(); return palette;
+          foreground: color('text'), selectedForeground: color('text-selected') };
+        // Normal-contrast floating panels share the lighter border used by the settings window.
+        probe.style.color = 'color-mix(in srgb, var(--meo-ui-text) 13%, var(--meo-ui-surface-raised))';
+        const border = getComputedStyle(probe).color;
+        probe.remove(); return { ...palette, border };
       };
       (window as any).TableStabilityHarness.applyUiTheme('dark', true);
       const darkPalette = readPalette();
@@ -910,26 +913,26 @@ async function main(): Promise<void> {
         'Delete table stays neutral until confirmation');
       for (const command of ['insert-row-above', 'insert-row-below', 'insert-column-left', 'insert-column-right', 'delete-row', 'delete-column']) {
         const selector = `#menu-${command}-probe`;
-        const readColors = () => page.$eval(selector, button => ({
-          icon: getComputedStyle(button.querySelector('svg')!).color,
-          badge: getComputedStyle(button.querySelector('.meo-md-html-table-context-icon-badge')!).color
-        }));
+        const readIcon = () => page.$eval(selector, button => {
+          const icons = button.querySelectorAll('svg');
+          return { count: icons.length, color: getComputedStyle(icons[0]).color,
+            size: icons[0].getBoundingClientRect().width, shape: icons[0].innerHTML };
+        });
         await page.mouse.move(0, 0);
-        const idle = await readColors();
-        assert.equal(idle.icon, neutral, `${appearance} ${command} keeps the row or column outline neutral`);
-        const badge = parseComputedColor(idle.badge);
-        assertOpaqueColor(idle.badge, `${appearance} ${command} badge`);
-        assert.ok(command.startsWith('delete') ? badge.red > badge.green && badge.red > badge.blue : badge.green > badge.red && badge.green > badge.blue,
-          `${appearance} ${command} keeps its red/green semantic color: ${idle.badge}`);
+        const idle = await readIcon();
+        assert.equal(idle.count, 1, command + ' uses a single glyph without badges');
+        assert.equal(idle.size, 16);
+        assert.equal(idle.color, neutral, appearance + ' ' + command);
+        assertOpaqueColor(idle.color, command);
         await page.hover(selector);
-        assert.deepEqual(await readColors(), idle, `${appearance} ${command} keeps icon and badge colors on hover`);
+        assert.deepEqual(await readIcon(), idle, command + ' keeps its shape and color on hover');
         await page.focus(selector);
         await page.keyboard.press('Tab');
         await page.keyboard.down('Shift');
         await page.keyboard.press('Tab');
         await page.keyboard.up('Shift');
         assert.equal(await page.$eval(selector, button => button.matches(':focus-visible')), true);
-        assert.deepEqual(await readColors(), idle, `${appearance} ${command} keeps icon and badge colors on keyboard focus`);
+        assert.deepEqual(await readIcon(), idle, command + ' keeps its shape and color on keyboard focus');
         await page.$eval(selector, button => (button as HTMLButtonElement).blur());
       }
       await page.$eval('#menu-foreground-probe', button => button.parentElement!.remove());

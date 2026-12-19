@@ -1,4 +1,5 @@
-import { createElement, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowLeftToLine, ArrowRightToLine, Pin, PinOff, X, type IconNode } from 'lucide';
+import { createElement, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, X, type IconNode } from 'lucide';
+import { stateIcons } from '../adapters/commandIcons';
 import { DEFAULT_OUTLINE_WIDTH, normalizeOutlineWidth } from '../../../src/shared/outlineWidth';
 import { outlineHeadingKeys, visibleOutlineHeadingIndexes } from '../../../src/foundation/outline';
 import type { HeadingInlineSegment } from './markdownSyntax';
@@ -164,8 +165,8 @@ export function createOutlineController({
   outlineLabel.textContent = uiStrings.outline;
   const collapseButton = iconButton(ChevronsDownUp, 'collapse-top2', uiStrings.outlineCollapseTopTwo);
   const expandButton = iconButton(ChevronsUpDown, 'expand-all', uiStrings.outlineExpandAll);
-  const modeButton = iconButton(Pin, 'toggle-mode', uiStrings.outlineSwitchFixed);
-  const positionButton = iconButton(ArrowLeftToLine, 'toggle-position', uiStrings.outlineSwitchLeft);
+  const modeButton = iconButton(stateIcons.outlineMode(true), 'toggle-mode', uiStrings.outlineSwitchFixed);
+  const positionButton = iconButton(stateIcons.outlineSide(true), 'toggle-position', uiStrings.outlineSwitchLeft);
   const closeButton = iconButton(X, 'close', uiStrings.outlineClose);
   closeButton.classList.add('outline-close-button');
   outlineHeader.append(outlineLabel, collapseButton, expandButton, positionButton, modeButton, closeButton);
@@ -692,7 +693,7 @@ export function createOutlineController({
 
   const updateModeButton = () => {
     modeButton.dataset.tooltipLiveUpdate = 'true';
-    modeButton.replaceChildren(createElement(mode === 'floating' ? Pin : PinOff, { width: 14, height: 14 }));
+    modeButton.replaceChildren(createElement(stateIcons.outlineMode(mode === 'floating'), { width: 14, height: 14 }));
     modeButton.dataset.tooltip = mode === 'floating' ? uiStrings.outlineSwitchFixed : uiStrings.outlineSwitchFloating;
     modeButton.setAttribute('aria-label', modeButton.dataset.tooltip ?? '');
   };
@@ -700,7 +701,7 @@ export function createOutlineController({
   const updatePositionButton = () => {
     positionButton.dataset.tooltipLiveUpdate = 'true';
     const nextPosition = position === 'left' ? 'right' : 'left';
-    positionButton.replaceChildren(createElement(nextPosition === 'left' ? ArrowLeftToLine : ArrowRightToLine, { width: 14, height: 14 }));
+    positionButton.replaceChildren(createElement(stateIcons.outlineSide(nextPosition === 'left'), { width: 14, height: 14 }));
     positionButton.dataset.tooltip = nextPosition === 'left' ? uiStrings.outlineSwitchLeft : uiStrings.outlineSwitchRight;
     positionButton.setAttribute('aria-label', positionButton.dataset.tooltip ?? '');
   };

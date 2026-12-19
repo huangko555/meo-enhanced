@@ -1,4 +1,5 @@
-import { ArrowUpToLine, createElement } from 'lucide';
+import { commandIcons } from '../adapters/commandIcons';
+import { createElement } from 'lucide';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 
 type ScrollElement = Element & { scrollTop: number };
@@ -13,7 +14,7 @@ export function createDocumentScrollToTopController(
   button.className = 'document-scroll-top';
   button.dataset.tooltip = strings.backToTop;
   button.setAttribute('aria-label', strings.backToTop);
-  button.appendChild(createElement(ArrowUpToLine, {
+  button.appendChild(createElement(commandIcons.backToTop, {
     width: 18,
     height: 18,
     'data-icon': 'arrow-up-to-line',

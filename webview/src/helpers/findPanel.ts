@@ -1,4 +1,5 @@
-import { createElement, CaseSensitive, Regex, ArrowUp, ArrowDown, ListFilter, Replace, ReplaceAll, WholeWord, X } from 'lucide';
+import { commandIcons } from '../adapters/commandIcons';
+import { createElement, CaseSensitive, Regex, ListFilter, Replace, ReplaceAll, WholeWord, X } from 'lucide';
 import { startRegexSearch } from '../adapters/regexWorker';
 import { prepareRegexReplacements, type PreparedRegex, type SearchSnapshot, type RegexResult } from '../application/regexSearch';
 import type { SearchMatchAnchor } from '../application/searchMatchAnchor';
@@ -88,13 +89,13 @@ export const createFindPanel = (toggleBtn: HTMLButtonElement, uiLanguage: UiLang
   findPrevBtn.type = 'button';
   findPrevBtn.className = 'format-button find-prev';
   findPrevBtn.dataset.tooltip = uiStrings.previousMatch;
-  findPrevBtn.appendChild(createElement(ArrowUp, { width: 16, height: 16 }));
+  findPrevBtn.appendChild(createElement(commandIcons.findPrevious, { width: 16, height: 16 }));
 
   const findNextBtn = document.createElement('button');
   findNextBtn.type = 'button';
   findNextBtn.className = 'format-button find-next';
   findNextBtn.dataset.tooltip = uiStrings.nextMatch;
-  findNextBtn.appendChild(createElement(ArrowDown, { width: 16, height: 16 }));
+  findNextBtn.appendChild(createElement(commandIcons.findNext, { width: 16, height: 16 }));
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';

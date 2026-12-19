@@ -9,6 +9,7 @@ import { checkSettings } from './adapters/documentCheckSettings';
 import { createMarkdownlint } from './adapters/markdownlint';
 import { createDocumentCheck } from './adapters/documentCheck';
 import { bindInsertMenu } from './adapters/insertMenu';
+import { commandIcons, stateIcons } from './adapters/commandIcons';
 import { createQuickActions, type QuickAction } from './adapters/quickActions';
 import { TableLayouts } from './application/tableLayouts';
 import { HeadingFolds, currentChapter, coveringFold, visibleFolds, type Chapter } from './application/headingFolds';
@@ -47,7 +48,7 @@ import { createAttachmentOrganizer } from './adapters/organizeAttachments';
 import { createEditorToast } from './adapters/editorToast';
 import { CODE_COPY_FAILED_EVENT } from './helpers/codeBlockControls';
 import { defaultInputAssistance, isEditorCommandId, isViewCommand, type EditorCommandId, type EditingPreferences, type EditingPreferencesChange, type ViewCommandId } from '../../src/foundation/editingPreferences';
-import { createElement, Command, ArrowLeftToLine, ArrowRightToLine, Pin, PinOff, FileCheck2, FileWarning, PanelTop, Heading, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, List, ListOrdered, SquareCheck, ListTree, Hash, Code, SquareCode, Terminal, Quote, Minus, Plus, Table2, Link, Unlink, Brackets, Sigma, Image, Bold, Italic, Strikethrough, Search, Undo2, Redo2, RotateCcw, Settings, Settings2, Check, ChevronRight, ChevronDown, Ellipsis, Sun, Moon, SunMoon, Languages, Type, SlidersHorizontal, CircleQuestionMark, Heart, History, Info } from 'lucide';
+import { createElement, Command, FileWarning, Heading, Code, Minus, Plus, Sigma, RotateCcw, Settings, Settings2, Check, ChevronRight, ChevronDown, Ellipsis, Sun, Moon, SunMoon, Languages, Type, CircleQuestionMark, Heart, History, Info } from 'lucide';
 import { createCodicon } from './helpers/codicons';
 import { DocumentWidth } from './helpers/documentWidthIcon';
 import { TableWidthIcon } from './helpers/tableWidthIcon';
@@ -214,7 +215,8 @@ headingDropdown.setAttribute('aria-label', activeUiStrings.headingLevels);
 const headingDropdownWrapper = document.createElement('div');
 headingDropdownWrapper.className = 'heading-dropdown-wrapper';
 
-const headingIcons = [Heading1, Heading2, Heading3, Heading4, Heading5, Heading6];
+const headingIcons = [commandIcons.heading1, commandIcons.heading2, commandIcons.heading3,
+  commandIcons.heading4, commandIcons.heading5, commandIcons.heading6];
 
 for (let level = 1; level <= 6; level++) {
   const option = document.createElement('button');
@@ -244,7 +246,7 @@ bulletListBtn.className = 'format-button';
 bulletListBtn.dataset.action = 'bulletList';
 bulletListBtn.dataset.tooltipCommand = 'bullet';
 bulletListBtn.dataset.tooltip = activeUiStrings.bulletList;
-bulletListBtn.appendChild(createElement(List, { width: 18, height: 18 }));
+bulletListBtn.appendChild(createElement(commandIcons.bullet, { width: 18, height: 18 }));
 
 const numberedListBtn = document.createElement('button');
 numberedListBtn.type = 'button';
@@ -252,7 +254,7 @@ numberedListBtn.className = 'format-button';
 numberedListBtn.dataset.action = 'numberedList';
 numberedListBtn.dataset.tooltipCommand = 'ordered';
 numberedListBtn.dataset.tooltip = activeUiStrings.numberedList;
-numberedListBtn.appendChild(createElement(ListOrdered, { width: 18, height: 18 }));
+numberedListBtn.appendChild(createElement(commandIcons.ordered, { width: 18, height: 18 }));
 
 const taskBtn = document.createElement('button');
 taskBtn.type = 'button';
@@ -260,7 +262,7 @@ taskBtn.className = 'format-button';
 taskBtn.dataset.action = 'task';
 taskBtn.dataset.tooltipCommand = 'taskList';
 taskBtn.dataset.tooltip = activeUiStrings.task;
-taskBtn.appendChild(createElement(SquareCheck, { width: 18, height: 18 }));
+taskBtn.appendChild(createElement(commandIcons.taskList, { width: 18, height: 18 }));
 
 let gitChangesGutterVisible = false;
 let gitDiffLineHighlightsEnabled = false;
@@ -289,7 +291,7 @@ outlineBtn.type = 'button';
 outlineBtn.className = 'format-button toggle-button';
 outlineBtn.dataset.action = 'outline';
 outlineBtn.dataset.tooltipLiveUpdate = 'true';
-outlineBtn.appendChild(createElement(ListTree, { width: 18, height: 18, 'aria-hidden': 'true' }));
+outlineBtn.appendChild(createElement(commandIcons.outline, { width: 18, height: 18, 'aria-hidden': 'true' }));
 
 const appendMoreToolsOptionContent = (
   button: HTMLButtonElement,
@@ -374,7 +376,7 @@ sourceLineNumbersBtn.type = 'button';
 sourceLineNumbersBtn.className = 'more-tools-option more-tools-toggle-option is-active';
 sourceLineNumbersBtn.dataset.action = 'sourceLineNumbers';
 sourceLineNumbersBtn.setAttribute('role', 'menuitemcheckbox');
-appendMoreToolsOptionContent(sourceLineNumbersBtn, Hash, activeUiStrings.showLineNumbers);
+appendMoreToolsOptionContent(sourceLineNumbersBtn, commandIcons.lineNumbers, activeUiStrings.showLineNumbers);
 
 const longCodeBlockFoldingBtn = document.createElement('button');
 longCodeBlockFoldingBtn.type = 'button';
@@ -630,7 +632,7 @@ codeBlockBtn.className = 'format-button';
 codeBlockBtn.dataset.action = 'codeBlock';
 codeBlockBtn.dataset.tooltipCommand = 'codeBlock';
 codeBlockBtn.dataset.tooltip = activeUiStrings.codeBlock;
-codeBlockBtn.appendChild(createElement(SquareCode, { width: 18, height: 18 }));
+codeBlockBtn.appendChild(createElement(commandIcons.codeBlock, { width: 18, height: 18 }));
 
 const quoteBtn = document.createElement('button');
 quoteBtn.type = 'button';
@@ -638,7 +640,7 @@ quoteBtn.className = 'format-button';
 quoteBtn.dataset.action = 'quote';
 quoteBtn.dataset.tooltipCommand = 'quote';
 quoteBtn.dataset.tooltip = activeUiStrings.quote;
-quoteBtn.appendChild(createElement(Quote, { width: 18, height: 18 }));
+quoteBtn.appendChild(createElement(commandIcons.quote, { width: 18, height: 18 }));
 
 const hrBtn = document.createElement('button');
 hrBtn.type = 'button';
@@ -646,7 +648,7 @@ hrBtn.className = 'format-button';
 hrBtn.dataset.action = 'hr';
 hrBtn.dataset.tooltipCommand = 'rule';
 hrBtn.dataset.tooltip = activeUiStrings.horizontalRule;
-hrBtn.appendChild(createElement(Minus, { width: 18, height: 18 }));
+hrBtn.appendChild(createElement(commandIcons.rule, { width: 18, height: 18 }));
 
 const linkBtn = document.createElement('button');
 linkBtn.type = 'button';
@@ -654,7 +656,7 @@ linkBtn.className = 'format-button';
 linkBtn.dataset.action = 'link';
 linkBtn.dataset.tooltipCommand = 'link';
 linkBtn.dataset.tooltip = activeUiStrings.link;
-linkBtn.appendChild(createElement(Link, { width: 18, height: 18 }));
+linkBtn.appendChild(createElement(commandIcons.link, { width: 18, height: 18 }));
 
 const wikiLinkBtn = document.createElement('button');
 wikiLinkBtn.type = 'button';
@@ -662,7 +664,7 @@ wikiLinkBtn.className = 'format-button';
 wikiLinkBtn.dataset.action = 'wikiLink';
 wikiLinkBtn.dataset.tooltipCommand = 'wikiLink';
 wikiLinkBtn.dataset.tooltip = activeUiStrings.wikiLink;
-wikiLinkBtn.appendChild(createElement(Brackets, { width: 18, height: 18 }));
+wikiLinkBtn.appendChild(createElement(commandIcons.wikiLink, { width: 18, height: 18 }));
 
 const imageBtn = document.createElement('button');
 imageBtn.type = 'button';
@@ -670,7 +672,7 @@ imageBtn.className = 'format-button';
 imageBtn.dataset.action = 'image';
 imageBtn.dataset.tooltipCommand = 'image';
 imageBtn.dataset.tooltip = activeUiStrings.image;
-imageBtn.appendChild(createElement(Image, { width: 18, height: 18 }));
+imageBtn.appendChild(createElement(commandIcons.image, { width: 18, height: 18 }));
 
 const tableBtn = document.createElement('button');
 tableBtn.type = 'button';
@@ -679,7 +681,7 @@ tableBtn.dataset.action = 'table';
 tableBtn.dataset.tooltipCommand = 'insertTable';
 tableBtn.dataset.tooltipPlacement = 'right';
 tableBtn.dataset.tooltip = activeUiStrings.table;
-tableBtn.appendChild(createElement(Table2, { width: 18, height: 18 }));
+tableBtn.appendChild(createElement(commandIcons.insertTable, { width: 18, height: 18 }));
 
 const tableDropdown = document.createElement('div');
 tableDropdown.className = 'table-dropdown';
@@ -787,7 +789,7 @@ lineJumpInput.spellcheck = false;
 lineJumpInput.setAttribute('aria-label', activeUiStrings.goToLine);
 
 lineJumpInput.enterKeyHint = 'go';
-const lineJumpIcon = createElement(Hash, { width: 14, height: 14, 'aria-hidden': 'true' });
+const lineJumpIcon = createElement(commandIcons.goToLine, { width: 14, height: 14, 'aria-hidden': 'true' });
 lineJumpControl.append(lineJumpInput, lineJumpIcon);
 
 let acceptedLineJumpInput = '';
@@ -911,7 +913,7 @@ undoBtn.dataset.action = 'undo';
 undoBtn.dataset.tooltipCommand = 'undo';
 undoBtn.dataset.tooltip = activeUiStrings.undo;
 undoBtn.setAttribute('aria-label', activeUiStrings.undo);
-undoBtn.appendChild(createElement(Undo2, { width: 18, height: 18 }));
+undoBtn.appendChild(createElement(commandIcons.undo, { width: 18, height: 18 }));
 undoBtn.disabled = true;
 const redoBtn = document.createElement('button');
 redoBtn.type = 'button';
@@ -920,7 +922,7 @@ redoBtn.dataset.action = 'redo';
 redoBtn.dataset.tooltipCommand = 'redo';
 redoBtn.dataset.tooltip = activeUiStrings.redo;
 redoBtn.setAttribute('aria-label', activeUiStrings.redo);
-redoBtn.appendChild(createElement(Redo2, { width: 18, height: 18 }));
+redoBtn.appendChild(createElement(commandIcons.redo, { width: 18, height: 18 }));
 redoBtn.disabled = true;
 let historyAvailability = { undo: false, redo: false };
 let historyActionPending = false;
@@ -974,7 +976,7 @@ checkButton.className = 'format-button toggle-button';
 checkButton.dataset.action = 'checkDocument';
 checkButton.dataset.tooltipCommand = 'checkDocument';
 checkButton.setAttribute('aria-pressed', 'false');
-const checkIcon = createElement(FileCheck2, { width: 18, height: 18 });
+const checkIcon = createElement(commandIcons.checkDocument, { width: 18, height: 18 });
 const warningIcon = createElement(FileWarning, { width: 18, height: 18 });
 checkButton.append(checkIcon);
 const checkMenuLabel = document.createElement('span');
@@ -995,7 +997,7 @@ findToggleBtn.className = 'format-button toggle-button';
 findToggleBtn.dataset.action = 'find';
 findToggleBtn.dataset.tooltipCommand = 'find';
 findToggleBtn.dataset.tooltip = activeUiStrings.findAndReplace;
-findToggleBtn.appendChild(createElement(Search, { width: 18, height: 18 }));
+findToggleBtn.appendChild(createElement(commandIcons.find, { width: 18, height: 18 }));
 
 const exportButton = document.createElement('button');
 exportButton.type = 'button';
@@ -1233,7 +1235,7 @@ const preferencesLabel = document.createElement('span'); preferencesLabel.classN
 const moreSettingsButton = document.createElement('button'); moreSettingsButton.type = 'button'; moreSettingsButton.className = 'more-tools-option more-tools-navigation-option more-tools-settings-button';
 moreSettingsButton.setAttribute('role', 'menuitem');
 moreSettingsButton.setAttribute('aria-haspopup', 'dialog');
-moreSettingsButton.append(createMoreToolsControlHeading(SlidersHorizontal, preferencesLabel), createElement(ChevronRight, { width: 16, height: 16, 'aria-hidden': 'true' }));
+moreSettingsButton.append(createMoreToolsControlHeading(commandIcons.settings, preferencesLabel), createElement(ChevronRight, { width: 16, height: 16, 'aria-hidden': 'true' }));
 const editorAppearanceControl = createSegmentedControl<EditorAppearance>({
   ariaLabel: activeUiStrings.editorAppearance,
   className: 'editor-appearance-control',
@@ -1634,7 +1636,7 @@ const fullToolbarButton = document.createElement('button');
 fullToolbarButton.type = 'button';
 fullToolbarButton.className = 'format-button is-toolbar-overflow-item';
 fullToolbarButton.dataset.action = 'showFullToolbar';
-fullToolbarButton.append(createElement(PanelTop, { width: 16, height: 16, 'aria-hidden': 'true' }));
+fullToolbarButton.append(createElement(commandIcons.toggleToolbar, { width: 16, height: 16, 'aria-hidden': 'true' }));
 fullToolbarButton.addEventListener('click', () => {
   editor?.focus();
   void changeDisplayPreference({ type: 'toolbarLayout', value: 'full' });
@@ -2301,7 +2303,7 @@ function presentSourcePreviewControls(): void {
   sourcePreviewScrollSyncButton.setAttribute('aria-pressed', sourcePreviewScrollSyncEnabled ? 'true' : 'false');
   sourcePreviewScrollSyncButton.classList.toggle('is-independent', !sourcePreviewScrollSyncEnabled);
   sourcePreviewScrollSyncButton.replaceChildren(createElement(
-    sourcePreviewScrollSyncEnabled ? Link : Unlink,
+    stateIcons.scrollSync(sourcePreviewScrollSyncEnabled),
     {
       width: 14,
       height: 14,
@@ -3502,15 +3504,9 @@ function availableCustomActions() {
 }
 const canRunMenuAction = (id: EditorCommandId) =>
   canRunAction({ scope: 'global', actions: [{ type: 'command', command: id }] }, shortcutHandlerContext);
-const toolbarActionIcons: Partial<Record<EditorCommandId, QuickAction['icon']>> = {
-  save: () => createCodicon('save'), saveAs: () => createCodicon('save-as'),
-  sidePreview: () => createCodicon('open-preview'), contentWidth: DocumentWidth, resetWindowZoom: ZoomReset,
-  manageTableWidths: TableWidthIcon,
-  exportDocument: createExportButtonIcon
-};
-for (const { labelKey, format } of exportOptionDefinitions) {
-  toolbarActionIcons[labelKey] = () => createExportFormatIcon(format);
-}
+const exportActionIcons = Object.fromEntries(exportOptionDefinitions.map(({ labelKey, format }) =>
+  [labelKey, () => createExportFormatIcon(format)]
+)) as Record<typeof exportOptionDefinitions[number]['labelKey'], () => HTMLImageElement>;
 const quickActions = createQuickActions({
   trigger: quickActionsButton, menuLabel: quickActionsMenuLabel,
   language: () => activeUiLanguage, hints: () => shortcutHints,
@@ -3534,10 +3530,13 @@ const quickActions = createQuickActions({
       ? ['展开当前章节', 'Expand current section'] : ['折叠当前章节', 'Fold current section'];
     return { titles, levels: context.levels,
       icons: {
-        ...toolbarActionIcons,
-        scrollSync: sourcePreviewScrollSyncEnabled ? Link : Unlink,
-        outlineMode: outlineUiState.mode === 'floating' ? Pin : PinOff,
-        outlineSide: editorWrapper.dataset.outlinePosition === 'right' ? ArrowLeftToLine : ArrowRightToLine
+        ...exportActionIcons,
+        contentWidth: DocumentWidth, manageTableWidths: TableWidthIcon, resetWindowZoom: ZoomReset,
+        save: () => createCodicon('save'), saveAs: () => createCodicon('save-as'),
+        sidePreview: () => createCodicon('open-preview'), exportDocument: createExportButtonIcon,
+        scrollSync: stateIcons.scrollSync(sourcePreviewScrollSyncEnabled),
+        outlineMode: stateIcons.outlineMode(outlineUiState.mode === 'floating'),
+        outlineSide: stateIcons.outlineSide(editorWrapper.dataset.outlinePosition === 'right')
       },
       canRun: id => isViewCommand(id) ? !!viewAction(id, context) : canRunMenuAction(id),
       featured: id => editor?.isFeaturedCommand(id) ?? true };

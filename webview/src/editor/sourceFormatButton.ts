@@ -1,4 +1,5 @@
-import { AlertTriangle, BrushCleaning, Check, createElement } from 'lucide';
+import { commandIcons } from '../adapters/commandIcons';
+import { AlertTriangle, Check, createElement } from 'lucide';
 
 export type SourceFormatOutcome = 'formatted' | 'formatted-protected' | 'unchanged' | 'boundary' | 'unsafe' | 'unsupported' | 'invalid' | 'changed' | 'unavailable';
 type Messages = Record<SourceFormatOutcome, string> & { idle: string; busy: string };
@@ -30,7 +31,7 @@ export function createSourceFormatButton(owner: object, key: string, revision: (
     button.disabled = state.busy;
     if (state.busy) button.setAttribute('aria-busy', 'true'); else button.removeAttribute('aria-busy');
     const success = state.outcome === 'formatted' || state.outcome === 'formatted-protected' || state.outcome === 'unchanged';
-    icon.replaceChildren(createElement(!state.outcome ? BrushCleaning : success ? Check : AlertTriangle, { width: 14, height: 14 }));
+    icon.replaceChildren(createElement(!state.outcome ? commandIcons.formatHtml : success ? Check : AlertTriangle, { width: 14, height: 14 }));
     label(state.busy ? messages().busy : state.outcome ? messages()[state.outcome] : messages().idle);
     // Retain the persisted command ID so existing customized bindings still apply.
     if (!state.busy && !state.outcome) button.dataset.tooltipCommand = 'formatHtml';

@@ -2,7 +2,8 @@ import { overlayScrollbar } from './overlayScrollbar';
 import { actionSpellings } from '../application/actionSearch';
 import type { createExtensionFeatureSettings } from './extensionFeatureSettings';
 import type { createRuleSettings } from './markdownlintSettings';
-import { createElement, ImageDown, Info, Keyboard, LayoutTemplate, Palette, Puzzle, Search, SlidersHorizontal, TextCursorInput, X } from 'lucide';
+import { commandIcons } from './commandIcons';
+import { createElement, ImageDown, Info, Puzzle, Search, TextCursorInput, X } from 'lucide';
 import { createAboutSettings } from './aboutSettings';
 import { createCustomShortcutSettings } from './customShortcutSettings';
 import type { EditorEnvironment } from '../../../src/protocol/editorServices';
@@ -32,8 +33,8 @@ const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
   const node = document.createElement(tag); node.className = className; if (text !== undefined) node.textContent = text; return node;
 };
 const button = (text: string, className = 'settings-button') => { const node = element('button', className, text); node.type = 'button'; return node; };
-const categoryIcons = { general: SlidersHorizontal, appearance: Palette, typing: TextCursorInput, images: ImageDown,
-  presets: LayoutTemplate, shortcuts: Keyboard, extensions: Puzzle, about: Info } satisfies Record<SettingsTab, typeof Info>;
+const categoryIcons = { general: commandIcons.settings, appearance: commandIcons.theme, typing: TextCursorInput, images: ImageDown,
+  presets: commandIcons.presetSettings, shortcuts: commandIcons.shortcutSettings, extensions: Puzzle, about: Info } satisfies Record<SettingsTab, typeof Info>;
 const icon = (shape: typeof Info) => createElement(shape, { width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true' });
 
 /** Owns only window interaction. Values come from the authoritative settings projections. */

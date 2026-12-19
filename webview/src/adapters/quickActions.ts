@@ -1,52 +1,16 @@
 import { tableCommandIcons } from './tableCommandIcons';
-import { tableShortcutCommands } from '../application/tableCommand';
+import { isTableShortcut, tableShortcutCommands } from '../application/tableCommand';
 import { overlayScrollbar } from './overlayScrollbar';
+import { commandIcons, type ActionIcon, type ToolbarIcons } from './commandIcons';
 import {
-  createElement, type IconNode, AArrowDown, AArrowUp, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpToLine,
-  BetweenHorizontalEnd, BetweenHorizontalStart, Bold, BookOpen, Brackets, BrushCleaning, ChevronDown,
-  ChevronRight, ChevronUp, ChevronsDown, ChevronsDownUp, ChevronsUp, ChevronsUpDown, Clipboard,
-  Code, Command, Copy, CornerDownLeft, Ellipsis, Eye, FileCheck2, FilePenLine, FolderInput,
-  FolderTree, Hash, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Highlighter, Image,
-  Italic, Keyboard, LayoutTemplate, Link, List, ListChecks, ListCollapse, ListFilter, ListOrdered,
-  ListTree, Maximize, MessageSquare, MessageSquareText, Minimize, Minus, PanelTop, Pencil, Quote,
-  Redo2, Replace, Search, Settings, Sigma, SquareCheck, SquareCode, Strikethrough, Subscript,
-  SunMoon, Superscript, Table2, TableProperties, Terminal, TextCursorInput, TextSearch, TextSelect,
-  Trash2, Underline, Undo2, X, Zap
+  createElement, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, ChevronsDownUp, CornerDownLeft,
+  ListFilter, Search, Table2, X, Zap
 } from 'lucide';
 import { type CustomShortcut, type EditorCommandId, type ShortcutOverrides } from '../../../src/foundation/editingPreferences';
-import { bulkFoldActions, documentActions, editorActions, excludedActions, exportActions, foldActions, tableActions, unavailableReason } from '../application/operationMenu';
+import { bulkFoldActions, documentActions, editorActions, isActionCommand, exportActions, foldActions, tableActions, unavailableReason } from '../application/operationMenu';
 import type { UiLanguage } from '../../../src/foundation/uiLanguage';
 import { actionRank, actionSpellings } from '../application/actionSearch';
 import { commandTitle, commandTitles, customShortcutTitle, settingsText, shortcutSearchKeywords, shortcutSections, sectionTitles } from '../application/settingsCatalog';
-
-type ActionIcon = IconNode | (() => SVGElement | HTMLImageElement);
-
-const commandIcons: Partial<Record<EditorCommandId, ActionIcon>> = {
-  undo: Undo2, redo: Redo2, plain: Clipboard, find: Search, replace: Replace,
-  findPrevious: ArrowUp, findNext: ArrowDown, checkDocument: FileCheck2, organizeAttachments: FolderInput,
-  bold: Bold, italic: Italic, inlineCode: Terminal, strike: Strikethrough, highlight: Highlighter,
-  underline: Underline, kbd: Keyboard, link: Link, wikiLink: Brackets, image: Image,
-  inlineMath: Sigma, blockMath: Sigma, superscript: Superscript, subscript: Subscript,
-  linkTitle: Link, autoLink: Link, imageTitle: Image,
-  heading1: Heading1, heading2: Heading2, heading3: Heading3, heading4: Heading4, heading5: Heading5, heading6: Heading6,
-  headingUp: ChevronsUp, headingDown: ChevronsDown, headingId: Hash, lineBreak: CornerDownLeft,
-  bullet: List, ordered: ListOrdered, taskList: SquareCheck, taskDone: ListChecks, quote: Quote,
-  codeBlock: SquareCode, rule: Minus, formatHtml: BrushCleaning,
-  insertTable: Table2, convert: TableProperties, cellBreak: CornerDownLeft, editCell: Pencil,
-  copyMarkdown: Copy, copyCsv: Copy,
-  all: TextSelect, expandSelection: Maximize, shrinkSelection: Minimize, nextOccurrence: TextSearch,
-  addCursor: TextCursorInput, lineComment: MessageSquare, selectionComment: MessageSquareText,
-  moveUp: ArrowUp, moveDown: ArrowDown, copyUp: Copy, copyDown: Copy, deleteLine: Trash2,
-  blankAbove: BetweenHorizontalStart, blankBelow: BetweenHorizontalEnd,
-  navigateBack: ArrowLeft, navigateForward: ArrowRight, lastEdit: FilePenLine, goToLine: Hash,
-  previousIssue: ChevronUp, nextIssue: ChevronDown, issueActions: Ellipsis, backToTop: ArrowUpToLine,
-  foldAll: ChevronsDownUp, unfoldAll: ChevronsUpDown, toggleSection: ListCollapse, foldLevel: ListFilter,
-  foldLevel2: Heading2, foldLevel3: Heading3, foldLevel4: Heading4, foldLevel5: Heading5, foldLevel6: Heading6,
-  mode: ArrowLeftRight, preview: Eye, liveMode: FilePenLine, sourceMode: Code, previewMode: BookOpen,
-  openFileTree: FolderTree, outline: ListTree, toggleToolbar: PanelTop, lineNumbers: Hash,
-  alignSource: ArrowLeft, alignPreview: ArrowRight, fontLarger: AArrowUp, fontSmaller: AArrowDown,
-  theme: SunMoon, settings: Settings, shortcutSettings: Keyboard, presetSettings: LayoutTemplate, previewPreset: LayoutTemplate
-};
 
 const keyIcons = new Map([
   ['ArrowUp', ArrowUp], ['ArrowDown', ArrowDown], ['ArrowLeft', ArrowLeft], ['ArrowRight', ArrowRight],
@@ -63,7 +27,7 @@ function keycap(key: string) {
 }
 
 export type QuickAction = {
-  icon?: ActionIcon;
+  icon: ActionIcon;
   titles: readonly [string, string];
   shortcut?: string;
   run(): unknown;
@@ -79,7 +43,7 @@ export function createQuickActions(options: {
   language(): UiLanguage;
   hints(): ShortcutOverrides;
   presentation(): { titles: Partial<Record<EditorCommandId, QuickAction['titles']>>; levels: readonly number[];
-    icons: Partial<Record<EditorCommandId, ActionIcon>>;
+    icons: ToolbarIcons;
     canRun(id: EditorCommandId): boolean; featured(id: EditorCommandId): boolean };
   registerInput(input: HTMLInputElement): void;
   focusEditor(): void;
@@ -178,7 +142,7 @@ export function createQuickActions(options: {
       hint.textContent = 'markdownlint';
       label.append(' ', hint);
     }
-    const icon = entry.icon ?? Command;
+    const icon = entry.icon;
     row.append(typeof icon === 'function' ? icon() : createElement(icon, { width: 16, height: 16, 'aria-hidden': 'true' }), label);
     if (entry.id) row.dataset.command = entry.id;
     if (entry.unavailable) {
@@ -247,6 +211,7 @@ export function createQuickActions(options: {
     const hints = options.hints();
     previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const snapshot = options.presentation();
+    const icons = { ...commandIcons, ...snapshot.icons };
     const byId = new Map<EditorCommandId, Entry>();
     const workspace = text('文档与视图', 'Document and view');
     const commands = text('编辑器命令', 'Editor commands');
@@ -259,14 +224,13 @@ export function createQuickActions(options: {
     for (const [section, ids] of Object.entries(shortcutSections)) {
       const heading = sectionTitles[section as keyof typeof shortcutSections];
       for (const id of ids) {
-        if (excludedActions.has(id)) continue;
+        if (!isActionCommand(id)) continue;
         const titles = snapshot.titles[id] ?? commandTitles[id];
         const keys = hints[id] ?? [];
         const fields = [...titles, ...actionSpellings(titles[0]), ...(titles === commandTitles[id] ? [] : [...commandTitles[id], ...actionSpellings(commandTitles[id][0])]),
           id, ...shortcutSearchKeywords[id], ...keys, ...keys.map(k => k.replaceAll(' ', ''))];
-        const tableCommand = tableShortcutCommands[id];
         const entry: Entry = { id, section: heading, group: text(heading[0], heading[1]), titles, fields, shortcut: keys[0],
-          icon: snapshot.icons[id] ?? (tableCommand ? tableCommandIcons[tableCommand] : commandIcons[id]),
+          icon: isTableShortcut(id) ? tableCommandIcons[tableShortcutCommands[id]] : icons[id],
           run: () => { if (options.canRun(id)) options.execute(id); } };
         if (snapshot.canRun(id)) byId.set(id, entry);
         else unavailable.push({ ...entry, unavailable: text(...unavailableReason(id)) });

@@ -146,28 +146,9 @@ import {
 } from '../editor/tableClipboard';
 import { estimateBlockWidgetHeight, estimateTableLayout } from '../editor/blockWidgetHeight';
 import { windowedTableColumnWidths } from '../editor/tableColumnMeasurements';
-import {
-  AlignCenter,
-  AlignLeft,
-  AlignRight,
-  ArrowDown,
-  ArrowDownAZ,
-  ArrowDownZA,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  ChevronLeft,
-  ChevronRight,
-  Columns2,
-  EllipsisVertical,
-  Pencil,
-  Plus,
-  Rows2,
-  Trash2,
-  X,
-  createElement,
-  type IconNode
-} from 'lucide';
+import { ChevronLeft, ChevronRight, EllipsisVertical, X, createElement, type IconNode } from 'lucide';
+import { commandIcons } from '../adapters/commandIcons';
+import { tableCommandIcons } from '../adapters/tableCommandIcons';
 
 interface TableData {
   rows: string[][];
@@ -7538,22 +7519,16 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     return { content, input };
   }
 
-  createContextIcon(icon: IconNode, className = '') {
+  createContextIcon(icon: IconNode) {
     return createElement(icon, {
       width: 18,
       height: 18,
       'aria-hidden': 'true',
-      class: `meo-md-html-table-context-icon${className ? ` ${className}` : ''}`
+      class: 'meo-md-html-table-context-icon'
     });
   }
 
-  createContextButton(
-    label: string,
-    command: TableCommand | null,
-    icon: IconNode,
-    onClick: () => void,
-    badge?: { icon: IconNode; placement: 'top' | 'bottom' | 'left' | 'right' | 'bottom-right' }
-  ) {
+  createContextButton(label: string, action: TableCommand | IconNode, onClick: () => void) {
     const button = document.createElement('button');
     button.type = 'button';
     button.tabIndex = -1;
@@ -7561,18 +7536,13 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     button.dataset.tooltip = label;
     button.setAttribute('aria-label', label);
     button.setAttribute('role', 'menuitem');
-    if (command) {
+    if (typeof action === 'string') {
+      const command = action;
       button.dataset.command = command;
       const shortcutCommand = Object.entries(tableShortcutCommands).find(([, target]) => target === command)?.[0];
       if (shortcutCommand) button.dataset.tooltipCommand = shortcutCommand;
     }
-    button.appendChild(this.createContextIcon(icon));
-    if (badge) {
-      button.appendChild(this.createContextIcon(
-        badge.icon,
-        `meo-md-html-table-context-icon-badge is-${badge.placement}`
-      ));
-    }
+    button.appendChild(this.createContextIcon(typeof action === 'string' ? tableCommandIcons[action] : action));
     button.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;
       // Preserve the cell selection; activate on click so a held button can
@@ -7794,55 +7764,55 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     menu.dataset.activePage = this.contextPage;
     menu.hidden = true;
 
-    const collapse = this.createContextButton(strings.tableCollapse, null, X, () => {
+    const collapse = this.createContextButton(strings.tableCollapse, X, () => {
       this.setContextMenuOpen(false);
     });
     collapse.classList.add('meo-md-html-table-context-collapse');
-    const collapseArrangement = this.createContextButton(strings.tableCollapse, null, X, () => {
+    const collapseArrangement = this.createContextButton(strings.tableCollapse, X, () => {
       this.setContextMenuOpen(false);
     });
     collapseArrangement.classList.add('meo-md-html-table-context-collapse');
-    const previousPage = this.createContextButton(strings.tablePreviousActions, null, ChevronLeft, () => {
+    const previousPage = this.createContextButton(strings.tablePreviousActions, ChevronLeft, () => {
       this.setContextPage('structure', document.activeElement === previousPage);
     });
     previousPage.classList.add('meo-md-html-table-context-page-btn', 'meo-md-html-table-context-previous');
     previousPage.dataset.pageAction = 'previous';
-    const nextPage = this.createContextButton(strings.tableMoreActions, null, ChevronRight, () => {
+    const nextPage = this.createContextButton(strings.tableMoreActions, ChevronRight, () => {
       this.setContextPage('arrangement', document.activeElement === nextPage);
     });
     nextPage.classList.add('meo-md-html-table-context-page-btn', 'meo-md-html-table-context-next');
     nextPage.dataset.pageAction = 'next';
-    const insertRowAbove = this.createContextButton(strings.insertRowAbove, 'insert-row-above', Rows2, () => {
+    const insertRowAbove = this.createContextButton(strings.insertRowAbove, 'insert-row-above', () => {
       this.requestInsertRowAbove(container);
-    }, { icon: Plus, placement: 'top' });
-    const insertRowBelow = this.createContextButton(strings.insertRowBelow, 'insert-row-below', Rows2, () => {
+    });
+    const insertRowBelow = this.createContextButton(strings.insertRowBelow, 'insert-row-below', () => {
       this.requestInsertRowBelow(container);
-    }, { icon: Plus, placement: 'bottom' });
-    const moveRowUp = this.createContextButton(strings.moveRowUp, 'move-row-up', ArrowUp, () => {
+    });
+    const moveRowUp = this.createContextButton(strings.moveRowUp, 'move-row-up', () => {
       this.requestMoveRow(container, 'up');
     });
-    const moveRowDown = this.createContextButton(strings.moveRowDown, 'move-row-down', ArrowDown, () => {
+    const moveRowDown = this.createContextButton(strings.moveRowDown, 'move-row-down', () => {
       this.requestMoveRow(container, 'down');
     });
-    const deleteRow = this.createContextButton(strings.deleteRow, 'delete-row', Rows2, () => {
+    const deleteRow = this.createContextButton(strings.deleteRow, 'delete-row', () => {
       this.requestDeleteRow(container);
-    }, { icon: X, placement: 'bottom-right' });
-    const insertColumnLeft = this.createContextButton(strings.insertColumnLeft, 'insert-column-left', Columns2, () => {
+    });
+    const insertColumnLeft = this.createContextButton(strings.insertColumnLeft, 'insert-column-left', () => {
       this.requestInsertColumnLeft(container);
-    }, { icon: Plus, placement: 'left' });
-    const insertColumnRight = this.createContextButton(strings.insertColumnRight, 'insert-column-right', Columns2, () => {
+    });
+    const insertColumnRight = this.createContextButton(strings.insertColumnRight, 'insert-column-right', () => {
       this.requestInsertColumnRight(container);
-    }, { icon: Plus, placement: 'right' });
-    const moveColumnLeft = this.createContextButton(strings.moveColumnLeft, 'move-column-left', ArrowLeft, () => {
+    });
+    const moveColumnLeft = this.createContextButton(strings.moveColumnLeft, 'move-column-left', () => {
       this.requestMoveColumn(container, 'left');
     });
-    const moveColumnRight = this.createContextButton(strings.moveColumnRight, 'move-column-right', ArrowRight, () => {
+    const moveColumnRight = this.createContextButton(strings.moveColumnRight, 'move-column-right', () => {
       this.requestMoveColumn(container, 'right');
     });
-    const deleteColumn = this.createContextButton(strings.deleteColumn, 'delete-column', Columns2, () => {
+    const deleteColumn = this.createContextButton(strings.deleteColumn, 'delete-column', () => {
       this.requestDeleteColumn(container);
-    }, { icon: X, placement: 'bottom-right' });
-    const deleteTable = this.createContextButton(strings.deleteTable, 'delete-table', Trash2, () => {
+    });
+    const deleteTable = this.createContextButton(strings.deleteTable, 'delete-table', () => {
       if (this.destroyed || !this.domRefs) return;
       if (this.deleteTableConfirmationTimer !== null) {
         this.clearDeleteTableConfirmation();
@@ -7860,7 +7830,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         this.updateContextControlsPosition();
       }, 3000);
     });
-    deleteTable.classList.add('meo-md-html-table-context-delete-btn', 'meo-md-html-table-context-delete-table');
+    deleteTable.classList.add('meo-md-html-table-context-delete-table');
     const deleteLabel = document.createElement('span');
     deleteLabel.className = 'meo-md-html-table-context-delete-label';
     deleteLabel.setAttribute('aria-hidden', 'true');
@@ -7873,25 +7843,22 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     deleteTable.addEventListener('transitionend', (event) => {
       if (event.propertyName === 'width') this.updateContextControlsPosition();
     });
-    const alignColumnLeft = this.createContextButton(strings.alignColumnLeft, 'align-left', AlignLeft, () => {
+    const alignColumnLeft = this.createContextButton(strings.alignColumnLeft, 'align-left', () => {
       this.requestColumnAlignment(container, 'left');
     });
-    alignColumnLeft.classList.add('meo-md-html-table-context-align-left');
-    const alignColumnCenter = this.createContextButton(strings.alignColumnCenter, 'align-center', AlignCenter, () => {
+    const alignColumnCenter = this.createContextButton(strings.alignColumnCenter, 'align-center', () => {
       this.requestColumnAlignment(container, 'center');
     });
-    alignColumnCenter.classList.add('meo-md-html-table-context-align-center');
-    const alignColumnRight = this.createContextButton(strings.alignColumnRight, 'align-right', AlignRight, () => {
+    const alignColumnRight = this.createContextButton(strings.alignColumnRight, 'align-right', () => {
       this.requestColumnAlignment(container, 'right');
     });
-    alignColumnRight.classList.add('meo-md-html-table-context-align-right');
-    const sortAscending = this.createContextButton(strings.sortTableAscending, 'sort-ascending', ArrowDownAZ, () => {
+    const sortAscending = this.createContextButton(strings.sortTableAscending, 'sort-ascending', () => {
       this.requestTableCommand('sort-ascending', !sortAscending.disabled);
     });
-    const sortDescending = this.createContextButton(strings.sortTableDescending, 'sort-descending', ArrowDownZA, () => {
+    const sortDescending = this.createContextButton(strings.sortTableDescending, 'sort-descending', () => {
       this.requestTableCommand('sort-descending', !sortDescending.disabled);
     });
-    const editEntireCell = this.createContextButton(strings.tableEditEntireCell, null, Pencil, () => {
+    const editEntireCell = this.createContextButton(strings.tableEditEntireCell, commandIcons.editCell, () => {
       const input = this.cellInput(this.activeTarget.row, this.activeTarget.col);
       if (!input) return;
       this.wholeCellInput = input;
@@ -7909,8 +7876,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     alignColumnLeft.setAttribute('role', 'menuitemradio');
     alignColumnCenter.setAttribute('role', 'menuitemradio');
     alignColumnRight.setAttribute('role', 'menuitemradio');
-    deleteRow.classList.add('meo-md-html-table-context-delete-btn');
-    deleteColumn.classList.add('meo-md-html-table-context-delete-btn');
 
     const createSeparator = (edgePosition?: 'after-leading-control' | 'before-trailing-control' | 'row-break') => {
       const separator = document.createElement('span');
