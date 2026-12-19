@@ -732,6 +732,8 @@ try {
       light: {}, dark: {}, [appearance]: {surface: '#777777'}
     }}})), appearance);
     await checkFeedbackAction(appearance + '/custom surface');
+    assert.notEqual(await role('surface-hover'), await role('surface-pressed'),
+      'Mid-gray menus retain distinct hover and press feedback');
     await checkDangerButton(expected, true);
     await page.evaluate(() => {
       window.dispatchEvent(new MessageEvent('message', {data: {type: 'uiColorsChanged', colors: {light: {}, dark: {}}}}));

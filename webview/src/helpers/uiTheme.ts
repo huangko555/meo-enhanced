@@ -258,10 +258,13 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
     // All ordinary surfaces must admit one shared neutral foreground. Near
     // middle luminance, a fixed hover mix can otherwise cross that boundary.
     const compatibleSurface = (value: Rgb): Rgb => fit(value, [tint], 4.55);
-    // A light popup should lift away from the toolbar, even on a white document.
-    const raised = highContrast ? surface : compatibleSurface(appearance === 'light'
-      ? mix(surface, white, custom.surface ? 0.06 : 0.88)
-      : mix(surface, tint, 0.055));
+    // Near mid-gray, moving toward the ink clips hover and press to the same
+    // contrast boundary and leaves no room for colored text. Move away instead.
+    const pressAmount = appearance === 'light' ? 0.14 : 0.22;
+    const away = tint === white ? black : white;
+    const lift = appearance === 'light' ? mix(surface, white, custom.surface ? 0.06 : 0.88)
+      : mix(surface, tint, 0.055);
+    const raised = highContrast ? surface : contrast(lift, tint) >= 4.55 ? lift : mix(surface, away, 0.055);
     const nativeFocus = highContrast ? read('focusBorder', rgb(accent), surface) : undefined;
     const nativeBorder = highContrast ? read('contrastBorder', color('widget.border', rgb(tint)), raised) : undefined;
     const nativeActiveBorder = highContrast ? read('contrastActiveBorder', color('focusBorder', rgb(accent)), raised) : undefined;
@@ -271,10 +274,11 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
       nativeFocus, nativeBorder, nativeActiveBorder, nativeSelection, nativeSelectionText]);
 
     if (paletteCache?.key !== key) {
-      const hover = highContrast ? raised : compatibleSurface(mix(raised, tint, appearance === 'light' ? 0.055 : 0.085));
+      const stateTint = highContrast || contrast(mix(raised, tint, pressAmount), tint) >= 4.55 ? tint : away;
+      const hover = highContrast ? raised : compatibleSurface(mix(raised, stateTint, appearance === 'light' ? 0.055 : 0.085));
       // A brief press needs a stronger fill than hover, including when high
       // contrast keeps hover on the base surface and press outlines are absent.
-      const pressed = compatibleSurface(mix(raised, tint, appearance === 'light' ? 0.14 : 0.22));
+      const pressed = compatibleSurface(mix(raised, stateTint, pressAmount));
       const selected = nativeSelection ?? compatibleSurface(mix(raised, tint, appearance === 'light' ? 0.10 : 0.17));
       const field = highContrast ? raised : compatibleSurface(mix(raised, appearance === 'light' ? white : black, appearance === 'light' ? 0.30 : 0.08));
       // On dark panels the selected segment and panel share a surface.
