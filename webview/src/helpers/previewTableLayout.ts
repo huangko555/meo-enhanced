@@ -1,4 +1,4 @@
-import { bindTableDividers } from '../editor/tableDividers';
+import { bindTableDividers, renderTableDrag } from '../editor/tableDividers';
 import { validColumnWidths } from '../../../src/foundation/tableLayouts';
 import { planAutomaticTableWidths, type AutomaticTableWidthPlan } from '../../../src/foundation/automaticTableWidths';
 import { observeReadingViewport } from '../editor/readingViewportObserver';
@@ -127,19 +127,7 @@ export function createPreviewTableLayoutController(
     adjusted: table => widths.has(lineFor(table)),
     available: table => budgets.get(table) ?? 0,
     render(table, sizing) {
-      if (!sizing) { fit([table]); return; }
-      const { columns, widthPercent = 100 } = sizing;
-      const tracks = table.querySelectorAll<HTMLElement>(':scope > colgroup[data-meo-preview-columns] > col');
-      // The fitting pass sets the budget for the columns in CSS pixels. A rendered
-      // table's bounding box also includes collapsed borders. Feeding that box
-      // back into the columns would grow the table on every pointer move.
-      const total = (budgets.get(table) ?? 0) * widthPercent / 100;
-      if (tracks.length === columns.length && total > 0) {
-        table.style.width = total + 'px';
-        columns.forEach((column, index) => {
-          if (typeof column === 'object') tracks[index].style.width = total * column.share / 100 + 'px';
-        });
-      } else fit([table]);
+      if (!sizing || !renderTableDrag(table, sizing, budgets.get(table) ?? 0)) fit([table]);
     },
     apply(table, sizing) {
       layouts.sync(text);

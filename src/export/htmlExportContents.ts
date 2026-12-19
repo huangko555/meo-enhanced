@@ -32,6 +32,10 @@ export const htmlExportContentsCss = `
     ${contentsPage} { --meo-contents-accent: light-dark(#235dc1, #8ab8ff); }
   }
   ${contentsPage} > .meo-export-doc { box-sizing: border-box; }
+  ${contentsNav}, ${contentsToggle}, ${contentsGrip} {
+    -webkit-user-select: none;
+    user-select: none;
+  }
   ${contentsToggle} {
     position: fixed;
     z-index: 42;

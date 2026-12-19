@@ -126,6 +126,7 @@ async function renderExportHtmlDocument(
     katexStylesHref: options.katexStylesHref,
     katexStylesCss,
     uiLanguage: snapshot.uiLanguage,
+    enhancedHtml: options.target === 'html' && options.includeTableOfContents === true,
     hasTableOfContents: rendered.hasTableOfContents,
     fitTableColumns: options.target !== 'docx' && !nativeTableWidths && /<table[\s>]/i.test(bodyHtml),
     baseHref: options.baseHref

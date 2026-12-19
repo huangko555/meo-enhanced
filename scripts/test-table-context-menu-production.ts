@@ -668,6 +668,8 @@ async function main(): Promise<void> {
     assert.equal(await page.$eval(resizeHandle, handle => getComputedStyle(handle, '::after').content), 'none',
       'the idle divider must not draw the resize guide');
     await page.hover(resizeHandle);
+    await page.waitForFunction(selector => getComputedStyle(document.querySelector(selector)!, '::after').content !== 'none',
+      { timeout: 1500 }, resizeHandle);
     const resizeAffordance = await page.$eval(resizeHandle, (handle) => {
       const style = getComputedStyle(handle, '::after');
       return {

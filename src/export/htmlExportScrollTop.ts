@@ -19,6 +19,8 @@ button.meo-export-scroll-top {
   background: var(--meo-scroll-top-surface);
   box-shadow: 0 2px 6px rgb(0 0 0 / 16%);
   cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
 }
 button.meo-export-scroll-top[hidden] { display: none; }
 button.meo-export-scroll-top:is(:hover, :focus-visible) {

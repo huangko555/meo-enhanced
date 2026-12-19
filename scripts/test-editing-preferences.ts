@@ -430,6 +430,9 @@ assert.equal(new Set(curated).size, curated.length, 'Default rows and table choi
 assert.ok(!curated.includes('settings') && !curated.includes('toggleToolbar'));
 for (const id of editorCommandIds) assert.doesNotMatch(actionSpellings(commandTitles[id][0])[0], /\p{Script=Han}/u, id);
 assert.deepEqual(actionSpellings(commandTitles.manageTableWidths[0]), ['tiaozhengbiaogeliekuan', 'tzbglk']);
+assert.deepEqual(commandTitles.exportHtmlWithContents, ['导出为 HTML（含目录）', 'Export as HTML with Contents']);
+assert.deepEqual(actionSpellings(commandTitles.exportHtmlWithContents[0]), ['daochuweiHTMLhanmulu', 'dcwHTMLhml']);
+assert.equal(commandTitles.exportZip[0], '导出为 ZIP（含附件）');
 for (const platform of ['mac', 'windows', 'other'] as const) {
   for (const id of ['nextIssue', 'previousIssue', 'issueActions'] as const) {
     const keys = defaultShortcuts(platform)[id];

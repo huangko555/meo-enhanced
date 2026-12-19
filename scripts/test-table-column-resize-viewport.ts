@@ -56,10 +56,29 @@ async function checkResizeHover(page: Page): Promise<void> {
   await page.mouse.move(0, 0);
   assert.deepEqual(await highlightedDividers(page), [[], []]);
   for (const point of points) {
+    await page.mouse.move(point.x - 4, point.y);
+    assert.deepEqual(await highlightedDividers(page), [[], []], 'The holding range cannot initiate a hover');
+    await page.evaluate(() => {
+      document.addEventListener('pointermove', event => {
+        (window as any).__resizeProbe.onEntry = getComputedStyle(event.target as Element, '::after').content;
+      }, { once: true });
+    });
     await page.mouse.move(point.x, point.y);
+    assert.equal(await page.evaluate(() => (window as any).__resizeProbe.onEntry), 'none', 'Passing over a divider does not flash the guide');
+    await page.waitForFunction(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)!, '::after').content !== 'none',
+      { timeout: 1500 }, point);
     assert.deepEqual(await highlightedDividers(page), [[firstDivider], [firstDivider]],
       'Hover highlights only the matching divider in the body and floating header');
+    for (const offset of [-4, 4]) {
+      await page.mouse.move(point.x + offset, point.y);
+      assert.deepEqual(await highlightedDividers(page), [[firstDivider], [firstDivider]], 'A small wobble keeps both guides visible');
+    }
+    await page.mouse.move(point.x + 7, point.y);
+    assert.deepEqual(await highlightedDividers(page), [[], []], 'Leaving the holding range hides the guide immediately');
   }
+  await page.mouse.move(points[1]!.x, points[1]!.y);
+  await page.waitForFunction(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)!, '::after').content !== 'none',
+    { timeout: 1500 }, points[1]!);
   const headerBottom = await page.$eval('.meo-md-html-table-sticky-chrome.is-visible .meo-md-html-table-sticky-header',
     header => Math.round(header.getBoundingClientRect().bottom));
   const screenshot = await page.screenshot({ encoding: 'base64' });

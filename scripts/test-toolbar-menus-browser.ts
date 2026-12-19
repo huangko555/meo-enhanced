@@ -151,8 +151,13 @@ try {
   assert.equal(await page.$eval('.preview-options-panel', panel => (panel as HTMLElement).hidden), true, 'Escape dismisses Preview Options while its trigger remains hovered');
   await page.mouse.move(0, 0);
   const explanations = [
-    /Markdown.*本地附件.*ZIP。\n网络链接保持不变/, /当前预览样式导出 HTML。$/, /HTML。\n.*目录侧栏/,
-    /当前预览样式导出 PDF。$/, /PDF。\n.*目录页和书签/, /可编辑.*Word/, /Word.*\n.*可更新的目录/
+    '将 Markdown 原文和引用的本地附件打包。\n网络链接保持不变。',
+    '按当前预览样式导出 HTML。',
+    '按当前预览样式导出 HTML。\n根据文档标题生成目录侧栏。',
+    '按当前预览样式导出 PDF。',
+    '按当前预览样式导出 PDF。\n根据文档标题生成目录页和书签。',
+    '使用固定样式导出可编辑的 Word 文档。',
+    '使用固定样式导出可编辑的 Word 文档。\n根据文档标题生成可更新的目录。'
   ];
   await page.hover('.preview-export-trigger');
   await page.hover('.preview-manage-widths');
@@ -177,7 +182,7 @@ try {
     assert.deepEqual(geometry, { below: true, leftAligned: true, inViewport: true, sameSurface: true });
     const option = `.preview-export-menu-action[data-format="${format}"][data-include-table-of-contents="${includeTableOfContents}"]`;
     const hint = await page.$eval(option, el => (el as HTMLElement).dataset.tooltip!);
-    assert.match(hint, explanations[index]);
+    assert.equal(hint, explanations[index]);
     await page.hover(option);
     await page.waitForFunction(text => document.querySelector('.meo-tooltip.is-visible')?.textContent === text, {}, hint);
     await page.click(option);
@@ -434,6 +439,11 @@ try {
       title: language === 'zh-CN' ? '调整表格列宽…' : 'Adjust table column widths…',
       iconMatchesTitle: true, aligned: true, singleLine: true
     });
+    const labels = language === 'zh-CN'
+      ? ['ZIP（含附件）', 'HTML', 'HTML（含目录）', 'PDF', 'PDF（含目录）', 'Word', 'Word（含目录）'].map(name => '导出为 ' + name)
+      : ['ZIP with attachments', 'HTML', 'HTML with Contents', 'PDF', 'PDF with Contents', 'Word', 'Word with Contents'].map(name => 'Export as ' + name);
+    assert.deepEqual(await page.$$eval('.preview-export-menu-action', nodes => nodes.map(el =>
+      [el.textContent, el.getAttribute('aria-label')])), labels.map(label => [label, label]));
     const descriptions = await page.$$eval('.preview-export-menu-action', nodes => nodes.map(el => (el as HTMLElement).dataset.tooltip ?? ''));
     assert.equal(new Set(descriptions).size, options.length);
     assert.ok(descriptions.every(text => text && /[\u4e00-\u9fff]/.test(text) === (language === 'zh-CN')));

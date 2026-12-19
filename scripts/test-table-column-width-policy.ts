@@ -470,10 +470,8 @@ assert.equal(
   'container tracking must release after restoring the remembered preferred total width'
 );
 
-const policySource = readFileSync(
-  new URL('../webview/src/editor/tableColumnWidthPolicy.ts', import.meta.url),
-  'utf8'
-);
+const policySource = ['../src/foundation/tableColumnResize.ts', '../webview/src/editor/tableColumnWidthPolicy.ts']
+  .map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
 assert.equal(
   /@codemirror|\b(?:DOMRect|HTMLElement|PointerEvent|ResizeObserver|Transaction|StateField|DocumentSession|Revision|Draft|Change)\b/.test(policySource),
   false,

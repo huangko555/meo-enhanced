@@ -2,19 +2,60 @@ import { validColumnWidths, columnModes } from '../foundation/tableLayouts';
 import { planAutomaticTableWidths } from '../foundation/automaticTableWidths';
 import { createTableColumnWidthSamples } from '../foundation/tableColumnWidthSamples';
 import { canFitReadingTable, createReadingTableLayout } from '../shared/readingTableLayout';
+import { createTableColumnResize } from '../foundation/tableColumnResize';
+import { createTableDividers } from '../../webview/src/adapters/tableDividers';
 import { createTableColumnMeasurer } from '../../webview/src/adapters/measureTableColumns';
 
 /** A standalone export runs without the extension or an external script file. */
-export function buildExportTableLayoutScript(): string {
+export function buildExportTableLayoutScript(resizable = false): string {
+  const resize = resizable
+    ? `const dividers = (${createTableDividers})((${createTableColumnResize})());
+    (${enableReaderResizing})(tables, fit, budgets, dividers);` : '';
   return `(() => {
     const measure = (${createTableColumnMeasurer})(${createTableColumnWidthSamples});
     const validate = value => (${validColumnWidths})(value, ${JSON.stringify(columnModes)});
-    const fit = (${createReadingTableLayout})(${planAutomaticTableWidths}, measure, validate);
-    (${mountExportTableLayout})(fit, ${canFitReadingTable});
+    ${resizable ? 'const budgets = new WeakMap();' : ''}
+    const fit = (${createReadingTableLayout})(${planAutomaticTableWidths}, measure, validate${resizable ? ', (table, width) => budgets.set(table, width)' : ''});
+    const tables = (${mountExportTableLayout})(fit, ${canFitReadingTable});
+    ${resize}
   })();`;
 }
 
-function mountExportTableLayout(fit: ReturnType<typeof createReadingTableLayout>, canFit: typeof canFitReadingTable): void {
+function enableReaderResizing(tables: HTMLTableElement[] | undefined, fit: ReturnType<typeof createReadingTableLayout>,
+  budgets: WeakMap<HTMLTableElement, number>, dividers: ReturnType<typeof createTableDividers>) {
+  const eligible = new Set(tables?.filter(table => table.parentElement?.classList.contains('meo-table-scroll')
+    && table.tHead?.rows.length === 1 && !table.closest('.meo-export-html-block')));
+  if (!eligible.size) return;
+  // Keep the author's serialized layout intact until the first drag, including priority columns.
+  const originals = new WeakMap<HTMLTableElement, { columns?: string; width?: string }>();
+  dividers.bindTableDividers(document.body, {
+    enabled: table => eligible.has(table),
+    adjusted: table => originals.has(table),
+    available: table => budgets.get(table) ?? 0,
+    render(table, sizing) {
+      if (!sizing || !dividers.renderTableDrag(table, sizing, budgets.get(table) ?? 0)) fit([table]);
+    },
+    apply(table, sizing) {
+      const data = table.dataset;
+      if (sizing) {
+        if (!originals.has(table)) originals.set(table, { columns: data.meoColumnLayout, width: data.meoTableWidth });
+        data.meoColumnLayout = JSON.stringify(sizing.columns);
+        data.meoTableWidth = String(sizing.widthPercent);
+      } else {
+        const original = originals.get(table);
+        if (!original) return;
+        if (original.columns === undefined) delete data.meoColumnLayout;
+        else data.meoColumnLayout = original.columns;
+        if (original.width === undefined) delete data.meoTableWidth;
+        else data.meoTableWidth = original.width;
+        originals.delete(table);
+      }
+      fit([table]);
+    }
+  });
+}
+
+function mountExportTableLayout(fit: ReturnType<typeof createReadingTableLayout>, canFit: typeof canFitReadingTable) {
   const root = document.getElementById('meo-export-root');
   if (!root) return;
 
@@ -60,4 +101,5 @@ function mountExportTableLayout(fit: ReturnType<typeof createReadingTableLayout>
     if (event.target instanceof HTMLImageElement && event.target.closest('table')) schedule();
   }, true);
   document.fonts?.addEventListener('loadingdone', schedule);
+  return tables;
 }

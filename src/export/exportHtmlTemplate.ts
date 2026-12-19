@@ -4,6 +4,7 @@ import { getGithubMermaidConfig } from '../preview/githubMermaid';
 import type { UiLanguage } from '../foundation/uiLanguage';
 import { buildHtmlExportContentsScript, htmlExportContentsCss } from './htmlExportContents';
 import { htmlExportScrollTopCss, htmlExportScrollTopScript } from './htmlExportScrollTop';
+import { buildImageViewerScript, imageViewerCss } from './htmlExportImageViewer';
 import { getReadingUiStrings } from './readingUiLanguage';
 import { compactReadingTableStyles } from '../shared/readingTableStyles';
 import { buildExportTableLayoutScript } from './exportTableLayout';
@@ -21,6 +22,8 @@ export type BuildExportHtmlDocumentOptions = {
   katexStylesCss?: string;
   baseHref?: string;
   uiLanguage?: UiLanguage;
+  /** Reader controls are independent of whether the document has headings. */
+  enhancedHtml?: boolean;
   hasTableOfContents?: boolean;
   fitTableColumns?: boolean;
   githubStyle?: boolean;
@@ -32,12 +35,20 @@ export function buildExportHtmlDocument(options: BuildExportHtmlDocumentOptions)
   const title = escapeHtml(options.title || 'Markdown Export');
   const exportTarget = escapeHtmlAttr(options.target);
   const standalone = options.target === 'html';
-  const hasSidebar = standalone && options.hasTableOfContents;
+  const enhanced = standalone && options.enhancedHtml === true;
+  const hasSidebar = enhanced && options.hasTableOfContents;
+  const hasViewer = enhanced && /<img[\s>]/i.test(options.bodyHtml);
   const language = options.uiLanguage ?? 'en';
+  // Long documents can paint while the parser is still inside <main>. Let the browser
+  // size Markdown tables by content until the fitter supplies inline widths.
+  const initialTableStyles = standalone && options.fitTableColumns
+    ? '.meo-table-scroll > table { width: auto; max-width: 100%; table-layout: auto; }' : '';
   const stylesCss = serializeStyleElementText(options.stylesCss
     + (options.fitTableColumns ? compactReadingTableStyles : '')
+    + initialTableStyles
     + (hasSidebar ? htmlExportContentsCss : '')
-    + (standalone ? htmlExportScrollTopCss : ''));
+    + (enhanced ? htmlExportScrollTopCss : '')
+    + (hasViewer ? imageViewerCss : ''));
   // Standalone files resolve resources and fragments against their actual URL.
   // Browser-rendered print documents are staged away from the destination.
   const baseTag = options.target !== 'html' && options.baseHref ? `<base href="${escapeHtmlAttr(options.baseHref)}" />` : '';
@@ -55,11 +66,12 @@ export function buildExportHtmlDocument(options: BuildExportHtmlDocumentOptions)
   const contentsScriptTag = hasSidebar
     ? `<script data-meo-export-contents-runtime>\n${buildHtmlExportContentsScript(language)}\n    </script>`
     : '';
+  const resizable = enhanced && options.fitTableColumns && /class="meo-table-scroll[ "]/.test(options.bodyHtml);
   const tableLayoutScriptTag = options.fitTableColumns
-    ? `<script data-meo-export-table-runtime>${buildExportTableLayoutScript().replace(/<\/script/gi, '<\\/script')}</script>`
+    ? `<script data-meo-export-table-runtime>${buildExportTableLayoutScript(resizable).replace(/<\/script/gi, '<\\/script')}</script>`
     : '';
-  const backToTop = standalone ? escapeHtmlAttr(getReadingUiStrings(language).backToTop) : '';
-  const scrollTopControl = standalone ? `<button type="button" class="meo-export-scroll-top" lang="${language}" title="${backToTop}" aria-label="${backToTop}" hidden>
+  const backToTop = enhanced ? escapeHtmlAttr(getReadingUiStrings(language).backToTop) : '';
+  const scrollTopControl = enhanced ? `<button type="button" class="meo-export-scroll-top" lang="${language}" title="${backToTop}" aria-label="${backToTop}" hidden>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/></svg>
     </button>
     <script data-meo-export-scroll-top-runtime>${htmlExportScrollTopScript}</script>` : '';
@@ -80,11 +92,11 @@ export function buildExportHtmlDocument(options: BuildExportHtmlDocumentOptions)
 ${options.bodyHtml}
       </main>
     </div>
-    ${scrollTopControl}
+    ${tableLayoutScriptTag}
+    ${scrollTopControl}${hasViewer ? `<script data-meo-export-image-viewer>${buildImageViewerScript(language)}</script>` : ''}
     ${contentsScriptTag}
     ${mermaidScriptTag}
     ${mathViewportScriptTag}
-    ${tableLayoutScriptTag}
     <script data-meo-export-runtime>
 ${buildRuntimeScript(options.hasMermaid, (options.githubMermaid ?? options.githubStyle) === true)}
     </script>

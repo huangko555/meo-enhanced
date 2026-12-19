@@ -41,25 +41,28 @@ To keep images, media, PDFs and other files alongside your document, press **Alt
 
 ## Export to HTML, PDF, Word, and ZIP
 
-Open Preview and choose **Export as…**. HTML, PDF, and Word each have separate entries with and without a table of contents. Choose **Export ZIP with attachments** to share the Markdown with its local files.
+Open Preview and choose **Export as…**. HTML, PDF and Word are available with or without a table of contents. Choose **Export as ZIP with attachments** to share the Markdown with its local files.
 
 Drag a table divider in Live or Preview. Hover over the three dots at the bottom right of a header to prioritize that column or all matching columns. You can also choose **Adjust table column widths** in the export menu. **Width settings leave your Markdown unchanged.** HTML, PDF, and Word use these settings. The built-in GitHub README preset keeps native table widths in Preview, HTML, and PDF.
 
 Each export checks the current draft before asking where to save it. If there are findings, select **Export anyway** to use the checked text or **Review issues** to open Live mode at the first finding. Esc cancels the export. Writing suggestions are included only when enabled in Document check.
 
-| Format | When to use it | Export style |
+| Menu option | When to use it | Export result |
 | --- | --- | --- |
-| **HTML** | Reading and sharing in a browser | Uses the current preview preset and colors |
-| **PDF** | Sharing and printing with a fixed layout | Uses the preset with a paginated layout |
-| **Word (.docx)** | Handing the document over for further editing | Uses a fixed document format |
-| **ZIP** | Sharing editable Markdown and its attachments | Keeps the current text and rewrites attachment paths inside the archive |
+| **Export as ZIP with attachments** | Sharing editable Markdown and its attachments | Keeps the current text and rewrites attachment paths inside the archive |
+| **Export as HTML** | Reading and sharing in a browser | Preserves the preview style and table widths |
+| **Export as HTML with Contents** | Reading long documents and inspecting images | Adds a contents sidebar from headings, Back to top, a full-screen image viewer with zoom and navigation, and temporary column resizing |
+| **Export as PDF** | Sharing and printing with a fixed layout | Uses the preset with a paginated layout |
+| **Export as PDF with Contents** | Navigating a PDF by section | Creates a contents page and bookmarks from headings |
+| **Export as Word** | Sharing a document for further editing | Creates an editable .docx file using a fixed style |
+| **Export as Word with Contents** | Editing a long document | Creates a table of contents from headings that you can update in Word |
 
 ZIP places supported local attachments in `assets/`, deduplicates files and resolves name collisions. Remote URLs stay unchanged. A warning reports any skipped local references. See [attachment limits](docs/image-storage.md#english).
 
 Exported HTML includes the Mermaid runtime when it contains a diagram. Share the HTML file by itself to view those diagrams offline in a modern browser with JavaScript enabled; external links and media still depend on their original resources.
 HTML also embeds the styles and fonts used by LaTeX formulas. PDF export keeps the file and warns when images fail to load; Word preserves formulas and SVG graphics as images.
 
-![The Preview export menu with HTML, PDF, and Word options, each available with a table of contents](docs/readme/en/export-formats.png)
+![The export menu showing ZIP with attachments and HTML, PDF and Word with or without a table of contents](docs/readme/en/export-formats.png)
 
 ## Choose a style, or make your own preset
 

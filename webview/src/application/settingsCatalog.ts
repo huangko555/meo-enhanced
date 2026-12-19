@@ -144,6 +144,10 @@ export const shortcutSections = {
   navigation: ['navigateBack', 'navigateForward', 'lastEdit', 'goToLine', 'toggleSection', 'foldAll', 'unfoldAll', 'foldLevel', 'previousIssue', 'nextIssue', 'issueActions', 'backToTop', 'foldLevel2', 'foldLevel3', 'foldLevel4', 'foldLevel5', 'foldLevel6'],
   views: ['quickActions', 'mode', 'preview', 'openFileTree', 'resetWindowZoom', 'escape', 'outline', 'toggleToolbar', 'settings', 'liveMode', 'sourceMode', 'previewMode', 'sidePreview', 'scrollSync', 'alignPreview', 'alignSource', 'lineNumbers', 'contentWidth', 'fontLarger', 'fontSmaller', 'outlineMode', 'outlineSide', 'previewPreset', 'theme', 'shortcutSettings', 'presetSettings']
 } as const satisfies Record<string, readonly EditorCommandId[]>;
+function exportTitle(key: Extract<EditorCommandId, `export${string}`>): readonly [string, string] {
+  return [getUiStrings('zh-CN')[key], getUiStrings('en')[key]];
+}
+
 export const commandTitles: Record<EditorCommandId, readonly [string, string]> = {
   organizeAttachments: ['整理文档附件', 'Organize attachments'],
   goToLine: ['跳转到行', 'Go to line'],
@@ -161,13 +165,13 @@ export const commandTitles: Record<EditorCommandId, readonly [string, string]> =
   findNext: ['下一个查找匹配项', 'Next search result'],
   manageTableWidths: [getUiStrings('zh-CN').manageTableWidths, getUiStrings('en').manageTableWidths],
   exportDocument: ['导出文档…', 'Export document…'],
-  exportZip: ['导出为 ZIP（含引用附件）', 'Export ZIP with attachments'],
-  exportHtml: ['导出为 HTML', 'Export as HTML'],
-  exportHtmlWithContents: ['导出为 HTML（含目录）', 'Export as HTML with Contents'],
-  exportPdf: ['导出为 PDF', 'Export as PDF'],
-  exportPdfWithContents: ['导出为 PDF（含目录）', 'Export as PDF with Contents'],
-  exportDocx: ['导出为 Word', 'Export as Word'],
-  exportDocxWithContents: ['导出为 Word（含目录）', 'Export as Word with Contents'],
+  exportZip: exportTitle('exportZip'),
+  exportHtml: exportTitle('exportHtml'),
+  exportHtmlWithContents: exportTitle('exportHtmlWithContents'),
+  exportPdf: exportTitle('exportPdf'),
+  exportPdfWithContents: exportTitle('exportPdfWithContents'),
+  exportDocx: exportTitle('exportDocx'),
+  exportDocxWithContents: exportTitle('exportDocxWithContents'),
   backToTop: ['回到顶部', 'Back to top'],
   foldLevel2: ['折叠至二级标题', 'Fold to heading level 2'],
   foldLevel3: ['折叠至三级标题', 'Fold to heading level 3'],
@@ -368,7 +372,7 @@ export const shortcutSearchKeywords: Readonly<Record<EditorCommandId, SearchKeyw
   exportDocument: ['另存格式 输出', 'save as format'],
   exportZip: ['打包附件 压缩包', 'archive resources'],
   exportHtml: ['网页 导出网页', 'web page'],
-  exportHtmlWithContents: ['网页带目录', 'web page toc'],
+  exportHtmlWithContents: ['网页 带目录 含目录 目录侧栏 回到顶部 调整列宽 全屏看图 图片缩放', 'web page toc with contents sidebar back to top resize columns fullscreen image zoom'],
   exportPdf: ['打印 文档', 'print document'],
   exportPdfWithContents: ['打印 带目录', 'print toc'],
   exportDocx: ['文档 输出', 'docx document'],

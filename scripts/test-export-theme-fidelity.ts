@@ -372,6 +372,9 @@ try {
   const contentsScrollport = `${toc} > .meo-export-toc-list`;
   const grip = '.meo-export-contents-resizer';
   const scrollTop = '.meo-export-scroll-top';
+  for (const control of [toggle, grip, scrollTop, '.meo-export-toc-link']) {
+    assert.equal(await page.$eval(control, node => getComputedStyle(node).userSelect), 'none', control);
+  }
   const contentsPosition = (readingPage: Page, y = 0) => readingPage.evaluate(async top => {
     window.scrollTo({ top, behavior: 'instant' });
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
@@ -628,11 +631,20 @@ try {
     await scrollbarPage.setContent(reading.htmlDocument);
     await assertNativeDocumentScrollbar(scrollbarPage);
     assert.equal(Boolean(await scrollbarPage.$(toc)), includeTableOfContents);
-    if (includeTableOfContents) await assertFirstLine(scrollbarPage);
-    assert.equal(await scrollbarPage.$eval(scrollTop, node => getComputedStyle(node).display), 'none');
+    if (includeTableOfContents) {
+      await assertFirstLine(scrollbarPage);
+      assert.equal(await scrollbarPage.$eval(scrollTop, node => getComputedStyle(node).display), 'none');
+    } else {
+      assert.doesNotMatch(reading.htmlDocument, /meo-export-scroll-top|data-meo-export-contents-runtime/);
+    }
     await scrollbarPage.mouse.move(650, 300);
     await scrollbarPage.mouse.wheel({ deltaY: 360 });
     await scrollbarPage.waitForFunction(() => document.scrollingElement === document.documentElement && window.scrollY > 0);
+    if (!includeTableOfContents) {
+      assert.equal(await scrollbarPage.$(scrollTop), null, 'Plain HTML remains free of reading controls after scrolling');
+      await scrollbarPage.close();
+      continue;
+    }
     await scrollbarPage.waitForSelector(scrollTop, { visible: true });
     assert.equal(await scrollbarPage.$eval(scrollTop, node => node.getAttribute('aria-label')), 'Back to top');
     await assertScrollTopPosition(scrollbarPage);
@@ -642,6 +654,222 @@ try {
     assert.deepEqual(await scrollbarPage.evaluate(() => [window.scrollY, document.activeElement?.id]), [0, 'meo-export-root']);
     await scrollbarPage.close();
   }
+
+  // A reader can resize tables even when there are no headings to form a sidebar.
+  const tableText = '| Item | Details |\n|---|---|\n| One | Two |';
+  const readingTables = async (enhanced: boolean, preset: 'default' | 'github-readme' = 'default', diagram = false) => {
+    const { htmlDocument } = await exportRuntime.renderExportHtmlDocument({
+      readingSnapshot: {
+        ...lightRenderedSnapshot, preset,
+        text: [tableText, tableText, '<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td colspan="2">Both</td></tr></tbody></table>',
+          ...(diagram ? ['~~~mermaid\ngraph TD\n A-->B\n~~~'] : [])].join('\n\n'),
+        tableLayouts: [{ line: 1, columns: [{ share: 40 }, { share: 60 }], widthPercent: 64 }]
+      },
+      sourceDocumentPath: path.join(exportDirectory, 'tables.md'),
+      outputFilePath: path.join(exportDirectory, 'tables.html'),
+      target: 'html', mermaidRuntimeSrc: '', title: 'Tables', includeTableOfContents: enhanced,
+      mermaidRuntimeDirectory: diagram ? path.resolve('webview/dist/mermaid') : undefined
+    });
+    return htmlDocument;
+  };
+  const readingPage = await browser.newPage();
+  const tableErrors: string[] = [];
+  readingPage.on('pageerror', error => tableErrors.push(String(error)));
+  await readingPage.setViewport({ width: 920, height: 650 });
+  const tablePath = path.join(exportDirectory, 'tables.html');
+  const openTables = async (html: string) => {
+    await fs.promises.writeFile(tablePath, html);
+    await readingPage.goto(pathToFileURL(tablePath).href);
+    assert.equal(await readingPage.$(toc), null);
+  };
+  const geometry = (index = 0) => readingPage.$$eval('#meo-export-root table', (tables, i) => {
+    const table = tables[i] as HTMLTableElement;
+    const rect = table.getBoundingClientRect();
+    const first = table.rows[0].cells[0].getBoundingClientRect();
+    return { first: first.width, end: first.right, y: first.top + first.height / 2, right: rect.right,
+      width: rect.width, available: table.parentElement!.clientWidth };
+  }, index);
+  const drag = async (index: number, distance: number, outer = false) => {
+    const before = await geometry(index);
+    const x = (outer ? before.right : before.end) - 1;
+    await readingPage.mouse.move(x, before.y);
+    await readingPage.mouse.down();
+    await readingPage.mouse.move(x + distance, before.y, { steps: 5 });
+    const during = await geometry(index);
+    await readingPage.mouse.up();
+    return during;
+  };
+  // Stop the parser at two reproducible boundaries instead of racing a fast local load.
+  for (const enhanced of [false, true]) {
+    const html = await readingTables(enhanced, 'default', true);
+    const endOfArticle = html.indexOf('</main>');
+    const diagramStart = html.indexOf('<script data-meo-export-mermaid-runtime');
+    assert.ok(endOfArticle > 0 && diagramStart > endOfArticle);
+    await readingPage.setContent(html.slice(0, endOfArticle));
+    const initial = await geometry();
+    assert.ok(initial.width > 0 && initial.width < initial.available / 2 && initial.first < initial.width / 2,
+      'Before scripts run, short tables use content widths instead of equal full-width tracks');
+    await readingPage.setContent(html.slice(0, diagramStart));
+    const fitted = await geometry();
+    assert.ok(Math.abs(fitted.width / fitted.available - 0.64) < 0.01 && Math.abs(fitted.first / fitted.width - 0.4) < 0.01,
+      'The exported proportions must be applied before the embedded diagram payload is parsed');
+  }
+  await openTables(await readingTables(false));
+  const original = await geometry();
+  assert.ok(Math.abs(original.width / original.available - 0.64) < 0.01);
+  assert.ok(Math.abs(original.first / original.width - 0.4) < 0.01);
+  assert.deepEqual(await drag(0, 45), original, 'Plain HTML keeps the authored widths');
+  assert.deepEqual(await geometry(), original);
+  const enhancedTables = await readingTables(true);
+  await openTables(enhancedTables);
+  assert.ok(await readingPage.$(scrollTop), 'Enhanced reading controls do not require headings');
+  assert.deepEqual(await geometry(), original);
+  const other = await geometry(1);
+  const raw = await geometry(2);
+  assert.deepEqual(await drag(2, 25), raw, 'An authored HTML table is not draggable');
+  const hoverAt = async (offset: number) => {
+    const x = original.end + offset, y = original.y;
+    await readingPage.mouse.move(x, y);
+    return readingPage.evaluate((x, y) => getComputedStyle(document.elementFromPoint(x, y)!).cursor, x, y);
+  };
+  assert.notEqual(await hoverAt(-4), 'col-resize');
+  assert.equal(await hoverAt(-1), 'col-resize', 'The resize cursor is immediate');
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.equal(await hoverAt(4), 'col-resize', 'The visible guide tolerates small movements across the divider');
+  assert.notEqual(await hoverAt(7), 'col-resize');
+  assert.notEqual(await hoverAt(4), 'col-resize', 'Returning from outside requires a precise hit again');
+  assert.ok(Math.abs((await drag(0, 45)).first - original.first - 45) < 2);
+  const inner = await geometry();
+  assert.ok(Math.abs(inner.first - original.first - 45) < 2);
+  await drag(0, 35, true);
+  const wider = await geometry();
+  assert.ok(Math.abs(wider.width - inner.width - 35) < 2 && Math.abs(wider.first - inner.first) < 2);
+  assert.deepEqual(await geometry(1), other);
+  await readingPage.setViewport({ width: 710, height: 650 });
+  await readingPage.waitForFunction(ratio => {
+    const table = document.querySelector('#meo-export-root table')!;
+    return Math.abs(table.getBoundingClientRect().width / table.parentElement!.clientWidth - ratio) < 0.01;
+  }, {}, wider.width / wider.available);
+  const resized = await geometry();
+  assert.ok(Math.abs(resized.first / resized.width - wider.first / wider.width) < 0.01);
+  await readingPage.mouse.click(resized.end - 1, resized.y, { count: 2 });
+  const restored = await geometry();
+  assert.ok(Math.abs(restored.width / restored.available - 0.64) < 0.01 && Math.abs(restored.first / restored.width - 0.4) < 0.01,
+    'Double-click restores the exported sizing, not the natural widths');
+  await drag(0, 40);
+  assert.ok((await geometry()).first > restored.first + 35);
+  await readingPage.reload();
+  assert.deepEqual(await geometry(), restored);
+  assert.equal(await fs.promises.readFile(tablePath, 'utf8'), enhancedTables);
+  await openTables(await readingTables(true, 'github-readme'));
+  assert.ok(await readingPage.$(scrollTop));
+  const native = await geometry();
+  assert.deepEqual(await drag(0, 35), native, 'GitHub README preserves native sizing even in enhanced HTML');
+  const viewer = 'dialog.meo-viewer[open]';
+  const launch = 'button.meo-img-open';
+  const imageArticle = async (text: string, enhanced = true, github = false) => (await exportRuntime.renderExportHtmlDocument({
+    readingSnapshot: { ...lightRenderedSnapshot, text, preset: github ? 'github-readme' : 'default' },
+    sourceDocumentPath: path.resolve('example.md'), outputFilePath: tablePath, target: 'html',
+    mermaidRuntimeSrc: '', title: 'Images', includeTableOfContents: enhanced
+  })).htmlDocument;
+  const firstImage = '![First](docs/readme/en/export-formats.png)';
+  const linkedImage = '[![Linked](docs/readme/zh-cn/export-formats.png)](#destination)';
+  const spacer = 'Reading position.\n\n'.repeat(45);
+  const article = [spacer, firstImage, spacer, linkedImage, spacer, firstImage, spacer].join('\n\n');
+  const plainImages = await imageArticle(article, false);
+  const gallery = await imageArticle(article);
+  for (const html of [plainImages, enhancedTables]) {
+    assert.doesNotMatch(html, /meo-viewer|meo-img-open|data-meo-export-image-viewer/);
+  }
+  assert.equal(gallery.match(/data-meo-export-image-viewer/g)?.length, 1);
+  assert.equal(gallery.match(/data:image\/png;base64,/g)?.length, plainImages.match(/data:image\/png;base64,/g)?.length,
+    'The viewer must not duplicate image payloads');
+  await openTables(gallery);
+  await readingPage.click('#meo-export-root p', { count: 3 });
+  assert.match(await readingPage.evaluate(() => window.getSelection()?.toString() ?? ''), /Reading position/,
+    'Reader controls must not disable selection of article text');
+  await readingPage.evaluate(() => window.getSelection()?.removeAllRanges());
+  const first = '#meo-export-root img[alt="First"]';
+  const linked = '#meo-export-root a img';
+  const position = () => readingPage.evaluate(() => scrollY);
+  const action = (label: string) => readingPage.click(viewer + ' button[aria-label="' + label + '"]');
+  const counter = () => readingPage.$eval(viewer + ' span', el => el.textContent);
+  const closed = () => readingPage.waitForFunction(() => !document.querySelector('dialog[open]') && !document.documentElement.style.overflow);
+  await readingPage.$eval(first, el => el.scrollIntoView({ block: 'center' }));
+  const startY = await position();
+  await readingPage.click(first);
+  assert.equal(await counter(), '1 / 3');
+  assert.equal(await readingPage.$eval(viewer + ' .locate', el => (el as HTMLElement).hidden), true);
+  const imageRect = () => readingPage.$eval('dialog.meo-viewer img', el => el.getBoundingClientRect().toJSON());
+  const fitted = await imageRect();
+  const px = Math.round(fitted.x + fitted.width * .3), py = Math.round(fitted.y + fitted.height * .4);
+  await readingPage.mouse.move(px, py);
+  await readingPage.mouse.wheel({ deltaY: -100 });
+  await readingPage.waitForFunction(w => document.querySelector('dialog img')!.getBoundingClientRect().width > w, {}, fitted.width);
+  const enlarged = await imageRect();
+  assert.ok(Math.abs((px - enlarged.x) / enlarged.width - (px - fitted.x) / fitted.width) < .001);
+  assert.ok(Math.abs((py - enlarged.y) / enlarged.height - (py - fitted.y) / fitted.height) < .001);
+  await readingPage.mouse.down();
+  await readingPage.mouse.move(px + 40, py + 30);
+  await readingPage.mouse.up();
+  assert.ok(Math.abs((await imageRect()).x - enlarged.x - 40) < 1);
+  await action('Fit to window');
+  assert.deepEqual(await imageRect(), fitted);
+  await action('Zoom in');
+  assert.ok((await imageRect()).width > fitted.width);
+  await action('Zoom out');
+  assert.ok(Math.abs((await imageRect()).width - fitted.width) < 1);
+  await readingPage.keyboard.press('ArrowRight');
+  assert.equal(await counter(), '2 / 3');
+  assert.equal(await readingPage.$eval(viewer + ' img', el => el.getAttribute('alt')), 'Linked');
+  for (const control of ['button[aria-label="Zoom in"]', 'span']) {
+    await readingPage.click(viewer + ' ' + control, { count: 3 });
+    assert.equal(await readingPage.evaluate(() => window.getSelection()?.toString()), '',
+      'Rapid clicks must not select the counter or Show in document');
+  }
+  assert.ok((await imageRect()).width > fitted.width, 'Zoom controls still respond to repeated clicks');
+  await action('Next image');
+  assert.equal(await counter(), '3 / 3');
+  await readingPage.keyboard.press('ArrowLeft');
+  assert.equal(await counter(), '2 / 3');
+  await readingPage.keyboard.press('Escape');
+  await closed();
+  assert.equal(await position(), startY, 'Closing retains the original reading position');
+  await readingPage.click(first);
+  await readingPage.keyboard.press('ArrowRight');
+  await action('Show in document');
+  await closed();
+  assert.ok(await readingPage.$eval(linked, el => Math.abs(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 - innerHeight / 2) < 2));
+  await readingPage.click(linked);
+  assert.ok(readingPage.url().endsWith('#destination'), 'Linked images keep their original navigation');
+  assert.equal(await readingPage.$(viewer), null);
+  await readingPage.hover(linked);
+  await readingPage.click(launch);
+  assert.equal(await counter(), '2 / 3');
+  await action('Previous image');
+  assert.equal(await counter(), '1 / 3');
+  await action('Close');
+  await closed();
+  await openTables(await imageArticle(firstImage, true, true));
+  await readingPage.focus(first);
+  await readingPage.keyboard.press('Enter');
+  assert.equal(await readingPage.$$eval(viewer + ' button', nodes => nodes.filter(el => el.getClientRects().length).length), 4);
+  await readingPage.mouse.click(3, 3);
+  await closed();
+  const small = '<img src="docs/readme/en/export-formats.png" alt="Small" width="32">';
+  await openTables(await imageArticle('| Screenshot |\n| --- |\n| ' + small + ' |'));
+  const thumbnail = '#meo-export-root td img';
+  await readingPage.hover(thumbnail);
+  const smallBounds = (await (await readingPage.$(thumbnail))!.boundingBox())!;
+  const buttonBounds = (await (await readingPage.$(launch))!.boundingBox())!;
+  assert.ok(buttonBounds.x >= smallBounds.x + smallBounds.width - 1, 'A full-size button must not cover a tiny thumbnail');
+  await readingPage.mouse.move(buttonBounds.x + 12, buttonBounds.y + 16, { steps: 8 });
+  await readingPage.click(launch);
+  assert.ok((await imageRect()).width > smallBounds.width * 3, 'Fit uses the original image, not the table thumbnail dimensions');
+  await action('Close');
+  await closed();
+  assert.deepEqual(tableErrors, []);
+  await readingPage.close();
 
   const dark = await exportRuntime.renderExportHtmlDocument({
     readingSnapshot: {

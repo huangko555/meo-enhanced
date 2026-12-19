@@ -1,5 +1,5 @@
 import type { TableLayouts } from '../application/tableLayouts';
-import { dividerDragThreshold, minimumColumnWidth, targetAfterResize, trackDividerHover } from './tableDividers';
+import { createDividerDwell, dividerDragThreshold, minimumColumnWidth, targetAfterResize, trackDividerHover } from './tableDividers';
 import { columnMenuDotCenter, trackColumnMenu } from './tableColumnMenu';
 import { uiLanguageFacet } from './uiLanguage';
 import type { Extension } from '@codemirror/state';
@@ -626,27 +626,42 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       && table.isConnected
       && options.root.contains(table);
     const handleRoot = table.closest<HTMLElement>('.meo-md-html-table-shell') ?? table;
-    let highlightedColumn: string | undefined;
+    const dwell = createDividerDwell();
+    let hoveredColumn: string | undefined;
     const handleAt = (target: EventTarget | null) => {
       const handle = target instanceof Element ? target.closest<HTMLElement>(handleSelector) : null;
       return handle && handleRoot.contains(handle) ? handle : null;
     };
-    const highlight = (column: string | undefined) => {
-      if (highlightedColumn === column) return;
-      if (highlightedColumn !== undefined) handleRoot.style.removeProperty(tableColumnResizeHighlightProperty(highlightedColumn));
-      highlightedColumn = column;
+    const highlight = (column: string | undefined, immediate = true) => {
+      if (hoveredColumn === column && (!immediate || column === undefined)) return;
+      dwell.cancel();
+      if (hoveredColumn !== undefined && hoveredColumn !== column) {
+        handleRoot.style.removeProperty(tableColumnResizeHighlightProperty(hoveredColumn));
+      }
+      hoveredColumn = column;
       if (column === undefined) {
         table.ownerDocument.removeEventListener('pointerover', updateHover, true);
+        table.ownerDocument.removeEventListener('scroll', clearHover, true);
+        window.removeEventListener('blur', clearHover);
       } else {
-        handleRoot.style.setProperty(tableColumnResizeHighlightProperty(column), '""');
+        const show = () => {
+          if (isCurrentBinding()) handleRoot.style.setProperty(tableColumnResizeHighlightProperty(column), '""');
+        };
+        if (immediate) show();
+        else dwell.schedule(show);
         // A replaced floating header can lose its pointerout before it reaches the shell.
         table.ownerDocument.addEventListener('pointerover', updateHover, true);
+        table.ownerDocument.addEventListener('scroll', clearHover, true);
+        window.addEventListener('blur', clearHover);
       }
+    };
+    const clearHover = () => {
+      if (!dragPreviewActive) highlight(undefined);
     };
     const updateHover = (event: PointerEvent) => {
       if (dragPreviewActive || event.pointerType === 'touch') return;
       const target = event.type === 'pointerout' ? event.relatedTarget : event.target;
-      highlight(event.buttons ? undefined : handleAt(target)?.dataset.tableResizeColumn);
+      highlight(event.buttons ? undefined : handleAt(target)?.dataset.tableResizeColumn, false);
     };
     const scheduleProjection = (entries: readonly ResizeObserverEntry[]) => {
       if (!isCurrentBinding()) return;
@@ -670,10 +685,14 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     let dragged = false;
     const hoverDivider = (event: PointerEvent) => {
       const handle = handleAt(event.target);
+      if (handle && !dragPreviewActive && !event.buttons && event.pointerType !== 'touch') {
+        highlight(handle.dataset.tableResizeColumn, false);
+      }
       const header = handle?.closest('th');
       if (menu && handle && header && !dragPreviewActive && !event.buttons) {
         hint.hide();
-        menu.hover(table, header, event, columnMenuDotCenter(handle.getBoundingClientRect().bottom));
+        const rect = handle.getBoundingClientRect();
+        menu.hover(table, header, event, rect.left + rect.width / 2, columnMenuDotCenter(rect.bottom));
         return;
       }
       if (!layouts?.active || dragPreviewActive || !handle) { hint.hide(); return; }
@@ -689,7 +708,13 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       layouts.resetTable(sourceLine(table, true, true));
     };
     handleRoot.addEventListener('pointermove', hoverDivider, true);
-    const leaveDivider = () => { hint.hide(); menu?.leave(); };
+    const leaveDivider = (event: PointerEvent) => {
+      // Chromium reports a transition to the newly visible ::after as an exit
+      // and re-entry on the same handle. Keep the menu and reset timers running.
+      if (event.target === event.relatedTarget) return;
+      hint.hide();
+      menu?.leave();
+    };
     handleRoot.addEventListener('pointerout', leaveDivider, true);
     handleRoot.addEventListener('pointerdown', hint.hide, true);
     handleRoot.addEventListener('dblclick', onDouble, true);
@@ -777,7 +802,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
         table.dispatchEvent(new CustomEvent(projectionEventName));
       };
 
-      const removeDragListeners = () => {
+      const removeDragListeners = (keepGuide = false) => {
         window.removeEventListener('keydown', cancel, true);
         window.removeEventListener('pointermove', move, true);
         window.removeEventListener('pointerup', finish, true);
@@ -788,7 +813,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
         pointerBoundary.classList.remove(resizingClassName);
         dragPreviewActive = false;
         dragCleanup = null;
-        highlight(undefined);
+        if (!keepGuide) highlight(undefined);
         const capture = layouts ? handle : pointerBoundary;
         if (capture.hasPointerCapture?.(event.pointerId)) {
           capture.releasePointerCapture(event.pointerId);
@@ -808,8 +833,9 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       };
       const finish = (finishEvent?: PointerEvent) => {
         if (finishEvent && finishEvent.pointerId !== event.pointerId) return;
-        removeDragListeners();
-        if (!isCurrentBinding() || !table.isConnected) return;
+        // Keep the active hit area through the release hit test so a second drag can start in place.
+        removeDragListeners(true);
+        if (!isCurrentBinding() || !table.isConnected) { highlight(undefined); return; }
         // A click without movement must not reapply an older projection.
         const committedSnapshot = lastPreview ?? startFacts;
         if (lastPreview) {

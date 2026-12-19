@@ -1066,6 +1066,9 @@ function presentExportMenu(strings: ReturnType<typeof getUiStrings>) {
 }
 presentExportMenu(activeUiStrings);
 const usesNativePreviewWidths = () => usesNativeTableWidths(previewController.getPresetState().preset);
+function refreshExportWidthHint() {
+  manageWidths.dataset.tooltip = usesNativePreviewWidths() ? activeUiStrings.githubTableWidthsHint : activeUiStrings.tableWidthsHint;
+}
 async function manageTableWidths(targetLine?: number) {
   dismissExportMenu();
   commitEditorTransientEdits();
@@ -1103,7 +1106,7 @@ const setExportMenuExpanded = (expanded: boolean): void => {
   exportButton.setAttribute('aria-expanded', expanded ? 'true' : 'false');
 };
 const positionExportMenu = (): void => {
-  manageWidths.dataset.tooltip = usesNativePreviewWidths() ? activeUiStrings.githubTableWidthsHint : activeUiStrings.tableWidthsHint;
+  refreshExportWidthHint();
   exportMenu.style.left = '0px';
   const bounds = exportMenu.getBoundingClientRect();
   const viewportPadding = 8;
@@ -1372,6 +1375,7 @@ const applyUiLanguage = (language: UiLanguage): void => {
   exportButtonLabel.textContent = strings.exportDocument;
   exportMenu.setAttribute('aria-label', strings.exportDocument);
   presentExportMenu(strings);
+  refreshExportWidthHint();
   previewFormatGroup.setAttribute('aria-label', strings.previewTools);
   previewOptionsButton.setAttribute('aria-label', strings.sidePreviewMore);
   previewOptionsLabel.textContent = strings.sidePreviewMore;

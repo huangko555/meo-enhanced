@@ -6987,10 +6987,13 @@ html[data-meo-ui-contrast='high'] .cm-editor .meo-md-html-table {
   position: absolute;
   top: -1px;
   bottom: -1px;
-  left: calc(50% - 1px);
+  /* Only the visible guide extends the 6px handle to a 10px hit area. */
+  left: calc(50% - 5px);
+  box-sizing: content-box;
   width: 2px;
-  background: #316dca;
-  pointer-events: none;
+  border-inline: 4px solid transparent;
+  background: #316dca padding-box;
+  pointer-events: auto;
 }
 
 .cm-editor .meo-md-html-table-wrap.is-table-overflowing {
@@ -7005,6 +7008,7 @@ html[data-meo-ui-contrast='high'] .cm-editor .meo-md-html-table {
 .cm-editor .meo-md-html-table :is(th, td):last-child > .meo-md-html-table-column-resize-handle::after {
   right: 0;
   left: auto;
+  border-inline-width: 3px 0;
 }
 
 .cm-editor.meo-table-column-resizing,

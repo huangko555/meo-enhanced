@@ -375,7 +375,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
         const arrow = getComputedStyle(panel, '::before');
         const above = popup.bottom < cell.y;
         const center = popup.left + panel.clientLeft + parseFloat(arrow.left);
-        const target = Math.max(popup.left + 12, Math.min(cell.x + cell.width / 2, popup.right - 12));
+        const target = Math.max(popup.left + 24, Math.min(cell.x + cell.width / 2, popup.right - 24));
         const color = above ? arrow.borderTopColor : arrow.borderBottomColor;
         const height = parseFloat(above ? arrow.borderTopWidth : arrow.borderBottomWidth);
         const inset = parseFloat(above ? arrow.bottom : arrow.top);
@@ -390,7 +390,8 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
           && title.left >= actions.left - 1 && title.right <= actions.right + 1
           && labelGap >= height + inset && labelGap <= height + inset + 3
           && (above ? title.top >= actions.bottom - 1 : title.bottom <= actions.top + 1)
-          && center - parseFloat(arrow.borderLeftWidth) > popup.left && center + parseFloat(arrow.borderRightWidth) < popup.right
+          && center - parseFloat(arrow.borderLeftWidth) >= popup.left + 17
+          && center + parseFloat(arrow.borderRightWidth) <= popup.right - 17
           && color === getComputedStyle(panel).color && color !== getComputedStyle(panel).backgroundColor && height >= 7;
       }, cell, pinnedY), 'The arrow aims at the column midpoint independently of the available caption space');
     };
@@ -406,7 +407,13 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       if (checkMiss) {
         await page.mouse.move(x, box.y + 2);
         await checkNoMenu();
+        // Only internal handles have space on both sides of the marker.
+        if (box.width === 6) {
+          await page.mouse.move(x + 4, box.y + box.height - 10);
+          await checkNoMenu();
+        }
       }
+      await page.waitForFunction(el => getComputedStyle(el, '::before').content !== 'none', { timeout: 1500 }, handle);
       const center = await handle.evaluate(el => {
         const dots = getComputedStyle(el, '::before');
         return dots.content === 'none' ? null : parseFloat(dots.bottom) + parseFloat(dots.height) / 2;
@@ -604,6 +611,14 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.keyboard.press('Escape');
     await page.waitForSelector('dialog.meo-table-layout', { hidden: true });
     const edge = await divider();
+    await page.mouse.move(edge.x, edge.y);
+    await frame!.waitForSelector('.meo-column-dots', { visible: true, timeout: 1500 });
+    for (const offset of [-3, 5]) {
+      await page.mouse.move(edge.x + offset, edge.y);
+      assert.ok(await frame!.$('.meo-column-dots'), 'Preview keeps the guide across both sides of the same divider');
+    }
+    await page.mouse.move(edge.x + 8, edge.y);
+    assert.equal(await frame!.$('.meo-column-dots'), null, 'Preview clears the guide beyond the holding range');
     await page.mouse.move(edge.x - 4, edge.y);
     assert.equal(await frame!.$('.meo-column-dots'), null, 'Text next to the divider remains outside the hit zone');
     await page.mouse.down();
@@ -863,6 +878,17 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     const firstTrack = () => page.$eval(last + ' th', cell => cell.getBoundingClientRect().width);
     const firstTrackWidth = await firstTrack();
     assert.ok(initialWidth < 400, 'A compact sample does not stretch across the dialog');
+    const outerGrip = (await (await page.$(gripSelector))!.boundingBox())!;
+    const hoverOuter = async (offset: number) => {
+      const x = outerGrip.x + outerGrip.width / 2 + offset, y = outerGrip.y + 8;
+      await page.mouse.move(x, y);
+      return page.evaluate((x, y) => getComputedStyle(document.elementFromPoint(x, y)!).cursor, x, y);
+    };
+    assert.equal(await hoverOuter(0), 'col-resize');
+    await new Promise(resolve => setTimeout(resolve, 120));
+    assert.equal(await hoverOuter(4), 'col-resize', 'The outer guide stays active into the blank margin');
+    assert.notEqual(await hoverOuter(7), 'col-resize');
+    assert.notEqual(await hoverOuter(4), 'col-resize');
     const dragEdge = async (delta: number) => {
       const grip = (await (await page.$(gripSelector))!.boundingBox())!;
       await page.mouse.move(grip.x + grip.width / 2, grip.y + 8);

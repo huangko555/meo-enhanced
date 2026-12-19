@@ -37,8 +37,10 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
   let active: { cell: HTMLTableCellElement; above: boolean; close(): void; leave(): void; stay(): void } | undefined;
   const hide = () => active?.close();
   const leave = () => active?.leave();
-  const hover = (table: HTMLTableElement, cell: HTMLTableCellElement, event: PointerEvent, markerY: number) => {
+  const hover = (table: HTMLTableElement, cell: HTMLTableCellElement, event: PointerEvent, markerX: number, markerY: number) => {
     if (event.buttons || event.pointerType === 'touch') { hide(); return false; }
+    // The wider guide retention area must not start a menu outside the 6px marker.
+    if (active?.cell !== cell && Math.abs(event.clientX - markerX) > 3) { leave(); return false; }
     // Once open, allow travel up a tall divider to a menu that flipped above.
     const crossing = active?.cell === cell && active.above && event.clientY < markerY;
     if (!crossing && Math.abs(event.clientY - markerY) > 7.5) { leave(); return false; }
@@ -131,9 +133,10 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       menu.style.maxHeight = Math.max(42, space) + 'px';
       menu.style.left = left + 'px';
       menu.style.top = (above ? edge - menu.offsetHeight - 1 : edge + 1) + 'px';
-      // Aim at the visible column midpoint, stopping only at the rounded menu corners.
+      // Leave 17px beyond the 7px half-width of the arrow on either side.
       // A long caption can move independently without pulling the arrow off target.
-      const tip = Math.max(12, Math.min(center - left, width - 12));
+      const tipInset = Math.min(24, width / 2);
+      const tip = Math.max(tipInset, Math.min(center - left, width - tipInset));
       const travel = Math.max(0, (actions.getBoundingClientRect().width - title.getBoundingClientRect().width) / 2);
       const shift = Math.max(-travel, Math.min(travel, tip - width / 2));
       menu.style.setProperty('--target-tip', tip + 'px');
