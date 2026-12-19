@@ -684,11 +684,7 @@ async function checkCellEditingKeys(page: import('puppeteer-core').Page, cases: 
     await page.waitForSelector(preview, { visible: true });
     await page.click(preview);
     if (wholeCell) {
-      await page.keyboard.down('Shift');
-      await page.keyboard.press('F10');
-      await page.keyboard.up('Shift');
-      await page.click('.meo-md-html-table-context-next');
-      await page.click('button[aria-label="Edit entire cell"]');
+      assert.equal(await page.evaluate(() => (window as any).__tableCellEditor.executeCommand('editCell')), true);
       assert.equal(await page.$(`${preview} .meo-md-table-active-source-line`), null);
     }
     const initial = await page.$eval(cell, (input, [from, to]) => {
@@ -944,11 +940,7 @@ async function checkCellLinePresentation(page: import('puppeteer-core').Page) {
     fs.mkdirSync(process.env.MEO_TEST_SCREENSHOTS, { recursive: true });
     await page.screenshot({ path: path.join(process.env.MEO_TEST_SCREENSHOTS, 'table-active-source-line.png') });
   }
-  await page.keyboard.down('Shift');
-  await page.keyboard.press('F10');
-  await page.keyboard.up('Shift');
-  await page.click('.meo-md-html-table-context-next');
-  await page.click('button[aria-label="Edit entire cell"]');
+  assert.equal(await page.evaluate(() => (window as any).__tableCellEditor.executeCommand('editCell')), true);
   assert.equal(await page.$(sourceSelector), null, 'the full-cell edit action removes the row projection');
   assert.equal((await activeInput()).active, true);
 
@@ -1075,11 +1067,7 @@ async function checkSingleLineCellPresentation(page: import('puppeteer-core').Pa
           await page.keyboard.press('ArrowRight');
           assert.equal((await markerState()).prefix, 'hidden', `${label}/${body}: leaving the marker restores its rendering`);
           if (index === 0) {
-            await page.keyboard.down('Shift');
-            await page.keyboard.press('F10');
-            await page.keyboard.up('Shift');
-            await page.click('.meo-md-html-table-context-next');
-            await page.click('button[aria-label="Edit entire cell"]');
+            assert.equal(await page.evaluate(() => (window as any).__tableCellEditor.executeCommand('editCell')), true);
             assert.equal(await page.$(`${state} ${active}`), null, 'the whole-cell action allows raw editing');
             assert.equal(await page.$eval(editor, input => input === document.activeElement && input.selectionStart), prefix.length);
           }
@@ -2340,13 +2328,11 @@ async function main() {
     const menuSession = await page.evaluate((selector) => {
       const input = document.querySelector<HTMLTextAreaElement>(selector)!;
       input.setSelectionRange(3, 7, 'backward');
-      const shell = input.closest('.meo-md-html-table-shell')!;
-      shell.querySelector<HTMLButtonElement>('.meo-md-html-table-context-trigger')!
-        .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-      shell.querySelector<HTMLButtonElement>('[data-command="insert-row-below"]')!.focus();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }));
+      if (!document.querySelector('[data-menu-edge="row"] [data-keyboard-active]')) throw new Error('Missing keyboard menu');
       return { active: document.activeElement?.tagName, editing: input.parentElement!.classList.contains('is-editing') };
     }, first);
-    if (menuSession.active !== 'BUTTON' || !menuSession.editing) throw new Error(`Table menu ended the cell session: ${JSON.stringify(menuSession)}`);
+    if (menuSession.active !== 'TEXTAREA' || !menuSession.editing) throw new Error(`Table menu ended the cell session: ${JSON.stringify(menuSession)}`);
     const menuReturn = await page.evaluate((selector) => {
       (window as any).__tableCellEditor.focus();
       const input = document.querySelector<HTMLTextAreaElement>(selector)!;

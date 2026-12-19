@@ -33,27 +33,9 @@ function expectedLabels(language: UiLanguage, mermaidLine: number, formulaLine: 
     merge: [strings.acceptCurrent, strings.acceptIncoming, strings.acceptBoth],
     tableControls: [
       strings.tableActions,
-      strings.tableCollapse,
-      strings.insertRowAbove,
-      strings.insertRowBelow,
-      strings.deleteRow,
-      strings.insertColumnLeft,
-      strings.insertColumnRight,
-      strings.deleteColumn,
-      strings.deleteTable,
-      strings.tableMoreActions,
-      strings.tableCollapse,
-      strings.moveRowUp,
-      strings.moveRowDown,
-      strings.moveColumnLeft,
-      strings.moveColumnRight,
-      strings.alignColumnLeft,
-      strings.alignColumnCenter,
-      strings.alignColumnRight,
-      strings.sortTableAscending,
-      strings.sortTableDescending,
-      strings.tableEditEntireCell,
-      strings.tablePreviousActions
+      strings.insertColumnLeft, strings.insertColumnRight, strings.moveColumnLeft, strings.moveColumnRight,
+      strings.alignColumnLeftShort, strings.alignColumnCenterShort, strings.alignColumnRightShort,
+      strings.sortTableAscending, strings.sortTableDescending, strings.deleteColumn
     ],
     mermaidControls: strings.mermaidBlockControls(mermaidLine),
     mermaidMode: strings.editMermaidSource,
@@ -165,7 +147,7 @@ async function main(): Promise<void> {
       && Boolean(document.querySelector('.meo-mermaid-mode-btn'))
       && Boolean(document.querySelector('.meo-math-copy-actions .meo-copy-code-btn'))
       && Boolean(document.querySelector('.meo-md-html-block'))
-      && Boolean(document.querySelector('.meo-md-html-table-context-menu'))
+      && Boolean(document.querySelector('.meo-md-html-table-shell'))
     ));
     await waitForFrames(page);
 
@@ -193,8 +175,8 @@ async function main(): Promise<void> {
         html: document.querySelector<HTMLElement>('.meo-md-html-block')?.dataset.meoRenderedBlockKind ?? null,
         merge: Array.from(document.querySelectorAll<HTMLElement>('.meo-merge-action-btn'), (button) => button.textContent),
         tableControls: [
-          readLabel('.meo-md-html-table-context-trigger'),
-          ...readLabels('.meo-md-html-table-context-menu button[aria-label]')
+          readLabel('.meo-edge-table'),
+          ...Array.from(document.querySelectorAll('.meo-edge-menu [data-table-action]'), button => button.textContent)
         ],
         mermaidControls: readLabel('.meo-mermaid-toolbar'),
         mermaidMode: readLabel('.meo-mermaid-mode-btn'),
@@ -205,9 +187,9 @@ async function main(): Promise<void> {
 
       editor.view.scrollDOM.scrollTop = 120;
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const tableTrigger = document.querySelector<HTMLButtonElement>('.meo-md-html-table-context-trigger')!;
+      document.querySelector('th[data-table-col]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+      const tableTrigger = document.querySelector<HTMLButtonElement>('.meo-edge-column')!;
       pointer(tableTrigger);
-      pointer(document.querySelector<HTMLButtonElement>('.meo-md-html-table-context-next')!);
       const gutter = editor.view.dom.querySelector<HTMLElement>('.cm-gutters')!;
       const lineNumberNodes = Array.from(gutter.querySelectorAll<HTMLElement>('.cm-lineNumbers > .cm-gutterElement'));
       const tableLineNumbers = gutter.querySelector<HTMLElement>('.meo-md-html-table-line-numbers');
@@ -221,7 +203,7 @@ async function main(): Promise<void> {
         history: editor.getHistoryDepth(),
         text: editor.getText(),
         tableMenuOpen: tableTrigger.getAttribute('aria-expanded'),
-        tableMenuPage: document.querySelector<HTMLElement>('.meo-md-html-table-context-menu')?.dataset.activePage
+        tableMenuEdge: document.querySelector<HTMLElement>('.meo-edge-menu')?.dataset.menuEdge
       };
       editor.setUiLanguage('en');
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -234,8 +216,8 @@ async function main(): Promise<void> {
         selection: editor.view.state.selection.toJSON(),
         history: editor.getHistoryDepth(),
         text: editor.getText(),
-        tableMenuOpen: document.querySelector('.meo-md-html-table-context-trigger')?.getAttribute('aria-expanded'),
-        tableMenuPage: document.querySelector<HTMLElement>('.meo-md-html-table-context-menu')?.dataset.activePage,
+        tableMenuOpen: document.querySelector('.meo-edge-column')?.getAttribute('aria-expanded'),
+        tableMenuEdge: document.querySelector<HTMLElement>('.meo-edge-menu')?.dataset.menuEdge,
         stableLineNumbers: lineNumberNodes.length === nextLineNumberNodes.length
           && lineNumberNodes.every((node, index) => node === nextLineNumberNodes[index]),
         stableTableLineNumbers: tableLineNumbers === gutter.querySelector('.meo-md-html-table-line-numbers'),
@@ -261,8 +243,8 @@ async function main(): Promise<void> {
     );
     assert.equal(result.before.tableMenuOpen, 'true');
     assert.equal(result.after.tableMenuOpen, 'true', 'language switch closed the open table menu');
-    assert.equal(result.before.tableMenuPage, 'arrangement');
-    assert.equal(result.after.tableMenuPage, 'arrangement', 'language switch reset the open table menu page');
+    assert.equal(result.before.tableMenuEdge, 'column');
+    assert.equal(result.after.tableMenuEdge, 'column', 'language switch changed the active table menu');
     assert.ok(Math.abs(result.after.scrollTop - result.before.scrollTop) <= 1, 'language switch moved the Live viewport');
     assert.deepEqual(result.after.selection, result.before.selection, 'language switch changed the editor selection');
     assert.deepEqual(result.after.history, result.before.history, 'language switch changed undo/redo history');

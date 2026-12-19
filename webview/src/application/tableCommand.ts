@@ -21,7 +21,7 @@ export const tableCommands = [
 
 export type TableCommand = typeof tableCommands[number];
 
-// Keyboard execution and toolbar hints share the same command correspondence.
+// Keyboard execution and menu hints share the same command correspondence.
 const shortcuts = {
   rowAbove: 'insert-row-above', rowBelow: 'insert-row-below', rowDelete: 'delete-row',
   columnBefore: 'insert-column-left', columnAfter: 'insert-column-right', columnDelete: 'delete-column',
@@ -49,6 +49,30 @@ export type TableCommandTarget = {
   readonly selection: TableCommandSelection | null;
   readonly insertionFocus?: 'first-cell' | 'current-column';
 };
+
+/** Row zero is the header. Moves and deletions operate on body rows only. */
+export function canRunTableAction(command: TableCommand, target: TableCommandTarget, rows: number, columns: number) {
+  const firstRow = target.selection?.fromRow ?? target.row;
+  const lastRow = target.selection?.toRow ?? target.row;
+  const firstCol = target.selection?.fromColumn ?? target.column;
+  const lastCol = target.selection?.toColumn ?? target.column;
+  const hasBody = lastRow !== null && lastRow > 0 && lastRow <= rows;
+  const hasColumns = firstCol !== null && firstCol >= 0 && lastCol !== null && lastCol < columns;
+  switch (command) {
+    case 'insert-row-above': return columns > 0 && firstRow !== null && firstRow > 0;
+    case 'insert-row-below': return columns > 0;
+    case 'move-row-up': return hasBody && firstRow !== null && firstRow > 1;
+    case 'move-row-down': return hasBody && lastRow < rows;
+    case 'delete-row': return hasBody && firstRow !== null && lastRow - Math.max(1, firstRow) + 1 < rows;
+    case 'move-column-left': return hasColumns && firstCol > 0;
+    case 'move-column-right': return hasColumns && lastCol < columns - 1;
+    case 'delete-column': return hasColumns && lastCol - firstCol + 1 < columns;
+    case 'sort-ascending':
+    case 'sort-descending': return hasColumns && rows > 1;
+    case 'delete-table': return true;
+    default: return hasColumns;
+  }
+}
 
 export type TableCommandState = {
   readonly phase: 'idle' | 'executing' | 'disposed';

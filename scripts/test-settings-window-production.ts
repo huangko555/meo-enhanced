@@ -613,15 +613,19 @@ try {
     await page.keyboard.down('Shift');
     await page.keyboard.press('F10');
     await page.keyboard.up('Shift');
-    const keyboardButtons = '.meo-md-html-table-context-btn[data-command]';
-    const keyboard = new Map(await renderedIcons(keyboardButtons, 'data-command'));
-    await page.locator('.meo-md-html-table-context-next').setTimeout(2500).click();
-    for (const [command, icon] of await renderedIcons(keyboardButtons, 'data-command')) keyboard.set(command, icon);
+    const keyboardButtons = '.meo-edge-menu [data-table-action]';
+    await page.waitForSelector('[data-menu-edge="row"] [data-keyboard-active]', { timeout: 2500 });
+    const keyboard = new Map(await renderedIcons(keyboardButtons, 'data-table-action'));
+    await page.keyboard.press('ArrowRight');
+    for (const [command, icon] of await renderedIcons(keyboardButtons, 'data-table-action')) keyboard.set(command, icon);
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await page.$('[data-menu-edge="table"] [data-keyboard-active]'));
+    assert.ok(await page.evaluate(() => document.activeElement instanceof HTMLTextAreaElement));
     await page.keyboard.press('Escape');
     for (const [id, command] of Object.entries(tableShortcutCommands)) {
       assert.ok(shapes.has(command), command);
       assert.deepEqual(quickIcons.get(id), shapes.get(command), id + ' must match its table edge menu icon');
-      assert.deepEqual(keyboard.get(command), shapes.get(command), id + ' must match the keyboard toolbar');
+      assert.deepEqual(keyboard.get(command), shapes.get(command), id + ' must match keyboard menu navigation');
     }
     await page.locator('tbody tr:first-child .meo-md-html-table-cell-preview').click();
     await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement && document.activeElement.value === 'B');

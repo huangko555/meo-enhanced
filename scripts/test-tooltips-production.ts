@@ -231,18 +231,11 @@ try {
   await page.keyboard.down('Shift');
   await page.keyboard.press('F10');
   await page.keyboard.up('Shift');
-  const iconOnly = '.meo-md-html-table-context-menu:not([hidden]) [data-command="insert-row-below"]';
-  await page.waitForSelector(iconOnly, { visible: true, timeout: 2000 });
-  await page.waitForFunction(selector => {
-    const item = document.querySelector(selector);
-    if (!item) return false;
-    const r = item.getBoundingClientRect();
-    return item.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-  }, { timeout: 2500 }, iconOnly);
-  const fallback = await show(iconOnly);
-  assert.equal(fallback.text, menuHint.text, 'Keyboard menu icons still need the original hint when unbound');
-  assert.equal(fallback.shortcut, null);
-
+  await page.waitForSelector(menuButton + ':enabled', { visible: true, timeout: 2000 });
+  assert.equal(await page.$eval(menuButton, el => el.textContent), menuHint.text);
+  await page.hover(menuButton);
+  await new Promise(resolve => setTimeout(resolve, 550));
+  assert.equal(await page.$('.meo-tooltip.is-visible'), null, 'Keyboard and pointer menus omit redundant hints');
   await setShortcuts({ rowBelow: ['Ctrl + Alt + R'] });
   await page.keyboard.press('Escape');
   await page.mouse.move(0, 0);
@@ -285,29 +278,21 @@ try {
   const defaultRowBelow = await page.evaluate(() => /^win/i.test(navigator.platform) ? 'Ctrl + Enter' : null);
   assert.equal(await tableHintKey(), defaultRowBelow, 'reset restores the platform table default');
   assert.equal(await page.$eval('[data-action="save"]', element => (element as HTMLElement).dataset.tooltipShortcut), 'Ctrl + S', 'reset restores the platform default');
-  phase = 'collapsed table delete hint';
+  phase = 'table delete confirmation';
   await page.keyboard.press('Escape');
-  await page.keyboard.down('Shift');
-  await page.keyboard.press('F10');
-  await page.keyboard.up('Shift');
-  const deleteTable = '.meo-md-html-table-context-menu:not([hidden]) [data-command="delete-table"]';
+  await page.keyboard.press('ContextMenu');
+  await page.keyboard.press('ArrowLeft');
+  const deleteTable = '.meo-edge-menu [data-table-action="delete-table"]';
   await page.waitForSelector(deleteTable, { visible: true, timeout: 2500 });
-  const waitForDeleteHint = async () => {
-    await page.hover(deleteTable);
-    await page.waitForFunction(selector => {
-      const button = document.querySelector(selector)!;
-      const hint = document.getElementById(button.getAttribute('aria-describedby') ?? '');
-      return hint?.classList.contains('is-visible') && hint.querySelector('.meo-tooltip-label')?.textContent === 'Delete table';
-    }, { timeout: 1200 }, deleteTable);
-  };
-  await waitForDeleteHint();
+  assert.equal(await page.$eval(deleteTable, button => button.textContent), 'Delete table');
   await page.click(deleteTable);
-  assert.equal(await page.$eval(deleteTable, button => button.classList.contains('is-delete-armed')), true);
+  assert.equal(await page.$eval(deleteTable, button => button.classList.contains('is-armed')), true);
   await page.waitForFunction(() => !document.querySelector('.meo-tooltip.is-visible'), { timeout: 1200 });
   await page.keyboard.press('Escape');
-  assert.equal(await page.$eval(deleteTable, button => button.classList.contains('is-delete-armed')), false);
-  await page.mouse.move(0, 0);
-  await waitForDeleteHint();
+  assert.equal(await page.$(deleteTable), null);
+  await page.keyboard.press('ContextMenu');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.$eval(deleteTable, button => button.classList.contains('is-armed')), false);
   await page.keyboard.press('Escape');
   await page.mouse.move(0, 0);
 

@@ -32,14 +32,15 @@ export function priorityButtons(language: UiLanguage, enable: boolean, count: nu
 }
 
 export type ColumnMenuSource = {
-  layouts: TableLayouts;
+  layouts: TableLayouts | undefined;
   lineFor(table: HTMLTableElement): number;
   isCurrent(): boolean;
 };
 
-export function columnWidthActions(layouts: TableLayouts, line: number, first: number | null, last: number,
+export function columnWidthActions(layouts: TableLayouts | undefined, line: number, first: number | null, last: number,
   language: UiLanguage, anchor: HTMLElement, run: (apply: () => void) => void) {
   const zh = language === 'zh-CN';
+  if (!layouts) return [];
   const items: HTMLElement[] = [];
   if (first !== null) {
     const matches = layouts.columnTargets(line, first);

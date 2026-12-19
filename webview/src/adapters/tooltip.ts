@@ -22,7 +22,7 @@ let activeTooltip: { hide(reason?: Dismissal): void; reposition(): void; pointer
 let hoverReadyUntil = 0;
 const ownedAnchors = new WeakMap<HTMLElement, 'automatic' | 'manual'>();
 const textMeasurementContexts = new WeakMap<Document, CanvasRenderingContext2D | null>();
-const menuSelector = '.heading-dropdown, .table-dropdown, .preview-dropdown-panel, .preview-options-panel, .source-preview-more-panel, [role="menu"], .changes-review-popover, .meo-md-html-table-context-menu, .meo-edge-menu';
+const menuSelector = '.heading-dropdown, .table-dropdown, .preview-dropdown-panel, .preview-options-panel, .source-preview-more-panel, [role="menu"], .changes-review-popover, .meo-edge-menu';
 const modalSelector = 'dialog[open], .meo-md-image-fullscreen-scrim, .meo-mermaid-fullscreen-scrim, .meo-latex-math-fullscreen-scrim';
 const keyboardFocusSelector = ':focus-visible:not([data-meo-pointer-focus])';
 const intersects = (a: Bounds, b: Bounds) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;

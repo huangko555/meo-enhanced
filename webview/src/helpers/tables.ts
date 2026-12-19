@@ -119,7 +119,7 @@ import {
 import { bindTableEdgeMenus } from '../editor/tableEdgeMenus';
 import type { ColumnMenuSource } from '../editor/tableColumnMenu';
 import { copyBlockText } from './blockActions';
-import { tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
+import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { TableCellComposition } from '../editor/tableCellComposition';
 import {
   createTableCellCommitConfirmation,
@@ -146,9 +146,6 @@ import {
 } from '../editor/tableClipboard';
 import { estimateBlockWidgetHeight, estimateTableLayout } from '../editor/blockWidgetHeight';
 import { windowedTableColumnWidths } from '../editor/tableColumnMeasurements';
-import { ChevronLeft, ChevronRight, EllipsisVertical, X, createElement, type IconNode } from 'lucide';
-import { commandIcons } from '../adapters/commandIcons';
-import { tableCommandIcons } from '../adapters/tableCommandIcons';
 
 interface TableData {
   rows: string[][];
@@ -202,32 +199,6 @@ interface DomRefs {
   stickyHeaderViewport: HTMLDivElement;
   stickyTable: HTMLTableElement;
   stickyHeaderRow: HTMLTableRowElement;
-  contextTrigger: HTMLButtonElement;
-  contextMenu: HTMLDivElement;
-  contextPages: Record<TableContextPage, HTMLDivElement>;
-  contextButtons: {
-    collapse: HTMLButtonElement;
-    collapseArrangement: HTMLButtonElement;
-    previousPage: HTMLButtonElement;
-    nextPage: HTMLButtonElement;
-    insertRowAbove: HTMLButtonElement;
-    insertRowBelow: HTMLButtonElement;
-    moveRowUp: HTMLButtonElement;
-    moveRowDown: HTMLButtonElement;
-    deleteRow: HTMLButtonElement;
-    insertColumnLeft: HTMLButtonElement;
-    insertColumnRight: HTMLButtonElement;
-    moveColumnLeft: HTMLButtonElement;
-    moveColumnRight: HTMLButtonElement;
-    deleteColumn: HTMLButtonElement;
-    deleteTable: HTMLButtonElement;
-    alignColumnLeft: HTMLButtonElement;
-    alignColumnCenter: HTMLButtonElement;
-    alignColumnRight: HTMLButtonElement;
-    sortAscending: HTMLButtonElement;
-    sortDescending: HTMLButtonElement;
-    editEntireCell: HTMLButtonElement;
-  };
 }
 
 interface CellCoords {
@@ -258,7 +229,6 @@ interface TableRange {
   to: number;
 }
 
-type TableContextPage = 'structure' | 'arrangement';
 
 interface TableActionTarget {
   row: number;
@@ -330,13 +300,12 @@ const tableCellEditMinHeight = '--meo-table-cell-edit-min-height';
 const possibleTableReferenceLink = /\[[^\]\n]+\](?!\()/;
 const tableCellCaretNavigationKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
 const tableCellTextSelectingClass = 'meo-md-html-table-cell-text-selecting';
-const tableControlSelector = '.meo-md-html-table-context-trigger, .meo-md-html-table-context-menu, .meo-md-html-table-context-btn, .meo-md-link-open-btn, .meo-md-image-controls, .meo-md-color-swatch-interactive, .meo-md-html-table-column-resize-handle';
+const tableControlSelector = '.meo-md-link-open-btn, .meo-md-image-controls, .meo-md-color-swatch-interactive, .meo-md-html-table-column-resize-handle';
 const tableCellAutoCommitDelayMs = 250;
 // Chromium reports fractional caret bounds while scrollTop is effectively
 // quantized. Treat sub-pixel differences as visible so reveal retries settle.
 const tableCellCaretRevealEpsilon = 1;
 let nextTableCellEditSequence = 0;
-let nextTableContextMenuSequence = 0;
 
 /** One hit policy for native inputs, rendered text, grid pixels and controls. */
 export function tablePointerTarget(event: PointerEvent):
@@ -3512,9 +3481,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   private pointerTextHighlight: Highlight | null = null;
   private readonly textSelectionPaint = new TableTextSelectionPaint();
   measuredHeightCache: RenderedBlockPreviewHeight;
-  pendingContextMenuRestore: boolean;
-  contextPage: TableContextPage;
-  deleteTableConfirmationTimer: number | null = null;
   tableCaretRevealGeneration: number;
   destroyed: boolean;
   rowWindow: TableRowWindow | undefined;
@@ -3543,8 +3509,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     this.tableCommandTargetId = '';
     this.tableCommandTargetRegistration = null;
     this.measuredHeightCache = measuredHeightCache;
-    this.pendingContextMenuRestore = false;
-    this.contextPage = 'structure';
     this.tableCaretRevealGeneration = 0;
     this.destroyed = false;
     this.stickyHeaderAdapterFactory = stickyHeaderAdapterFactory;
@@ -3921,19 +3885,11 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     }
   }
 
-  activeBodyRowIndex(): number | null {
-    return this.bodyRowIndexFor(this.activeTarget.row);
-  }
-
   bodyRowIndexFor(row: number | null) {
     if (this.tableData.rows.length === 0) return null;
     if (row === null || row <= 0) return null;
     const bodyIndex = row - 1;
     return bodyIndex >= 0 && bodyIndex < this.tableData.rows.length ? bodyIndex : null;
-  }
-
-  activeColumnIndex(): number | null {
-    return this.columnIndexFor(this.activeTarget.col);
   }
 
   columnIndexFor(column: number | null) {
@@ -3984,130 +3940,45 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     };
   }
 
-  updateContextMenuState() {
-    if (!this.domRefs) return;
-    const { contextButtons } = this.domRefs;
-    const input = this.domRefs.allRowInputs[this.activeTarget.row]?.[this.activeTarget.col];
-    contextButtons.editEntireCell.hidden = !input || this.wholeCellInput === input || !canProjectTableCellLines(input.value);
-    contextButtons.editEntireCell.disabled = contextButtons.editEntireCell.hidden;
-    const targetRow = this.cellSelection.snapshot().anchor?.row ?? this.activeTarget.row;
-    const rows = this.selectedBodyRows();
-    const columns = this.selectedColumns();
-    const hasRows = rows.length > 0;
-    const hasColumns = columns.length > 0;
-
-    contextButtons.insertRowAbove.disabled = this.tableData.colCount === 0 || targetRow === 0;
-    contextButtons.insertRowBelow.disabled = this.tableData.colCount === 0;
-    contextButtons.moveRowUp.disabled = !hasRows || Math.min(...rows) <= 0;
-    contextButtons.moveRowDown.disabled = !hasRows || Math.max(...rows) >= this.tableData.rows.length - 1;
-    contextButtons.deleteRow.disabled = !hasRows || rows.length >= this.tableData.rows.length;
-    contextButtons.insertColumnLeft.disabled = !hasColumns;
-    contextButtons.insertColumnRight.disabled = !hasColumns;
-    contextButtons.moveColumnLeft.disabled = !hasColumns || Math.min(...columns) <= 0;
-    contextButtons.moveColumnRight.disabled = !hasColumns || Math.max(...columns) >= this.tableData.colCount - 1;
-    contextButtons.deleteColumn.disabled = !hasColumns || columns.length >= this.tableData.colCount;
-    contextButtons.alignColumnLeft.disabled = !hasColumns;
-    contextButtons.alignColumnCenter.disabled = !hasColumns;
-    contextButtons.alignColumnRight.disabled = !hasColumns;
-    const canSort = this.activeColumnIndex() !== null && this.tableData.rows.length > 1;
-    contextButtons.sortAscending.disabled = !canSort;
-    contextButtons.sortDescending.disabled = !canSort;
-    const selectedAlignments = columns.map((column) => this.tableData.alignments[column] ?? 'left');
-    const selectedAlignment = selectedAlignments.length > 0
-      && selectedAlignments.every((alignment) => alignment === selectedAlignments[0])
-      ? selectedAlignments[0]
-      : null;
-    for (const [button, alignment] of [
-      [contextButtons.alignColumnLeft, 'left'],
-      [contextButtons.alignColumnCenter, 'center'],
-      [contextButtons.alignColumnRight, 'right']
-    ] as const) {
-      const active = selectedAlignment === alignment;
-      button.classList.toggle('is-active', active);
-      button.setAttribute('aria-checked', String(active));
-    }
+  canRunAction(command: TableCommand) {
+    return canRunTableAction(command, this.currentCommandTarget(), this.tableData.rows.length, this.tableData.colCount);
   }
 
-  updateActionTargetStyles() {
-    this.updateContextMenuState();
-    this.updateContextControlsPosition();
+  wholeCellCandidate() {
+    const input = this.cellInput(this.activeTarget.row, this.activeTarget.col);
+    return input && this.wholeCellInput !== input && canProjectTableCellLines(input.value) ? input : null;
+  }
+
+  editEntireCell() {
+    const input = this.wholeCellCandidate();
+    if (!input) return false;
+    this.wholeCellInput = input;
+    const { selectionStart, selectionEnd, selectionDirection } = input;
+    const backward = selectionDirection === 'backward';
+    this.focusTableInput(input, backward ? selectionStart : selectionEnd, {
+      selectionAnchor: backward ? selectionEnd : selectionStart
+    });
+    const row = input.closest('tr');
+    if (row) this.resizeRow(row);
+    return true;
   }
 
   setActionTarget(target: TableActionTarget) {
     const row = Math.min(Math.max(target.row ?? 0, 0), this.tableData.rows.length);
     const col = Math.min(Math.max(target.col ?? 0, 0), Math.max(0, this.tableData.colCount - 1));
     this.activeTarget = { row, col };
-    this.updateActionTargetStyles();
+    this.refreshEdgeMenus?.();
     this.view?.plugin(tableLineNumbers)?.request();
   }
 
   requestTableCommand(command: TableCommand, enabled = true, target = this.currentCommandTarget()) {
     if (this.destroyed || !this.domRefs?.shell.isConnected) return Promise.resolve(null);
-    this.clearDeleteTableConfirmation();
-    this.pendingContextMenuRestore = Boolean(this.domRefs && !this.domRefs.contextMenu.hidden);
     return this.tableCommandEnvironment.dispatch({
       type: 'request',
       command,
       target,
       enabled
     });
-  }
-
-  requestInsertRowAbove(container: HTMLElement) {
-    void container;
-    this.requestTableCommand(
-      'insert-row-above',
-      this.tableData.colCount > 0 && this.currentCommandTarget().row !== 0
-    );
-  }
-
-  requestInsertRowBelow(container: HTMLElement) {
-    void container;
-    this.requestTableCommand('insert-row-below', this.tableData.colCount > 0);
-  }
-
-  requestMoveRow(container: HTMLElement, direction: 'up' | 'down') {
-    void container;
-    const rows = this.selectedBodyRows();
-    const enabled = rows.length > 0 && (
-      direction === 'up' ? Math.min(...rows) > 0 : Math.max(...rows) < this.tableData.rows.length - 1
-    );
-    this.requestTableCommand(direction === 'up' ? 'move-row-up' : 'move-row-down', enabled);
-  }
-
-  requestDeleteRow(container: HTMLElement) {
-    void container;
-    this.requestTableCommand('delete-row', this.activeBodyRowIndex() !== null && this.tableData.rows.length > 1);
-  }
-
-  requestInsertColumnLeft(container: HTMLElement) {
-    void container;
-    this.requestTableCommand('insert-column-left', this.activeColumnIndex() !== null);
-  }
-
-  requestInsertColumnRight(container: HTMLElement) {
-    void container;
-    this.requestTableCommand('insert-column-right', this.activeColumnIndex() !== null);
-  }
-
-  requestMoveColumn(container: HTMLElement, direction: 'left' | 'right') {
-    void container;
-    const columns = this.selectedColumns();
-    const enabled = columns.length > 0 && (
-      direction === 'left' ? Math.min(...columns) > 0 : Math.max(...columns) < this.tableData.colCount - 1
-    );
-    this.requestTableCommand(direction === 'left' ? 'move-column-left' : 'move-column-right', enabled);
-  }
-
-  requestDeleteColumn(container: HTMLElement) {
-    void container;
-    this.requestTableCommand('delete-column', this.activeColumnIndex() !== null && this.tableData.colCount > 1);
-  }
-
-  requestColumnAlignment(container: HTMLElement, alignment: Exclude<TableAlignment, null>) {
-    void container;
-    const command = alignment === 'center' ? 'align-center' : alignment === 'right' ? 'align-right' : 'align-left';
-    this.requestTableCommand(command, this.activeColumnIndex() !== null);
   }
 
   headerAlignmentOverrideColumns(view: EditorView): ReadonlySet<number> | null {
@@ -4450,7 +4321,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
             const shell = wrap.closest('.meo-md-html-table-shell');
             if (shell instanceof HTMLElement) {
               shell.classList.remove('is-interacting');
-              this.setContextMenuOpen(false);
             }
           });
           runPrimary(() => this.stickyHeaderAdapter.invalidate());
@@ -4616,8 +4486,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     if (shell instanceof HTMLElement) {
       shell.classList.toggle('is-interacting', active);
     }
-    if (!active) this.setContextMenuOpen(false);
-    else this.updateContextControlsPosition();
+    this.refreshEdgeMenus?.();
     this.stickyHeaderAdapter.invalidate();
     const view = this.getEditorView(container);
     if (!view) return;
@@ -4863,7 +4732,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         return;
       }
       const cell = hit.cell;
-      this.setContextMenuOpen(false);
       const current = this.coordsFromCell(cell);
       if (!current) return;
       const selectionPhase = this.cellSelection.snapshot().phase;
@@ -5061,11 +4929,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         event.stopPropagation();
         return;
       }
-      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
-        event.preventDefault();
-        event.stopPropagation();
-        this.setContextMenuOpen(true, true);
-      }
     };
 
     const onDocumentKeyDown = (event: KeyboardEvent) => {
@@ -5074,17 +4937,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       // A modal owns Escape while the cell selection is kept for focus return.
       if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
       this.releaseCellPresentation();
-      if (this.domRefs && !this.domRefs.contextMenu.hidden) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (this.deleteTableConfirmationTimer !== null) {
-          this.clearDeleteTableConfirmation();
-          this.updateContextControlsPosition();
-          return;
-        }
-        this.setContextMenuOpen(false);
-        return;
-      }
       const transition = this.cellSelection.accept({ type: 'clear', reason: 'escape' });
       this.applyCellSelectionTransition(transition, { event });
     };
@@ -5126,9 +4978,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         this.holdCellPresentation(event.pointerId);
         pendingTableSwitchPointerId = event.pointerId;
       }
-      // Menu actions clear confirmation on click. Collapsing on pointerdown moves
-      // trailing controls before pointerup and loses the original click target.
-      if (!this.domRefs?.contextMenu.contains(event.target)) this.clearDeleteTableConfirmation();
       const wrap = getWrap();
       const container = getContainer();
       // Chrome and modals temporarily own focus. A delayed outside-table exit
@@ -5155,7 +5004,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       if (!isOutsideTable && isTableControlTarget(event.target)) {
         return;
       }
-      this.setContextMenuOpen(false);
       const active = document.activeElement;
       if (isOutsideTable) {
         pendingOutsidePointerId = event.pointerId;
@@ -5501,10 +5349,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       transaction: { changes: { from, to, insert: '' }, selection: { anchor: from } },
       outcome: 'changed',
       historyFocusAfter: null,
-      afterDispatch: () => {
-        this.pendingContextMenuRestore = false;
-        this.setContextMenuOpen(false);
-      },
       restoreInteraction: () => {
         view.focus();
         const viewport = getViewportController(view);
@@ -5749,8 +5593,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   ) {
     const { revealCaret = true, tableTop } = options;
     const viewport = getViewportController(view);
-    const restoreContextMenu = this.pendingContextMenuRestore;
-    const isRevealCurrent = restoreContextMenu || !revealCaret
+    const isRevealCurrent = !revealCaret
       ? viewport?.captureNavigationCurrentness() ?? (() => true)
       : viewport?.beginNavigationReveal() ?? (() => true);
     let observer: MutationObserver | null = null;
@@ -5778,7 +5621,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       const caret = Math.min(Math.max(focusTarget.caret ?? 0, 0), input.value.length);
       input.focus({ preventScroll: true });
       // Structural replacements can map the outer caret to the table header.
-      // Adopt the restored cell explicitly; toolbar/keyboard commands do not
+      // Adopt the restored cell explicitly; menu and keyboard commands do not
       // own a text-pointer release that could project this position for them.
       const range = tableCellSourceRangeForInput(view, input), head = view.state.selection.main.head;
       if (range && (head < range.from || head > range.to)) {
@@ -5787,14 +5630,9 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
           annotations: Transaction.addToHistory.of(false) });
       }
       input.setSelectionRange(caret, caret);
-      if (restoreContextMenu) {
-        owner?.setContextPage(this.contextPage);
-        owner?.setContextMenuOpen(true);
-        this.pendingContextMenuRestore = false;
-      }
       dispose();
       // A structural commit can destroy this controller before the new cell is mounted.
-      if (revealCaret && !restoreContextMenu) {
+      if (revealCaret) {
         if (viewport && shell && tableTop !== undefined) {
           // Earlier rows can still settle after the new cell gets focus.
           // Anchor the editing session to the table, whose top is unaffected
@@ -5808,14 +5646,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
           }
         }
         owner?.revealTableCellCaretIfNeeded(input, isRevealCurrent);
-      } else if (revealCaret) {
-        // Most contextual commands stay in place. Sorting/moving can relocate
-        // the focused cell outside the viewport; only that case transfers
-        // ownership from the old table anchor to a minimal caret reveal.
-        const caret = tableCellCaretViewportBounds(input), bounds = tableUsableViewportBounds(view, input);
-        if (caret.top < bounds.top || caret.bottom > bounds.bottom) {
-          owner?.revealTableCellCaretIfNeeded(input, viewport?.beginNavigationReveal() ?? isRevealCurrent);
-        }
       }
       return true;
     };
@@ -6802,8 +6632,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const active = table.ownerDocument.activeElement;
     const controller = this.view ? getViewportController(this.view) : null;
     if (
-      active instanceof HTMLTextAreaElement && table.contains(active) && controller &&
-      !this.domRefs.shell.classList.contains('is-context-menu-open')
+      active instanceof HTMLTextAreaElement && table.contains(active) && controller
     ) {
       // Intrinsic sizing can shrink rows before CodeMirror's next measurement.
       // Keep the row's reference through that measurement. The textarea can
@@ -6864,7 +6693,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     }
     this.syncTableDiffMarkers();
     for (const task of Array.from(this.layoutTasks)) task();
-    this.updateContextControlsPosition();
+    this.refreshEdgeMenus?.();
   }
 
   syncTableDiffMarkers() {
@@ -7519,490 +7348,10 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     return { content, input };
   }
 
-  createContextIcon(icon: IconNode) {
-    return createElement(icon, {
-      width: 18,
-      height: 18,
-      'aria-hidden': 'true',
-      class: 'meo-md-html-table-context-icon'
-    });
-  }
-
-  createContextButton(label: string, action: TableCommand | IconNode, onClick: () => void) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.tabIndex = -1;
-    button.className = 'meo-md-html-table-context-btn';
-    button.dataset.tooltip = label;
-    button.setAttribute('aria-label', label);
-    button.setAttribute('role', 'menuitem');
-    if (typeof action === 'string') {
-      const command = action;
-      button.dataset.command = command;
-      const shortcutCommand = Object.entries(tableShortcutCommands).find(([, target]) => target === command)?.[0];
-      if (shortcutCommand) button.dataset.tooltipCommand = shortcutCommand;
-    }
-    button.appendChild(this.createContextIcon(typeof action === 'string' ? tableCommandIcons[action] : action));
-    button.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) return;
-      // Preserve the cell selection; activate on click so a held button can
-      // paint its native pressed state before a command replaces the table DOM.
-      event.preventDefault();
-      event.stopPropagation();
-    });
-    button.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.button === 0 && !button.disabled) onClick();
-    });
-    button.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      event.stopPropagation();
-      onClick();
-    });
-    return button;
-  }
-
-  visibleContextMenuButtons(): HTMLButtonElement[] {
-    if (!this.domRefs) return [];
-    return Array.from(this.domRefs.contextPages[this.contextPage].querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
-  }
-
   refreshUiLanguage(language: UiLanguage) {
     if (!this.domRefs) return;
-    this.clearDeleteTableConfirmation();
-    const strings = getUiStrings(language);
-    const { contextTrigger, contextMenu, contextButtons, stickyHeaderViewport } = this.domRefs;
-    contextTrigger.dataset.tooltip = strings.tableActions;
-    contextTrigger.setAttribute('aria-label', strings.tableActions);
-    contextMenu.setAttribute('aria-label', strings.tableActions);
-    stickyHeaderViewport.dataset.tooltip = strings.returnToTableHeader;
-
-    const commandLabels: Array<[HTMLButtonElement, string]> = [
-      [contextButtons.collapse, strings.tableCollapse],
-      [contextButtons.collapseArrangement, strings.tableCollapse],
-      [contextButtons.previousPage, strings.tablePreviousActions],
-      [contextButtons.nextPage, strings.tableMoreActions],
-      [contextButtons.insertRowAbove, strings.insertRowAbove],
-      [contextButtons.insertRowBelow, strings.insertRowBelow],
-      [contextButtons.moveRowUp, strings.moveRowUp],
-      [contextButtons.moveRowDown, strings.moveRowDown],
-      [contextButtons.deleteRow, strings.deleteRow],
-      [contextButtons.insertColumnLeft, strings.insertColumnLeft],
-      [contextButtons.insertColumnRight, strings.insertColumnRight],
-      [contextButtons.moveColumnLeft, strings.moveColumnLeft],
-      [contextButtons.moveColumnRight, strings.moveColumnRight],
-      [contextButtons.deleteColumn, strings.deleteColumn],
-      [contextButtons.deleteTable, strings.deleteTable],
-      [contextButtons.alignColumnLeft, strings.alignColumnLeft],
-      [contextButtons.alignColumnCenter, strings.alignColumnCenter],
-      [contextButtons.alignColumnRight, strings.alignColumnRight],
-      [contextButtons.sortAscending, strings.sortTableAscending],
-      [contextButtons.sortDescending, strings.sortTableDescending],
-      [contextButtons.editEntireCell, strings.tableEditEntireCell]
-    ];
-    for (const [button, accessibleLabel] of commandLabels) {
-      button.dataset.tooltip = accessibleLabel;
-      button.setAttribute('aria-label', accessibleLabel);
-    }
-    this.updateContextControlsPosition();
-  }
-
-  clearDeleteTableConfirmation() {
-    if (this.deleteTableConfirmationTimer !== null) window.clearTimeout(this.deleteTableConfirmationTimer);
-    this.deleteTableConfirmationTimer = null;
-    const button = this.domRefs?.contextButtons.deleteTable;
-    if (button) {
-      button.classList.remove('is-delete-armed');
-      button.querySelector('.meo-md-html-table-context-delete-label')!.textContent = '';
-      button.dataset.tooltip = button.getAttribute('aria-label') ?? '';
-    }
-  }
-
-  setContextPage(page: TableContextPage, focusFirst = false) {
-    this.clearDeleteTableConfirmation();
-    this.contextPage = page;
-    if (!this.domRefs) return;
-    const { contextMenu, contextPages } = this.domRefs;
-    contextPages.structure.hidden = page !== 'structure';
-    contextPages.arrangement.hidden = page !== 'arrangement';
-    contextMenu.dataset.activePage = page;
-    contextMenu.scrollLeft = 0;
-    this.updateContextControlsPosition();
-    if (focusFirst && !contextMenu.hidden) {
-      this.visibleContextMenuButtons()[0]?.focus({ preventScroll: true });
-    }
-  }
-
-  setContextMenuOpen(open: boolean, focusFirst = false) {
-    if (!open) this.clearDeleteTableConfirmation();
-    if (!this.domRefs) return;
-    const { shell, contextTrigger, contextMenu } = this.domRefs;
-    contextMenu.hidden = !open;
-    contextTrigger.setAttribute('aria-expanded', String(open));
-    shell.classList.toggle('is-context-menu-open', open);
+    this.domRefs.stickyHeaderViewport.dataset.tooltip = getUiStrings(language).returnToTableHeader;
     this.refreshEdgeMenus?.();
-    if (!open) return;
-    this.setContextPage(this.contextPage);
-    this.updateContextMenuState();
-    this.updateContextControlsPosition();
-    if (focusFirst && !contextMenu.hidden) {
-      this.visibleContextMenuButtons()[0]?.focus({ preventScroll: true });
-    }
-  }
-
-  updateContextControlsPosition() {
-    // toDOM builds this shell before CodeMirror attaches it. Its scheduled
-    // layout will position controls; measuring here or during disposal only
-    // flushes unrelated document layout for geometry we cannot use.
-    if (this.destroyed || !this.domRefs?.shell.isConnected) return;
-    this.refreshEdgeMenus?.();
-    if (this.refreshEdgeMenus && this.domRefs.contextMenu.hidden) return;
-    const { shell, wrap, contextTrigger, contextMenu } = this.domRefs;
-    const rowIndex = this.cellSelection.snapshot().anchor?.row ?? this.activeTarget.row;
-    const row = this.domRefs.allRowInputs[rowIndex]?.[0]?.closest('tr');
-    if (!row) { contextTrigger.hidden = true; return; }
-    const shellRect = shell.getBoundingClientRect();
-    const wrapRect = wrap.getBoundingClientRect();
-    const viewportRect = this.view?.scrollDOM.getBoundingClientRect() ?? {
-      left: 0,
-      right: window.innerWidth,
-      top: 0,
-      bottom: window.innerHeight
-    };
-    const rowRect = row.getBoundingClientRect();
-    const stickyHeaderVisible = this.domRefs.stickyChrome.classList.contains('is-visible');
-    const effectiveViewportTop = stickyHeaderVisible
-      ? Math.max(viewportRect.top, this.domRefs.stickyChrome.getBoundingClientRect().bottom)
-      : viewportRect.top;
-    const targetOutsideViewport = rowRect.bottom <= effectiveViewportTop || rowRect.top >= viewportRect.bottom;
-    const targetHiddenByStickyHeader = rowIndex === 0 && stickyHeaderVisible;
-    contextTrigger.hidden = targetOutsideViewport || targetHiddenByStickyHeader;
-    if (contextTrigger.hidden && !contextMenu.hidden) this.setContextMenuOpen(false);
-    if (contextTrigger.hidden) return;
-    const visibleTop = Math.max(effectiveViewportTop, wrapRect.top);
-    const visibleBottom = Math.min(viewportRect.bottom, wrapRect.bottom);
-    const hasCellSelection = this.cellSelection.selectedCellRange() !== null;
-    const focusedInput = document.activeElement;
-    const targetInput = focusedInput instanceof HTMLTextAreaElement && row.contains(focusedInput)
-      ? focusedInput
-      : this.domRefs.allRowInputs[rowIndex]?.[this.activeTarget.col] ?? null;
-    // Passive reading has no native caret to follow. Creating its mirror here
-    // forces layout and also wakes floating chrome's body mutation observer.
-    const caretBounds = !hasCellSelection && targetInput
-      && (targetInput === focusedInput || !contextMenu.hidden)
-      ? tableCellCaretViewportBounds(targetInput)
-      : null;
-    const anchorCenter = caretBounds
-      ? (caretBounds.top + caretBounds.bottom) / 2
-      : rowRect.top + rowRect.height / 2;
-    const rowCenterInViewport = Math.min(
-      Math.max(anchorCenter, visibleTop + 14),
-      visibleBottom - 14
-    );
-    const rowCenter = rowCenterInViewport - shellRect.top;
-    const triggerLeft = Math.max(
-      viewportRect.left - shellRect.left + 2,
-      wrapRect.left - shellRect.left - contextTrigger.offsetWidth - 4
-    );
-    contextTrigger.style.left = `${triggerLeft}px`;
-    contextTrigger.style.top = `${rowCenter}px`;
-    if (contextMenu.hidden) return;
-    const gap = 8;
-    contextMenu.classList.toggle('is-compact', shellRect.width < 450);
-    const menuWidth = contextMenu.offsetWidth;
-    const menuHeight = contextMenu.offsetHeight;
-    const visibleLeft = Math.max(shellRect.left, viewportRect.left);
-    const visibleRight = Math.min(shellRect.right, viewportRect.right);
-    const preferredLeft = shellRect.left + triggerLeft;
-    const menuLeft = Math.min(
-      Math.max(preferredLeft, visibleLeft + 4),
-      Math.max(visibleLeft + 4, visibleRight - menuWidth - 4)
-    );
-    const minimumMenuTop = effectiveViewportTop + 4;
-    const maximumMenuTop = Math.max(minimumMenuTop, viewportRect.bottom - menuHeight - 4);
-    const aboveRow = rowRect.top - menuHeight - gap;
-    const belowRow = rowRect.bottom + gap;
-    let menuTop: number;
-    if (belowRow <= maximumMenuTop) {
-      menuTop = belowRow;
-    } else if (aboveRow >= minimumMenuTop) {
-      menuTop = aboveRow;
-    } else {
-      // A row taller than the viewport has no true "outside" position. Keep the
-      // toolbar away from the editing point and pin it to a viewport edge instead
-      // of letting it float beside the caret in the middle of the window.
-      const viewportCenter = (effectiveViewportTop + viewportRect.bottom) / 2;
-      menuTop = rowCenterInViewport <= viewportCenter
-        ? maximumMenuTop
-        : minimumMenuTop;
-    }
-    contextMenu.style.left = `${menuLeft - shellRect.left}px`;
-    contextMenu.style.top = `${menuTop - shellRect.top}px`;
-  }
-
-  createTableContextControls(container: HTMLElement) {
-    const strings = getUiStrings(this.view!.state.facet(uiLanguageFacet));
-    const menuId = `meo-table-context-menu-${++nextTableContextMenuSequence}`;
-    const trigger = document.createElement('button');
-    trigger.type = 'button';
-    trigger.tabIndex = -1;
-    trigger.className = 'meo-md-html-table-context-trigger';
-    trigger.dataset.tooltip = strings.tableActions;
-    trigger.setAttribute('aria-label', strings.tableActions);
-    trigger.setAttribute('aria-haspopup', 'menu');
-    trigger.setAttribute('aria-expanded', 'false');
-    trigger.setAttribute('aria-controls', menuId);
-    trigger.appendChild(this.createContextIcon(EllipsisVertical));
-
-    const menu = document.createElement('div');
-    menu.id = menuId;
-    menu.className = 'meo-visual-surface meo-md-html-table-context-menu';
-    menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', strings.tableActions);
-    menu.dataset.activePage = this.contextPage;
-    menu.hidden = true;
-
-    const collapse = this.createContextButton(strings.tableCollapse, X, () => {
-      this.setContextMenuOpen(false);
-    });
-    collapse.classList.add('meo-md-html-table-context-collapse');
-    const collapseArrangement = this.createContextButton(strings.tableCollapse, X, () => {
-      this.setContextMenuOpen(false);
-    });
-    collapseArrangement.classList.add('meo-md-html-table-context-collapse');
-    const previousPage = this.createContextButton(strings.tablePreviousActions, ChevronLeft, () => {
-      this.setContextPage('structure', document.activeElement === previousPage);
-    });
-    previousPage.classList.add('meo-md-html-table-context-page-btn', 'meo-md-html-table-context-previous');
-    previousPage.dataset.pageAction = 'previous';
-    const nextPage = this.createContextButton(strings.tableMoreActions, ChevronRight, () => {
-      this.setContextPage('arrangement', document.activeElement === nextPage);
-    });
-    nextPage.classList.add('meo-md-html-table-context-page-btn', 'meo-md-html-table-context-next');
-    nextPage.dataset.pageAction = 'next';
-    const insertRowAbove = this.createContextButton(strings.insertRowAbove, 'insert-row-above', () => {
-      this.requestInsertRowAbove(container);
-    });
-    const insertRowBelow = this.createContextButton(strings.insertRowBelow, 'insert-row-below', () => {
-      this.requestInsertRowBelow(container);
-    });
-    const moveRowUp = this.createContextButton(strings.moveRowUp, 'move-row-up', () => {
-      this.requestMoveRow(container, 'up');
-    });
-    const moveRowDown = this.createContextButton(strings.moveRowDown, 'move-row-down', () => {
-      this.requestMoveRow(container, 'down');
-    });
-    const deleteRow = this.createContextButton(strings.deleteRow, 'delete-row', () => {
-      this.requestDeleteRow(container);
-    });
-    const insertColumnLeft = this.createContextButton(strings.insertColumnLeft, 'insert-column-left', () => {
-      this.requestInsertColumnLeft(container);
-    });
-    const insertColumnRight = this.createContextButton(strings.insertColumnRight, 'insert-column-right', () => {
-      this.requestInsertColumnRight(container);
-    });
-    const moveColumnLeft = this.createContextButton(strings.moveColumnLeft, 'move-column-left', () => {
-      this.requestMoveColumn(container, 'left');
-    });
-    const moveColumnRight = this.createContextButton(strings.moveColumnRight, 'move-column-right', () => {
-      this.requestMoveColumn(container, 'right');
-    });
-    const deleteColumn = this.createContextButton(strings.deleteColumn, 'delete-column', () => {
-      this.requestDeleteColumn(container);
-    });
-    const deleteTable = this.createContextButton(strings.deleteTable, 'delete-table', () => {
-      if (this.destroyed || !this.domRefs) return;
-      if (this.deleteTableConfirmationTimer !== null) {
-        this.clearDeleteTableConfirmation();
-        this.requestTableCommand('delete-table');
-        return;
-      }
-      // Keep the collapsed icon's text empty so shared hints do not suppress its
-      // label as duplicate visible text. Read the current label after language changes.
-      deleteLabel.textContent = deleteTable.getAttribute('aria-label') ?? strings.deleteTable;
-      deleteTable.style.setProperty('--meo-table-delete-confirm-width', `${Math.ceil(deleteLabel.getBoundingClientRect().width) + 16}px`);
-      deleteTable.classList.add('is-delete-armed');
-      deleteTable.removeAttribute('data-tooltip');
-      this.deleteTableConfirmationTimer = window.setTimeout(() => {
-        this.clearDeleteTableConfirmation();
-        this.updateContextControlsPosition();
-      }, 3000);
-    });
-    deleteTable.classList.add('meo-md-html-table-context-delete-table');
-    const deleteLabel = document.createElement('span');
-    deleteLabel.className = 'meo-md-html-table-context-delete-label';
-    deleteLabel.setAttribute('aria-hidden', 'true');
-    deleteTable.append(deleteLabel);
-    deleteTable.addEventListener('keydown', (event) => {
-      if (!event.repeat) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }, true);
-    deleteTable.addEventListener('transitionend', (event) => {
-      if (event.propertyName === 'width') this.updateContextControlsPosition();
-    });
-    const alignColumnLeft = this.createContextButton(strings.alignColumnLeft, 'align-left', () => {
-      this.requestColumnAlignment(container, 'left');
-    });
-    const alignColumnCenter = this.createContextButton(strings.alignColumnCenter, 'align-center', () => {
-      this.requestColumnAlignment(container, 'center');
-    });
-    const alignColumnRight = this.createContextButton(strings.alignColumnRight, 'align-right', () => {
-      this.requestColumnAlignment(container, 'right');
-    });
-    const sortAscending = this.createContextButton(strings.sortTableAscending, 'sort-ascending', () => {
-      this.requestTableCommand('sort-ascending', !sortAscending.disabled);
-    });
-    const sortDescending = this.createContextButton(strings.sortTableDescending, 'sort-descending', () => {
-      this.requestTableCommand('sort-descending', !sortDescending.disabled);
-    });
-    const editEntireCell = this.createContextButton(strings.tableEditEntireCell, commandIcons.editCell, () => {
-      const input = this.cellInput(this.activeTarget.row, this.activeTarget.col);
-      if (!input) return;
-      this.wholeCellInput = input;
-      const { selectionStart, selectionEnd, selectionDirection } = input;
-      const backward = selectionDirection === 'backward';
-      this.setContextMenuOpen(false);
-      this.focusTableInput(input, backward ? selectionStart : selectionEnd, {
-        selectionAnchor: backward ? selectionEnd : selectionStart
-      });
-      if (input.parentElement?.closest('tr')) this.resizeRow(input.parentElement.closest('tr')!);
-    });
-    editEntireCell.dataset.tooltipCommand = 'editCell';
-    editEntireCell.hidden = true;
-    editEntireCell.disabled = true;
-    alignColumnLeft.setAttribute('role', 'menuitemradio');
-    alignColumnCenter.setAttribute('role', 'menuitemradio');
-    alignColumnRight.setAttribute('role', 'menuitemradio');
-
-    const createSeparator = (edgePosition?: 'after-leading-control' | 'before-trailing-control' | 'row-break') => {
-      const separator = document.createElement('span');
-      separator.className = 'meo-md-html-table-context-separator';
-      if (edgePosition) separator.classList.add(`is-${edgePosition}`);
-      separator.setAttribute('role', 'separator');
-      separator.setAttribute('aria-orientation', 'vertical');
-      return separator;
-    };
-    const structurePage = document.createElement('div');
-    structurePage.className = 'meo-md-html-table-context-page';
-    structurePage.dataset.contextPage = 'structure';
-    structurePage.append(
-      collapse,
-      createSeparator('after-leading-control'),
-      insertRowAbove,
-      insertRowBelow,
-      deleteRow,
-      createSeparator('row-break'),
-      insertColumnLeft,
-      insertColumnRight,
-      deleteColumn,
-      createSeparator(),
-      deleteTable,
-      createSeparator('before-trailing-control'),
-      nextPage
-    );
-    const arrangementPage = document.createElement('div');
-    arrangementPage.className = 'meo-md-html-table-context-page';
-    arrangementPage.dataset.contextPage = 'arrangement';
-    arrangementPage.hidden = true;
-    arrangementPage.append(
-      collapseArrangement,
-      createSeparator('after-leading-control'),
-      moveRowUp,
-      moveRowDown,
-      moveColumnLeft,
-      moveColumnRight,
-      createSeparator('row-break'),
-      alignColumnLeft,
-      alignColumnCenter,
-      alignColumnRight,
-      createSeparator(),
-      sortAscending,
-      sortDescending,
-      editEntireCell,
-      createSeparator('before-trailing-control'),
-      previousPage
-    );
-    menu.append(structurePage, arrangementPage);
-
-    trigger.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      event.stopPropagation();
-    });
-    trigger.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.button !== 0) return;
-      if (menu.hidden) this.setContextPage('structure');
-      this.setContextMenuOpen(menu.hidden);
-    });
-    trigger.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'ArrowDown') return;
-      event.preventDefault();
-      event.stopPropagation();
-      this.setContextPage('structure');
-      this.setContextMenuOpen(true, true);
-    });
-    menu.addEventListener('keydown', (event) => {
-      const buttons = this.visibleContextMenuButtons();
-      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        if (this.deleteTableConfirmationTimer !== null) {
-          this.clearDeleteTableConfirmation();
-          deleteTable.focus({ preventScroll: true });
-          return;
-        }
-        this.setContextMenuOpen(false);
-        trigger.focus({ preventScroll: true });
-        return;
-      }
-      if (event.key === 'Home' || event.key === 'End') {
-        event.preventDefault();
-        buttons[event.key === 'Home' ? 0 : buttons.length - 1]?.focus({ preventScroll: true });
-        return;
-      }
-      if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
-      event.preventDefault();
-      const delta = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
-      buttons[(index + delta + buttons.length) % buttons.length]?.focus({ preventScroll: true });
-    });
-
-    return {
-      trigger,
-      menu,
-      pages: {
-        structure: structurePage,
-        arrangement: arrangementPage
-      },
-      buttons: {
-        collapse,
-        collapseArrangement,
-        previousPage,
-        nextPage,
-        insertRowAbove,
-        insertRowBelow,
-        moveRowUp,
-        moveRowDown,
-        deleteRow,
-        insertColumnLeft,
-        insertColumnRight,
-        moveColumnLeft,
-        moveColumnRight,
-        deleteColumn,
-        deleteTable,
-        alignColumnLeft,
-        alignColumnCenter,
-        alignColumnRight,
-        sortAscending,
-        sortDescending,
-        editEntireCell
-      }
-    };
   }
 
   toDOM(view: EditorView, previous?: HtmlTableController) {
@@ -8049,13 +7398,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       heightObserver.observe(shell);
       this.cleanupFns.push(() => heightObserver.disconnect());
     }
-    const {
-      trigger: contextTrigger,
-      menu: contextMenu,
-      pages: contextPages,
-      buttons: contextButtons
-    } = this.createTableContextControls(wrap);
-
     const table = document.createElement('table');
     table.className = 'meo-md-html-table';
     table.tabIndex = -1;
@@ -8185,7 +7527,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     if (diffGutter instanceof HTMLElement) diffGutter.appendChild(diffMarkerLayer);
     this.cleanupFns.push(() => diffMarkerLayer.remove());
     wrap.append(table);
-    shell.append(contextTrigger, contextMenu, wrap, stickyChrome, stickyShadow);
+    shell.append(wrap, stickyChrome, stickyShadow);
     this.domRefs = {
       shell,
       wrap,
@@ -8203,11 +7545,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       stickyShadow,
       stickyHeaderViewport,
       stickyTable,
-      stickyHeaderRow,
-      contextTrigger,
-      contextMenu,
-      contextPages,
-      contextButtons
+      stickyHeaderRow
     };
     if (windowRows) {
       table.dataset.meoTableWindowed = 'true';
@@ -8299,20 +7637,20 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       this.cleanupFns.push(() => accessibility.disconnect());
     }
     const cancelCaretReveal = () => { this.tableCaretRevealGeneration += 1; };
-    const updateActiveContextControls = () => {
+    const updateActiveTableLayout = () => {
       if (!this.domRefs || (!this.rowWindow && this.domRefs.rowEntries.length < 256 &&
-        !this.domRefs.shell.matches(':focus-within, .is-interacting, .is-context-menu-open'))) return;
+        !this.domRefs.shell.matches(':focus-within, .is-interacting'))) return;
       this.scheduleLayout();
     };
     view.scrollDOM.addEventListener('wheel', cancelCaretReveal, { passive: true });
     view.scrollDOM.addEventListener('touchstart', cancelCaretReveal, { passive: true });
-    view.scrollDOM.addEventListener('scroll', updateActiveContextControls, { passive: true });
-    view.scrollDOM.ownerDocument.defaultView?.addEventListener('resize', updateActiveContextControls);
+    view.scrollDOM.addEventListener('scroll', updateActiveTableLayout, { passive: true });
+    view.scrollDOM.ownerDocument.defaultView?.addEventListener('resize', updateActiveTableLayout);
     this.cleanupFns.push(() => {
       view.scrollDOM.removeEventListener('wheel', cancelCaretReveal);
       view.scrollDOM.removeEventListener('touchstart', cancelCaretReveal);
-      view.scrollDOM.removeEventListener('scroll', updateActiveContextControls);
-      view.scrollDOM.ownerDocument.defaultView?.removeEventListener('resize', updateActiveContextControls);
+      view.scrollDOM.removeEventListener('scroll', updateActiveTableLayout);
+      view.scrollDOM.ownerDocument.defaultView?.removeEventListener('resize', updateActiveTableLayout);
     });
     let mounted = mountedTableWidgets.get(view);
     if (!mounted) {
@@ -8337,7 +7675,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     this.cleanupFns.push(() => {
       table.removeEventListener('meo-table-column-width-projected', onColumnWidthProjected);
     });
-    this.updateActionTargetStyles();
+    this.refreshEdgeMenus?.();
     this.wireTableSelection(table);
     this.pendingResizeRows = true;
     this.scheduleLayout({ resizeRows: true });
@@ -8359,7 +7697,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
   destroy(dom: HTMLElement) {
     tableDomOwners.delete(dom);
-    this.clearDeleteTableConfirmation();
     this.destroyed = true;
     this.composition.clear();
     const selectionDisposal = this.cellSelection.accept({ type: 'dispose' });
@@ -8731,8 +8068,7 @@ export function bindMountedTableMenus(
     },
     cell: (row, col) => refs.cellGrid[row]?.[col],
     command(command, target) {
-      // Edge menus close on use. The persistent keyboard toolbar keeps its
-      // editing anchor, and Ctrl+Enter continues in the current column.
+      // Menu insertions start at the first cell. Ctrl+Enter keeps the current column.
       void owner.requestTableCommand(command, true, command.startsWith('insert-')
         ? { ...target, insertionFocus: 'first-cell' } : target);
     },
@@ -8748,25 +8084,33 @@ export function bindMountedTableMenus(
   };
 }
 
-export function mountedTableControl(view: EditorView, command: EditorCommandId) {
+function mountedTableOwner(view: EditorView) {
   const active = view.dom.ownerDocument.activeElement;
   const shell = active instanceof Element ? active.closest<HTMLElement>('.meo-md-html-table-shell') : null;
   const owner = shell && tableDomOwners.get(shell);
   if (!owner || owner.view !== view) return null;
-  owner.updateContextMenuState();
-  if (command === 'editCell') return owner.domRefs?.contextButtons.editEntireCell ?? null;
-  return shell.querySelector<HTMLButtonElement>(`[data-command='${tableShortcutCommands[command]}']`);
+  return owner;
+}
+
+export function canRunMountedTableCommand(view: EditorView, command: EditorCommandId) {
+  const owner = mountedTableOwner(view);
+  if (!owner) return false;
+  if (command === 'editCell') return !!owner.wholeCellCandidate();
+  const mapped = tableShortcutCommands[command];
+  return !!mapped && owner.canRunAction(mapped);
+}
+
+export function editMountedTableCell(view: EditorView) {
+  return mountedTableOwner(view)?.editEntireCell() ?? false;
 }
 
 /** Reuses the mounted table's command target, pending-cell commit and selection owner. */
 export function requestMountedTableShortcut(view: EditorView, command: EditorCommandId, skipIfDisabled: boolean) {
   const active = view.dom.ownerDocument.activeElement;
-  const shell = active instanceof Element ? active.closest<HTMLElement>('.meo-md-html-table-shell') : null;
-  const owner = shell ? tableDomOwners.get(shell) : null;
-  if (!owner || owner.view !== view || !shell) return null;
-  const mapped = tableShortcutCommands[command]; if (!mapped) return null;
-  const control = mountedTableControl(view, command);
-  const enabled = !!control && !control.disabled;
+  const owner = mountedTableOwner(view);
+  const mapped = tableShortcutCommands[command];
+  if (!owner || !mapped) return null;
+  const enabled = owner.canRunAction(mapped);
   if (skipIfDisabled && !enabled) return false;
   const target = owner.currentCommandTarget();
   if (command === 'rowBelow' && active instanceof HTMLTextAreaElement) {

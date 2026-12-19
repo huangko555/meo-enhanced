@@ -73,7 +73,7 @@ async function main(): Promise<void> {
             hue.value = String((Number(hue.value) + 60) % 360);
             hue.dispatchEvent(new Event('input', { bubbles: true }));
             const toolbarProbe = document.createElement('div');
-            toolbarProbe.className = 'meo-md-html-table-context-menu';
+            toolbarProbe.className = 'selection-inline-menu';
             toolbarProbe.style.color = 'var(--meo-ui-text)';
             editor.view.dom.appendChild(toolbarProbe);
             dialogs.push({
@@ -146,7 +146,7 @@ async function main(): Promise<void> {
           dialog.border !== dialog.toolbarBorder || dialog.background === editorBackground ||
           dialog.foreground !== dialog.uiForeground || dialog.closeForeground !== dialog.uiForeground ||
           dialog.labelForegrounds.length !== 8 || dialog.labelForegrounds.some((color) => color !== dialog.uiForeground))) {
-          throw new Error(`${appearance}/${language} popover must share the table toolbar surface: ${JSON.stringify(result)}`);
+          throw new Error(`${appearance}/${language} popover must share the selection toolbar surface: ${JSON.stringify(result)}`);
         }
         const luminance = (color: string) => {
           const channels = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);

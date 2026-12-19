@@ -26,7 +26,7 @@ import type { TableCommand, TableCommandTarget } from './application/tableComman
 import { webviewShortcutPlatform } from './helpers/shortcuts';
 import { bindEditorWidgetInteractions } from './editor/editorWidgetInteractions';
 import { emptyMarkdownTable, parseMarkdownTable, serializeDelimitedTable } from './application/delimitedTable';
-import { bindMountedTableMenus, mountedTableControl, requestMountedTableShortcut, mountedTableClipboardText } from './helpers/tables';
+import { bindMountedTableMenus, canRunMountedTableCommand, editMountedTableCell, requestMountedTableShortcut, mountedTableClipboardText } from './helpers/tables';
 import { htmlCommentEditing } from './editor/htmlCommentEditing';
 import { nativeSymbolInput, planNativeHtmlCommentToggle } from './editor/nativeTypingAssistance';
 import { canRunCustomEditorCommand, formatMultipleSelections, toggleMarkdownComment, runEditorCommand, secondarySelections } from './editor/commands';
@@ -2484,7 +2484,7 @@ function* createEditorSteps({
       if (preserveTableColumnResizeLayout(table, apply)) return;
       const active = table.ownerDocument.activeElement;
       if (viewportController && active instanceof HTMLTextAreaElement && table.contains(active)
-        && !table.closest('.is-context-menu-open') && !viewportController.isUserScrolling()) {
+        && !viewportController.isUserScrolling()) {
         viewportController.retainElementTopWhileMutation(
           active, () => active.isConnected && active === table.ownerDocument.activeElement ? active : null,
           apply, () => currentMode === 'live' && active.isConnected
@@ -4837,8 +4837,7 @@ function* createEditorSteps({
       if (editorTemplate(command)) return canInsertTemplate(command);
       const cellInput = getActiveTableInput();
       if (command === 'editCell' || command === 'sortAscending' || command === 'sortDescending' || cellInput && tableShortcutCommands[command]) {
-        const control = mountedTableControl(view, command);
-        return !!control && !control.disabled;
+        return canRunMountedTableCommand(view, command);
       }
       if (cellInput) return !cellInput.readOnly && !cellInput.disabled;
       const { state } = view;
@@ -4886,11 +4885,7 @@ function* createEditorSteps({
         if (getActiveTableInput() || isInTableStructure(view.state) || !isSafeCustomShortcutSelection(view.state)) return false;
         return formatMultipleSelections(view, command);
       }
-      if (command === 'editCell') {
-        const control = mountedTableControl(view, command);
-        if (!control || control.disabled) return false;
-        control.click(); return true;
-      }
+      if (command === 'editCell') return editMountedTableCell(view);
       let tableRequest = requestMountedTableShortcut(view, command, reportFailure !== undefined);
       if (tableRequest === false) return false;
       const tableCommand = tableShortcutCommands[command];

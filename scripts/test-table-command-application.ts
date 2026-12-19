@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  canRunTableAction,
   createTableCommandApplication,
   tableCommands,
   type TableCommandEffect,
@@ -26,6 +27,18 @@ assert.deepEqual(tableCommands, [
 ], 'the public Table Command boundary must expose only retained product commands');
 
 const target: TableCommandTarget = { tableId: 'table-1', row: 1, column: 0, selection: null };
+const header = { ...target, row: 0 };
+assert.equal(canRunTableAction('insert-row-above', header, 3, 3), false);
+assert.equal(canRunTableAction('insert-row-below', header, 3, 3), true);
+assert.equal(canRunTableAction('move-row-down', header, 3, 3), false);
+assert.equal(canRunTableAction('delete-row', header, 3, 3), false);
+assert.equal(canRunTableAction('sort-ascending', target, 1, 3), false);
+const range = { ...target, selection: { fromRow: 0, toRow: 2, fromColumn: 0, toColumn: 1 } };
+for (const command of ['delete-row', 'delete-column', 'move-row-down', 'move-column-right'] as const) {
+  assert.equal(canRunTableAction(command, range, 2, 2), false, command);
+  assert.equal(canRunTableAction(command, range, 3, 3), true, command);
+}
+
 const types = (effects: readonly TableCommandEffect[]) => effects.map((effect) => effect.type);
 
 const structural = createTableCommandApplication();

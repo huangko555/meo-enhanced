@@ -64,11 +64,9 @@ async function main(): Promise<void> {
         '.meo-md-html-table-shell thead textarea'
       )!;
       headerInput.focus();
-      headerInput.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true, cancelable: true }));
-      const trigger = document.querySelector<HTMLButtonElement>('.meo-md-html-table-context-trigger')!;
-      trigger.click();
+      headerInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }));
       const insertBelow = document.querySelector<HTMLButtonElement>(
-        '.meo-md-html-table-context-btn[data-command="insert-row-below"]'
+        '[data-menu-edge="row"] [data-table-action="insert-row-below"]'
       )!;
       insertBelow.click();
       await waitUntil(() => editor.view.state.doc.lines === lines.length + 1, 'inserted row');

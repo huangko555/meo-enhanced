@@ -2458,8 +2458,10 @@ try {
     const liveHeader = liveTable?.querySelector<HTMLElement>('thead th') ?? null;
     const previewHeader = previewTable?.querySelector<HTMLElement>('thead th') ?? null;
     const selectionMenu = document.querySelector<HTMLElement>('.selection-inline-menu');
-    const tableMenu = liveTable?.closest('.meo-md-html-table-shell')
-      ?.querySelector<HTMLElement>('.meo-md-html-table-context-menu') ?? null;
+    const tableMenu = document.createElement('div');
+    tableMenu.className = 'meo-layout-actions meo-column-menu meo-edge-menu';
+    tableMenu.hidden = true;
+    document.body.append(tableMenu);
     const menuBackgrounds = () => ({
       selection: selectionMenu ? getComputedStyle(selectionMenu).backgroundColor : null,
       table: tableMenu ? getComputedStyle(tableMenu).backgroundColor : null
@@ -2478,8 +2480,9 @@ try {
   await page.waitForFunction(() => document.documentElement.dataset.editorAppearance === 'light');
   const lightMenus = await page.evaluate(() => ({
     selection: getComputedStyle(document.querySelector('.selection-inline-menu')!).backgroundColor,
-    table: getComputedStyle(document.querySelector('.meo-md-html-table-context-menu')!).backgroundColor
+    table: getComputedStyle(document.querySelector('.meo-edge-menu')!).backgroundColor
   }));
+  await page.$eval('.meo-edge-menu[hidden]', menu => menu.remove());
   assert.equal(lightMenus.selection, lightMenus.table, JSON.stringify(lightMenus));
   assert.notEqual(lightMenus.selection, tableHeaderColors.darkMenus.selection, 'Appearance controls must actually change the menu palette');
   await page.$eval('.editor-appearance-button[data-editor-appearance="dark"]', button => (button as HTMLButtonElement).click());

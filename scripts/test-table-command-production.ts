@@ -81,10 +81,8 @@ async function main() {
           }, row);
           await page.mouse.click(point.x, point.y);
           assert.equal(await page.evaluate(() => (document.activeElement as HTMLTextAreaElement).value), cell);
-          const [trigger] = await page.$$(`${shell} .meo-md-html-table-context-trigger`);
-          await trigger.click();
-          const [button] = await page.$$<HTMLButtonElement>(`${shell} button[data-command="delete-row"]`);
-          assert.equal(await button.evaluate(button => !button.closest('[hidden]') && !button.disabled), true);
+          await page.locator('.meo-edge-row').click();
+          const button = (await page.waitForSelector('[data-table-action="delete-row"]:enabled'))!;
           await button.click();
           const expected = sameHeaderTable(upperRows.filter((_row, index) => index !== row - 1)) + betweenTables + lowerTable + padding;
           const result = await page.evaluate(async () => {
@@ -212,58 +210,23 @@ async function main() {
       firstInput.focus();
       firstInput.select();
       document.execCommand('insertText', false, 'edited');
-      const contextLayout = (() => {
-        const shell = firstInput.closest<HTMLElement>('.meo-md-html-table-shell')!;
-        const trigger = shell.querySelector<HTMLButtonElement>('.meo-md-html-table-context-trigger')!;
-        const menu = shell.querySelector<HTMLElement>('.meo-md-html-table-context-menu')!;
-        const heightBefore = shell.getBoundingClientRect().height;
-        const triggerVisibleBeforeOpen = getComputedStyle(trigger).visibility;
-        pointer(trigger);
-        const button = menu.querySelector<HTMLButtonElement>('.meo-md-html-table-context-btn[data-command]')!;
-        const edgeButtons = Array.from(menu.querySelectorAll<HTMLButtonElement>(
-          '[data-context-page="structure"] .meo-md-html-table-context-collapse, [data-context-page="structure"] .meo-md-html-table-context-page-btn'
-        ));
-        const triggerRect = trigger.getBoundingClientRect();
-        const shellRect = shell.getBoundingClientRect();
-        const wrapRect = shell.querySelector<HTMLElement>('.meo-md-html-table-wrap')!.getBoundingClientRect();
-        const result = {
-          triggerVisibleBeforeOpen,
-          triggerHiddenWhileOpen: getComputedStyle(trigger).visibility,
-          triggerInsideViewport: triggerRect.left >= -0.5
-            && triggerRect.right <= window.innerWidth + 0.5,
-          triggerOutsideTable: triggerRect.right <= wrapRect.left + 0.5,
-          tableUsesNormalContentLeft: Math.abs(wrapRect.left - shellRect.left) < 0.5,
-          menuVisible: getComputedStyle(menu).display,
-          heightBefore,
-          heightAfter: shell.getBoundingClientRect().height,
-          menuPosition: getComputedStyle(menu).position,
-          buttonSize: [button.getBoundingClientRect().width, button.getBoundingClientRect().height],
-          edgeButtonWidths: edgeButtons.map((edgeButton) => edgeButton.getBoundingClientRect().width),
-          preferredColumnWidths: Array.from(
-            shell.querySelectorAll<HTMLElement>('.meo-md-html-table:not(.meo-md-html-table-sticky-table) thead th'),
-            (cell) => cell.getBoundingClientRect().width
-          ),
-          visibleText: menu.innerText.trim(),
-          separatorCount: menu.querySelectorAll('[data-context-page="structure"] [role="separator"]').length,
-          activePage: menu.dataset.activePage,
-          commandOrder: Array.from(
-            menu.querySelectorAll<HTMLButtonElement>('[data-context-page="structure"] .meo-md-html-table-context-btn[data-command]'),
-            (item) => item.dataset.command
-          )
-        };
-        pointer(trigger);
-        return result;
-      })();
-      pointer(document.querySelector<HTMLButtonElement>('.meo-md-html-table-shell:first-of-type .meo-md-html-table-context-trigger')!);
-      const insert = document.querySelector<HTMLButtonElement>(
-        '.meo-md-html-table-shell:first-of-type button[data-tooltip="Insert row below"]'
-      )!;
-      const consumed = !pointer(insert);
+      const shell = firstInput.closest<HTMLElement>('.meo-md-html-table-shell')!;
+      const heightBefore = shell.getBoundingClientRect().height;
+      const open = () => document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }));
+      const consumed = !open();
+      const menu = document.querySelector<HTMLElement>('.meo-edge-menu')!;
+      const contextLayout = {
+        heightBefore, heightAfter: shell.getBoundingClientRect().height,
+        menuPosition: getComputedStyle(menu).position,
+        preferredColumnWidths: Array.from(shell.querySelectorAll('table:not(.meo-md-html-table-sticky-table) thead th'),
+          cell => cell.getBoundingClientRect().width),
+        commandOrder: Array.from(menu.querySelectorAll<HTMLButtonElement>('[data-table-action]'), item => item.dataset.tableAction)
+      };
+      const insert = menu.querySelector<HTMLButtonElement>('[data-table-action="insert-row-below"]')!;
+      pointer(insert);
       await waitUntil(() => editor.view.state.doc.toString().includes('edited'), 'atomic insert');
-      await waitUntil(() => Boolean(document.querySelector(
-        '.meo-md-html-table-shell:first-of-type.is-context-menu-open .meo-md-html-table-context-menu:not([hidden])'
-      )), 'context menu restore after command');
-      const menuOpenAfterAtomicInsert = true;
+      const menuOpenAfterAtomicInsert = !!document.querySelector('.meo-edge-menu');
       const afterAtomicInsert = editor.view.state.doc.toString();
       const undoApplied = await editor.undo();
       await waitUntil(() => editor.view.state.doc.toString() === original, 'atomic undo');
@@ -273,25 +236,14 @@ async function main() {
       const afterAtomicRedo = editor.view.state.doc.toString();
 
       const shells = Array.from(document.querySelectorAll<HTMLElement>('.meo-md-html-table-shell'));
-      const contextButtons = Array.from(
-        shells[0].querySelectorAll<HTMLButtonElement>('.meo-md-html-table-context-btn[data-command]')
-      );
-      const contextActions = contextButtons.map((button) => button.getAttribute('aria-label'));
-      const sortingCapabilityCount = contextButtons.filter((button) => (
-        /\b(?:sort|order|reorder)(?:ing|ed)?\b/i.test([
-          button.getAttribute('aria-label'),
-          button.dataset.tooltip,
-          button.textContent,
-          button.dataset.action,
-          button.dataset.command
-        ].filter(Boolean).join(' '))
-      )).length;
-      const secondInput = shells[1]?.querySelector<HTMLTextAreaElement>('tbody textarea');
-      secondInput?.focus();
-      pointer(shells[0].querySelector<HTMLButtonElement>('button[data-tooltip="Insert row below"]')!);
-      pointer(shells[1].querySelector<HTMLButtonElement>('.meo-md-html-table-context-trigger')!);
-      pointer(shells[1].querySelector<HTMLButtonElement>('.meo-md-html-table-context-next')!);
-      pointer(shells[1].querySelector<HTMLButtonElement>('button[data-tooltip="Align selected column right"]')!);
+      const secondInput = shells[1].querySelector<HTMLTextAreaElement>('tbody textarea')!;
+      secondInput.focus();
+      pointer(insert); // A detached menu must not dispatch against the newly focused table.
+      open();
+      secondInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      const contextActions = Array.from(document.querySelectorAll<HTMLButtonElement>('.meo-edge-menu [data-table-action]'),
+        button => button.dataset.tableAction);
+      pointer(document.querySelector<HTMLButtonElement>('[data-table-action="align-right"]')!);
       await waitUntil(() => /\| C\s+\| D\s+\|\n\| ---:\s+\| ---\s+\|/.test(editor.view.state.doc.toString()), 'multi-table queue');
       const afterRapidMultiTable = editor.view.state.doc.toString();
       const contextTriggerCount = document.querySelectorAll('.meo-md-html-table-context-trigger').length;
@@ -299,9 +251,9 @@ async function main() {
       const stickyToolbarBandCount = document.querySelectorAll('.meo-md-html-table-sticky-toolbar-band').length;
       const resizeHandleCount = document.querySelectorAll('.meo-md-html-table-column-resize-handle').length;
       const stickyCount = document.querySelectorAll('.meo-md-html-table-sticky-chrome').length;
-      const detachedButton = shells[0].querySelector<HTMLButtonElement>('button[data-tooltip="Insert row below"]')!;
       editor.destroy();
-      const detachedConsumed = !pointer(detachedButton);
+      pointer(insert);
+      const detachedInactive = !insert.isConnected && !document.querySelector('.meo-edge-menu');
       app.replaceChildren();
 
       const raceEditor = harness.createEditor({
@@ -311,16 +263,17 @@ async function main() {
         onApplyChanges() {}
       });
       await waitUntil(() => document.querySelectorAll('tbody textarea').length === 4, 'race table');
-      pointer(document.querySelector<HTMLButtonElement>('button[data-tooltip="Insert row below"]')!);
+      document.querySelector<HTMLTextAreaElement>('tbody textarea')!.focus();
+      raceEditor.executeCommand('rowBelow');
       const inputsAfterInsert = Array.from(document.querySelectorAll<HTMLTextAreaElement>('tbody textarea'));
       activateInput(inputsAfterInsert.find((input) => input.value === 'two')!);
-      pointer(document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!);
+      raceEditor.executeCommand('rowDelete');
       activateInput(inputsAfterInsert.find((input) => input.value === 'one')!);
       await waitUntil(() => !raceEditor.view.state.doc.toString().includes('| two | 2 |'), 'queued coordinate command');
       const afterQueuedCoordinateChange = raceEditor.view.state.doc.toString();
 
-      pointer(document.querySelector<HTMLButtonElement>('button[data-tooltip="Insert row below"]')!);
-      pointer(document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete column"]')!);
+      raceEditor.executeCommand('rowBelow');
+      raceEditor.executeCommand('columnDelete');
       const externalText = ['| A | B |', '| --- | --- |', '| external | stable |'].join('\n');
       raceEditor.setText(externalText);
       await waitUntil(() => raceEditor.view.state.doc.toString() === externalText, 'external presentation');
@@ -358,7 +311,11 @@ async function main() {
       await waitUntil(() => document.querySelectorAll('.meo-md-html-table tbody .meo-md-html-table-cell-preview').length === 2, 'row guard table');
       const rowPreviews = Array.from(document.querySelectorAll('.meo-md-html-table tbody .meo-md-html-table-cell-preview'));
       selectCells(rowPreviews[0], rowPreviews[1], 91);
-      pointer(document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!);
+      await waitUntil(() => !!document.querySelector('.meo-edge-row'), 'row selection handle');
+      pointer(document.querySelector<HTMLButtonElement>('.meo-edge-row')!);
+      const rowDelete = document.querySelector<HTMLButtonElement>('[data-table-action="delete-row"]')!;
+      if (!rowDelete.disabled) throw new Error('Full row range must disable deletion');
+      rowDelete.click();
       const afterFullRangeRowDelete = rowGuardEditor.view.state.doc.toString();
       rowGuardEditor.destroy();
 
@@ -373,7 +330,11 @@ async function main() {
       await waitUntil(() => document.querySelectorAll('.meo-md-html-table tbody .meo-md-html-table-cell-preview').length === 2, 'column guard table');
       const columnPreviews = Array.from(document.querySelectorAll('.meo-md-html-table tbody .meo-md-html-table-cell-preview'));
       selectCells(columnPreviews[0], columnPreviews[1], 92);
-      pointer(document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete column"]')!);
+      await waitUntil(() => !!document.querySelector('.meo-edge-column'), 'column selection handle');
+      pointer(document.querySelector<HTMLButtonElement>('.meo-edge-column')!);
+      const columnDelete = document.querySelector<HTMLButtonElement>('[data-table-action="delete-column"]')!;
+      if (!columnDelete.disabled) throw new Error('Full column range must disable deletion');
+      columnDelete.click();
       const afterFullRangeColumnDelete = columnGuardEditor.view.state.doc.toString();
       columnGuardEditor.destroy();
 
@@ -386,10 +347,9 @@ async function main() {
       });
       await waitUntil(() => document.querySelectorAll('tbody textarea').length === 2, 'queued guard table');
       activateInput(document.querySelector<HTMLTextAreaElement>('tbody textarea')!, 93);
-      const queuedDelete = document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!;
-      pointer(queuedDelete);
-      pointer(queuedDelete);
-      pointer(document.querySelector<HTMLButtonElement>('button[data-tooltip="Align selected column left"]')!);
+      queuedGuardEditor.executeCommand('rowDelete');
+      queuedGuardEditor.executeCommand('rowDelete');
+      queuedGuardEditor.executeCommand('alignLeft');
       await waitUntil(() => queuedGuardEditor.view.state.doc.toString().includes('| :--- |'), 'queued double-delete drain');
       const afterQueuedDoubleDelete = queuedGuardEditor.view.state.doc.toString();
       queuedGuardEditor.destroy();
@@ -419,12 +379,14 @@ async function main() {
         }
         return retryDispatch(...transactions);
       };
-      pointer(document.querySelector<HTMLButtonElement>('button[data-tooltip="Insert row below"]')!);
+      open();
+      pointer(document.querySelector<HTMLButtonElement>('[data-table-action="insert-row-below"]')!);
       await Promise.resolve();
       await Promise.resolve();
       const afterFailedDispatch = retryView.state.doc.toString();
       const retainedAfterFailedDispatch = document.querySelector<HTMLTextAreaElement>('tbody textarea')?.value;
-      pointer(document.querySelector<HTMLButtonElement>('button[data-tooltip="Insert row below"]')!);
+      open();
+      pointer(document.querySelector<HTMLButtonElement>('[data-table-action="insert-row-below"]')!);
       await waitUntil(() => retryView.state.doc.toString().includes('retry kept'), 'dispatch failure command retry');
       const afterDispatchRetry = retryView.state.doc.toString();
       const retryHistory = retryAfterDispatchFailureEditor.getHistoryDepth();
@@ -456,7 +418,8 @@ async function main() {
         }
         return blurDispatch(...transactions);
       };
-      pointer(document.querySelector<HTMLButtonElement>('button[data-tooltip="Insert row below"]')!);
+      open();
+      pointer(document.querySelector<HTMLButtonElement>('[data-table-action="insert-row-below"]')!);
       await Promise.resolve();
       await Promise.resolve();
       blurInput.blur();
@@ -487,7 +450,7 @@ async function main() {
         }
         return saveDispatch(...transactions);
       };
-      pointer(document.querySelector<HTMLButtonElement>('button[data-tooltip="Align selected column right"]')!);
+      saveAfterDispatchFailureEditor.executeCommand('alignRight');
       await Promise.resolve();
       await Promise.resolve();
       const saveCommitted = saveAfterDispatchFailureEditor.commitTransientEdits();
@@ -510,14 +473,13 @@ async function main() {
         redoApplied,
         afterAtomicRedo,
         contextActions,
-        sortingCapabilityCount,
         afterRapidMultiTable,
         contextTriggerCount,
         contextMenuCount,
         stickyToolbarBandCount,
         resizeHandleCount,
         stickyCount,
-        detachedConsumed,
+        detachedInactive,
         afterQueuedCoordinateChange,
         externalText,
         afterExternalPresentation,
@@ -546,33 +508,14 @@ async function main() {
       };
     });
 
-    assert.equal(result.consumed, true, 'Context-menu pointer command must be consumed synchronously');
-    assert.equal(result.contextLayout.triggerVisibleBeforeOpen, 'visible');
-    assert.equal(result.contextLayout.triggerHiddenWhileOpen, 'hidden');
-    assert.equal(result.contextLayout.triggerInsideViewport, true, 'Context trigger must stay visible in the viewport');
-    assert.equal(result.contextLayout.triggerOutsideTable, true, 'Context trigger must float over the gutter to the left of the table');
-    assert.equal(result.contextLayout.tableUsesNormalContentLeft, true, 'Context trigger must not reserve table width');
-    assert.notEqual(result.contextLayout.menuVisible, 'none');
-    assert.equal(result.contextLayout.heightAfter, result.contextLayout.heightBefore, 'floating menu must not change table layout height');
-    assert.equal(result.contextLayout.menuPosition, 'absolute');
-    assert.equal(result.contextLayout.buttonSize[0], 28);
-    assert.equal(result.contextLayout.buttonSize[1], 28);
-    assert.ok(
-      result.contextLayout.edgeButtonWidths.every((width) => width === 22),
-      `close and paging controls must share the same compact width: ${JSON.stringify(result.contextLayout.edgeButtonWidths)}`
-    );
-    assert.ok(
-      result.contextLayout.preferredColumnWidths.every((width) => width >= 89.5),
-      `Columns with available space must keep the 90px preferred minimum: ${JSON.stringify(result.contextLayout.preferredColumnWidths)}`
-    );
-    assert.equal(result.contextLayout.visibleText, '');
-    assert.equal(result.contextLayout.separatorCount, 4);
-    assert.equal(result.contextLayout.activePage, 'structure');
+    assert.equal(result.consumed, true, 'The menu key must suppress the native menu synchronously');
+    assert.equal(result.contextLayout.heightAfter, result.contextLayout.heightBefore, 'Menu must not change table height');
+    assert.equal(result.contextLayout.menuPosition, 'fixed');
+    assert.ok(result.contextLayout.preferredColumnWidths.every(width => width >= 89.5));
     assert.deepEqual(result.contextLayout.commandOrder, [
-      'insert-row-above', 'insert-row-below', 'delete-row',
-      'insert-column-left', 'insert-column-right', 'delete-column', 'delete-table'
+      'insert-row-above', 'insert-row-below', 'move-row-up', 'move-row-down', 'delete-row'
     ]);
-    assert.equal(result.menuOpenAfterAtomicInsert, true, 'Context menu must remain open after a table command restores focus');
+    assert.equal(result.menuOpenAfterAtomicInsert, false, 'The menu closes after use');
     assert.match(result.afterAtomicInsert, /edited/);
     assert.notEqual(result.afterAtomicInsert, result.original);
     assert.equal(result.undoApplied, true);
@@ -580,31 +523,16 @@ async function main() {
     assert.equal(result.redoApplied, true);
     assert.equal(result.afterAtomicRedo, result.afterAtomicInsert);
     assert.deepEqual(result.contextActions, [
-      'Insert row above',
-      'Insert row below',
-      'Delete row',
-      'Insert column left',
-      'Insert column right',
-      'Delete column',
-      'Delete table',
-      'Move row up',
-      'Move row down',
-      'Move column left',
-      'Move column right',
-      'Align selected column left',
-      'Align selected column center',
-      'Align selected column right',
-      'Sort ascending',
-      'Sort descending'
-    ], 'the contextual menu must expose every structure, movement and alignment command exactly once');
-    assert.equal(result.sortingCapabilityCount, 2, 'Table sorting exposes only the two immediate direction commands');
+      'insert-column-left', 'insert-column-right', 'move-column-left', 'move-column-right',
+      'align-left', 'align-center', 'align-right', 'sort-ascending', 'sort-descending', 'delete-column'
+    ]);
     assert.match(result.afterRapidMultiTable, /\| C\s+\| D\s+\|\n\| ---:\s+\| ---\s+\|/);
-    assert.equal(result.contextTriggerCount, 2);
-    assert.equal(result.contextMenuCount, 2);
+    assert.equal(result.contextTriggerCount, 0);
+    assert.equal(result.contextMenuCount, 0);
     assert.equal(result.stickyToolbarBandCount, 0, 'contextual controls must not reserve a sticky toolbar band');
     assert.ok(result.resizeHandleCount >= 4, 'Column Width controls must remain available');
     assert.equal(result.stickyCount, 2, 'Sticky Header lifecycle must remain mounted per table');
-    assert.equal(result.detachedConsumed, true, 'detached contextual control keeps browser-default suppression without reviving Runtime');
+    assert.equal(result.detachedInactive, true, 'detached menu action cannot revive the editor');
     assert.match(result.afterQueuedCoordinateChange, /\| one\s+\| 1\s+\|/);
     assert.doesNotMatch(
       result.afterQueuedCoordinateChange,
@@ -638,7 +566,6 @@ async function main() {
 
     type MatrixCase = {
       name: string;
-      title: string;
       edit: { row: number; col: number };
       target: { row: number; col: number };
       expected: string;
@@ -653,77 +580,77 @@ async function main() {
     ].join('\n');
     const matrixCases: MatrixCase[] = [
       {
-        name: 'insert row above', title: 'Insert row above', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
+        name: 'insert row above', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
         expected: ['| A | B |', '| --- | --- |', '|  |  |', '| one! | two |', '| three | four |'].join('\n'),
-        focus: { row: 2, col: 0 }, caret: 2
+        focus: { row: 1, col: 0 }, caret: 0
       },
       {
-        name: 'insert row below', title: 'Insert row below', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
+        name: 'insert row below', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
         expected: ['| A | B |', '| --- | --- |', '| one! | two |', '|  |  |', '| three | four |'].join('\n'),
-        focus: { row: 1, col: 0 }, caret: 2
+        focus: { row: 2, col: 0 }, caret: 0
       },
       {
-        name: 'move row up', title: 'Move row up', edit: { row: 1, col: 0 }, target: { row: 2, col: 0 },
+        name: 'move row up', edit: { row: 1, col: 0 }, target: { row: 2, col: 0 },
         expected: ['| A | B |', '| --- | --- |', '| three | four |', '| one! | two |'].join('\n'),
         focus: { row: 1, col: 0 }
       },
       {
-        name: 'move row down', title: 'Move row down', edit: { row: 2, col: 0 }, target: { row: 1, col: 0 },
+        name: 'move row down', edit: { row: 2, col: 0 }, target: { row: 1, col: 0 },
         expected: ['| A | B |', '| --- | --- |', '| three! | four |', '| one | two |'].join('\n'),
         focus: { row: 2, col: 0 }
       },
       {
-        name: 'delete row', title: 'Delete row', edit: { row: 1, col: 0 }, target: { row: 2, col: 0 },
+        name: 'delete row', edit: { row: 1, col: 0 }, target: { row: 2, col: 0 },
         expected: ['| A | B |', '| --- | --- |', '| one! | two |'].join('\n'),
         focus: { row: 1, col: 0 }
       },
       {
-        name: 'insert column left', title: 'Insert column left', edit: { row: 1, col: 1 }, target: { row: 1, col: 1 },
+        name: 'insert column left', edit: { row: 1, col: 1 }, target: { row: 1, col: 1 },
         expected: ['| A |  | B |', '| --- | --- | --- |', '| one |  | two! |', '| three |  | four |'].join('\n'),
-        focus: { row: 1, col: 2 }, caret: 2
+        focus: { row: 0, col: 1 }, caret: 0
       },
       {
-        name: 'insert column right', title: 'Insert column right', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
+        name: 'insert column right', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
         expected: ['| A |  | B |', '| --- | --- | --- |', '| one! |  | two |', '| three |  | four |'].join('\n'),
-        focus: { row: 1, col: 0 }, caret: 2
+        focus: { row: 0, col: 1 }, caret: 0
       },
       {
-        name: 'move column left', title: 'Move column left', edit: { row: 1, col: 0 }, target: { row: 1, col: 1 },
+        name: 'move column left', edit: { row: 1, col: 0 }, target: { row: 1, col: 1 },
         expected: ['| B | A |', '| --- | --- |', '| two | one! |', '| four | three |'].join('\n'),
         focus: { row: 1, col: 0 }
       },
       {
-        name: 'move column right', title: 'Move column right', edit: { row: 1, col: 1 }, target: { row: 1, col: 0 },
+        name: 'move column right', edit: { row: 1, col: 1 }, target: { row: 1, col: 0 },
         expected: ['| B | A |', '| --- | --- |', '| two! | one |', '| four | three |'].join('\n'),
         focus: { row: 1, col: 1 }
       },
       {
-        name: 'delete column', title: 'Delete column', edit: { row: 1, col: 0 }, target: { row: 1, col: 1 },
+        name: 'delete column', edit: { row: 1, col: 0 }, target: { row: 1, col: 1 },
         expected: ['| A |', '| --- |', '| one! |', '| three |'].join('\n'),
         focus: { row: 1, col: 0 }
       },
       {
-        name: 'align left', title: 'Align selected column left', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
+        name: 'align left', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
         expected: ['| A | B |', '| :--- | --- |', '| one! | two |', '| three | four |'].join('\n'),
         focus: { row: 1, col: 0 }
       },
       {
-        name: 'align center', title: 'Align selected column center', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
+        name: 'align center', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
         expected: ['| A | B |', '| :---: | --- |', '| one! | two |', '| three | four |'].join('\n'),
         focus: { row: 1, col: 0 }
       },
       {
-        name: 'align right', title: 'Align selected column right', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
+        name: 'align right', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
         expected: ['| A | B |', '| ---: | --- |', '| one! | two |', '| three | four |'].join('\n'),
         focus: { row: 1, col: 0 }
       },
       {
-        name: 'sort ascending', title: 'Sort ascending', edit: { row: 1, col: 0 }, target: { row: 1, col: 1 },
+        name: 'sort ascending', edit: { row: 1, col: 0 }, target: { row: 1, col: 1 },
         expected: ['| A | B |', '| --- | --- |', '| three | four |', '| one! | two |'].join('\n'),
         focus: { row: 2, col: 1 }
       },
       {
-        name: 'sort descending', title: 'Sort descending', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
+        name: 'sort descending', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
         expected: ['| A | B |', '| --- | --- |', '| three | four |', '| one! | two |'].join('\n'),
         focus: { row: 2, col: 0 }
       }
@@ -784,11 +711,9 @@ async function main() {
         }
         return before;
       }, { target: matrixCase.target, caret: matrixCase.caret });
-      await page.evaluate((title) => {
-        const button = Array.from(document.querySelectorAll<HTMLButtonElement>('.meo-md-html-table-context-btn'))
-          .find((candidate) => candidate.dataset.tooltip === title)!;
-        button.click();
-      }, matrixCase.title);
+      await page.keyboard.press('ContextMenu');
+      if (!matrixCase.name.includes('row')) await page.keyboard.press('ArrowRight');
+      await page.click('[data-table-action="' + matrixCase.name.replaceAll(' ', '-') + '"]');
       await page.waitForFunction((expected) => (
         (window as any).__tableCommandMatrixEditor.view.state.doc.toString() === expected
       ), {}, matrixCase.expected);
@@ -869,9 +794,7 @@ async function main() {
       input.setRangeText('!', input.selectionStart, input.selectionEnd, 'end');
       input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: '!'}));
       const before = editor.getHistoryDepth();
-      const button = Array.from(document.querySelectorAll<HTMLButtonElement>('.meo-md-html-table-context-btn'))
-        .find(button => button.dataset.tooltip === 'Align selected column center')!;
-      button.click();
+      editor.executeCommand('alignCenter');
       return {before, after: editor.getHistoryDepth(), text: editor.getText()};
     });
     assert.deepEqual(pendingCommand.before, {undo: 0, redo: 0});
@@ -910,12 +833,9 @@ async function main() {
       await page.mouse.move(points[1].x, points[1].y, { steps: 4 });
       await page.mouse.up();
     };
-    const invokeRangeCommand = async (title: string) => {
-      await page.evaluate((label) => {
-        const button = Array.from(document.querySelectorAll<HTMLButtonElement>('.meo-md-html-table-context-btn'))
-          .find((candidate) => candidate.dataset.tooltip === label)!;
-        button.click();
-      }, title);
+    const invokeRangeCommand = async (command: string) => {
+      await page.locator(command.includes('row') ? '.meo-edge-row' : '.meo-edge-column').click();
+      await page.click('[data-table-action="' + command + '"]');
     };
 
     await resetRangeEditor();
@@ -923,7 +843,15 @@ async function main() {
       'tbody tr:nth-child(1) td:nth-child(1) .meo-md-html-table-cell-preview',
       'tbody tr:nth-child(2) td:nth-child(3) .meo-md-html-table-cell-preview'
     );
-    await invokeRangeCommand('Move row down');
+    const selectedCells = () => page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length);
+    assert.equal(await selectedCells(), 6);
+    await page.keyboard.press('ContextMenu');
+    assert.equal(await page.$eval('[data-table-action="move-row-down"]', item => item.textContent), 'Move selected rows down');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.$('[data-table-action="sort-ascending"]'), null, 'A rectangle has no single sort column');
+    await page.keyboard.press('Escape');
+    assert.equal(await selectedCells(), 6, 'Closing the keyboard menu preserves the rectangle');
+    await invokeRangeCommand('move-row-down');
     const movedRows = ['| A | B | C |', '| --- | --- | --- |', '| a3 | b3 | c3 |', '| a1 | b1 | c1 |', '| a2 | b2 | c2 |'].join('\n');
     await page.waitForFunction((expected) => (window as any).__tableCommandMatrixEditor.view.state.doc.toString() === expected, {}, movedRows);
 
@@ -932,7 +860,7 @@ async function main() {
       'tbody tr:nth-child(1) td:nth-child(1) .meo-md-html-table-cell-preview',
       'tbody tr:nth-child(2) td:nth-child(2) .meo-md-html-table-cell-preview'
     );
-    await invokeRangeCommand('Move column right');
+    await invokeRangeCommand('move-column-right');
     const movedColumns = ['| C | A | B |', '| --- | --- | --- |', '| c1 | a1 | b1 |', '| c2 | a2 | b2 |', '| c3 | a3 | b3 |'].join('\n');
     await page.waitForFunction((expected) => (window as any).__tableCommandMatrixEditor.view.state.doc.toString() === expected, {}, movedColumns);
 
@@ -941,7 +869,7 @@ async function main() {
       'tbody tr:nth-child(1) td:nth-child(1) .meo-md-html-table-cell-preview',
       'tbody tr:nth-child(1) td:nth-child(2) .meo-md-html-table-cell-preview'
     );
-    await invokeRangeCommand('Align selected column right');
+    await invokeRangeCommand('align-right');
     const alignedColumns = ['| A | B | C |', '| ---: | ---: | --- |', '| a1 | b1 | c1 |', '| a2 | b2 | c2 |', '| a3 | b3 | c3 |'].join('\n');
     await page.waitForFunction((expected) => (window as any).__tableCommandMatrixEditor.view.state.doc.toString() === expected, {}, alignedColumns);
 
@@ -961,7 +889,7 @@ async function main() {
     ]) {
       await resetRangeEditor(sortOriginal);
       await page.$eval(`textarea[data-table-row="${test.row}"][data-table-col="${test.column}"]`, input => (input as HTMLTextAreaElement).focus());
-      await invokeRangeCommand(test.direction === 'ascending' ? 'Sort ascending' : 'Sort descending');
+      await invokeRangeCommand('sort-' + test.direction);
       const expected = sortHeader + test.order.map(index => sortRows[index]).join('\n');
       await page.waitForFunction(text => (window as any).__tableCommandMatrixEditor.view.state.doc.toString() === text, {}, expected);
       await page.waitForFunction(({ row, col }) => {
@@ -978,7 +906,7 @@ async function main() {
 
     await resetRangeEditor(sortOriginal);
     await dragRange('tbody tr:nth-child(1) td:nth-child(2) .meo-md-html-table-cell-preview', 'tbody tr:nth-child(2) td:nth-child(3) .meo-md-html-table-cell-preview');
-    await invokeRangeCommand('Sort ascending');
+    assert.ok(await page.evaluate(() => (window as any).__tableCommandMatrixEditor.executeCommand('sortAscending')));
     await page.waitForFunction(text => (window as any).__tableCommandMatrixEditor.view.state.doc.toString() === text, {}, sortHeader + [1, 2, 0, 3].map(index => sortRows[index]).join('\n'));
     assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), 0, 'sorting ends the old rectangle');
 
@@ -988,7 +916,7 @@ async function main() {
       input.focus();
       input.value = '1';
       input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '1' }));
-      document.querySelector<HTMLButtonElement>('button[data-command="sort-ascending"]')!.click();
+      (window as any).__tableCommandMatrixEditor.executeCommand('sortAscending');
     });
     const pendingSortExpected = sortOriginal.replace('| 项目10 | 10 |', '| 项目10 | 1 |');
     await page.waitForFunction(text => (window as any).__tableCommandMatrixEditor.view.state.doc.toString() === text, {}, pendingSortExpected);
@@ -999,42 +927,26 @@ async function main() {
     const deleted = 'before\n\n\n\nafter\n\n| Other |\n| --- |\n| untouched |';
     await resetRangeEditor(deleteOriginal);
     await page.$eval('tbody textarea', input => (input as HTMLTextAreaElement).focus());
-    await page.click('.meo-md-html-table-context-trigger');
-    const deleteButton = '.meo-md-html-table-shell button[data-command="delete-table"]';
-    const deleteStart = await page.$eval(deleteButton, button => ({ width: button.getBoundingClientRect().width, color: getComputedStyle(button).color }));
+    await page.locator('.meo-edge-table').click();
+    const deleteButton = '.meo-edge-menu button[data-table-action="delete-table"]';
+    const deleteWidth = await page.$eval(deleteButton, button => button.getBoundingClientRect().width);
     await page.click(deleteButton);
     assert.equal(await page.evaluate(() => (window as any).__tableCommandMatrixEditor.view.state.doc.toString()), deleteOriginal);
-    assert.equal(await page.$eval(deleteButton, button => button.textContent), 'Delete table');
-    assert.equal(await page.$eval(deleteButton, button => button.classList.contains('is-delete-armed')), true);
-    // Wall-clock timers can run before Chromium advances its animation frame.
-    await page.waitForFunction(({ selector, startWidth }) => {
-      const button = document.querySelector(selector);
-      return button && button.getBoundingClientRect().width > startWidth;
-    }, { polling: 'raf', timeout: 1200 }, { selector: deleteButton, startWidth: deleteStart.width });
-    const middleWidth = await page.$eval(deleteButton, button => button.getBoundingClientRect().width);
-    assert.ok(middleWidth > deleteStart.width, 'the confirmation expands with a width transition');
-    await page.waitForFunction(selector => !document.querySelector(selector)!.classList.contains('is-delete-armed'), { timeout: 4500 }, deleteButton);
-    assert.equal(await page.evaluate(() => (window as any).__tableCommandMatrixEditor.view.state.doc.toString()), deleteOriginal, 'timeout only cancels confirmation');
+    assert.equal(await page.$eval(deleteButton, button => button.textContent), 'Confirm table deletion');
+    assert.equal(await page.$eval(deleteButton, button => button.classList.contains('is-armed')), true);
+    assert.equal(await page.$eval(deleteButton, button => button.getBoundingClientRect().width), deleteWidth,
+      'Confirmation stays in place');
+    await page.waitForFunction(selector => !document.querySelector(selector)!.classList.contains('is-armed'), { timeout: 4500 }, deleteButton);
+    assert.equal(await page.evaluate(() => (window as any).__tableCommandMatrixEditor.getText()), deleteOriginal);
     await page.click(deleteButton);
     await page.keyboard.press('Escape');
-    assert.equal(await page.$eval(deleteButton, button => button.classList.contains('is-delete-armed')), false);
+    assert.equal(await page.$(deleteButton), null);
+    await page.click('.meo-edge-table');
     await page.click(deleteButton);
-    await page.waitForFunction(selector => {
-      const button = document.querySelector(selector)!;
-      return Math.abs(button.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(button).getPropertyValue('--meo-table-delete-confirm-width'))) < 0.5;
-    }, {}, deleteButton);
-    await page.hover('.meo-md-html-table-context-next');
-    const nextLeftBeforePress = await page.$eval('.meo-md-html-table-context-next', button => button.getBoundingClientRect().left);
-    await page.mouse.down();
-    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 150)));
-    const nextLeftWhilePressed = await page.$eval('.meo-md-html-table-context-next', button => button.getBoundingClientRect().left);
-    await page.mouse.up();
-    assert.ok(Math.abs(nextLeftWhilePressed - nextLeftBeforePress) <= 0.5,
-      `next must remain under the pointer until release: ${nextLeftBeforePress} -> ${nextLeftWhilePressed}`);
-    assert.equal(await page.$eval('.meo-md-html-table-context-menu', menu => (menu as HTMLElement).dataset.activePage), 'arrangement',
-      'pressing next while delete confirmation is expanded must page on the same click');
-    await page.click('.meo-md-html-table-context-previous');
-    assert.equal(await page.$eval(deleteButton, button => button.classList.contains('is-delete-armed')), false, 'paging cancels confirmation');
+    await page.click('.meo-edge-column');
+    assert.equal(await page.$(deleteButton), null);
+    await page.click('.meo-edge-table');
+    assert.equal(await page.$eval(deleteButton, button => button.classList.contains('is-armed')), false, 'Switching cancels confirmation');
     await page.click(deleteButton);
     await page.click(deleteButton);
     await page.waitForFunction(text => (window as any).__tableCommandMatrixEditor.view.state.doc.toString() === text, {}, deleted);
@@ -1045,7 +957,7 @@ async function main() {
     await page.waitForFunction(text => (window as any).__tableCommandMatrixEditor.view.state.doc.toString() === text, {}, deleted);
     await resetRangeEditor(sortOriginal);
     await page.$eval('tbody textarea', input => (input as HTMLTextAreaElement).focus());
-    await page.click('.meo-md-html-table-context-trigger');
+    await page.locator('.meo-edge-table').click();
     await page.click(deleteButton);
     await page.click(deleteButton);
     await page.waitForFunction(() => (window as any).__tableCommandMatrixEditor.view.state.doc.length === 0);

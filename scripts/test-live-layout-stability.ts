@@ -973,32 +973,16 @@ async function main(): Promise<void> {
       })}`);
     }
 
-    const hiddenContextTriggerHitTest = await page.evaluate(async () => {
+    await page.mouse.move(0, 0);
+    const inactiveHandles = await page.evaluate(async () => {
       const editor = (window as any).__editor;
       editor.view.contentDOM.focus();
       for (let index = 0; index < 3; index += 1) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
-      const trigger = document.querySelector<HTMLButtonElement>('.meo-md-html-table-context-trigger')!;
-      const rect = trigger.getBoundingClientRect();
-      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-      return {
-        triggerOpacity: getComputedStyle(trigger).opacity,
-        triggerPointerEvents: getComputedStyle(trigger).pointerEvents,
-        triggerVisibility: getComputedStyle(trigger).visibility,
-        hitClassName: hit instanceof HTMLElement ? hit.className : '',
-        hitContextTrigger: Boolean(hit?.closest('.meo-md-html-table-context-trigger')),
-        cursor: hit instanceof Element ? getComputedStyle(hit).cursor : ''
-      };
+      return document.querySelectorAll('.meo-table-edge, .meo-edge-menu').length;
     });
-    if (
-      hiddenContextTriggerHitTest.triggerVisibility !== 'hidden' ||
-      hiddenContextTriggerHitTest.triggerPointerEvents !== 'none' ||
-      hiddenContextTriggerHitTest.hitContextTrigger ||
-      hiddenContextTriggerHitTest.cursor === 'pointer'
-    ) {
-      throw new Error(`Hidden table context trigger remained pointer-interactive: ${JSON.stringify(hiddenContextTriggerHitTest)}`);
-    }
+    if (inactiveHandles) throw new Error('Inactive table retained interactive handles');
 
     console.log('live layout stability browser tests passed');
   } finally {

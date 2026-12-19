@@ -357,20 +357,23 @@ async function exerciseTableEdges(page: Page) {
     assert.equal(await page.$eval(selector, el => el.hasAttribute('data-meo-table-windowed')), large);
     await page.$eval('.cm-scroller', el => { el.scrollTop = 480; });
     await page.waitForSelector('.meo-md-html-table-sticky-chrome.is-visible', { visible: true });
+    const floatingHeader = '.meo-md-html-table-sticky-chrome.is-visible thead th:nth-child(2)';
+    await page.hover(floatingHeader);
+    await settle(page);
+    assert.equal(await page.$('.meo-edge-row'), null, 'A floating header has no row action');
+    assert.ok(await page.$('.meo-edge-column'));
+    assert.ok(await page.$('.meo-edge-table'));
     await page.hover(body(25, 1));
     await edge('row');
     await apply('insert-row-below');
     await checkInsertedCell(26, 0);
-    const floating = '.meo-md-html-table-sticky-chrome.is-visible thead th:nth-child(2)';
-    const header = (await (await page.waitForSelector(floating, { visible: true, timeout: 2000 }))!.boundingBox())!;
+    const header = (await (await page.waitForSelector(floatingHeader, { visible: true, timeout: 2000 }))!.boundingBox())!;
     await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
     await settle(page);
-    assert.ok(await page.$eval('.meo-edge-row', (button, y) => {
-      const rect = button.getBoundingClientRect();
-      return Math.abs(rect.top + rect.height / 2 - y) < 1;
-    }, header.y + header.height / 2), 'A sticky header owns row zero even with an active body cell');
-    await edge('row');
-    assert.ok(await page.$(cmd('delete-row') + ':disabled'));
+    assert.ok(await page.$eval('.meo-edge-row', (button, bottom) =>
+      button.getBoundingClientRect().top >= bottom - 1, header.y + header.height),
+    'The active body row keeps its handle below the floating copy');
+    assert.ok(await page.$('.meo-edge-table'));
     await edge('column');
     await apply('insert-column-right');
     await checkInsertedCell(0, 2);
@@ -1470,8 +1473,8 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.keyboard.down('Shift');
     await page.keyboard.press('F10');
     await page.keyboard.up('Shift');
-    await page.waitForSelector('.is-context-menu-open [data-context-page="structure"]', { visible: true, timeout: 1500 });
-    assert.equal(await page.$('.is-context-menu-open [data-tooltip-command="manageTableWidths"]'), null);
+    await page.waitForSelector('[data-menu-edge="row"]', { visible: true, timeout: 1500 });
+    assert.equal(await page.$('[data-menu-edge="row"] [data-width-action]'), null);
     await page.keyboard.press('Escape');
     await settle(page);
     await openColumn((await liveTable.$('th [data-table-resize-column]'))!, true);

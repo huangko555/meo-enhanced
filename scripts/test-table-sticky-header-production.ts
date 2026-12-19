@@ -152,9 +152,7 @@ async function main(): Promise<void> {
         const shell = document.querySelector<HTMLElement>('.meo-md-html-table-shell');
         return {
           scrollerTop: scroller?.getBoundingClientRect().top ?? null,
-          contextTriggerFixed: getComputedStyle(
-            document.querySelector<HTMLElement>('.meo-md-html-table-context-trigger')!
-          ).position === 'fixed',
+          headerRowHandle: Boolean(document.querySelector('.meo-edge-row.is-header-row')),
           stickyToolbarBands: document.querySelectorAll('.meo-md-html-table-sticky-toolbar-band').length,
           chromeTop: chrome?.getBoundingClientRect().top ?? null,
           stickyHeaderTop: stickyHeader?.getBoundingClientRect().top ?? null,
@@ -391,7 +389,7 @@ async function main(): Promise<void> {
       assert.equal(geometry.mainHeaderBackground, geometry.stripedRowBackground, JSON.stringify(geometry));
       assert.equal(geometry.stickyHeaderBackground, geometry.mainHeaderBackground, JSON.stringify(geometry));
       assert.equal(geometry.stickySurfaceBackground, geometry.mainHeaderBackground, JSON.stringify(geometry));
-      assert.equal(geometry.contextTriggerFixed, false, JSON.stringify(geometry));
+      assert.equal(geometry.headerRowHandle, false, JSON.stringify(geometry));
       assert.equal(geometry.stickyToolbarBands, 0, JSON.stringify(geometry));
       assert.equal(geometry.controlsSticky, false, JSON.stringify(geometry));
     };

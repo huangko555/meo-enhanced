@@ -758,9 +758,7 @@ try {
   assert.equal(await page.$eval('.meo-input-suggestions', popup => popup.getBoundingClientRect().top), projectedMenuTop);
 
   await prepareCell(longLinkCell);
-  await page.keyboard.down('Shift'); await page.keyboard.press('F10'); await page.keyboard.up('Shift');
-  await page.click('.meo-md-html-table-context-next');
-  await page.click('button[aria-label="Edit entire cell"]');
+  assert.equal(await page.evaluate(() => (window as any).editor.executeCommand('editCell')), true);
   assert.equal(await page.$('.meo-md-table-active-source-line'), null);
   await page.evaluate(() => {
     const input = document.activeElement as HTMLTextAreaElement;
