@@ -10618,9 +10618,9 @@ dialog.meo-table-layout {
     filter: contrast(1.25);
   }
   &.is-above > .meo-column-arrow { top: auto; bottom: 1px; transform: translateX(-50%) scaleY(-1); }
-  /* Keep the active marker visible when the pointer leaves the divider for the menu. */
-  &::after {
-    content: ''; position: fixed; pointer-events: none;
+  /* Only the open marker intercepts resize gestures. The hover margin stays click-through. */
+  & > .meo-column-marker {
+    position: fixed; cursor: default;
     left: var(--marker-x); top: var(--marker-y); transform: translate(-50%, -50%);
     width: 16px; height: 16px; border-radius: 8px;
     background: radial-gradient(circle, white 1px, transparent 1.25px) center / 100% 5px #316dca;

@@ -841,7 +841,7 @@ function isTableControlTarget(target: EventTarget | null): boolean {
 
 
 function isEditingMenuTarget(target: EventTarget | null): boolean {
-  return Boolean(target instanceof Element && target.closest('.selection-inline-menu, .meo-input-suggestions, .meo-hex-color-adjustment'));
+  return Boolean(target instanceof Element && target.closest('.selection-inline-menu, .meo-input-suggestions, .meo-hex-color-adjustment, .meo-column-marker'));
 }
 
 function targetElementFrom(target: EventTarget | null): Element | null {
