@@ -22,7 +22,9 @@ fs.writeFileSync(entry, `
   };
   (window as any).mount = (text: string) => {
     applyBuiltInVisualBaseline('dark');
-    (window as any).editor = createEditor({parent: document.getElementById('app')!, text, initialMode: 'live', onApplyChanges() {}});
+    (window as any).editor = createEditor({parent: document.getElementById('app')!, text, initialMode: 'live',
+      tableLayouts: new TableLayouts(), onApplyChanges() {}});
+    return documentWorkLimits(text).boundedEditorWork;
   };
 `);
 const description = '这一列是较长的中文说明。空间不足时，希望主要由说明列换行，编号和状态仍保持易读，不要因为平均分配宽度而被挤成一字一行。';
@@ -367,31 +369,38 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     };
     assert.equal(await page.$(menu), null, 'Body hover only suggests the header action');
     assert.notEqual(await page.$eval(grip, el => getComputedStyle(el, '::before').content), 'none');
-    const checkArrow = async (cell: { x: number; y: number; width: number; height: number }, pinnedY?: number) => {
+    const checkArrow = async (cell: { x: number; y: number; width: number; height: number }, markerY: number) => {
       assert.equal(await page.$('.meo-column-target'), null, 'No horizontal indicator over the table');
-      assert.ok(await page.$eval(menu, (panel, cell, pinnedY) => {
+      await page.waitForFunction(selector => {
+        const panel = document.querySelector(selector);
+        return panel && getComputedStyle(panel, '::after').width === '16px';
+      }, { timeout: 1500 }, menu);
+      assert.ok(await page.$eval(menu, (panel, cell, markerY) => {
         const popup = panel.getBoundingClientRect();
+        const marker = getComputedStyle(panel, '::after');
         const arrow = panel.querySelector<SVGSVGElement>('.meo-column-arrow')!;
         const style = getComputedStyle(arrow);
-        const above = popup.bottom < cell.y;
+        const above = popup.bottom < markerY;
         const bounds = arrow.getBoundingClientRect();
         const center = bounds.left + bounds.width / 2;
         const target = Math.max(popup.left + 24, Math.min(cell.x + cell.width / 2, popup.right - 24));
-        const gap = above ? cell.y - popup.bottom : popup.top - (pinnedY ?? cell.y + cell.height);
+        const gap = (above ? markerY - popup.bottom : popup.top - markerY) - 8;
         const actions = panel.querySelector('.meo-column-actions')!.getBoundingClientRect();
         const clearance = above ? bounds.top - actions.bottom : actions.top - bounds.bottom;
         const scale = arrow.getScreenCTM()!;
         const ink = arrow.getBBox();
         const stroke = parseFloat(style.strokeWidth) * scale.a;
         const halfWidth = (ink.width * scale.a + stroke) / 2;
-        return gap > 0 && gap < 2 && clearance >= 0 && clearance <= 3
+        return Math.abs(gap - 4) < 1 && clearance >= 0 && clearance <= 3
+          && marker.height === '16px' && marker.borderRadius === '8px' && marker.pointerEvents === 'none'
+          && Math.abs(parseFloat(marker.top) - markerY) < 1 && Math.abs(parseFloat(marker.left) - cell.x - cell.width) < 3
           && bounds.top >= popup.top && bounds.bottom <= popup.bottom && (above ? scale.d < 0 : scale.d > 0)
           && center > cell.x && center < cell.x + cell.width && Math.abs(center - target) < 1
           && center - halfWidth >= popup.left + 17 && center + halfWidth <= popup.right - 17
           && ink.height * Math.abs(scale.d) >= 9 && halfWidth >= 5 && stroke >= 1 && stroke < 2
           && style.fill === 'none' && style.stroke === getComputedStyle(panel).color
           && style.stroke !== getComputedStyle(panel).backgroundColor && style.filter === 'contrast(1.25)';
-      }, cell, pinnedY), 'The thin, unfilled arrow points into the column and stays clear of the actions');
+      }, cell, markerY), 'Menu follows the round marker vertically and the arrow points into the column');
     };
     const checkNoMenu = async () => {
       await new Promise(resolve => setTimeout(resolve, 350));
@@ -402,24 +411,30 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       await handle.hover();
       const box = (await handle.boundingBox())!;
       const x = box.x + box.width / 2;
+      const center = await handle.evaluate(el => {
+        const style = getComputedStyle(el.closest('th')!.querySelector('.meo-md-html-table-cell-preview')!);
+        return parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2;
+      });
       if (checkMiss) {
         await page.mouse.move(x, box.y + 2);
         await checkNoMenu();
         // Only internal handles have space on both sides of the marker.
         if (box.width === 6) {
-          await page.mouse.move(x + 4, box.y + box.height - 10);
+          await page.mouse.move(x + 4, box.y + center);
           await checkNoMenu();
         }
       }
       await page.waitForFunction(el => getComputedStyle(el, '::before').content !== 'none', { timeout: 1500 }, handle);
-      const center = await handle.evaluate(el => {
+      const marker = await handle.evaluate(el => {
         const dots = getComputedStyle(el, '::before');
-        return dots.content === 'none' ? null : parseFloat(dots.bottom) + parseFloat(dots.height) / 2;
+        return { center: parseFloat(dots.top), width: dots.width, height: dots.height };
       });
-      assert.equal(center, 10, 'The live dots stay near the bottom of the header');
-      await page.mouse.move(x, box.y + box.height - center);
+      assert.ok(Math.abs(marker.center - center) < 1 && marker.width === '6px' && marker.height === '15px',
+        'The narrow trigger aligns with the first line, even when another cell wraps');
+      await page.mouse.move(x, box.y + center);
       await page.waitForSelector(menu, { visible: true, timeout: 2000 });
-      await checkArrow(await handle.evaluate(el => el.closest('th')!.getBoundingClientRect().toJSON()));
+      await checkArrow(await handle.evaluate(el => el.closest('th')!.getBoundingClientRect().toJSON()), box.y + center);
+      assert.equal(await handle.evaluate(el => getComputedStyle(el, '::after').opacity), '0', 'Opening hides the divider');
     };
     await openColumn(grip, true);
     await checkMenuLanguage();
@@ -492,7 +507,12 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     const divider = async () => {
       const target = await frame!.waitForSelector('.meo-table-scroll > table thead th');
       const bounds = (await target!.boundingBox())!;
-      return { x: bounds.x + bounds.width - 1, y: bounds.y + bounds.height - 10 };
+      // Resetting priority can wrap the header before the next visit.
+      const center = await target!.evaluate(cell => {
+        const style = getComputedStyle(cell);
+        return parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2;
+      });
+      return { x: bounds.x + bounds.width - 1, y: bounds.y + center };
     };
     const previewMenu = async () => {
       await frame!.$eval('.meo-table-scroll > table thead th', el => el.scrollIntoView({ block: 'center' }));
@@ -504,7 +524,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await previewMenu();
     await checkMenuLanguage();
     const previewCell = (await (await frame!.$('.meo-table-scroll > table thead th'))!.boundingBox())!;
-    await checkArrow(previewCell);
+    await checkArrow(previewCell, previewCell.y + previewCell.height / 2);
     assert.equal(await page.$eval(menu + ' button', item => item.textContent), 'Remove priority');
     await page.click(menu + ' button:nth-of-type(2)');
     await settle(page);
@@ -513,7 +533,11 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     const viewport = (await (await page.$('.preview-frame'))!.boundingBox())!;
     await tall.evaluate(cell => { (cell as HTMLElement).style.height = '150px'; });
     await settle(page);
-    for (const bottom of [viewport.height - 30, 50, -30]) {
+    const firstLine = await tall.evaluate(cell => {
+      const style = getComputedStyle(cell);
+      return parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2;
+    });
+    for (const bottom of [viewport.height + 95, viewport.height - 30, 50, -30]) {
       await page.mouse.move(0, 0);
       await page.waitForSelector(menu, { hidden: true, timeout: 2000 });
       await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
@@ -538,23 +562,23 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       await settle(page);
       const box = (await tall.boundingBox())!;
       assert.ok(Math.abs(box.y + box.height - viewport.y - bottom) < 2, 'Scrolled the tall preview header into position');
-      const above = bottom > box.height;
+      const above = bottom > viewport.height;
       const x = box.x + box.width - 1;
-      const y = Math.max(viewport.y + 10, box.y + box.height - 10);
+      const y = Math.max(viewport.y + 10, box.y + firstLine);
       if (bottom > 0) {
-        await page.mouse.move(x, above ? box.y + box.height / 2 : viewport.y + 10);
+        await page.mouse.move(x, Math.min(viewport.y + viewport.height - 3, box.y + box.height - 10));
         await checkNoMenu();
       }
       await page.mouse.move(x, y);
       await page.waitForSelector(menu, { visible: true, timeout: 2000 });
       const dots = (await (await frame!.$('.meo-column-dots'))!.boundingBox())!;
       assert.ok(Math.abs(dots.y + dots.height / 2 - y) < 1);
-      await checkArrow(box, bottom < 0 ? y + 8 : undefined);
-      if (above) {
-        await page.mouse.move(x, box.y + box.height / 2);
-        await new Promise(resolve => setTimeout(resolve, 160));
-        await page.mouse.move(x, box.y - 12);
-      }
+      await checkArrow(box, y);
+      assert.equal(await page.$eval(menu, el => el.classList.contains('is-above')), above);
+      assert.equal(await frame!.$eval('.meo-column-dots', el => getComputedStyle(el.parentElement!).opacity), '0');
+      await page.mouse.move(x, y + (above ? -10 : 10));
+      await new Promise(resolve => setTimeout(resolve, 160));
+      await page.mouse.move(x, y + (above ? -16 : 16));
       await settle(page);
       assert.ok(await page.$eval(menu + ' button', button => {
         const rect = button.getBoundingClientRect();
@@ -1125,6 +1149,31 @@ try {
     assert.ok(afterEditing[0].widths.every((width, index) => Math.abs(width - beforeEditing[0].widths[index]) < 2), 'Typing must not repeatedly redistribute columns');
     await page.evaluate(() => (window as any).editor.destroy());
     const longTable = '| ID | Notes |\n|---|---|\n' + '| 1 | short |\n'.repeat(1200) + '| 2 | ' + 'long '.repeat(60) + '|';
+    for (const large of [false, true]) {
+      const text = (large ? longTable : fixture).replace(' |\n', '<br>Details |\n');
+      assert.equal(await page.evaluate(text => (window as any).mount(text), text), large);
+      const first = (await page.waitForSelector(selector + ' th:first-child [data-table-resize-column]'))!;
+      await settle(page);
+      assert.equal(await first.evaluate(el => el.closest('table')!.hasAttribute('data-meo-table-windowed')), large);
+      const box = (await first.boundingBox())!;
+      const x = box.x + box.width / 2;
+      await page.mouse.move(x, box.y + box.height - 10);
+      await new Promise(resolve => setTimeout(resolve, 320));
+      assert.equal(await page.$('.meo-column-menu'), null, 'The old bottom position remains drag-only');
+      const lineCenter = await first.evaluate(el => {
+        const style = getComputedStyle(el.closest('th')!.querySelector('.meo-md-html-table-cell-preview')!);
+        return parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2;
+      });
+      assert.ok(lineCenter < box.height / 2 - 5, 'Exercise a real multiline header');
+      await page.mouse.move(x, box.y + lineCenter);
+      const popup = (await page.waitForSelector('.meo-column-menu', { visible: true, timeout: 2000 }))!;
+      assert.ok(Math.abs((await popup.boundingBox())!.y - box.y - lineCenter - 12) < 1);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.$('.meo-column-menu'), null);
+      assert.equal(await first.evaluate(el => getComputedStyle(el, '::after').opacity), '1');
+      assert.equal(await page.evaluate(() => (window as any).editor.getText()), text);
+      await page.evaluate(() => (window as any).editor.destroy());
+    }
     for (const cancel of [true, false]) {
       assert.ok(await page.evaluate(text => (window as any).openLongTable(text), longTable),
         'The optimized document shows the panel before all hidden cells are measured');

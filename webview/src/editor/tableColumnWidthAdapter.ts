@@ -692,7 +692,8 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       if (menu && handle && header && !dragPreviewActive && !event.buttons) {
         hint.hide();
         const rect = handle.getBoundingClientRect();
-        menu.hover(table, header, event, rect.left + rect.width / 2, columnMenuDotCenter(rect.bottom));
+        const content = header.querySelector('.meo-md-html-table-cell-preview') ?? header;
+        menu.hover(table, header, handleRoot, event, rect.left + rect.width / 2, columnMenuDotCenter(content, rect));
         return;
       }
       if (!layouts?.active || dragPreviewActive || !handle) { hint.hide(); return; }

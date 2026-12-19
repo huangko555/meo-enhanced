@@ -36,22 +36,29 @@ export type ColumnMenuSource = {
   isCurrent(): boolean;
 };
 
-// The 15px marker sits 2.5px above the bottom of the live resize handle.
-export function columnMenuDotCenter(bottom: number, visibleTop = -Infinity) {
-  return Math.max(visibleTop + 10, bottom - 10);
+// Live pads the reading layer, Preview pads the cell. Ignore extra lines in either.
+export function columnMenuDotCenter(content: Element, rect: DOMRect, visibleTop = -Infinity) {
+  const style = content.ownerDocument.defaultView!.getComputedStyle(content);
+  const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+  const first = parseFloat(style.paddingTop) + line / 2;
+  return Math.max(visibleTop + 10, rect.top + Math.min(rect.height / 2, first));
 }
+
+const menuOffset = 12; // 8px radius plus a 4px gap.
 
 /** Keep the controls in the editor document, including for sandboxed preview frames. */
 export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLanguage) {
-  let active: { cell: HTMLTableCellElement; above: boolean; close(): void; leave(): void; stay(): void } | undefined;
+  let active: { cell: HTMLTableCellElement; direction: number; close(): void; leave(): void; stay(): void } | undefined;
   const hide = () => active?.close();
   const leave = () => active?.leave();
-  const hover = (table: HTMLTableElement, cell: HTMLTableCellElement, event: PointerEvent, markerX: number, markerY: number) => {
+  const hover = (table: HTMLTableElement, cell: HTMLTableCellElement, guide: HTMLElement,
+    event: PointerEvent, markerX: number, markerY: number) => {
     if (event.buttons || event.pointerType === 'touch') { hide(); return false; }
     // The wider guide retention area must not start a menu outside the 6px marker.
     if (active?.cell !== cell && Math.abs(event.clientX - markerX) > 3) { leave(); return false; }
-    // Once open, allow travel up a tall divider to a menu that flipped above.
-    const crossing = active?.cell === cell && active.above && event.clientY < markerY;
+    // Bridge the gap to the open menu without widening the initial trigger.
+    const distance = active?.cell === cell ? active.direction * (event.clientY - markerY) : 0;
+    const crossing = distance > 0 && distance <= menuOffset;
     if (!crossing && Math.abs(event.clientY - markerY) > 7.5) { leave(); return false; }
     if (active?.cell === cell) { active.stay(); return true; }
     hide();
@@ -71,6 +78,7 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       window.clearTimeout(opening);
       events.abort();
       menu?.remove();
+      guide.style.removeProperty('--meo-table-resize-column-opacity');
       active = undefined;
     };
     const depart = () => {
@@ -78,7 +86,7 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       // Allow the pointer to cross the gap, including the iframe boundary.
       closing ??= window.setTimeout(close, 100);
     };
-    const pending = { cell, above: false, close, leave: depart, stay };
+    const pending = { cell, direction: 0, close, leave: depart, stay };
     active = pending;
     const current = () => cell.isConnected && table.isConnected && source.isCurrent();
     const render = () => {
@@ -117,7 +125,11 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       menu.onpointerenter = stay;
       menu.onpointerleave = depart;
       menu.onmousedown = e => e.preventDefault();
-      if (!menu.isConnected) document.body.append(menu);
+      if (!menu.isConnected) {
+        // Leave the resize hit area intact while the menu owns the visible marker.
+        guide.style.setProperty('--meo-table-resize-column-opacity', '0');
+        document.body.append(menu);
+      }
       // Point into the visible part of the column to the left of the divider.
       const rect = cell.getBoundingClientRect();
       const offset = frame?.getBoundingClientRect();
@@ -131,18 +143,20 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       const width = menu.getBoundingClientRect().width;
       const center = (start + end) / 2;
       const left = Math.max(8, Math.min(window.innerWidth - width - 8, Math.max(center - width / 2, end - width + 16)));
-      // Preview pins the dots to the viewport when the header scrolls away.
-      const top = originY + rect.top;
-      const below = originY + Math.max(rect.bottom, markerY + 8);
+      const anchor = originY + markerY;
+      const top = anchor - menuOffset;
+      const below = anchor + menuOffset;
       const above = window.innerHeight - below < menu.offsetHeight + 9
         && top - originY > window.innerHeight - below;
-      pending.above = above;
+      pending.direction = above ? -1 : 1;
       const edge = above ? top : below;
       const space = (above ? edge - originY : window.innerHeight - edge) - 9;
       menu.classList.toggle('is-above', above);
       menu.style.maxHeight = Math.max(42, space) + 'px';
       menu.style.left = left + 'px';
-      menu.style.top = (above ? edge - menu.offsetHeight - 1 : edge + 1) + 'px';
+      menu.style.top = (above ? edge - menu.offsetHeight : edge) + 'px';
+      menu.style.setProperty('--marker-x', (originX + markerX) + 'px');
+      menu.style.setProperty('--marker-y', anchor + 'px');
       // Keep the arrow clear of the rounded corners on either side.
       const tipInset = Math.min(24, width / 2);
       const tip = Math.max(tipInset, Math.min(center - left, width - tipInset));

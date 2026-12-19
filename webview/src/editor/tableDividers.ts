@@ -58,17 +58,20 @@ export function bindTableDividers(owner: HTMLElement, actions: DividerActions & 
   }
   let markerY = 0;
   return dividers.bindTableDividers(owner, actions, {
-    position(bar, header, top, height) {
+    position(bar, header, top, height, cell) {
       if (!menu) return;
-      markerY = columnMenuDotCenter(header.bottom, top);
+      markerY = columnMenuDotCenter(cell, header, top);
       dots.hidden = height < 18;
       dots.style.top = markerY - top - 7.5 + 'px';
-      if (!dots.parentElement) bar.append(dots);
+      if (!dots.parentElement) {
+        bar.style.opacity = 'var(--meo-table-resize-column-opacity, 1)';
+        bar.append(dots);
+      }
     },
     hover(table, cell, index, header, event) {
       if (menu) {
         if (dots.hidden) menu.leave();
-        else if (menu.hover(table, table.tHead!.rows[0].cells[index], event, header.right, markerY)) {
+        else if (menu.hover(table, table.tHead!.rows[0].cells[index], dots.parentElement!, event, header.right, markerY)) {
           hint.hide();
           return;
         }

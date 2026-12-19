@@ -11,7 +11,7 @@ export type DividerActions = {
 };
 
 type DividerFeedback = {
-  position(bar: HTMLElement, header: DOMRect, top: number, height: number): void;
+  position(bar: HTMLElement, header: DOMRect, top: number, height: number, cell: HTMLTableCellElement): void;
   hover(table: HTMLTableElement, cell: HTMLElement, index: number, header: DOMRect, event: PointerEvent): void;
   press(): void;
   leave(): void;
@@ -137,14 +137,15 @@ export function createTableDividers(policy: ReturnType<typeof createTableColumnR
         guide = { table, index };
       }
       const bounds = table.getBoundingClientRect();
-      const header = table.tHead!.rows[0].cells[index].getBoundingClientRect();
+      const cell = table.tHead!.rows[0].cells[index];
+      const header = cell.getBoundingClientRect();
       bar.style.left = header.right - 1 + 'px';
       const viewport = table.closest('.meo-layout-list')?.getBoundingClientRect();
       const top = Math.max(bounds.top, viewport?.top ?? 0);
       bar.style.top = top + 'px';
       const height = Math.max(0, Math.min(bounds.bottom, viewport?.bottom ?? win.innerHeight) - top);
       bar.style.height = height + 'px';
-      feedback?.position(bar, header, top, height);
+      feedback?.position(bar, header, top, height, cell);
       if (!bar.isConnected) {
         if (immediate) { dwell.cancel(); show(); }
         else dwell.schedule(show);
