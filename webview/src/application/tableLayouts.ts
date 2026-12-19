@@ -91,7 +91,15 @@ function scan(text: string, describe?: (sample: TableSample) => void) {
 }
 
 function mapColumns(old: RememberedLayout, table: TableAnchor): ColumnWidth[] | null {
-  if (old.headers.join('') === table.headers.join('')) return [...old.columns];
+  // Naming a newly inserted blank header must not detach its neighbours,
+  // even if several headers share a label. A move changes at least two slots.
+  if (old.headers.length === table.headers.length) {
+    let changed = 0;
+    for (let i = 0; i < old.headers.length && changed < 2; i++) {
+      if (old.headers[i] !== table.headers[i]) changed++;
+    }
+    if (changed < 2) return [...old.columns];
+  }
   const used = new Set<number>();
   const columns = table.headers.map(header => {
     const index = old.headers.indexOf(header);
@@ -99,12 +107,11 @@ function mapColumns(old: RememberedLayout, table: TableAnchor): ColumnWidth[] | 
     used.add(index);
     return old.columns[index];
   });
-  if (old.headers.length === columns.length && used.size === columns.length - 1) {
-    const missing = old.headers.findIndex((_, i) => !used.has(i));
-    const renamed = table.headers.findIndex(header => !old.headers.includes(header));
-    if (renamed === missing && renamed >= 0) columns[renamed] = old.columns[missing];
-  }
   if (used.size < Math.max(old.headers.length, columns.length) - 1 || (!used.size && old.body !== table.body)) return null;
+  return fitColumnPercentages(columns);
+}
+
+function fitColumnPercentages(columns: ColumnWidth[]) {
   if (!validColumnWidths(columns as unknown)) {
     const total = columns.reduce<number>((s, c) => s + (typeof c === 'number' ? c : 0), 0);
     const auto = columns.filter(c => typeof c !== 'number').length;
@@ -229,18 +236,20 @@ export class TableLayouts {
     return true;
   }
 
-  // A move is part of Markdown history, not a new manual resize. Rebase the
-  // width panel's separate undo entry too, without consuming it.
-  moveColumns(line: number, order: readonly number[]) {
-    const moved = (entry: RememberedLayout): RememberedLayout =>
-      entry.line === line && entry.columns.length === order.length
-        ? { ...entry, headers: order.map(i => entry.headers[i]), columns: order.map(i => entry.columns[i]) }
-        : entry;
+  // Structural edits belong to Markdown history. Rebase the width panel's
+  // independent undo entry without spending it or matching duplicate labels.
+  remapColumns(line: number, previousCount: number, order: readonly number[]) {
+    const remap = (entry: RememberedLayout): RememberedLayout => {
+      if (entry.line !== line || entry.columns.length !== previousCount) return entry;
+      const headers = order.map(i => i < 0 ? digest('') : entry.headers[i]);
+      const columns = fitColumnPercentages(order.map(i => i < 0 ? 'auto' : entry.columns[i]));
+      return { ...entry, headers, columns };
+    };
     const current = this.current.get(line);
-    if (current) this.current.set(line, moved(current));
-    this.saved = this.saved.map(moved);
-    this.previous = this.previous?.map(moved);
-    // Refresh content anchors on the next index request, off the move path.
+    if (current) this.current.set(line, remap(current));
+    this.saved = this.saved.map(remap);
+    this.previous = this.previous?.map(remap);
+    // Refresh content anchors on the next index request, off the edit path.
     this.text = undefined;
   }
 

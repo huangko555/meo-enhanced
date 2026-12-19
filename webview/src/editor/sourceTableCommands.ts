@@ -6,7 +6,7 @@ import { createDocumentTextReplacement } from '../../../src/foundation/documentT
 import type { TableCommand } from '../application/tableCommand';
 import { maxTableCells, markdownTableFromCells, parseMarkdownTable, type MarkdownTable } from '../application/delimitedTable';
 import { pasteTableCells, planTablePaste, type TableClipboardMatrix } from './tableClipboard';
-import type { TableCommandEditorTarget } from './tableCommandAdapter';
+import { insertedColumnOrder, tableColumnOrder, type TableCommandEditorTarget } from './tableCommandAdapter';
 
 export { tableShortcutCommands } from '../application/tableCommand';
 export type SourceTable = { readonly from: number; readonly to: number; readonly source: string; readonly row: number; readonly column: number; readonly prefix: string; readonly matrix: MarkdownTable };
@@ -90,6 +90,10 @@ export function createSourceTableCommandTarget(
       const movedToAnotherCell = row !== table.row || column !== table.column;
       const keepCurrentSelection = !view.state.selection.eq(requestSelection);
       const transaction = sourceTableTransaction(table, { cells, alignments }, row, column);
+      if (command === 'insert-column-left' || command === 'insert-column-right') {
+        transaction.effects = tableColumnOrder.of({ from: table.from, previousCount: width,
+          order: insertedColumnOrder(width, column) });
+      }
       return {
         transaction: keepCurrentSelection ? { ...transaction, selection: undefined } : transaction,
         outcome: 'changed',

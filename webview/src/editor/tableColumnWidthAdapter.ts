@@ -3,7 +3,8 @@ import { createDividerDwell, dividerDragThreshold, minimumColumnWidth, targetAft
 import type { ColumnMenuSource } from './tableColumnMenu';
 import type { UiLanguage } from '../application/uiLanguage';
 import { uiLanguageFacet } from './uiLanguage';
-import { StateEffect, type Extension } from '@codemirror/state';
+import type { Extension } from '@codemirror/state';
+import { tableColumnOrder } from './tableCommandAdapter';
 import { invertedEffects } from '@codemirror/commands';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import {
@@ -94,17 +95,13 @@ type LifecycleEpoch = {
 const tableSelector = 'table[data-table-column-width]';
 const handleSelector = '[data-table-resize-column]';
 const projectionEventName = 'meo-table-column-width-projected';
-// Keep the explicit order with the edit. Header text alone cannot identify
-// columns when labels are repeated, empty, or edited during the move.
-export const tableColumnOrder = StateEffect.define<{ from: number; order: readonly number[] }>({
-  map: (value, changes) => ({ ...value, from: changes.mapPos(value.from, -1) })
-});
 const columnOrderHistory = invertedEffects.of(transaction => transaction.effects
   .filter(effect => effect.is(tableColumnOrder))
-  .map(({ value: { from, order } }) => {
-    const inverse: number[] = [];
-    order.forEach((index, position) => { inverse[index] = position; });
-    return tableColumnOrder.of({ from: transaction.changes.invertedDesc.mapPos(from, -1), order: inverse });
+  .map(({ value: { from, previousCount, order } }) => {
+    const inverse = Array<number>(previousCount).fill(-1);
+    order.forEach((index, position) => { if (index >= 0) inverse[index] = position; });
+    return tableColumnOrder.of({ from: transaction.changes.invertedDesc.mapPos(from, -1),
+      previousCount: order.length, order: inverse });
   }));
 const resizingClassName = 'meo-table-column-resizing';
 const fixedWidthClassName = 'meo-table-column-width-fixed';
@@ -974,17 +971,18 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     if (disposed) return;
     let shouldReconcile = false;
     for (const transaction of update.transactions) {
-      const move = transaction.effects.find(effect => effect.is(tableColumnOrder))?.value;
+      const edit = transaction.effects.find(effect => effect.is(tableColumnOrder))?.value;
+      const move = edit && edit.order.length === edit.previousCount ? edit : undefined;
       if (transaction.docChanged || move) {
         const before = transaction.startState.doc;
+        if (edit && (layouts?.active || layouts?.canUndo)) {
+          if (before !== mappedDocument) layouts.sync(before.toString());
+          layouts.remapColumns(transaction.newDoc.lineAt(edit.from).number, edit.previousCount, edit.order);
+          mappedDocument = transaction.newDoc;
+        }
         if (move) {
           const { from, order } = move;
           const line = transaction.newDoc.lineAt(from).number;
-          if (layouts?.active || layouts?.canUndo) {
-            if (before !== mappedDocument) layouts.sync(before.toString());
-            layouts.moveColumns(line, order);
-            mappedDocument = transaction.newDoc;
-          }
           const permute = <T>(values: readonly T[]) => order.map(index => values[index]);
           const intent = intents.find(item => item.from === from && item.snapshot.widths.length === order.length);
           if (intent) {
@@ -1000,7 +998,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
           }
           const baseline = startupBaselines.find(item => item.from === from && item.widths.length === order.length);
           if (baseline) baseline.widths = permute(baseline.widths);
-        } else if (layouts?.active && before === mappedDocument && !isExternalDocumentPresentation(transaction)) {
+        } else if (!edit && layouts?.active && before === mappedDocument && !isExternalDocumentPresentation(transaction)) {
           const after = transaction.newDoc;
           const mapped = layouts.mapLines(line => {
             if (line >= before.lines) return;

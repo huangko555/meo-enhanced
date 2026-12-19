@@ -4,7 +4,6 @@ import { continuesTableCellListItem, isMarkdownTableDelimiter } from '../../../s
 import { markdownTaskContentPrefix } from '../../../src/foundation/markdownTaskList';
 import { readMarkdownListPrefix } from '../../../src/foundation/markdownListPrefix';
 import { tableHeaderFitsStickyViewport } from '../editor/tableStickyHeaderPolicy';
-import { tableColumnOrder } from '../editor/tableColumnWidthAdapter';
 import { createTableColumnResizeHandle } from '../editor/tableColumnResizeHandle';
 import { createTableRowWindow, type TableRowWindow } from '../editor/tableRowWindow';
 import { mapLiveWidgetPositions } from '../editor/liveWidgetPositions';
@@ -109,6 +108,8 @@ import {
   type TableWidgetLayoutScheduler
 } from '../editor/tableStickyHeaderAdapter';
 import {
+  insertedColumnOrder,
+  tableColumnOrder,
   tableCommandEnvironmentFacet,
   type TableCommandEditorTarget,
   type TableCommandEnvironment,
@@ -5941,7 +5942,9 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
               column
             }))
         ];
-    if (columnOrder) commandEffects.push(tableColumnOrder.of({ from: range.from, order: columnOrder }));
+    if (columnOrder) commandEffects.push(tableColumnOrder.of({
+      from: range.from, previousCount: this.tableData.colCount, order: columnOrder
+    }));
     if (current === markdown) {
       if (commandEffects.length) {
         return {
@@ -6291,7 +6294,9 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const focus = target.insertionFocus === 'first-cell'
       ? { row: 0, col: insertAt, caret: 0 }
       : this.focusTargetAfterColumnInsertion(insertAt, target.row ?? 0);
-    return this.buildMatrixTransaction(matrix, dom, focus);
+    return this.buildMatrixTransaction(matrix, dom, focus, {
+      columnOrder: insertedColumnOrder(matrix.headerCells.length - 1, insertAt)
+    });
   }
 
   focusTargetAfterColumnInsertion(insertAt: number, fallbackRow: number): PendingCellFocus {

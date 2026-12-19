@@ -126,6 +126,76 @@ async function exerciseTableEdges(page: Page) {
     assert.ok(Math.abs(positions[0][1] - (a.y + b.y + b.height) / 2) < 1);
     assert.ok(Math.abs(positions[1][0] - (a.x + b.x + b.width) / 2) < 1);
   };
+  const layoutColumns = () => page.evaluate(() => {
+    const app = window as any;
+    return app.layouts.output(app.editor.getText())?.find((layout: { line: number }) => layout.line === 1)?.columns;
+  });
+  for (const large of [false, true]) for (const side of ['left', 'right']) {
+    const original = table.replace('Beta', large ? 'Alpha' : '') + (large ? '\n| a4 | b4 | c4 |'.repeat(1200) : '');
+    assert.equal(await page.evaluate(value => {
+      (window as any).editor?.destroy();
+      return (window as any).mount(value);
+    }, original), large);
+    await settle(page);
+    const openSecond = async () => {
+      await page.hover(selector + ' thead th:nth-child(2)');
+      await settle(page);
+      await edge('column');
+    };
+    await openSecond();
+    await page.click('.meo-edge-menu [data-width-action=priority]');
+    await settle(page);
+    const initial = ['auto', 'expand', 'auto'];
+    assert.deepEqual(await layoutColumns(), initial);
+    await openSecond();
+    await apply('insert-column-' + side);
+    const expected = [...initial];
+    expected.splice(side === 'left' ? 1 : 2, 0, 'auto');
+    const label = 'Insert ' + side + (large ? ' next to repeated header' : ' next to blank header');
+    assert.deepEqual(await layoutColumns(), expected, label);
+    await page.evaluate(() => (window as any).editor.undo());
+    await settle(page);
+    assert.equal(await text(), original);
+    assert.deepEqual(await layoutColumns(), initial, label + ' undo');
+    await page.evaluate(() => (window as any).editor.redo());
+    await settle(page);
+    assert.deepEqual(await layoutColumns(), expected, label + ' redo');
+    await page.evaluate(() => {
+      const app = window as any, value = app.editor.getText();
+      app.layouts.checkpoint(value);
+      app.editor.destroy();
+      app.mount(value, app.savedWidths);
+    });
+    await settle(page);
+    assert.deepEqual(await layoutColumns(), expected, label + ' reopen');
+    await page.click(selector + ' thead th:nth-child(' + (side === 'left' ? 2 : 3) + ')');
+    await page.keyboard.type('New');
+    await page.click(body(1, 0));
+    await settle(page);
+    assert.ok((await text()).includes('New'));
+    assert.deepEqual(await layoutColumns(), expected, label + ' name the new column');
+  }
+  const blank = table.replace('Alpha', '').replace('Beta', '').replace('Gamma', '');
+  await page.evaluate(value => {
+    const app = window as any;
+    app.editor.destroy();
+    app.mount(value);
+    app.layouts.sync(value);
+    app.layouts.apply(1, ['expand', 'auto', 'expand']);
+    app.editor.setMode('source');
+    app.editor.view.dispatch({ selection: { anchor: value.indexOf('c2') + 1 } });
+  }, blank);
+  await settle(page);
+  assert.equal(await page.evaluate(() => (window as any).editor.executeCommand('columnAfter')), true);
+  await settle(page);
+  assert.deepEqual(await layoutColumns(), ['expand', 'auto', 'expand', 'auto'], 'Source insertion at the right edge');
+  await page.evaluate(() => (window as any).editor.undo());
+  await settle(page);
+  assert.equal(await text(), blank);
+  assert.deepEqual(await layoutColumns(), ['expand', 'auto', 'expand']);
+  await page.evaluate(() => (window as any).editor.redo());
+  await settle(page);
+  assert.deepEqual(await layoutColumns(), ['expand', 'auto', 'expand', 'auto']);
   const checkInsertedCell = async (row: number, column: number) => {
     const target = selector + ' textarea[data-table-row="' + row + '"][data-table-col="' + column + '"]';
     await page.waitForSelector(target + ':focus', { timeout: 2000 });
