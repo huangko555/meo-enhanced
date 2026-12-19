@@ -405,7 +405,7 @@ async function checkInactiveTableMenus(page: Page, frame: Frame) {
     }, fixture);
     await settle(frame, 8);
     for (const origin of ['row', 'header-row', 'column', 'table']) for (const cycle of ['native', 'held', 'released']) {
-      const edge = origin === 'header-row' ? 'row' : origin;
+      const edge = origin === 'header-row' ? 'row' : origin === 'table' ? 'column' : origin;
       const trigger = '.meo-edge-' + edge;
       const label = origin + ' menu on activation, ' + cycle + ', large=' + large;
       await (await frame.$('.cm-line'))!.click();
@@ -448,8 +448,10 @@ async function checkInactiveTableMenus(page: Page, frame: Frame) {
       if (cycle === 'held') await refocus();
       await page.mouse.up();
       await settle(frame, 4);
+      if (origin === 'table') await (await frame.waitForSelector('[data-table-action=table-menu]', {timeout: 1500}))!.click();
       if (cycle === 'released') {
-        await (await frame.waitForSelector('.meo-edge-menu button:enabled', {timeout: 1500}))!.hover();
+        const target = origin === 'table' ? '[data-menu-edge=table] button:enabled' : '.meo-edge-menu button:enabled';
+        await (await frame.waitForSelector(target, {timeout: 1500}))!.hover();
         await refocus();
         await settle(frame, 4);
       }
@@ -459,7 +461,8 @@ async function checkInactiveTableMenus(page: Page, frame: Frame) {
         delete (window as any).__edgeActivation;
         return state.stable;
       }), label + ': handle or menu flickered');
-      assert.equal(await frame.$$eval('[data-menu-edge]', panels => panels.map(panel => panel.getAttribute('data-menu-edge')).join()), edge, label);
+      assert.equal(await frame.$$eval('[data-menu-edge]', panels => panels.map(panel => panel.getAttribute('data-menu-edge')).join()), origin === 'table' ? 'column,table' : edge, label);
+      if (origin === 'table') await page.keyboard.press('Escape');
       if (origin === 'header-row') {
         assert.ok(await frame.$('.meo-edge-menu [data-table-action="insert-row-below"]:enabled'), label);
         assert.ok(await frame.$('.meo-edge-menu [data-table-action="delete-row"]:disabled'), label);

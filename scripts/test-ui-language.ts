@@ -95,7 +95,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   [chinese.tableActions, chinese.insertRowAbove, chinese.alignColumnRight],
-  ['表格操作', '在上方插入行', '所选列右对齐']
+  ['整表操作', '在上方插入行', '所选列右对齐']
 );
 assert.equal(chinese.headingLevel(3), '3 级标题');
 assert.deepEqual(

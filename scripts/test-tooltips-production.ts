@@ -281,7 +281,7 @@ try {
   phase = 'table delete confirmation';
   await page.keyboard.press('Escape');
   await page.keyboard.press('ContextMenu');
-  await page.keyboard.press('ArrowLeft');
+  await page.click('[data-table-action=table-menu]');
   const deleteTable = '.meo-edge-menu [data-table-action="delete-table"]';
   await page.waitForSelector(deleteTable, { visible: true, timeout: 2500 });
   assert.equal(await page.$eval(deleteTable, button => button.textContent), 'Delete table');
@@ -290,9 +290,11 @@ try {
   await page.waitForFunction(() => !document.querySelector('.meo-tooltip.is-visible'), { timeout: 1200 });
   await page.keyboard.press('Escape');
   assert.equal(await page.$(deleteTable), null);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('ContextMenu');
-  await page.keyboard.press('ArrowLeft');
+  await page.click('[data-table-action=table-menu]');
   assert.equal(await page.$eval(deleteTable, button => button.classList.contains('is-armed')), false);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.mouse.move(0, 0);
 

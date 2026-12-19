@@ -919,7 +919,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     manageTableWidths: '调整表格列宽',
     tableWidthsHint: '可调整导出文件中的表格列宽，\n不会修改 Markdown 原文。',
     githubTableWidthsHint: '列宽调整仅对实时编辑和 Word 导出生效，\n不会修改 Markdown 原文。',
-    tableActions: '表格操作', returnToTableHeader: '点击回到表头',
+    tableActions: '整表操作', returnToTableHeader: '点击回到表头',
     tableInsert: '插入', tableMove: '移动', tableDelete: '删除', tableBack: '返回',
     deleteTable: '删除表格', sortTableAscending: '升序排列', sortTableDescending: '降序排列',
     tableAlign: '对齐',

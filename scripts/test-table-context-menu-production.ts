@@ -150,12 +150,23 @@ async function main(): Promise<void> {
       assert.notEqual(appearance[0], appearance[1]);
       assert.notEqual(appearance[2], 'none');
       await page.keyboard.press('ArrowLeft');
+      assert.equal(await selected(), 'insert-row-above');
+      await page.keyboard.press('End');
+      await page.keyboard.press('ArrowUp');
+      assert.equal(await selected(), 'table-menu');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await selected(), 'copy-table');
       await page.keyboard.press('ArrowLeft');
+      assert.equal(await selected(), 'table-menu');
+      await page.keyboard.press('Enter');
       assert.equal(await selected(), 'copy-table');
       await page.keyboard.press('ArrowUp');
       assert.equal(await selected(), 'delete-table');
       await page.keyboard.press('Enter');
       assert.ok(await page.$('[data-keyboard-active].is-armed'));
+      await page.keyboard.press('Escape');
+      assert.equal(await selected(), 'table-menu');
+      assert.equal(await page.$('[data-menu-edge=table]'), null);
       await page.keyboard.press('Escape');
       assert.equal(await page.$(menu), null);
       assert.deepEqual(await page.evaluate(() => {
@@ -197,6 +208,26 @@ async function main(): Promise<void> {
       assert.equal(await readText(), before, 'Dragging off a pressed action cancels the command');
       await page.mouse.click(850, 400);
       assert.equal(await page.$(menu), null);
+      await page.setViewport({ width: 340, height: 480 });
+      await waitForFrames(page);
+      await page.hover('tbody td:first-child');
+      await page.click('.meo-edge-row');
+      const branch = '[data-table-action=table-menu]';
+      await page.hover(branch);
+      assert.equal(await page.$('.meo-table-submenu'), null, 'Hover cannot replace the menu under the pointer');
+      await page.click(branch);
+      assert.ok(await page.$eval('.meo-table-submenu', el => {
+        const r = el.getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+          el.contains(document.elementFromPoint(r.left + 24, r.top + 20));
+      }));
+      await page.click('.meo-table-submenu button:first-child');
+      assert.equal(await page.$('.meo-table-submenu'), null);
+      assert.equal(await page.$eval(branch, el => el.ariaExpanded), 'false');
+      assert.equal(await readText(), before);
+      await page.keyboard.press('Escape');
+      await page.setViewport({ width: 900, height: 620 });
+      await waitForFrames(page);
       await page.click('tbody td .meo-md-html-table-cell-preview');
       await open();
       await page.$eval('.cm-scroller', el => { el.scrollTop = 120; });

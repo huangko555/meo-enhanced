@@ -621,8 +621,12 @@ try {
     const keyboard = new Map(await renderedIcons(keyboardButtons, 'data-table-action'));
     await page.keyboard.press('ArrowRight');
     for (const [command, icon] of await renderedIcons(keyboardButtons, 'data-table-action')) keyboard.set(command, icon);
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowUp');
+    assert.ok(await page.$('[data-table-action=table-menu][data-keyboard-active]'));
     await page.keyboard.press('ArrowRight');
     assert.ok(await page.$('[data-menu-edge="table"] [data-keyboard-active]'));
+    await page.keyboard.press('Escape');
     assert.ok(await page.evaluate(() => document.activeElement instanceof HTMLTextAreaElement));
     await page.keyboard.press('Escape');
     for (const [id, command] of Object.entries(tableShortcutCommands)) {

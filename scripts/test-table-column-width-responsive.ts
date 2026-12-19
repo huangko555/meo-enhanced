@@ -78,8 +78,8 @@ async function dragColumn(page: Page, column: number, delta: number) {
   return { x: point.x + delta, y: point.y };
 }
 
-async function checkIcons(page: Page) {
-  const items = await page.$$eval('.meo-edge-menu .meo-column-actions button', buttons => buttons.map(button => {
+async function checkIcons(page: Page, panel = '.meo-edge-menu') {
+  const items = await page.$$eval(panel + ' > .meo-column-actions button', buttons => buttons.map(button => {
     const icon = button.querySelector('svg');
     const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode()!;
     const range = document.createRange();
@@ -139,9 +139,11 @@ async function exerciseTableEdges(page: Page) {
     assert.equal(await page.$$eval('.meo-edge-menu', nodes => nodes.length), 1);
   };
   const cmd = (name: string) => '[data-table-action="' + name + '"]';
-  const groups = () => page.$$eval('.meo-edge-menu .meo-column-actions :is(button, hr)', items =>
+  const groups = (panel = '.meo-edge-menu') => page.$$eval(panel + ' > .meo-column-actions :is(button, hr)', items =>
     items.map(item => item.tagName === 'HR' ? '|' : item.getAttribute('data-table-action')
       ?? item.getAttribute('data-width-action')).join(' '));
+  const gapBefore = (selector: string) => page.$eval(selector, el =>
+    el.getBoundingClientRect().top - el.previousElementSibling!.getBoundingClientRect().bottom);
   const apply = async (name: string) => {
     await page.click(cmd(name));
     await settle(page);
@@ -184,7 +186,7 @@ async function exerciseTableEdges(page: Page) {
     assert.equal(await page.$('.meo-table-edge'), null);
     await move(x, head.y - 17);
     assert.equal(await page.$eval('.meo-edge-column', b => b.getAttribute('aria-label')), 'Beta');
-    assert.ok(await page.$('.meo-edge-table'));
+    assert.equal(await page.$('.meo-edge-table'), null);
     const column = (await page.$('.meo-edge-column'))!;
     for (const offset of [15, 12, 8, 4, 0]) {
       await move(x, head.y - offset);
@@ -212,7 +214,9 @@ async function exerciseTableEdges(page: Page) {
     assert.equal(await page.$eval('[data-menu-edge=column]', menu => menu.ariaLabel), 'Gamma');
     await page.keyboard.press('Escape');
     await move(row.x - 42, head.y - 15);
-    await edge('table');
+    await edge('column');
+    await page.hover(cmd('table-menu'));
+    await page.waitForSelector('[data-menu-edge=table]', { visible: true, timeout: 1500 });
     await move(row.x - 43, y);
     await checkRow(y);
     await edge('row');
@@ -364,7 +368,12 @@ async function exerciseTableEdges(page: Page) {
     await settle(page);
     assert.equal(await page.$('.meo-edge-row'), null, 'A floating header has no row action');
     assert.ok(await page.$('.meo-edge-column'));
-    assert.ok(await page.$('.meo-edge-table'));
+    assert.equal(await page.$('.meo-edge-table'), null);
+    await edge('column');
+    await page.click(cmd('table-menu'));
+    assert.ok(await page.$('[data-menu-edge=table] [data-table-action=copy-table]'));
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     await page.hover(body(25, 1));
     await edge('row');
     await apply('insert-row-below');
@@ -375,7 +384,7 @@ async function exerciseTableEdges(page: Page) {
     assert.ok(await page.$eval('.meo-edge-row', (button, bottom) =>
       button.getBoundingClientRect().top >= bottom - 1, header.y + header.height),
     'The active body row keeps its handle below the floating copy');
-    assert.ok(await page.$('.meo-edge-table'));
+    assert.equal(await page.$('.meo-edge-table'), null);
     await edge('column');
     await apply('insert-column-right');
     await checkInsertedCell(0, 2);
@@ -384,12 +393,12 @@ async function exerciseTableEdges(page: Page) {
   await start();
   await page.hover(selector + ' thead th:first-child');
   await settle(page);
-  const corner = (await (await page.$('.meo-edge-table'))!.boundingBox())!;
-  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2, { steps: 16 });
-  await settle(page);
-  await page.mouse.click(corner.x + corner.width / 2, corner.y + corner.height / 2);
+  assert.equal(await page.$('.meo-edge-table'), null);
+  await edge('column');
+  await page.click(cmd('table-menu'));
   await page.waitForSelector('[data-menu-edge="table"]', { visible: true, timeout: 1500 });
   await edge('row');
+  assert.equal(await page.$('[data-menu-edge=table]'), null);
   assert.ok(await page.$(cmd('delete-row') + ':disabled'));
   await apply('insert-row-below');
   await checkInsertedCell(1, 0);
@@ -484,7 +493,7 @@ async function exerciseTableEdges(page: Page) {
   }
   await start();
   await page.hover(body(2, 2));
-  assert.equal(await page.$('.meo-edge-column'), null, 'Reading the body only offers row and table controls');
+  assert.equal(await page.$('.meo-edge-column'), null, 'Reading the body only offers the row control');
   await edge('row');
   await apply('insert-row-above');
   assert.deepEqual((await text()).split('\n').map(row => row.replaceAll(' ', '')), [
@@ -494,7 +503,8 @@ async function exerciseTableEdges(page: Page) {
   await select();
   await edge('row');
   await checkIcons(page);
-  assert.equal(await groups(), 'insert-row-above insert-row-below | move-row-up move-row-down | delete-row');
+  assert.equal(await groups(), 'insert-row-above insert-row-below move-row-up move-row-down | table-menu | delete-row');
+  assert.equal(await gapBefore(cmd('move-row-up')), 8);
   assert.equal(await page.$eval(cmd('delete-row'), b => b.textContent), 'Delete selected rows');
   assert.equal(await page.$eval(cmd('move-row-down'), b => b.textContent), 'Move selected rows down');
   assert.equal(await page.$(cmd('clear-cells')), null);
@@ -502,12 +512,13 @@ async function exerciseTableEdges(page: Page) {
   await settle(page);
   assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), 4, 'Escape closes only the popup');
   await edge('column');
-  assert.equal(await groups(), 'insert-column-left insert-column-right | move-column-left move-column-right | '
-    + 'align-left align-center align-right | priority manage | delete-column');
+  assert.equal(await groups(), 'insert-column-left insert-column-right move-column-left move-column-right | '
+    + 'align-left align-center align-right | priority table-menu | delete-column');
   assert.equal(await page.$eval(cmd('delete-column'), b => b.textContent), 'Delete selected columns');
   assert.equal(await page.$eval(cmd('move-column-right'), b => b.textContent), 'Move selected columns right');
   assert.equal(await page.$eval('.meo-edge-menu [data-width-action=priority]', b => b.textContent), 'Prioritize selected columns');
   assert.equal(await page.$(cmd('sort-ascending')), null, 'Multi-column sorts have no implicit key');
+  assert.equal(await gapBefore('.meo-table-alignments + hr'), 6, 'Only the regular divider margin remains without sorting');
   await apply('align-right');
   assert.equal((await text()).split('\n')[1], '| ---: | ---: | --- |');
   await start();
@@ -530,8 +541,10 @@ async function exerciseTableEdges(page: Page) {
   await start();
   await page.hover(selector + ' thead th:nth-child(2)');
   await edge('column');
-  assert.equal(await groups(), 'insert-column-left insert-column-right | move-column-left move-column-right | '
-    + 'align-left align-center align-right | sort-ascending sort-descending | priority manage | delete-column');
+  assert.equal(await groups(), 'insert-column-left insert-column-right move-column-left move-column-right | '
+    + 'align-left align-center align-right | sort-ascending sort-descending | priority table-menu | delete-column');
+  assert.equal(await gapBefore(cmd('move-column-left')), 8);
+  assert.equal(await gapBefore('.meo-table-alignments + hr'), 6, 'Alignment has a single divider before sorting');
   await apply('sort-ascending');
   assert.deepEqual((await text()).split('\n').slice(2), ['| a1 | b1 | c1 |', '| a2 | b2 | c2 |', '| a3 | b3 | c3 |']);
   await start();
@@ -539,9 +552,10 @@ async function exerciseTableEdges(page: Page) {
   await page.keyboard.type('Q');
   await page.mouse.move(1, 1);
   await settle(page);
-  await edge('table');
-  await checkIcons(page);
-  assert.equal(await groups(), 'copy-table | manage | delete-table');
+  await edge('row');
+  await page.click(cmd('table-menu'));
+  await checkIcons(page, '[data-menu-edge=table]');
+  assert.equal(await groups('[data-menu-edge=table]'), 'copy-table | manage | delete-table');
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       async writeText(value: string) { (window as any).copiedTable = value; }
@@ -554,13 +568,15 @@ async function exerciseTableEdges(page: Page) {
   });
   assert.ok(copied.includes('Q'), 'Copy includes the current cell edit');
   assert.equal(copied.replace('Q', ''), table);
-  await edge('table');
+  await edge('column');
+  await page.click(cmd('table-menu'));
   await apply('delete-table');
   assert.ok(await page.$(cmd('delete-table') + '.is-armed'));
   await page.keyboard.press('Escape');
   await settle(page);
   assert.ok(await page.$(body(2, 1)), 'Cancelling table deletion preserves the table');
-  await edge('table');
+  assert.ok(await page.$('[data-menu-edge=column]'));
+  await page.click(cmd('table-menu'));
   await apply('delete-table');
   await apply('delete-table');
   assert.equal((await text()).trim(), '');
@@ -849,7 +865,10 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.hover(bodyGrip);
     await checkResetHint(page, bodyGrip);
     const menu = '.meo-column-menu';
+    const branch = '[data-table-action=table-menu]';
     const checkMenuLanguage = async () => {
+      const live = !!await page.$(branch);
+      if (live) await page.click(branch);
       for (const language of ['zh-CN', 'en']) {
         await page.evaluate(uiLanguage => window.dispatchEvent(new MessageEvent('message', { data: {
           type: 'uiLanguageChanged', uiLanguage, uiLanguagePreference: uiLanguage, automaticUiLanguage: 'en'
@@ -858,7 +877,11 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
         assert.equal(await page.$(menu + ' > .meo-actions-group'), null, 'Language changes keep the menu caption-free');
         assert.equal(await page.$eval(menu + ' [data-width-action=manage]', el => el.textContent),
           language === 'zh-CN' ? '调整表格列宽…' : 'Adjust table column widths…');
+        if (live) assert.equal(await page.$eval(branch, el => el.textContent), language === 'zh-CN' ? '整表操作' : 'Table actions');
+        if (await page.$('[data-width-action=reset]')) assert.equal(await page.$eval('[data-width-action=reset]', el => el.textContent),
+          language === 'zh-CN' ? '重置整表列宽' : 'Reset all widths in this table');
       }
+      if (live) await page.keyboard.press('Escape');
     };
     assert.equal(await page.$(menu), null, 'Body hover only suggests the header action');
     const marker = '.meo-column-marker';
@@ -918,14 +941,18 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.equal(await page.$eval(menu, el => el.getAttribute('aria-label')), '编号');
     assert.equal(await page.$eval(menu + ' button', el => getComputedStyle(el).textAlign), 'left');
     assert.deepEqual(await page.$$eval(menu + ' .meo-column-actions > button:not([data-table-action])', items => items.map(el => el.textContent)),
-      ['Prioritize this column', 'Prioritize matching columns 2 total', 'Reset all widths in this table', 'Adjust table column widths…']);
+      ['Prioritize this column', 'Prioritize matching columns 2 total']);
     assert.equal(await page.$eval(menu + ' .meo-column-count', count => {
       const row = count.parentElement!;
-      return count.textContent === '2 total' && row.nextElementSibling?.matches('[data-width-action=reset]')
+      return count.textContent === '2 total' && row.nextElementSibling?.matches('[data-table-action=table-menu]')
         && row.previousElementSibling?.matches('[data-width-action=priority]')
-        && row.nextElementSibling?.nextElementSibling?.matches('[data-width-action=manage]')
         && getComputedStyle(count).color !== getComputedStyle(row).color;
     }), true, 'Width operations stay together with a subdued count');
+    await page.hover(menu + ' [data-width-action=priority]');
+    await page.hover(branch);
+    await page.waitForSelector('[data-menu-edge=table]', { visible: true, timeout: 1500 });
+    assert.deepEqual(await page.$$eval('[data-menu-edge=table] [data-width-action]', items => items.map(el => el.textContent)),
+      ['Adjust table column widths…', 'Reset all widths in this table']);
     await page.screenshot({ path: path.resolve('tmp/table-column-menu-' + theme + '.png') });
     await page.hover(marker);
     const activePoint = await page.$eval(marker, el => {
@@ -966,7 +993,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.screenshot({ path: path.resolve('tmp/table-column-sticky-' + theme + '.png') });
     await checkMenuLanguage();
     assert.equal(await page.$eval(menu, el => el.getAttribute('aria-label')), '详细说明');
-    assert.equal(await page.$$eval(menu + ' .meo-column-actions > button:not([data-table-action])', items => items.length), 2, 'Unique headers omit batch actions');
+    assert.equal(await page.$$eval(menu + ' .meo-column-actions > button:not([data-table-action])', items => items.length), 1, 'Unique headers omit batch actions');
     const firstAction = menu + ' [data-width-action=priority]';
     await page.hover(firstAction);
     const fill = () => page.$eval(firstAction, el => getComputedStyle(el).backgroundColor);
@@ -979,6 +1006,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await settle(page);
     assert.deepEqual((await saved()).at(-1).state.layouts.map((entry: any) => entry.columns), [['auto', 'expand']]);
     await openColumn(stickyGrip);
+    await page.click(branch);
     await page.click(menu + ' [data-width-action=reset]');
     await settle(page);
     assert.deepEqual((await saved()).at(-1).state.layouts, [], 'Reset via floating header affects its source table');
@@ -987,7 +1015,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.click('[data-action="outline"]');
     await settle(page);
     await openColumn(grip);
-    assert.equal(await page.$$eval(menu + ' .meo-column-actions > button:not([data-table-action])', items => items.length), 3);
+    assert.equal(await page.$$eval(menu + ' .meo-column-actions > button:not([data-table-action])', items => items.length), 2);
     await page.click(menu + ' [data-width-action=matching]');
     await settle(page);
     const inlineBatch = (await saved()).at(-1).state.layouts;
@@ -1480,6 +1508,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.keyboard.press('Escape');
     await settle(page);
     await openColumn((await liveTable.$('th [data-table-resize-column]'))!, true);
+    await page.click(branch);
     await page.click(menu + ' [data-width-action=manage]');
     await page.waitForSelector(last + '[aria-current="true"]');
     await settle(page);
@@ -1569,6 +1598,15 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
           return Math.abs(popup.left - left) < 1 && popup.right <= window.innerWidth - 7 && hit === row;
         }), 'Center the menu within the space between the clickable header row handle and the viewport edge');
         await checkIcons(page);
+        await page.hover(branch);
+        await page.waitForSelector('[data-menu-edge=table]', { visible: true, timeout: 1500 });
+        assert.ok(await page.$eval('[data-menu-edge=table]', (child, side) => {
+          const parent = child.parentElement!.getBoundingClientRect();
+          const rect = child.getBoundingClientRect();
+          return rect.left >= 7 && rect.right <= innerWidth - 7 && rect.top >= 7 && rect.bottom <= innerHeight - 7
+            && Math.abs(side === 'first' ? rect.left - parent.right : rect.right - parent.left) < 1;
+        }, side), 'Submenu stays visible and opens against the available side');
+        await page.keyboard.press('Escape');
         await page.screenshot({ path: path.resolve('tmp/table-column-' + language + '-' + side + '-' + theme + '.png') });
         await page.keyboard.press('Escape');
         await page.waitForSelector(menu, { hidden: true, timeout: 2000 });

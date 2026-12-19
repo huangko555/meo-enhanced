@@ -35,7 +35,7 @@ export function trackDividerHover(doc: Document, language: () => UiLanguage) {
     // The sandboxed preview cannot run timers. Schedule in the host, but anchor in the source document.
     timer = window.setTimeout(() => {
       if (!anchor.isConnected || !adjusted()) { hide(); return; }
-      const text = language() === 'zh-CN' ? '双击恢复整表自动列宽' : 'Double-click to reset all widths in this table';
+      const text = language() === 'zh-CN' ? '双击重置整表列宽' : 'Double-click to reset all widths in this table';
       tooltip = createTooltip(anchor, { content: { text }, positioning: 'pointer', manual: true, immediate: true });
       tooltip.show(point);
     }, 1000);

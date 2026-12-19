@@ -32,10 +32,9 @@ function expectedLabels(language: UiLanguage, mermaidLine: number, formulaLine: 
     html: 'html',
     merge: [strings.acceptCurrent, strings.acceptIncoming, strings.acceptBoth],
     tableControls: [
-      strings.tableActions,
       strings.insertColumnLeft, strings.insertColumnRight, strings.moveColumnLeft, strings.moveColumnRight,
       strings.alignColumnLeftShort, strings.alignColumnCenterShort, strings.alignColumnRightShort,
-      strings.sortTableAscending, strings.sortTableDescending, strings.deleteColumn
+      strings.sortTableAscending, strings.sortTableDescending, strings.tableActions, strings.deleteColumn
     ],
     mermaidControls: strings.mermaidBlockControls(mermaidLine),
     mermaidMode: strings.editMermaidSource,
@@ -175,7 +174,6 @@ async function main(): Promise<void> {
         html: document.querySelector<HTMLElement>('.meo-md-html-block')?.dataset.meoRenderedBlockKind ?? null,
         merge: Array.from(document.querySelectorAll<HTMLElement>('.meo-merge-action-btn'), (button) => button.textContent),
         tableControls: [
-          readLabel('.meo-edge-table'),
           ...Array.from(document.querySelectorAll('.meo-edge-menu [data-table-action]'), button => button.textContent)
         ],
         mermaidControls: readLabel('.meo-mermaid-toolbar'),

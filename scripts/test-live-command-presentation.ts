@@ -346,9 +346,10 @@ async function localUnitCase(large: boolean, action: string, rich = false) {
 }
 
 async function openTableCommand(page: Page, command: string) {
-  const edge = command === 'delete-table' ? 'table' : command.includes('-row') ? 'row' : 'column';
+  const edge = command.includes('-row') ? 'row' : 'column';
   await page.waitForSelector('.meo-edge-' + edge, { visible: true, timeout: 2500 });
   await page.click('.meo-edge-' + edge);
+  if (command === 'delete-table') await page.click('[data-table-action=table-menu]');
   return '[data-table-action="' + command + '"]';
 }
 

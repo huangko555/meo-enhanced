@@ -760,8 +760,9 @@ try {
     };
     await checkArmed('[data-action="discard"]', 'svg');
     await page.click('tbody td');
-    await page.waitForSelector('.meo-edge-table', { visible: true });
-    await page.click('.meo-edge-table');
+    await page.waitForSelector('.meo-edge-row', { visible: true });
+    await page.click('.meo-edge-row');
+    await page.click('[data-table-action=table-menu]');
     await checkArmed('button[data-table-action="delete-table"]', 'span');
     assert.ok(await page.$('tbody td'));
   }

@@ -10308,16 +10308,16 @@ dialog.meo-table-layout {
   &.is-header-row::before { left: -2px; }
   &::after { inset: 4px 0; background-size: 100% 6px; }
 }
-.meo-edge-table {
-  display: grid; place-items: center; width: 17px; height: 17px; border-radius: 5px;
-  &::before { inset: -2px; }
-  &::after { content: none; }
-}
+.meo-edge-menu.is-replaced { visibility: hidden; }
+.meo-edge-menu.is-replaced > .meo-table-submenu { visibility: visible; }
 .meo-edge-menu .meo-column-actions {
   --item-padding: 12px;
   min-width: 158px;
   & button { padding-inline: var(--item-padding); gap: 8px; }
   & button > svg { flex: none; opacity: .88; pointer-events: none; }
+  & button:is([data-table-action='move-row-up'], [data-table-action='move-column-left']) { margin-top: 8px; }
+  & button[data-table-action='table-menu'] > svg:last-child { margin-left: auto; }
+  & button[data-table-action='table-menu'][aria-expanded='true']:not(:active) { background: var(--meo-ui-surface-hover); }
   & > button:not(:has(> svg))::before { content: ''; flex: 0 0 16px; }
   & button:disabled { color: var(--meo-ui-text-disabled); cursor: default; background: transparent; }
   & .meo-table-alignments {

@@ -37,44 +37,43 @@ export type ColumnMenuSource = {
   isCurrent(): boolean;
 };
 
-export function columnWidthActions(layouts: TableLayouts | undefined, line: number, first: number | null, last: number,
-  language: UiLanguage, anchor: HTMLElement, run: (apply: () => void) => void) {
+export function columnPriorityActions(layouts: TableLayouts | undefined, line: number, first: number, last: number,
+  language: UiLanguage, run: (apply: () => void) => void) {
   const zh = language === 'zh-CN';
   if (!layouts) return [];
-  const items: HTMLElement[] = [];
-  if (first !== null) {
-    const matches = layouts.columnTargets(line, first);
-    if (!matches.length) return [];
-    const columns = layouts.get(line) ?? matches[0].table.headers.map(() => 'auto' as const);
-    const enable = columns.slice(first, last + 1).some(value => value !== 'expand');
-    if (first === last) {
-      items.push(...priorityButtons(language, enable, matches.length, all => run(() => {
-        layouts.applyPriority(matches[0], enable, all);
-      })));
-    } else {
-      const label = enable
-        ? zh ? '优先展开所选列' : 'Prioritize selected columns'
-        : zh ? '取消所选列优先展开' : 'Remove priority from selected columns';
-      const priority = action(label, () => run(() => {
-        let next = [...columns];
-        for (let i = first; i <= last; i++) next = withColumnPriority(next, i, enable);
-        layouts.applyChanges(new Map([[line, next]]));
-      }));
-      priority.dataset.widthAction = 'priority';
-      items.push(priority);
-    }
+  const matches = layouts.columnTargets(line, first);
+  if (!matches.length) return [];
+  const columns = layouts.get(line) ?? matches[0].table.headers.map(() => 'auto' as const);
+  const enable = columns.slice(first, last + 1).some(value => value !== 'expand');
+  if (first === last) {
+    return priorityButtons(language, enable, matches.length, all => run(() => {
+      layouts.applyPriority(matches[0], enable, all);
+    }));
+  } else {
+    const label = enable
+      ? zh ? '优先展开所选列' : 'Prioritize selected columns'
+      : zh ? '取消所选列优先展开' : 'Remove priority from selected columns';
+    const priority = action(label, () => run(() => {
+      let next = [...columns];
+      for (let i = first; i <= last; i++) next = withColumnPriority(next, i, enable);
+      layouts.applyChanges(new Map([[line, next]]));
+    }));
+    priority.dataset.widthAction = 'priority';
+    return [priority];
   }
-  if (layouts.get(line)) {
-    const reset = action(zh ? '恢复整表自动列宽' : 'Reset all widths in this table', () => run(() => layouts.resetTable(line)));
-    reset.dataset.widthAction = 'reset';
-    items.push(reset);
-  }
+}
+
+export function tableWidthActions(layouts: TableLayouts | undefined, line: number, language: UiLanguage,
+  anchor: HTMLElement, run: (apply: () => void) => void) {
+  if (!layouts) return;
   const manage = action(getUiStrings(language).manageTableWidths + '…', () => run(() => {
     anchor.dispatchEvent(new CustomEvent('meo-manage-table-widths', { bubbles: true, detail: { line } }));
   }));
   manage.dataset.widthAction = 'manage';
-  items.push(manage);
-  return items;
+  if (!layouts.get(line)) return { manage };
+  const reset = action(language === 'zh-CN' ? '重置整表列宽' : 'Reset all widths in this table', () => run(() => layouts.resetTable(line)));
+  reset.dataset.widthAction = 'reset';
+  return { manage, reset };
 }
 
 export const headerApproach = 20;
@@ -153,8 +152,12 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       const actions = document.createElement('div');
       actions.className = 'meo-column-actions';
       overlayScrollbar(actions);
-      actions.append(...columnWidthActions(layouts, line, index, index, lang, frame ?? table, run));
-      if (!actions.childElementCount) { close(); return; }
+      const priority = columnPriorityActions(layouts, line, index, index, lang, run);
+      const widths = tableWidthActions(layouts, line, lang, frame ?? table, run);
+      if (!priority.length || !widths) { close(); return; }
+      actions.append(...priority);
+      if (widths.reset) actions.append(widths.reset);
+      actions.append(widths.manage);
       menu.replaceChildren(actions);
       menu.onmousedown = e => e.preventDefault();
       if (!menu.isConnected) document.body.append(menu);

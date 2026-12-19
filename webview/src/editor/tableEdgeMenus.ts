@@ -1,11 +1,11 @@
-import { Copy, Table2, createElement, type IconNode } from 'lucide';
+import { ChevronLeft, ChevronRight, Copy, Table2, createElement, type IconNode } from 'lucide';
 import { tableCommandIcons } from '../adapters/tableCommandIcons';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
-import { action, columnWidthActions, headerApproach, type ColumnMenuSource } from './tableColumnMenu';
+import { action, columnPriorityActions, tableWidthActions, headerApproach, type ColumnMenuSource } from './tableColumnMenu';
 
-type Edge = 'column' | 'row' | 'table';
+type Edge = 'column' | 'row';
 type State = {
   active: boolean;
   target: TableCommandTarget;
@@ -30,7 +30,7 @@ function scopeFor(edge: Edge, index: number, state: State): Scope {
   const row = edge === 'row';
   const from = range && (row ? range.fromRow : range.fromColumn);
   const to = range && (row ? range.toRow : range.toColumn);
-  const selected = edge !== 'table' && from !== null && to !== null && index >= from && index <= to;
+  const selected = from !== null && to !== null && index >= from && index <= to;
   const first = selected ? from : index;
   const last = selected ? to : index;
   return { edge, first, last, target: {
@@ -44,9 +44,45 @@ const menuIcon = (icon: IconNode) => createElement(icon, {
   width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true'
 });
 
-function populate(actions: HTMLElement, scope: Scope, state: State, commands: Commands,
+function populateTable(actions: HTMLElement, target: TableCommandTarget, commands: Commands,
   source: ColumnMenuSource, table: HTMLTableElement, line: number, language: UiLanguage,
   run: (apply: () => void) => void, signal: AbortSignal) {
+  const s = getUiStrings(language);
+  const zh = language === 'zh-CN';
+  const divider = () => actions.append(document.createElement('hr'));
+  const copy = action(zh ? '复制表格' : 'Copy table', () => run(commands.copy));
+  copy.dataset.tableAction = 'copy-table';
+  copy.prepend(menuIcon(Copy));
+  actions.append(copy);
+  const widths = tableWidthActions(source.layouts, line, language, table, run);
+  if (widths) {
+    divider();
+    actions.append(widths.manage);
+    if (widths.reset) actions.append(widths.reset);
+  }
+  divider();
+  const remove = action(s.deleteTable, () => {
+    if (remove.classList.contains('is-armed')) {
+      run(() => commands.command('delete-table', { ...target, selection: null }));
+      return;
+    }
+    remove.classList.add('is-armed');
+    caption.textContent = zh ? '确认删除整张表格' : 'Confirm table deletion';
+    const timer = window.setTimeout(() => {
+      remove.classList.remove('is-armed');
+      caption.textContent = s.deleteTable;
+    }, 3000);
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  });
+  const caption = document.createElement('span');
+  caption.textContent = s.deleteTable;
+  remove.replaceChildren(menuIcon(tableCommandIcons['delete-table']), caption);
+  remove.dataset.tableAction = 'delete-table';
+  actions.append(remove);
+}
+
+function populate(actions: HTMLElement, scope: Scope, state: State, commands: Commands,
+  source: ColumnMenuSource, line: number, language: UiLanguage, run: (apply: () => void) => void) {
   const { edge, first, last, target } = scope;
   const s = getUiStrings(language);
   const zh = language === 'zh-CN';
@@ -67,47 +103,14 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
     return item;
   };
   const scoped = (single: string, chinese: string, english: string) => count < 2 ? single : zh ? chinese : english;
-  if (edge === 'table') {
-    const copy = action(zh ? '复制表格' : 'Copy table', () => run(commands.copy));
-    copy.dataset.tableAction = 'copy-table';
-    copy.prepend(menuIcon(Copy));
-    actions.append(copy);
-    const widths = columnWidthActions(source.layouts, line, null, 0, language, table, run);
-    if (widths.length) {
-      divider();
-      actions.append(...widths);
-    }
-    divider();
-    const remove = action(s.deleteTable, () => {
-      if (remove.classList.contains('is-armed')) {
-        run(() => commands.command('delete-table', target));
-        return;
-      }
-      remove.classList.add('is-armed');
-      caption.textContent = zh ? '确认删除整张表格' : 'Confirm table deletion';
-      const timer = window.setTimeout(() => {
-        remove.classList.remove('is-armed');
-        caption.textContent = s.deleteTable;
-      }, 3000);
-      signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
-    });
-    const caption = document.createElement('span');
-    caption.textContent = s.deleteTable;
-    remove.replaceChildren(menuIcon(tableCommandIcons['delete-table']), caption);
-    remove.dataset.tableAction = 'delete-table';
-    actions.append(remove);
-    return;
-  }
   if (row) {
     add(s.insertRowAbove, 'insert-row-above');
     add(s.insertRowBelow, 'insert-row-below');
-    divider();
     add(scoped(s.moveRowUp, '向上移动所选行', 'Move selected rows up'), 'move-row-up');
     add(scoped(s.moveRowDown, '向下移动所选行', 'Move selected rows down'), 'move-row-down');
   } else {
     add(s.insertColumnLeft, 'insert-column-left');
     add(s.insertColumnRight, 'insert-column-right');
-    divider();
     add(scoped(s.moveColumnLeft, '向左移动所选列', 'Move selected columns left'), 'move-column-left');
     add(scoped(s.moveColumnRight, '向右移动所选列', 'Move selected columns right'), 'move-column-right');
     divider();
@@ -125,15 +128,19 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
       add(s.sortTableAscending, 'sort-ascending');
       add(s.sortTableDescending, 'sort-descending');
     }
-    const widths = columnWidthActions(source.layouts, line, first, last, language, table, run);
-    if (widths.length) {
-      divider();
-      actions.append(...widths);
-    }
   }
+  divider();
+  if (!row) actions.append(...columnPriorityActions(source.layouts, line, first, last, language, run));
+  const branch = document.createElement('button');
+  branch.type = 'button';
+  branch.dataset.tableAction = 'table-menu';
+  branch.ariaExpanded = 'false';
+  branch.append(menuIcon(Table2), s.tableActions, menuIcon(ChevronRight));
+  actions.append(branch);
   divider();
   if (row) add(scoped(s.deleteRow, '删除所选行', 'Delete selected rows'), 'delete-row');
   else add(scoped(s.deleteColumn, '删除所选列', 'Delete selected columns'), 'delete-column');
+  return branch;
 }
 
 function marker(edge: Edge) {
@@ -145,7 +152,6 @@ function marker(edge: Edge) {
   button.ariaExpanded = 'false';
   button.tabIndex = -1;
   button.onmousedown = e => e.preventDefault();
-  if (edge === 'table') button.append(createElement(Table2, { width: 13, height: 13, 'aria-hidden': 'true' }));
   return button;
 }
 
@@ -206,8 +212,8 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   const controls = new Map<Edge, { button: HTMLButtonElement; scope: Scope }>();
   let hovered: HTMLTableCellElement | null = null;
   let overControls = false;
-  let corner: { left: number; right: number; y: number } | undefined;
-  let popup: { panel: HTMLElement; trigger: HTMLButtonElement; scope: Scope; events: AbortController } | undefined;
+  let popup: { panel: HTMLElement; trigger: HTMLButtonElement; scope: Scope } | undefined;
+  let submenu: { panel: HTMLElement; trigger: HTMLButtonElement; events: AbortController } | undefined;
   let refreshLanguage: (() => void) | undefined;
   let keyboardOwner: Element | null = null;
   let activeItem: HTMLButtonElement | undefined;
@@ -219,14 +225,25 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       !shell.matches('.is-interacting, :focus-within'))) return;
     frame = requestAnimationFrame(() => { frame = 0; project(); });
   };
+  const closeSubmenu = () => {
+    if (!submenu) return;
+    const { panel, trigger, events } = submenu;
+    submenu = undefined;
+    events.abort();
+    panel.remove();
+    trigger.ariaExpanded = 'false';
+    trigger.removeAttribute('aria-controls');
+    popup?.panel.classList.remove('is-replaced');
+    if (keyboardOwner) highlight(trigger);
+  };
   const close = () => {
     if (!popup) return;
+    closeSubmenu();
     keyboardOwner?.removeAttribute('aria-activedescendant');
     keyboardOwner?.removeAttribute('aria-controls');
     keyboardOwner = null;
     activeItem = undefined;
     refreshLanguage = undefined;
-    popup.events.abort();
     popup.trigger.ariaExpanded = 'false';
     if (controls.get(popup.scope.edge)?.button !== popup.trigger) popup.trigger.remove();
     popup.panel.remove();
@@ -244,23 +261,26 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     tracking?.abort();
     tracking = undefined;
     overControls = false;
-    corner = undefined;
   };
-  const edges: Edge[] = ['row', 'column', 'table'];
+  const edges: Edge[] = ['row', 'column'];
+  function highlight(item: HTMLButtonElement) {
+    activeItem?.removeAttribute('data-keyboard-active');
+    activeItem?.removeAttribute('id');
+    activeItem = item;
+    item.id = 'meo-table-menu-item';
+    item.dataset.keyboardActive = '';
+    keyboardOwner?.setAttribute('aria-activedescendant', item.id);
+  }
   function navigate(key: string) {
     if (!popup || !keyboardOwner) return;
-    const buttons = Array.from(popup.panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    const buttons = Array.from((submenu ?? popup).panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
     if (!buttons.length) return;
     const index = activeItem ? buttons.indexOf(activeItem) : -1;
     const delta = key === 'ArrowUp' ? -1 : 1;
-    activeItem?.removeAttribute('data-keyboard-active');
-    activeItem?.removeAttribute('id');
-    activeItem = buttons[key === 'Home' ? 0 : key === 'End' ? buttons.length - 1
+    const item = buttons[key === 'Home' ? 0 : key === 'End' ? buttons.length - 1
       : (index + delta + buttons.length) % buttons.length];
-    activeItem.id = 'meo-table-menu-item';
-    activeItem.dataset.keyboardActive = '';
-    keyboardOwner.setAttribute('aria-activedescendant', activeItem.id);
-    activeItem.scrollIntoView({ block: 'nearest' });
+    highlight(item);
+    item.scrollIntoView({ block: 'nearest' });
   }
   function open(edge: Edge, keyboard = false) {
     const control = controls.get(edge);
@@ -273,8 +293,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     panel.className = 'meo-layout-actions meo-column-menu meo-edge-menu';
     panel.dataset.menuEdge = edge;
     panel.setAttribute('role', 'group');
-    const events = new AbortController();
-    popup = { panel, trigger: button, scope, events };
+    popup = { panel, trigger: button, scope };
     if (keyboard) {
       // Keep native cell selection, composition and draft ownership in the editor.
       keyboardOwner = document.activeElement;
@@ -291,11 +310,13 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     delete button.dataset.tooltip;
     let lang = language();
     const render = () => {
+      const reopen = !!submenu;
+      closeSubmenu();
       lang = language();
       const actions = document.createElement('div');
       actions.className = 'meo-column-actions';
       overlayScrollbar(actions);
-      populate(actions, scope, state, commands, source, table, line, lang, run, events.signal);
+      const branch = populate(actions, scope, state, commands, source, line, lang, run);
       panel.replaceChildren(actions);
       panel.setAttribute('aria-label', button.getAttribute('aria-label')!);
       panel.style.removeProperty('max-height');
@@ -309,7 +330,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       panel.style.maxHeight = Math.max(44, space) + 'px';
       const row = controls.get('row')?.button.getBoundingClientRect();
       const column = controls.get('column')?.button.getBoundingClientRect();
-      const left = edge === 'row' ? r.right + 5 : edge === 'table' ? r.left : r.left + (r.width - width) / 2;
+      const left = edge === 'row' ? r.right + 5 : r.left + (r.width - width) / 2;
       const top = edge === 'row' ? r.top - 8 : above ? r.top - panel.offsetHeight - 4 : r.bottom + 4;
       // Leave the other handle reachable, especially in a narrow first column.
       const minX = row && edge !== 'row' && row.bottom > top && row.top < top + panel.offsetHeight ? row.right + 5 : 8;
@@ -317,7 +338,62 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         ? column.bottom + 4 : 8;
       panel.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, Math.max(minX, left))) + 'px';
       panel.style.top = Math.max(8, Math.min(window.innerHeight - panel.offsetHeight - 8, Math.max(minY, top))) + 'px';
+      const showTable = (hover: boolean) => {
+        if (submenu || !branch.isConnected || popup?.panel !== panel) return;
+        const child = document.createElement('div');
+        child.className = 'meo-layout-actions meo-column-menu meo-table-submenu';
+        child.id = 'meo-table-submenu';
+        child.dataset.menuEdge = 'table';
+        child.setAttribute('role', 'group');
+        child.ariaLabel = getUiStrings(lang).tableActions;
+        const list = document.createElement('div');
+        list.className = 'meo-column-actions';
+        const lifetime = new AbortController();
+        populateTable(list, state.target, commands, source, table, line, lang, apply => {
+          if (submenu?.panel === child) run(apply);
+        }, lifetime.signal);
+        child.append(list);
+        panel.append(child);
+        const parent = panel.getBoundingClientRect();
+        const anchor = branch.getBoundingClientRect();
+        const right = parent.right + child.offsetWidth <= innerWidth - 8;
+        const stacked = !right && parent.left - child.offsetWidth < 8;
+        // Never replace the command under a moving pointer on narrow screens.
+        if (stacked && hover) { child.remove(); return; }
+        if (stacked) {
+          const back = action(lang === 'zh-CN' ? '返回' : 'Back', closeSubmenu);
+          back.prepend(menuIcon(ChevronLeft));
+          list.prepend(back, document.createElement('hr'));
+          panel.classList.add('is-replaced');
+        }
+        const x = stacked ? Math.min(parent.left, innerWidth - child.offsetWidth - 8)
+          : right ? parent.right : parent.left - child.offsetWidth;
+        const y = stacked ? parent.top : anchor.top - list.offsetTop;
+        child.style.left = Math.max(8, x) + 'px';
+        child.style.top = Math.max(8, Math.min(innerHeight - child.offsetHeight - 8, y)) + 'px';
+        overlayScrollbar(list);
+        branch.ariaExpanded = 'true';
+        branch.setAttribute('aria-controls', child.id);
+        submenu = { panel: child, trigger: branch, events: lifetime };
+        if (!stacked) {
+          // Allow diagonal travel from the trigger to the lower commands.
+          let timer = 0;
+          const cancel = () => clearTimeout(timer);
+          const leave = () => { cancel(); timer = window.setTimeout(closeSubmenu, 220); };
+          const options = { signal: lifetime.signal };
+          for (const element of [branch, child]) {
+            element.addEventListener('pointerenter', cancel, options);
+            element.addEventListener('pointerleave', leave, options);
+          }
+          lifetime.signal.addEventListener('abort', cancel, { once: true });
+        }
+        if (keyboard) highlight(list.querySelector<HTMLButtonElement>('[data-table-action=copy-table]')!);
+      };
+      branch.onpointerenter = event => { if (!event.buttons && event.pointerType !== 'touch') showTable(true); };
+      branch.onclick = () => showTable(false);
+      actions.onscroll = closeSubmenu;
       if (keyboard) navigate('Home');
+      if (reopen) showTable(false);
     };
     project();
     render();
@@ -338,7 +414,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       const wasOver = overControls;
       overControls = !!inside(target);
       if (overControls || popup) return;
-      if (hovered && !shell.contains(target) && !approachingCorner(event)) {
+      if (hovered && !shell.contains(target)) {
         hovered = null;
         refresh();
       } else if (wasOver) refresh();
@@ -367,6 +443,14 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         event.preventDefault();
         event.stopImmediatePropagation();
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          if (submenu) {
+            if (event.key === 'ArrowLeft') closeSubmenu();
+            return;
+          }
+          if (event.key === 'ArrowRight' && activeItem?.dataset.tableAction === 'table-menu') {
+            activeItem.click();
+            return;
+          }
           const edge = popup.scope.edge;
           hovered = null;
           project();
@@ -381,6 +465,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       if (popup && event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();
+        if (submenu) { closeSubmenu(); return; }
       }
       if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Alt') {
         dismiss();
@@ -399,9 +484,6 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     visibility.observe(sticky, { attributes: true, attributeFilter: ['class'] });
     tracking.signal.addEventListener('abort', () => visibility.disconnect(), { once: true });
     tracking.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
-  }
-  function approachingCorner(event: PointerEvent) {
-    return corner && event.clientX >= corner.left && event.clientX <= corner.right && Math.abs(event.clientY - corner.y) <= 13;
   }
   function project() {
     if (held || !source.isCurrent()) { reset(); return; }
@@ -429,7 +511,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       // Keep the clicked handle and its command scope pinned. A second
       // handle can follow the pointer without retargeting the open menu.
       const current = controls.get(edge);
-      if (popup?.scope.edge === edge && (edge === 'table' || !hovered ||
+      if (popup?.scope.edge === edge && (!hovered ||
         (popup.scope.first === scope.first && popup.scope.last === scope.last))) {
         if (current?.button !== popup.trigger) {
           current?.button.remove();
@@ -458,16 +540,6 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       controls.set(edge, { button, scope });
     };
     const showHeader = head.top >= view.top - 1 && head.top < view.bottom && right > left;
-    if (showHeader) {
-      // Leave room for the row handle and its outward hit area.
-      const x = left - view.left >= 31 ? left - 21 : left + 13;
-      const y = Math.max(head.top, view.top + 4);
-      corner = { left: x, right: left + 1, y };
-      at(scopeFor('table', 0, state), x, y, getUiStrings(language()).tableActions);
-    } else {
-      corner = undefined;
-      remove('table');
-    }
     const col = hovered && (hovered.tagName === 'TH' || (popup && popup.scope.edge !== 'column' && !state.active)) ? hovered.cellIndex
       : state.active ? range?.fromColumn ?? state.target.column : null;
     if (showHeader && col !== null) {
@@ -520,7 +592,6 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     const target = event.target as Element;
     const cell = target.closest('[data-table-resize-column]') ? null
       : target.closest<HTMLTableCellElement>('th[data-table-col], td[data-table-row]');
-    if (!cell && approachingCorner(event)) return;
     // At the document start the shell itself owns the gap above the header.
     if (target === shell && hovered?.tagName === 'TH' && event.clientY < wrap.getBoundingClientRect().top
       && event.clientX < table.getBoundingClientRect().right) return;

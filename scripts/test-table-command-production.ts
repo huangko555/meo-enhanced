@@ -513,7 +513,7 @@ async function main() {
     assert.equal(result.contextLayout.menuPosition, 'fixed');
     assert.ok(result.contextLayout.preferredColumnWidths.every(width => width >= 89.5));
     assert.deepEqual(result.contextLayout.commandOrder, [
-      'insert-row-above', 'insert-row-below', 'move-row-up', 'move-row-down', 'delete-row'
+      'insert-row-above', 'insert-row-below', 'move-row-up', 'move-row-down', 'table-menu', 'delete-row'
     ]);
     assert.equal(result.menuOpenAfterAtomicInsert, false, 'The menu closes after use');
     assert.match(result.afterAtomicInsert, /edited/);
@@ -524,7 +524,7 @@ async function main() {
     assert.equal(result.afterAtomicRedo, result.afterAtomicInsert);
     assert.deepEqual(result.contextActions, [
       'insert-column-left', 'insert-column-right', 'move-column-left', 'move-column-right',
-      'align-left', 'align-center', 'align-right', 'sort-ascending', 'sort-descending', 'delete-column'
+      'align-left', 'align-center', 'align-right', 'sort-ascending', 'sort-descending', 'table-menu', 'delete-column'
     ]);
     assert.match(result.afterRapidMultiTable, /\| C\s+\| D\s+\|\n\| ---:\s+\| ---\s+\|/);
     assert.equal(result.contextTriggerCount, 0);
@@ -927,7 +927,11 @@ async function main() {
     const deleted = 'before\n\n\n\nafter\n\n| Other |\n| --- |\n| untouched |';
     await resetRangeEditor(deleteOriginal);
     await page.$eval('tbody textarea', input => (input as HTMLTextAreaElement).focus());
-    await page.locator('.meo-edge-table').click();
+    const openTable = async () => {
+      await page.locator('.meo-edge-row').click();
+      await page.click('[data-table-action=table-menu]');
+    };
+    await openTable();
     const deleteButton = '.meo-edge-menu button[data-table-action="delete-table"]';
     const deleteWidth = await page.$eval(deleteButton, button => button.getBoundingClientRect().width);
     await page.click(deleteButton);
@@ -941,11 +945,11 @@ async function main() {
     await page.click(deleteButton);
     await page.keyboard.press('Escape');
     assert.equal(await page.$(deleteButton), null);
-    await page.click('.meo-edge-table');
+    await page.click('[data-table-action=table-menu]');
     await page.click(deleteButton);
     await page.click('.meo-edge-column');
     assert.equal(await page.$(deleteButton), null);
-    await page.click('.meo-edge-table');
+    await openTable();
     assert.equal(await page.$eval(deleteButton, button => button.classList.contains('is-armed')), false, 'Switching cancels confirmation');
     await page.click(deleteButton);
     await page.click(deleteButton);
@@ -957,7 +961,7 @@ async function main() {
     await page.waitForFunction(text => (window as any).__tableCommandMatrixEditor.view.state.doc.toString() === text, {}, deleted);
     await resetRangeEditor(sortOriginal);
     await page.$eval('tbody textarea', input => (input as HTMLTextAreaElement).focus());
-    await page.locator('.meo-edge-table').click();
+    await openTable();
     await page.click(deleteButton);
     await page.click(deleteButton);
     await page.waitForFunction(() => (window as any).__tableCommandMatrixEditor.view.state.doc.length === 0);
