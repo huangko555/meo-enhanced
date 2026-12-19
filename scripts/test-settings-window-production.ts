@@ -1198,8 +1198,17 @@ try {
           assert.ok(await page.$(indent + ':focus-visible'));
           assert.equal(await backgroundOf(indentLabel), idleField);
           const idleFlag = await backgroundOf(flag);
+          const flagButton = flag + ' > [role=switch]';
+          const idleButton = await backgroundOf(flagButton);
+          const checked = () => page.$eval(flagButton, el => el.getAttribute('aria-checked'));
+          const original = await checked();
           await page.hover(flag + ' > span');
-          assert.notEqual(await backgroundOf(flag), idleFlag);
+          assert.equal(await backgroundOf(flag), idleFlag);
+          await page.click(flag + ' > span');
+          assert.equal(await checked(), original, 'parameter text does not change the setting');
+          await page.hover(flagButton);
+          assert.notEqual(await backgroundOf(flagButton), idleButton);
+          assert.equal(await backgroundOf(flag), idleFlag);
           await page.click(title);
           await page.click('[data-rule=MD004] .meo-rule-name');
           const dropdown = '[data-rule=MD004] .preview-select-control';
@@ -1245,7 +1254,7 @@ try {
           assert.ok(await page.$(number + ':focus'), 'a valid number saves while still focused');
           assert.equal(await hintFor('MD013'), '每行最多 120 个字符。');
           assert.ok(await page.$('.meo-rule-mode-control input[value=custom]:checked'));
-          await page.click('[data-rule=MD013] .meo-rule-flag > span');
+          await page.click('[data-rule=MD013] .meo-rule-flag > [role=switch]');
           await page.click('[data-rule=MD033] .meo-rule-heading [role=switch]');
           await page.click('.meo-rule-category-control [role=combobox]');
           assert.equal(await page.$eval('.meo-rule-category-dropdown-panel [data-value=changed]', el => el.textContent), '已修改 (2)');

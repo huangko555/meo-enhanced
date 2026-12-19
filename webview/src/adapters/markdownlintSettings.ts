@@ -361,7 +361,7 @@ export function createRuleSettings(options: {
             update(editRule(profile, code, Object.keys(params).length ? params : (profileDefaults(profile)[code] || {})), code);
           };
           if (typeof field === 'boolean') {
-            const line = node('label', 'meo-rule-field meo-rule-flag');
+            const line = node('div', 'meo-rule-field meo-rule-flag');
             const button = toggle(caption, !!get(), set);
             syncFields.push(() => button.setAttribute('aria-checked', String(get())));
             line.append(button, node('span', '', caption));

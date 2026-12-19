@@ -389,7 +389,7 @@ try {
         const cardContrast = contrastRatio(lines.card, lines.panel);
         assert.ok(cardContrast > 1 && cardContrast < 1.09, `${profile.id}: subtle card contrast ${cardContrast}`);
         const ratio = contrastRatio(lines.divider, lines.panel);
-        const target = (profile.manual ?? appearance) === 'light' ? 1.17 : 1.5;
+        const target = (profile.manual ?? appearance) === 'light' ? 1.35 : 1.7;
         assert.ok(Math.abs(ratio - target) < 0.04, `${profile.id}: divider contrast ${ratio} should be near ${target}`);
       }
       await screenshot(profile.id + '-settings.png');
@@ -569,7 +569,10 @@ try {
         } else {
           assert.ok(contrast(surfaces.track, surfaces.toolbar) >= 1.2, `${profile.id}: segmented track must stand apart from toolbar`);
         }
-        assert.ok(contrast(surfaces.indicator, surfaces.track) >= 1.2, `${profile.id}: selected segment must stand apart from track`);
+        const darkTrack = !profile.kind.includes('contrast') && (profile.manual ?? appearance) === 'dark';
+        assert.ok(contrast(surfaces.indicator, surfaces.track) >= (darkTrack ? 1.45 : 1.2),
+          `${profile.id}: selected segment must stand apart from track`);
+        if (darkTrack) assert.ok(luminance(surfaces.track) > luminance(surfaces.indicator), `${profile.id}: dark track is lighter than the selected segment`);
       }
       await screenshot(profile.id + '-outline-live.png');
       await page.hover('.outline-item.outline-level-3');

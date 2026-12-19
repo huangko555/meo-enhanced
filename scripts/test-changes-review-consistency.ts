@@ -348,6 +348,14 @@ async function main(): Promise<void> {
       const headerRect = header.getBoundingClientRect();
       const sectionRect = displaySection.getBoundingClientRect();
       const lastOptionRect = displaySection.querySelector('.changes-review-toggle')!.getBoundingClientRect();
+      const modes = Array.from(panel.querySelectorAll<HTMLElement>('[role=menuitemradio]'));
+      const insetModes = modes.length === 5 && modes.every(mode => {
+        const rect = mode.getBoundingClientRect();
+        const action = mode.parentElement!.querySelector(':scope > .changes-review-snapshot-action');
+        const end = action ? action.getBoundingClientRect().left - 2 : panelRect.right - 4;
+        return getComputedStyle(mode).borderRadius === '5px' &&
+          Math.abs(rect.left - panelRect.left - 4) < 0.5 && Math.abs(end - rect.right) < 0.5;
+      });
       const headerDivider = getComputedStyle(header, '::after');
       const sectionDivider = getComputedStyle(displaySection, '::before');
       const children = Array.from(header.children, (child) => child.getBoundingClientRect());
@@ -356,6 +364,8 @@ async function main(): Promise<void> {
       return {
         panelLeft: panelRect.left,
         panelRight: panelRect.right,
+        insetModes,
+        clipsCorners: getComputedStyle(panel).overflow === 'clip' && getComputedStyle(panel).borderRadius === '12px',
         lastOptionLeftInset: lastOptionRect.left - panelRect.left,
         lastOptionRightInset: panelRect.right - lastOptionRect.right,
         lastOptionBottomInset: panelRect.bottom - lastOptionRect.bottom,
@@ -394,7 +404,8 @@ async function main(): Promise<void> {
     const expectedLeft = changesMenuGeometry.panelLeft;
     const expectedRight = changesMenuGeometry.panelRight;
     if (
-      changesMenuGeometry.lastOptionBottomInset !== 4 ||
+      !changesMenuGeometry.insetModes || !changesMenuGeometry.clipsCorners ||
+      changesMenuGeometry.lastOptionBottomInset !== 8 ||
       changesMenuGeometry.lastOptionLeftInset !== 0 || changesMenuGeometry.lastOptionRightInset !== 0 ||
       settingsMenuGeometry.leftInset !== 1 || settingsMenuGeometry.rightInset !== 1 ||
       Math.abs(changesMenuGeometry.headerDividerLeft - expectedLeft) > 0.5 ||
@@ -536,8 +547,9 @@ async function main(): Promise<void> {
       const hoverStates = [];
       for (const selector of ['[data-baseline="git-head"]', '.changes-review-snapshot-select', '.changes-review-snapshot-action', '[data-toggle="before-content"]']) {
         await page.hover(selector);
-        hoverStates.push({ selector, state: await readMenuState(selector), selected: await page.$eval(selector, element =>
-          element.getAttribute('role') === 'menuitemradio' && element.getAttribute('aria-checked') === 'true') });
+        const radio = await page.$eval(selector, element =>
+          element.getAttribute('role') === 'menuitemradio' ? element.getAttribute('aria-checked') : null);
+        hoverStates.push({ selector, state: await readMenuState(selector), radio });
       }
       await page.click('.changes-review-trigger');
       await page.click('.more-tools-wrapper > button');
@@ -551,8 +563,9 @@ async function main(): Promise<void> {
       assert.deepEqual(enabledSwitchHover, settingsHover, `${appearance}: on/off switches share the same hover style`);
       assert.notEqual(selectedState.background, settingsHover.background, `${appearance}: radio selection and hover states are distinct`);
       assert.ok(contrast(selectedState.background, idle.backgrounds[1]!) > contrast(settingsHover.background, idle.backgrounds[1]!), `${appearance}: selected radio background is stronger than hover`);
-      for (const { selector, state, selected } of hoverStates) {
-        assert.deepEqual(state, selected ? selectedState : settingsHover, `${appearance}: ${selector} preserves its radio-selection/hover state`);
+      for (const { selector, state, radio } of hoverStates) {
+        const expected = radio === 'true' ? selectedState : settingsHover;
+        assert.deepEqual(state, { ...expected, radius: radio === null ? '0px' : '5px' }, `${appearance}: ${selector} preserves its radio-selection/hover state`);
       }
       const headings = await page.$$eval('.changes-review-panel .changes-review-section-label', elements => elements.map(element => getComputedStyle(element).color));
       assert.equal(headings.length, 2, 'Changes retains two group headings');

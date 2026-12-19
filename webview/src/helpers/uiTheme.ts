@@ -277,8 +277,8 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
       const pressed = compatibleSurface(mix(raised, tint, appearance === 'light' ? 0.14 : 0.22));
       const selected = nativeSelection ?? compatibleSurface(mix(raised, tint, appearance === 'light' ? 0.10 : 0.17));
       const field = highContrast ? raised : compatibleSurface(mix(raised, appearance === 'light' ? white : black, appearance === 'light' ? 0.30 : 0.08));
-      // Share the lightest track that still separates the thumb and its host.
-      const track = highContrast ? surface : compatibleSurface(fit(hover, [surface, raised], 1.2));
+      // On dark panels the selected segment and panel share a surface.
+      const track = highContrast ? surface : compatibleSurface(fit(hover, [surface, raised], tint === white ? 1.45 : 1.2));
       const surfaces = [surface, raised, field, hover, pressed, track, ...(highContrast ? [] : [selected])];
       const text = fit(foreground, surfaces, 4.55);
       // Gray selection surfaces can lift both text levels to the same minimum.
@@ -290,7 +290,7 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
       const placeholder = fit(mix(text, neutral(field), 0.43), inputSurfaces, placeholderFloor);
       // One-pixel dividers need more contrast on dark surfaces. Use the actual
       // panel luminance, since a custom surface may differ from the host mode.
-      const separator = nativeBorder ?? fit(raised, [raised], tint === white ? 1.5 : 1.17);
+      const separator = nativeBorder ?? fit(raised, [raised], tint === white ? 1.7 : 1.35);
       const floatBorder = nativeBorder ?? fit(mix(raised, tint, appearance === 'light' ? 0.20 : 0.19), [surface, raised], 1.3);
       const controlBorder = nativeBorder ?? fit(mix(raised, tint, appearance === 'light' ? 0.35 : 0.30), [surface, raised, field], 3.05);
       // All filled actions keep the same readable foreground through pointer states.
