@@ -20,10 +20,13 @@ fs.writeFileSync(entry, `
     });
     return documentWorkLimits(text).boundedEditorWork && !!document.querySelector('.meo-layout-list[aria-busy="true"]');
   };
-  (window as any).mount = (text: string) => {
+  (window as any).mount = (text: string, saved?: any) => {
+    const layouts = new TableLayouts();
+    layouts.start(saved, state => { (window as any).savedWidths = state; });
+    (window as any).layouts = layouts;
     applyBuiltInVisualBaseline('dark');
     (window as any).editor = createEditor({parent: document.getElementById('app')!, text, initialMode: 'live',
-      tableLayouts: new TableLayouts(), onApplyChanges() {}});
+      tableLayouts: layouts, onApplyChanges() {}});
     return documentWorkLimits(text).boundedEditorWork;
   };
 `);
@@ -123,6 +126,54 @@ async function exerciseTableEdges(page: Page) {
     assert.ok(Math.abs(positions[0][1] - (a.y + b.y + b.height) / 2) < 1);
     assert.ok(Math.abs(positions[1][0] - (a.x + b.x + b.width) / 2) < 1);
   };
+  const widths = () => page.$$eval(selector + ' thead th', cells => cells.map(cell => cell.getBoundingClientRect().width));
+  const checkWidths = async (expected: number[], phase: string) => {
+    const actual = await widths();
+    assert.ok(actual.length === expected.length && actual.every((value, i) => Math.abs(value - expected[i]) < 2),
+      JSON.stringify({ phase, expected, actual }));
+  };
+  for (const large of [false, true]) {
+    const textBefore = (large ? table.replace('Beta', 'Alpha') : table)
+      + (large ? '\n| a4 | b4 | c4 |'.repeat(1200) : '');
+    assert.equal(await page.evaluate(value => {
+      (window as any).editor?.destroy();
+      return (window as any).mount(value);
+    }, textBefore), large);
+    await settle(page);
+    assert.equal(await page.$eval(selector, el => el.hasAttribute('data-meo-table-windowed')), large);
+    await dragColumn(page, 0, 152);
+    await dragColumn(page, 1, 67);
+    const before = await widths();
+    assert.ok(before[0] > before[1] + 30 && before[1] > before[2] + 30);
+    await page.hover(selector + ' thead th:first-child');
+    await edge('column');
+    await apply('move-column-right');
+    assert.ok((await text()).includes('| b2 | a2 | c2 |'));
+    await checkWidths([before[1], before[0], before[2]], 'right');
+    await page.evaluate(() => (window as any).editor.undo());
+    await settle(page);
+    assert.equal(await text(), textBefore);
+    await checkWidths(before, 'undo');
+    await page.evaluate(() => (window as any).editor.redo());
+    await settle(page);
+    await checkWidths([before[1], before[0], before[2]], 'redo');
+    await page.evaluate(() => {
+      const app = window as any, value = app.editor.getText();
+      app.layouts.checkpoint(value);
+      app.editor.destroy();
+      app.mount(value, app.savedWidths);
+    });
+    await settle(page);
+    await checkWidths([before[1], before[0], before[2]], 'reopen');
+    await page.hover(selector + ' thead th:nth-child(2)');
+    await edge('column');
+    await apply('move-column-left');
+    await checkWidths(before, 'left');
+    await select();
+    await edge('column');
+    await apply('move-column-right');
+    await checkWidths([before[2], before[0], before[1]], 'move two');
+  }
   await start();
   await page.hover(body(2, 2));
   assert.equal(await page.$('.meo-edge-column'), null, 'Reading the body only offers row and table controls');

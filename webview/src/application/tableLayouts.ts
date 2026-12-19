@@ -229,6 +229,21 @@ export class TableLayouts {
     return true;
   }
 
+  // A move is part of Markdown history, not a new manual resize. Rebase the
+  // width panel's separate undo entry too, without consuming it.
+  moveColumns(line: number, order: readonly number[]) {
+    const moved = (entry: RememberedLayout): RememberedLayout =>
+      entry.line === line && entry.columns.length === order.length
+        ? { ...entry, headers: order.map(i => entry.headers[i]), columns: order.map(i => entry.columns[i]) }
+        : entry;
+    const current = this.current.get(line);
+    if (current) this.current.set(line, moved(current));
+    this.saved = this.saved.map(moved);
+    this.previous = this.previous?.map(moved);
+    // Refresh content anchors on the next index request, off the move path.
+    this.text = undefined;
+  }
+
   sync(text: string) {
     if (text === this.text) return;
     this.text = text;

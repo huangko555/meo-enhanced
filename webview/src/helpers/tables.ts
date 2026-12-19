@@ -4,6 +4,7 @@ import { continuesTableCellListItem, isMarkdownTableDelimiter } from '../../../s
 import { markdownTaskContentPrefix } from '../../../src/foundation/markdownTaskList';
 import { readMarkdownListPrefix } from '../../../src/foundation/markdownListPrefix';
 import { tableHeaderFitsStickyViewport } from '../editor/tableStickyHeaderPolicy';
+import { tableColumnOrder } from '../editor/tableColumnWidthAdapter';
 import { createTableColumnResizeHandle } from '../editor/tableColumnResizeHandle';
 import { createTableRowWindow, type TableRowWindow } from '../editor/tableRowWindow';
 import { mapLiveWidgetPositions } from '../editor/liveWidgetPositions';
@@ -5906,12 +5907,14 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       sourceRowOrder = null,
       focusTableTop,
       extraEffects = [],
+      columnOrder,
       alignmentOverrideColumns = []
     }: {
       preserveScrollPosition?: boolean;
       sourceRowOrder?: number[] | null;
       focusTableTop?: number;
       extraEffects?: readonly StateEffect<unknown>[];
+      columnOrder?: readonly number[];
       alignmentOverrideColumns?: readonly number[];
     } = {}
   ): TableCommandTransactionPlan {
@@ -5941,6 +5944,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
               column
             }))
         ];
+    if (columnOrder) commandEffects.push(tableColumnOrder.of({ from: range.from, order: columnOrder }));
     if (current === markdown) {
       if (commandEffects.length) {
         return {
@@ -6358,8 +6362,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       return { transaction: null, outcome: 'no-op' };
     }
     const matrix = this.readCellMatrix();
-    const sourceTable = this.domRefs?.table ?? null;
-    const commandRoot = this.view?.dom ?? null;
     const columnPermutation = matrix.headerCells.map((_cell, index) => index);
     if (direction === 'left') {
       columnPermutation.splice(first - 1, indexes.length + 1, ...indexes, first - 1);
@@ -6370,18 +6372,11 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     matrix.rows = matrix.rows.map((row) => columnPermutation.map((index) => row[index] ?? ''));
     const alignments = normalizeRow(this.tableData.alignments, columnPermutation.length, '').map((value) => value ?? null);
     matrix.alignments = columnPermutation.map((index) => alignments[index] ?? null);
-    const plan = this.buildMatrixTransaction(matrix, dom, {
+    return this.buildMatrixTransaction(matrix, dom, {
       row: focusRow,
       col: Math.min(Math.max(focusColumn + (direction === 'left' ? -1 : 1), 0), matrix.headerCells.length - 1),
       caret: this.focusedCellCaret(focusRow, focusColumn)
-    });
-    if (!plan.transaction || !sourceTable || !commandRoot) return plan;
-    return {
-      ...plan,
-      afterDispatch: () => commandRoot.dispatchEvent(new CustomEvent('meo-table-column-permutation', {
-        detail: { table: sourceTable, permutation: columnPermutation }
-      }))
-    };
+    }, { columnOrder: columnPermutation });
   }
 
   buildRemoveColumnsAt(dom: HTMLElement, columnIndexes: number[], focusRow: number): TableCommandTransactionPlan {

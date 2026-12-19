@@ -3,7 +3,8 @@ import { createDividerDwell, dividerDragThreshold, minimumColumnWidth, targetAft
 import type { ColumnMenuSource } from './tableColumnMenu';
 import type { UiLanguage } from '../application/uiLanguage';
 import { uiLanguageFacet } from './uiLanguage';
-import type { Extension } from '@codemirror/state';
+import { StateEffect, type Extension } from '@codemirror/state';
+import { invertedEffects } from '@codemirror/commands';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import {
   draggedTableSizing,
@@ -93,7 +94,18 @@ type LifecycleEpoch = {
 const tableSelector = 'table[data-table-column-width]';
 const handleSelector = '[data-table-resize-column]';
 const projectionEventName = 'meo-table-column-width-projected';
-const columnPermutationEventName = 'meo-table-column-permutation';
+// Keep the explicit order with the edit. Header text alone cannot identify
+// columns when labels are repeated, empty, or edited during the move.
+export const tableColumnOrder = StateEffect.define<{ from: number; order: readonly number[] }>({
+  map: (value, changes) => ({ ...value, from: changes.mapPos(value.from, -1) })
+});
+const columnOrderHistory = invertedEffects.of(transaction => transaction.effects
+  .filter(effect => effect.is(tableColumnOrder))
+  .map(({ value: { from, order } }) => {
+    const inverse: number[] = [];
+    order.forEach((index, position) => { inverse[index] = position; });
+    return tableColumnOrder.of({ from: transaction.changes.invertedDesc.mapPos(from, -1), order: inverse });
+  }));
 const resizingClassName = 'meo-table-column-resizing';
 const fixedWidthClassName = 'meo-table-column-width-fixed';
 
@@ -141,7 +153,6 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
   };
   let committingDrag: HTMLTableElement | undefined;
   let disposed = false;
-  let listensForColumnPermutation = false;
   let reconcile: (epoch: LifecycleEpoch, notifyPendingDrag?: boolean) => void;
 
   const isCurrentEpoch = (epoch: LifecycleEpoch): boolean => (
@@ -325,17 +336,21 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     else apply();
   };
 
+  const writeColumns = (table: HTMLTableElement, widths: readonly number[]) => {
+    const columns = Array.from(table.querySelectorAll<HTMLTableColElement>('colgroup > col'));
+    widths.forEach((width, index) => {
+      if (columns[index]) columns[index].style.width = `${width}px`;
+    });
+    renderStickyColumns(table, widths);
+  };
+
   const render = (table: HTMLTableElement, widths: readonly number[], totalWidth: number): void => preserveLayout(table, () => {
     table.classList.toggle(fixedWidthClassName, true);
     table.style.width = `${totalWidth}px`;
     table.style.maxWidth = 'none';
     table.style.minWidth = '0';
     table.style.tableLayout = 'fixed';
-    const columns = Array.from(table.querySelectorAll<HTMLTableColElement>('colgroup > col'));
-    widths.forEach((width, index) => {
-      if (columns[index]) columns[index].style.width = `${width}px`;
-    });
-    renderStickyColumns(table, widths);
+    writeColumns(table, widths);
     setOverflowState(table, availableWidth(table));
   });
 
@@ -570,29 +585,6 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       if (binding.project() === 'changed') table.dispatchEvent(new CustomEvent(projectionEventName));
     }
   });
-
-  const applyColumnPermutation = (event: Event) => {
-    const table = event instanceof CustomEvent ? event.detail?.table : null;
-    const permutation = event instanceof CustomEvent ? event.detail?.permutation : null;
-    if (!(table instanceof HTMLTableElement)) return;
-    const columnCount = table.querySelectorAll('thead th').length;
-    if (!Array.isArray(permutation) || permutation.length !== columnCount ||
-      permutation.some((index) => !Number.isInteger(index) || index < 0 || index >= columnCount) ||
-      new Set(permutation).size !== columnCount) return;
-    const permute = <T>(values: readonly T[]) => permutation.map((index) => values[index]);
-    const intent = findIntent(table, true);
-    if (intent) {
-      intent.snapshot = {
-        ...intent.snapshot,
-        widths: permute(intent.snapshot.widths),
-        intentWidths: permute(intent.snapshot.intentWidths),
-        typicalWidths: intent.snapshot.typicalWidths && permute(intent.snapshot.typicalWidths),
-        minimumWidths: permute(intent.snapshot.minimumWidths)
-      };
-    }
-    const baseline = findStartupBaseline(table);
-    if (baseline) baseline.widths = permute(baseline.widths);
-  };
 
   const bind = (table: HTMLTableElement, epoch: LifecycleEpoch): TableBinding => {
     const cleanups: Array<() => void> = [];
@@ -982,9 +974,33 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     if (disposed) return;
     let shouldReconcile = false;
     for (const transaction of update.transactions) {
-      if (transaction.docChanged) {
+      const move = transaction.effects.find(effect => effect.is(tableColumnOrder))?.value;
+      if (transaction.docChanged || move) {
         const before = transaction.startState.doc;
-        if (layouts?.active && before === mappedDocument && !isExternalDocumentPresentation(transaction)) {
+        if (move) {
+          const { from, order } = move;
+          const line = transaction.newDoc.lineAt(from).number;
+          if (layouts?.active || layouts?.canUndo) {
+            if (before !== mappedDocument) layouts.sync(before.toString());
+            layouts.moveColumns(line, order);
+            mappedDocument = transaction.newDoc;
+          }
+          const permute = <T>(values: readonly T[]) => order.map(index => values[index]);
+          const intent = intents.find(item => item.from === from && item.snapshot.widths.length === order.length);
+          if (intent) {
+            const snapshot = intent.snapshot;
+            intent.snapshot = { ...snapshot, widths: permute(snapshot.widths),
+              intentWidths: permute(snapshot.intentWidths), minimumWidths: permute(snapshot.minimumWidths),
+              typicalWidths: snapshot.typicalWidths && permute(snapshot.typicalWidths) };
+            // Move the retained colgroup in the same paint as the cells.
+            // A large document may defer the normal remeasurement until idle.
+            if (bindings.has(intent.table) && intent.table.isConnected) writeColumns(intent.table, intent.snapshot.widths);
+            const columns = layouts?.get(line);
+            intent.layout = columns ? JSON.stringify([columns, layouts?.widthPercent(line)]) : undefined;
+          }
+          const baseline = startupBaselines.find(item => item.from === from && item.widths.length === order.length);
+          if (baseline) baseline.widths = permute(baseline.widths);
+        } else if (layouts?.active && before === mappedDocument && !isExternalDocumentPresentation(transaction)) {
           const after = transaction.newDoc;
           const mapped = layouts.mapLines(line => {
             if (line >= before.lines) return;
@@ -998,7 +1014,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
           if (mapped) mappedDocument = after;
         }
         for (const intent of intents) {
-          const mappedFrom = transaction.changes.mapPos(intent.from, 1);
+          const mappedFrom = transaction.changes.mapPos(intent.from, move?.from === intent.from ? -1 : 1);
           const mappedTo = transaction.changes.mapPos(intent.to, 1);
           if (isExternalDocumentPresentation(transaction)
             && intent.table.isConnected && options.root.contains(intent.table)) {
@@ -1020,7 +1036,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
           intent.to = mappedTo;
         }
         for (const baseline of startupBaselines) {
-          baseline.from = transaction.changes.mapPos(baseline.from, 1);
+          baseline.from = transaction.changes.mapPos(baseline.from, move?.from === baseline.from ? -1 : 1);
           baseline.to = transaction.changes.mapPos(baseline.to, 1);
         }
         for (let index = intents.length - 1; index >= 0; index -= 1) {
@@ -1030,7 +1046,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
           if (startupBaselines[index].from >= startupBaselines[index].to) startupBaselines.splice(index, 1);
         }
       }
-      if (transaction.docChanged || isLiveInputDerivedWorkRefresh(transaction)) {
+      if (transaction.docChanged || move || isLiveInputDerivedWorkRefresh(transaction)) {
         shouldReconcile = true;
       }
     }
@@ -1048,17 +1064,11 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     mutationObserver = null;
     for (const binding of bindings.values()) binding.cleanup();
     bindings.clear();
-    if (listensForColumnPermutation) {
-      options.root.removeEventListener(columnPermutationEventName, applyColumnPermutation);
-      listensForColumnPermutation = false;
-    }
   };
 
   const adapter: TableColumnWidthAdapter = {
     acquire() {
       if (disposed || currentEpoch) return;
-      options.root.addEventListener(columnPermutationEventName, applyColumnPermutation);
-      listensForColumnPermutation = true;
       const epoch = { alive: true, projectionConsumer: {} };
       currentEpoch = epoch;
       mutationObserver = new MutationObserver(records => {
@@ -1097,7 +1107,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
 
   return {
     adapter,
-    extension: ViewPlugin.define((view) => {
+    extension: [columnOrderHistory, ViewPlugin.define((view) => {
       currentView = view;
       return {
         update: mapIntents,
@@ -1105,6 +1115,6 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
           if (currentView === view) currentView = null;
         }
       };
-    })
+    })]
   };
 }
