@@ -10318,7 +10318,7 @@ dialog.meo-table-layout {
   & button:is([data-table-action='move-row-up'], [data-table-action='move-column-left']) { margin-top: 8px; }
   & button[data-table-action='table-menu'] > svg:last-child { margin-left: auto; }
   & button[data-table-action='table-menu'][aria-expanded='true']:not(:active) { background: var(--meo-ui-surface-hover); }
-  & > button:not(:has(> svg))::before { content: ''; flex: 0 0 16px; }
+  & > button:is(:not(:has(> svg)), [data-table-action='table-menu'])::before { content: ''; flex: 0 0 16px; }
   & button:disabled { color: var(--meo-ui-text-disabled); cursor: default; background: transparent; }
   & .meo-table-alignments {
     --highlight-inset: 4px;

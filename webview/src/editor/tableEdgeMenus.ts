@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Copy, Table2, createElement, type IconNode } from 'lucide';
+import { ChevronLeft, ChevronRight, Copy, createElement, type IconNode } from 'lucide';
 import { tableCommandIcons } from '../adapters/tableCommandIcons';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
@@ -135,7 +135,7 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
   branch.type = 'button';
   branch.dataset.tableAction = 'table-menu';
   branch.ariaExpanded = 'false';
-  branch.append(menuIcon(Table2), s.tableActions, menuIcon(ChevronRight));
+  branch.append(s.tableActions, menuIcon(ChevronRight));
   actions.append(branch);
   divider();
   if (row) add(scoped(s.deleteRow, '删除所选行', 'Delete selected rows'), 'delete-row');
