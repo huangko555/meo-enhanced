@@ -93,6 +93,61 @@ try {
     const root = doc?.querySelector('.meo-export-doc');
     return root && doc!.defaultView!.getComputedStyle(root).backgroundColor === (appearance === 'dark' ? 'rgb(30, 34, 42)' : 'rgb(254, 254, 254)');
   }, {}, appearance);
+  const verifyDropdownAlignment = async (page: Page) => {
+    await page.click('.preview-options-trigger');
+    // Move a real selector between the two edges, keeping its portalled list in the viewport.
+    const placement = await page.evaluate(() => {
+      const button = document.querySelector<HTMLButtonElement>('.preview-width-dropdown')!;
+      const panel = document.querySelector<HTMLElement>('.preview-width-dropdown-panel')!;
+      const original = button.style.cssText;
+      const measure = (width: number, right: boolean) => {
+        button.style.cssText = original;
+        button.style.width = width + 'px';
+        button.style.maxWidth = 'none';
+        button.style.minWidth = width + 'px';
+        const start = button.getBoundingClientRect();
+        button.style.translate = (right ? innerWidth - 25 - start.right : 25 - start.left) + 'px';
+        const target = button.getBoundingClientRect();
+        button.click();
+        if (button.disabled || panel.hidden) throw new Error('An editable width selector must open its list');
+        const menu = panel.getBoundingClientRect();
+        const checks = [...panel.querySelectorAll('[role=option]')].filter(option =>
+          getComputedStyle(option, '::after').visibility === 'visible');
+        const result = {
+          fits: menu.left >= 7.5 && menu.right <= innerWidth - 7.5 && panel.scrollWidth <= panel.clientWidth,
+          aligned: Math.abs(right ? menu.right - target.right : menu.left - target.left) < 1,
+          wider: menu.width > target.width + 1,
+          equal: Math.abs(menu.width - target.width) < 1,
+          checked: checks.length === 1 && checks[0].getAttribute('aria-selected') === 'true'
+        };
+        button.click();
+        return result;
+      };
+      const results = [measure(300, false), measure(68, false), measure(68, true)];
+      button.style.cssText = original;
+      return results;
+    });
+    assert.deepEqual(placement, [false, true, true].map(wider =>
+      ({ fits: true, aligned: true, wider, equal: !wider, checked: true })));
+    await page.click('.preview-width-dropdown');
+    await page.hover('.preview-width-dropdown-panel [aria-selected=false]');
+    assert.ok(await page.$eval('.preview-width-dropdown-panel', panel => {
+      const selected = panel.querySelector('[aria-selected=true]')!;
+      const hovered = panel.querySelector('[aria-selected=false]:hover')!;
+      const color = (el: Element) => getComputedStyle(el).backgroundColor;
+      const trigger = getComputedStyle(document.querySelector('.preview-width-dropdown')!);
+      const siblings = document.querySelectorAll('.preview-options-panel .preview-toolbar-dropdown');
+      return [...siblings].every(el => getComputedStyle(el).borderRadius === '8px'
+          && getComputedStyle(el).border === trigger.border)
+        && color(selected) !== color(hovered) && [selected, hovered].every(el =>
+          color(el) !== 'rgba(0, 0, 0, 0)' && getComputedStyle(el).outlineStyle === 'none'
+          && getComputedStyle(el).borderRadius === '5px'
+          && Math.abs(el.getBoundingClientRect().left - panel.getBoundingClientRect().left - 4) < .5
+          && Math.abs(panel.getBoundingClientRect().right - el.getBoundingClientRect().right - 4) < .5);
+    }), 'Selector frames match and selected and hovered rows have distinct inset, rounded backgrounds');
+    await page.keyboard.press('Escape');
+    await page.click('.preview-options-trigger');
+  };
   const verifyFontPickerViewport = async () => {
     const previousPreset = selected;
     const previousFonts = [defaults.previewFontFamily, defaults.previewCodeFontFamily];
@@ -137,6 +192,12 @@ try {
           await page.click(`.preview-${kind}-family-dropdown`); await frame();
           assert.deepEqual(await chrome(), before, `${mode} ${kind}: opening the font list keeps toolbar and outer scroll positions`);
           assert.equal(await visibleActive(), true, `${mode} ${kind}: the restored late-catalog selection is visible after popup sizing`);
+          assert.ok(await page.$eval(popup, panel => {
+            const selected = panel.querySelector('[aria-selected=true]')!;
+            return getComputedStyle(selected, '::after').visibility === 'visible'
+              && getComputedStyle(selected, '::after').content !== 'none'
+              && getComputedStyle(selected).backgroundColor !== 'rgba(0, 0, 0, 0)';
+          }), 'A selected font has both a checkmark and a persistent fill');
           await page.keyboard.press('ArrowDown'); await frame();
           assert.equal(await visibleActive(), true, `${mode} ${kind}: keyboard comparison scrolls the results only`);
           await page.keyboard.press('Enter'); await settle(page); await frame();
@@ -205,6 +266,27 @@ try {
     assert.equal(await fontPage.$eval('.preview-font-family-select', el => (el as HTMLSelectElement).value), before, 'Clearing the search never changes the saved font');
     assert.equal(await fontPage.$eval(`${popup} .preview-font-clear`, el => (el as HTMLElement).hidden), true);
     const pinnedTop = await fontPage.$eval(`${popup} .preview-font-actions`, el => el.getBoundingClientRect().top);
+    const results = `${popup} .preview-font-results`;
+    await fontPage.$eval(results, el => { el.scrollTop = 0; });
+    await fontPage.waitForFunction(selector => {
+      const el = document.querySelector<HTMLElement>(selector)!;
+      return el.hasAttribute('data-scrollable') && parseFloat(el.style.getPropertyValue('--thumb-top')) === 0;
+    }, {}, results);
+    const rail = await fontPage.$eval(results, el => {
+      const bounds = el.getBoundingClientRect();
+      const row = el.querySelector('button')!.getBoundingClientRect();
+      return { x: bounds.right - 4, y: bounds.top + 8, gutter: (el as HTMLElement).offsetWidth - el.clientWidth,
+        left: row.left - bounds.left, right: bounds.right - row.right };
+    });
+    assert.equal(rail.gutter, 0, 'The font scrollbar does not reserve space');
+    assert.deepEqual([rail.left, rail.right], [4, 4], 'Scrolling choices keep equal insets on both sides');
+    await fontPage.mouse.move(rail.x, rail.y);
+    await fontPage.mouse.down();
+    await fontPage.mouse.move(rail.x, rail.y + 64, { steps: 4 });
+    await fontPage.mouse.up();
+    assert.ok(await fontPage.$eval(results, el => el.scrollTop > 64), 'Dragging the floating thumb scrolls the results');
+    assert.equal(await fontPage.$eval(search, el => el === document.activeElement), true, 'Dragging preserves search focus');
+    assert.equal(await fontPage.$eval('.preview-font-family-select', el => (el as HTMLSelectElement).value), before);
     await fontPage.$eval(`${popup} .preview-font-results`, el => { el.scrollTop = el.scrollHeight; });
     assert.equal(await fontPage.$eval(`${popup} .preview-font-actions`, el => el.getBoundingClientRect().top), pinnedTop, 'Both search actions stay visible while results scroll');
     await fontPage.screenshot({ path: 'tmp/preview-font-picker-large.png' });
@@ -430,6 +512,7 @@ try {
   const page = await open();
   for (const id of ['default', 'github-readme', 'newsprint', 'obsidian-minimal', custom.id, 'whitey']) {
     await select(page, id);
+    if (id === 'default') await verifyDropdownAlignment(page);
     assert.equal((await controls(page)).appearance, id === 'newsprint' ? 'light' : 'auto', `${id} derives its initial appearance from theme support`);
   }
   await waitWhitey(page, 'dark');

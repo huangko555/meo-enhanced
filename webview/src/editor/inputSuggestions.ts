@@ -1,3 +1,4 @@
+import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { createRequestPrefix } from '../adapters/requestIdentity';
 import { ArrowUpDown, createElement } from 'lucide';
 import { EditorSelection, EditorState, Transaction, StateEffect, type Annotation, type Extension, type TransactionSpec } from '@codemirror/state';
@@ -372,6 +373,7 @@ export function createInputSuggestions(options: {
       this.popup.classList.toggle('meo-narrow-suggestions', this.context?.type === 'emoji');
       this.popup.style.removeProperty('--meo-suggestion-max-height'); this.popup.style.removeProperty('max-width');
       const list = document.createElement('div'); list.className = 'meo-suggestion-list';
+      overlayScrollbar(list);
       list.id = this.popup.id + '-list'; list.setAttribute('role', 'listbox');
       list.setAttribute('aria-label', this.popup.lang === 'zh-CN' ? '输入候选' : 'Input suggestions');
       if (slash || this.context?.type === 'math') list.classList.add('meo-slash-list');
@@ -615,12 +617,6 @@ export function createInputSuggestions(options: {
       this.popup.style.top = (this.above ? coords.top - bounds.height - 4 : coords.bottom + 4) + 'px';
       // Shrinking the viewport must not hide a command that was already visible.
       if (selectedVisible && list.getBoundingClientRect().height < previous.height) this.scrollSelection();
-      if (selected) {
-        // Paint a single selection background across the list and its reserved scrollbar gutter.
-        const row = selected.getBoundingClientRect(), offset = row.top - bounds.top - this.popup.clientTop;
-        this.popup.style.setProperty('--meo-suggestion-selected-top', offset + 'px');
-        this.popup.style.setProperty('--meo-suggestion-selected-bottom', offset + row.height + 'px');
-      }
       this.updateSelectedTooltip();
     }
     choose(index: number) {

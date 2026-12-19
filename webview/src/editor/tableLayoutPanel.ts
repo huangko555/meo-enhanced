@@ -1,3 +1,4 @@
+import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { Check, ChevronDown, X, createElement } from 'lucide';
 import { planAutomaticTableWidths } from '../../../src/foundation/automaticTableWidths';
 import { createTableColumnWidthSamples } from '../../../src/foundation/tableColumnWidthSamples';
@@ -63,6 +64,7 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
   description.append(node('strong', '', t('不会修改 Markdown。', 'Markdown stays unchanged.')));
   header.append(title, close, description);
   const list = node('div', 'meo-layout-list');
+  overlayScrollbar(list);
   const footer = node('footer');
   const resetAll = node('button', 'settings-button settings-subtle', t('全部恢复自动', 'Reset all tables'));
   const cancel = button(t('取消', 'Cancel'), () => dialog.close());

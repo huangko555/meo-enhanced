@@ -1,3 +1,4 @@
+import { overlayScrollbar } from './overlayScrollbar';
 import { actionSpellings } from '../application/actionSearch';
 import type { createExtensionFeatureSettings } from './extensionFeatureSettings';
 import type { createRuleSettings } from './markdownlintSettings';
@@ -80,6 +81,7 @@ export function createSettingsWindow(options: {
   const pageTitle = element('h2', 'settings-page-title');
   titlebar.append(pageTitle, close);
   const tabs = element('div', 'settings-tabs'); tabs.setAttribute('role', 'tablist');
+  overlayScrollbar(tabs);
   const tabButtons = new Map<SettingsTab, { button: HTMLButtonElement; label: HTMLSpanElement; badge: HTMLSpanElement }>();
   for (const id of Object.keys(settingsCategories) as SettingsTab[]) {
     if ((id === 'extensions' && !options.extensionFeatures) || (id === 'images' && !options.imageLocation)) continue;
@@ -109,6 +111,7 @@ export function createSettingsWindow(options: {
   syncOrientation();
   const main = element('div', 'settings-main');
   const content = element('div', 'settings-content'); content.id = 'meo-settings-content'; content.setAttribute('role', 'tabpanel');
+  overlayScrollbar(content);
   const status = element('p', 'settings-status'); status.setAttribute('role', 'status'); status.hidden = true;
   layout.append(navigation, main);
   const footer = element('footer', 'settings-footer');

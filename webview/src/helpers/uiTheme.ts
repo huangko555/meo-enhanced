@@ -258,7 +258,10 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
     // All ordinary surfaces must admit one shared neutral foreground. Near
     // middle luminance, a fixed hover mix can otherwise cross that boundary.
     const compatibleSurface = (value: Rgb): Rgb => fit(value, [tint], 4.55);
-    const raised = highContrast ? surface : compatibleSurface(mix(surface, tint, appearance === 'light' ? 0.015 : 0.04));
+    // A light popup should lift away from the toolbar, even on a white document.
+    const raised = highContrast ? surface : compatibleSurface(appearance === 'light'
+      ? mix(surface, white, custom.surface ? 0.06 : 0.88)
+      : mix(surface, tint, 0.055));
     const nativeFocus = highContrast ? read('focusBorder', rgb(accent), surface) : undefined;
     const nativeBorder = highContrast ? read('contrastBorder', color('widget.border', rgb(tint)), raised) : undefined;
     const nativeActiveBorder = highContrast ? read('contrastActiveBorder', color('focusBorder', rgb(accent)), raised) : undefined;
@@ -268,13 +271,14 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
       nativeFocus, nativeBorder, nativeActiveBorder, nativeSelection, nativeSelectionText]);
 
     if (paletteCache?.key !== key) {
-      const hover = highContrast ? raised : compatibleSurface(mix(raised, tint, appearance === 'light' ? 0.04 : 0.08));
+      const hover = highContrast ? raised : compatibleSurface(mix(raised, tint, appearance === 'light' ? 0.055 : 0.085));
       // A brief press needs a stronger fill than hover, including when high
       // contrast keeps hover on the base surface and press outlines are absent.
       const pressed = compatibleSurface(mix(raised, tint, appearance === 'light' ? 0.14 : 0.22));
       const selected = nativeSelection ?? compatibleSurface(mix(raised, tint, appearance === 'light' ? 0.10 : 0.17));
       const field = highContrast ? raised : compatibleSurface(mix(raised, appearance === 'light' ? white : black, appearance === 'light' ? 0.30 : 0.08));
-      const track = highContrast ? surface : compatibleSurface(mix(surface, tint, appearance === 'light' ? 0.12 : 0.17));
+      // Share the lightest track that still separates the thumb and its host.
+      const track = highContrast ? surface : compatibleSurface(fit(hover, [surface, raised], 1.2));
       const surfaces = [surface, raised, field, hover, pressed, track, ...(highContrast ? [] : [selected])];
       const text = fit(foreground, surfaces, 4.55);
       // Gray selection surfaces can lift both text levels to the same minimum.
@@ -358,7 +362,9 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
       }).map(([role, value]) => [role, rgb(value)]));
       roles['danger-edge'] = dangerEdge === dangerFill ? 'transparent' : rgb(dangerEdge);
       roles['link-background'] = footnoteBackground;
-      roles.shadow = appearance === 'light' ? '0 4px 12px rgb(0 0 0 / 14%)' : '0 4px 14px rgb(0 0 0 / 38%)';
+      roles.shadow = appearance === 'light'
+        ? '0 0 8px rgb(25 32 48 / 13%), 0 0 24px -3px rgb(25 32 48 / 10%), 0 6px 14px -5px rgb(25 32 48 / 17%)'
+        : '0 0 8px rgb(0 0 0 / 32%), 0 0 24px -3px rgb(0 0 0 / 23%), 0 6px 14px -5px rgb(0 0 0 / 36%)';
       roles.scrim = appearance === 'light' ? 'rgb(0 0 0 / 28%)' : 'rgb(0 0 0 / 45%)';
       const uiBar = scrollbarColors(neutral(surface)[0], highContrast);
       roles.scrollbar = uiBar.rest;

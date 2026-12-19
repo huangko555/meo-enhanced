@@ -23,8 +23,10 @@ export function bindInsertMenu(panel: HTMLElement, branches: Branch[]) {
     const { trigger, popup } = branch;
     const menu = panel.getBoundingClientRect();
     const row = trigger.getBoundingClientRect();
-    left = menu.right - 8;
-    top = Math.max(6, Math.min(row.top - 6, innerHeight - popup.offsetHeight - 6));
+    left = menu.right;
+    const list = popup.firstElementChild!;
+    const inset = list.clientTop + parseFloat(getComputedStyle(list).paddingTop);
+    top = Math.max(6, Math.min(row.top - inset, innerHeight - popup.offsetHeight - 6));
     popup.style.setProperty('--submenu-left', left + 'px');
     popup.style.setProperty('--submenu-top', top + 'px');
     popup.style.removeProperty('--submenu-reach');

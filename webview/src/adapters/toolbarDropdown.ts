@@ -1,3 +1,4 @@
+import { overlayScrollbar } from './overlayScrollbar';
 export type ToolbarDropdown = {
   readonly element: HTMLDivElement;
   readonly label: HTMLSpanElement;
@@ -16,6 +17,21 @@ export type ToolbarDropdown = {
 const dropdownClassFor = (controlClassName: string): string => (
   `${controlClassName.replace(/-control$/, '')}-dropdown`
 );
+
+/** Match the trigger when possible. Wider lists can grow in either direction. */
+export function alignDropdown(
+  panel: HTMLElement, trigger: DOMRectReadOnly,
+  container: Pick<DOMRectReadOnly, 'left' | 'right'> = { left: 0, right: window.innerWidth }
+): void {
+  const left = container.left + 8;
+  const right = container.right - 8;
+  const available = Math.max(0, right - left);
+  panel.style.minWidth = `${Math.min(trigger.width, available)}px`;
+  panel.style.maxWidth = `${available}px`;
+  const width = panel.getBoundingClientRect().width;
+  const anchor = trigger.left + width <= right ? trigger.left : trigger.right - width;
+  panel.style.left = `${Math.max(left, Math.min(anchor, right - width))}px`;
+}
 
 /** Accessible toolbar listbox whose popup colors follow the surrounding editor toolbar. */
 export function createToolbarDropdown(
@@ -55,6 +71,7 @@ export function createToolbarDropdown(
   const panel = document.createElement('div');
   panel.className = `preview-dropdown-panel ${dropdownClassFor(controlClassName)}-panel`;
   panel.dataset.previewControl = controlClassName;
+  overlayScrollbar(panel);
   panel.dataset.previewAppearance = 'dark';
   panel.setAttribute('role', 'listbox');
   panel.hidden = true;
@@ -94,12 +111,11 @@ export function createToolbarDropdown(
     const bounds = trigger.getBoundingClientRect();
     const availableBelow = window.innerHeight - bounds.bottom - 6;
     const availableAbove = bounds.top - 6;
-    panel.style.minWidth = `${bounds.width}px`;
     // Measure at the larger available space so option gaps, borders and a footer all count.
     panel.style.maxHeight = `${Math.max(0, availableAbove, availableBelow)}px`;
+    alignDropdown(panel, bounds);
     const openAbove = panel.offsetHeight > availableBelow && availableAbove > availableBelow;
     panel.style.maxHeight = `${Math.max(0, openAbove ? availableAbove : availableBelow)}px`;
-    panel.style.left = `${Math.max(4, Math.min(bounds.left, window.innerWidth - panel.offsetWidth - 4))}px`;
     panel.style.top = openAbove
       ? `${Math.max(4, bounds.top - panel.offsetHeight - 4)}px`
       : `${Math.min(window.innerHeight - panel.offsetHeight - 4, bounds.bottom + 4)}px`;
@@ -144,6 +160,7 @@ export function createToolbarDropdown(
     }));
     if (footer) {
       const list = document.createElement('div'); list.setAttribute('role', 'listbox');
+      overlayScrollbar(list);
       list.append(...panel.childNodes); panel.setAttribute('role', 'group'); panel.append(list, footer);
     }
     syncFromSelect();
@@ -156,7 +173,10 @@ export function createToolbarDropdown(
     if (target && (element.contains(target) || panel.contains(target))) return;
     close();
   };
-  const handleWindowGeometry = () => positionPanel();
+  const handleWindowGeometry = (event: Event) => {
+    if (panel.hidden || (event.target instanceof Node && panel.contains(event.target))) return;
+    positionPanel();
+  };
   const handleKeyDown = (event: KeyboardEvent) => {
     if (select.disabled) return;
     if (event.key === 'Escape' && !panel.hidden) {

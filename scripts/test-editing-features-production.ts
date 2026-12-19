@@ -517,14 +517,16 @@ try {
           label: label.textContent, detail: detail?.textContent, labelTitle: label.dataset.tooltip, detailTitle: detail?.dataset.tooltip,
           match: row.querySelector('.meo-suggestion-match')?.textContent,
           ellipsis: getComputedStyle(label).textOverflow === 'ellipsis' && (!detail || getComputedStyle(detail).textOverflow === 'ellipsis'),
-          selectedTop: Math.abs(parseFloat(popup.style.getPropertyValue('--meo-suggestion-selected-top')) - (rowBounds.top - bounds.top - popup.clientTop)) < 1,
+          selectedFill: getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)'
+            && Math.abs(rowBounds.left - bounds.left - popup.clientLeft) < 1
+            && Math.abs(rowBounds.width - popup.clientWidth) < 1,
           markerCount: Array.from(list.querySelectorAll('.meo-suggestion-marker')).filter(marker => getComputedStyle(marker).visibility === 'visible').length,
           scrollbar: getComputedStyle(list, '::-webkit-scrollbar').width,
           track: getComputedStyle(list, '::-webkit-scrollbar-track').backgroundColor
         };
       });
       assert.equal(layout.clipped, true, kind + ': long names and paths stay inside the menu');
-      assert.equal(layout.singleLine, true); assert.equal(layout.ellipsis, true); assert.equal(layout.selectedTop, true); assert.equal(layout.markerCount, 1);
+      assert.equal(layout.singleLine, true); assert.equal(layout.ellipsis, true); assert.equal(layout.selectedFill, true); assert.equal(layout.markerCount, 1);
       assert.equal(layout.twoLines, documents, kind + ': only Wiki document candidates use two aligned lines');
       assert.equal(layout.uniformHeight, true, kind + ': row geometry remains stable for viewport clipping and scrolling');
       if (documents) { assert.equal(layout.fallback, candidates[23].insert); assert.equal(layout.repeatedDetail, candidates[24].detail); }

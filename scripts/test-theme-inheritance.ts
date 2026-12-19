@@ -366,7 +366,7 @@ try {
               && Math.abs(row.width - (card.width - 2)) < 1;
           }),
           divider: style('.settings-navigation').borderRightColor,
-          menu: style('.more-tools-section-label:not(:first-child)', '::before').backgroundColor,
+          menu: style('.more-tools-panel .more-tools-separator').backgroundColor,
           toolbar: style('.mode-toolbar .format-separator').backgroundColor
         };
       });

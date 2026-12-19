@@ -1,8 +1,11 @@
+import { overlayScrollbar } from './overlayScrollbar';
+
 /** One menu and its authoritative controls, opened from either preview surface. */
 export function createPreviewOptionsMenu(label: string, controls: readonly HTMLElement[], onClose: () => void) {
   const panel = document.createElement('div');
   panel.id = 'preview-options-panel';
   panel.className = 'preview-options-panel';
+  overlayScrollbar(panel);
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', label);
   panel.hidden = true;

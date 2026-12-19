@@ -1,3 +1,4 @@
+import { overlayScrollbar } from './overlayScrollbar';
 import {
   createElement, type IconNode, AArrowDown, AArrowUp, AlignCenter, AlignLeft, AlignRight, ArrowDown,
   ArrowDownAZ, ArrowDownZA, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpToLine,
@@ -120,6 +121,7 @@ export function createQuickActions(options: {
   dismiss.addEventListener('click', () => close());
   searchBar.append(searchIcon, input, dismiss);
   const list = document.createElement('div'); list.className = 'meo-actions-list'; list.id = 'meo-quick-actions';
+  overlayScrollbar(list);
   list.setAttribute('role', 'listbox'); input.setAttribute('aria-controls', list.id);
   dialog.append(searchBar, list);
   document.body.append(dialog);

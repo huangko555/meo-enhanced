@@ -1,3 +1,4 @@
+import { overlayScrollbar } from './adapters/overlayScrollbar';
 import { openDocumentTableLayout } from './editor/tableLayoutPanel';
 import { tableSampleContentStyles } from './documentContentStyles';
 import { connectHostMessages, openingTextId, vscode, webviewPageId } from './adapters/webviewBootstrap';
@@ -206,6 +207,7 @@ headingBtn.appendChild(createElement(Heading, { width: 18, height: 18 }));
 
 const headingDropdown = document.createElement('div');
 headingDropdown.className = 'heading-dropdown';
+overlayScrollbar(headingDropdown);
 headingDropdown.setAttribute('role', 'menu');
 headingDropdown.setAttribute('aria-label', activeUiStrings.headingLevels);
 
@@ -1213,28 +1215,25 @@ moreToolsButton.appendChild(createElement(Settings, { width: 18, height: 18 }));
 
 const moreToolsPanel = document.createElement('div');
 moreToolsPanel.className = 'more-tools-panel';
+overlayScrollbar(moreToolsPanel);
 moreToolsPanel.setAttribute('role', 'menu');
-moreToolsPanel.setAttribute('aria-label', activeUiStrings.moreTools);
+moreToolsPanel.setAttribute('aria-label', activeUiStrings.quickSettings);
 moreToolsPanel.hidden = true;
 const toolbarOverflowSection = document.createElement('div');
 toolbarOverflowSection.className = 'toolbar-overflow-panel';
+overlayScrollbar(toolbarOverflowSection);
 toolbarOverflowSection.id = 'toolbar-overflow-panel';
 toolbarOverflowSection.setAttribute('role', 'group');
 toolbarOverflowSection.setAttribute('aria-label', activeUiStrings.toolbarOverflow);
 toolbarOverflowSection.hidden = true;
-const quickSettingsHeading = document.createElement('div');
-quickSettingsHeading.className = 'more-tools-section-label';
-quickSettingsHeading.textContent = activeUiStrings.quickSettings;
-const preferencesHeading = document.createElement('div');
-preferencesHeading.className = 'more-tools-section-label';
+const preferencesDivider = document.createElement('div');
+preferencesDivider.className = 'more-tools-separator';
+preferencesDivider.setAttribute('role', 'separator');
 const preferencesLabel = document.createElement('span'); preferencesLabel.className = 'more-tools-preferences-label';
 const moreSettingsButton = document.createElement('button'); moreSettingsButton.type = 'button'; moreSettingsButton.className = 'more-tools-option more-tools-navigation-option more-tools-settings-button';
 moreSettingsButton.setAttribute('role', 'menuitem');
 moreSettingsButton.setAttribute('aria-haspopup', 'dialog');
 moreSettingsButton.append(createMoreToolsControlHeading(SlidersHorizontal, preferencesLabel), createElement(ChevronRight, { width: 16, height: 16, 'aria-hidden': 'true' }));
-const openingDocumentsHeading = document.createElement('div');
-openingDocumentsHeading.className = 'more-tools-section-label';
-openingDocumentsHeading.textContent = activeUiStrings.openingDocumentsSettings;
 const editorAppearanceControl = createSegmentedControl<EditorAppearance>({
   ariaLabel: activeUiStrings.editorAppearance,
   className: 'editor-appearance-control',
@@ -1302,8 +1301,7 @@ editorFontSizeStepper.append(decreaseEditorFontSizeBtn, editorFontSizeValue, inc
 
 const applyUiLanguage = (language: UiLanguage): void => {
   const strings = getUiStrings(language);
-  preferencesHeading.textContent = strings.allSettings;
-  preferencesLabel.textContent = language === 'zh-CN' ? '外观 · 输入 · 快捷键 · 其他' : 'Appearance · Input · Shortcuts · etc.';
+  preferencesLabel.textContent = strings.allSettings + '…';
   settingsWindow?.setLanguage(language);
   activeUiLanguage = language;
   documentBlocks.refreshAppearance();
@@ -1384,10 +1382,8 @@ const applyUiLanguage = (language: UiLanguage): void => {
   sourcePreviewMoreButton.setAttribute('aria-label', strings.sidePreviewMore);
   moreToolsButton.dataset.tooltip = strings.more;
   moreToolsButton.setAttribute('aria-label', strings.moreTools);
-  moreToolsPanel.setAttribute('aria-label', strings.moreTools);
-  quickSettingsHeading.textContent = strings.quickSettings;
-  openingDocumentsHeading.textContent = strings.openingDocumentsSettings;
-  supportHeading.textContent = strings.supportHeading;
+  moreToolsPanel.setAttribute('aria-label', strings.quickSettings);
+  supportDivider.setAttribute('aria-label', strings.supportHeading);
   feedbackPrompt.textContent = strings.feedbackPrompt;
   reportIssueLabel.textContent = strings.reportIssue;
   feedbackVersionPopover?.setLanguage(language);
@@ -1445,9 +1441,10 @@ const editorFontSizeControls = document.createElement('div');
 editorFontSizeControls.className = 'editor-font-size-controls';
 editorFontSizeControls.append(editorFontSizeModeControl.element, editorFontSizeStepper);
 editorFontSizeRow.append(createMoreToolsControlHeading(Type, editorFontSizeLabel), editorFontSizeControls);
-const supportHeading = document.createElement('div');
-supportHeading.className = 'more-tools-section-label more-tools-support-heading';
-supportHeading.textContent = activeUiStrings.supportHeading;
+const supportDivider = document.createElement('div');
+supportDivider.className = 'more-tools-separator';
+supportDivider.setAttribute('role', 'separator');
+supportDivider.setAttribute('aria-label', activeUiStrings.supportHeading);
 const feedbackPrompt = document.createElement('span');
 feedbackPrompt.className = 'more-tools-option-label more-tools-feedback-prompt';
 feedbackPrompt.textContent = activeUiStrings.feedbackPrompt;
@@ -1476,7 +1473,6 @@ sponsorActionLabel.textContent = activeUiStrings.sponsorAction;
 sponsorProjectAction.append(sponsorActionLabel, createSupportLinkIcon());
 sponsorProjectButton.append(createMoreToolsControlHeading(Heart, sponsorProjectLabel), sponsorProjectAction);
 moreToolsPanel.append(
-  quickSettingsHeading,
   sourceLineNumbersBtn,
   longCodeBlockFoldingBtn,
   contentMaxWidthBtn,
@@ -1485,9 +1481,9 @@ moreToolsPanel.append(
   editorAppearanceRow,
   uiLanguageRow,
   editorFontSizeRow,
-  preferencesHeading,
+  preferencesDivider,
   moreSettingsButton,
-  supportHeading,
+  supportDivider,
   reportIssueButton,
   sponsorProjectButton
 );
@@ -1761,7 +1757,7 @@ const syncToolbarOverflow = () => {
     if (moveChecks) {
       checkButton.setAttribute('role', 'menuitemcheckbox');
       checkButton.append(checkMenuLabel);
-      quickSettingsHeading.after(checkButton);
+      moreToolsPanel.prepend(checkButton);
     } else {
       checkMenuLabel.remove();
       checkButton.removeAttribute('role');
@@ -1776,7 +1772,7 @@ const syncToolbarOverflow = () => {
     if (inSettings) {
       quickActionsButton.setAttribute('role', 'menuitem');
       quickActionsButton.append(quickActionsMenuLabel);
-      quickSettingsHeading.after(quickActionsButton);
+      moreToolsPanel.prepend(quickActionsButton);
     } else {
       quickActionsMenuLabel.remove();
       quickActionsButton.removeAttribute('role');
@@ -4460,8 +4456,7 @@ function getSettingsWindow(): ReturnType<typeof createSettingsWindow> {
   });
 }
 moreSettingsButton.addEventListener('click', () => { setMoreToolsVisible(false); getSettingsWindow().open(); });
-preferencesHeading.textContent = activeUiStrings.allSettings;
-preferencesLabel.textContent = 'Appearance · Input · Shortcuts · etc.';
+preferencesLabel.textContent = activeUiStrings.allSettings + '…';
 
 const withMessageErrorBoundary = (context: string, action: () => void): void => {
   try {

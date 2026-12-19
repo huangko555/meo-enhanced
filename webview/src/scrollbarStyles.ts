@@ -103,6 +103,38 @@ const editorScrollbarStyles = `
   --meo-scrollbar-thumb-active: var(--meo-ui-scrollbar-active);
 }
 ${nativeScrollbarStyles}
+/* The rail floats over the existing end padding, so neither the option width
+   nor the number of visible rows depends on whether a scrollbar is needed. */
+@media not (forced-colors: active) {
+  .meo-overlay-scroll {
+    scrollbar-width: none;
+    scrollbar-gutter: auto;
+  }
+  .meo-overlay-scroll[data-scrollable]::before {
+    content: '';
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: block;
+    float: right;
+    flex: none;
+    align-self: flex-end;
+    width: var(--meo-bar-width);
+    height: var(--rail);
+    margin-inline-end: calc(-1 * var(--rail-inset));
+    margin-inline-start: calc(-1 * var(--meo-bar-width));
+    margin-bottom: calc(-1 * var(--rail) - var(--rail-gap, 0px));
+    --ink: var(--meo-bar-rest);
+    --size: var(--meo-thumb-size);
+    background: linear-gradient(var(--ink), var(--ink)) right var(--thumb-top) / var(--size) var(--thumb-length) no-repeat;
+    cursor: default;
+  }
+  .meo-overlay-scroll[data-scrollable]:is([data-rail-hover], [data-rail-drag])::before {
+    --ink: var(--meo-bar-hover);
+    --size: var(--meo-thumb-hover-size);
+  }
+  .meo-overlay-scroll[data-scrollable][data-rail-drag]::before { --ink: var(--meo-bar-active); }
+}
 `;
 
 export const previewScrollbarStyles = `

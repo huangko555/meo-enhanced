@@ -9,7 +9,7 @@ export const documentViewStyles = `
 .document-view-filter-control{font:inherit;height:auto;max-width:100%}
 .document-view-filter-control>.preview-select-label{display:none}
 .document-view-filter-control .preview-select-shell{width:100%}
-.document-view-filter-control .preview-toolbar-dropdown{width:100%;height:30px;border-radius:4px;min-width:0;font:inherit;line-height:1.2;padding:4px 7px;gap:5px}
+.document-view-filter-control .preview-toolbar-dropdown{width:100%;height:30px;min-width:0;font:inherit;line-height:1.2;padding:4px 7px;gap:5px}
 .document-view-filter-dropdown-panel{width:max-content;max-width:min(560px,calc(100vw - 8px));background:var(--meo-ui-surface-raised);border-color:var(--meo-ui-border-float)}
 .document-view-filter-dropdown-panel .preview-dropdown-option{white-space:normal;overflow-wrap:anywhere;font-size:var(--meo-user-editor-font-size,var(--meo-font-live-size,16px))}
 .document-view-toolbar .document-view-tool{flex:0 0 28px;width:28px;height:28px}

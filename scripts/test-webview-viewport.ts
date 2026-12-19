@@ -587,8 +587,8 @@ async function main() {
       snapshotSelectAction: 'create-snapshot',
       snapshotSelectDisabled: false,
       panelWidth: 268,
-      panelClientWidth: 266,
-      panelScrollWidth: 266,
+      panelClientWidth: 268,
+      panelScrollWidth: 268,
       triggerHeight: 24,
       triggerIconSize: '16',
       triggerCenterOffsets: [0, 0, 0],
@@ -646,7 +646,7 @@ async function main() {
       return {
         labels: labels.map((label) => label.textContent),
         headerText: header.textContent,
-        settingsHeading: document.querySelector<HTMLElement>('.more-tools-section-label')?.textContent,
+        settingsHeading: document.querySelector<HTMLElement>('.more-tools-panel')?.getAttribute('aria-label'),
         latexMathLabel: document.querySelector<HTMLElement>(
           '[data-action="latexDelimiters"] .more-tools-option-label'
         )?.textContent,
@@ -909,11 +909,11 @@ async function main() {
       const options = Array.from(panel.querySelectorAll<HTMLElement>(':scope > .more-tools-option'));
       return {
         labels: options.map((option) => option.querySelector('.more-tools-option-label, .more-tools-preferences-label')?.textContent),
-        topHeading: panel.querySelector<HTMLElement>(':scope > .more-tools-section-label')?.textContent,
+        topHeading: panel.getAttribute('aria-label'),
         languageAutoLabel: panel.querySelector<HTMLElement>('[data-ui-language="auto"] .segmented-control-button-label')?.textContent,
         directChildren: options.every((option) => option.parentElement === panel),
         separatorCount: panel.querySelectorAll(':scope > .more-tools-separator').length,
-        supportHeading: panel.querySelector<HTMLElement>('.more-tools-support-heading')?.textContent,
+        supportHeading: panel.querySelector<HTMLElement>('.more-tools-separator[aria-label]')?.getAttribute('aria-label'),
         feedbackPrompt: panel.querySelector<HTMLElement>('.more-tools-feedback-prompt')?.textContent,
         feedbackLabel: panel.querySelector<HTMLElement>('.more-tools-feedback-action')?.textContent?.trim(),
         width: panel.getBoundingClientRect().width,
@@ -928,12 +928,12 @@ async function main() {
     if (
       JSON.stringify(moreToolsLayout.labels) !== JSON.stringify([
         '显示行号', '折叠长代码块', '限制文档宽度', 'LaTeX 风格公式',
-        '外观 · 输入 · 快捷键 · 其他', '遇到问题或有建议？', '支持项目'
+        '全部设置…', '遇到问题或有建议？', '支持项目'
       ]) ||
       moreToolsLayout.topHeading !== '快速设置' ||
       moreToolsLayout.languageAutoLabel !== '自动' ||
       !moreToolsLayout.directChildren ||
-      moreToolsLayout.separatorCount !== 0 ||
+      moreToolsLayout.separatorCount !== 2 ||
       moreToolsLayout.supportHeading !== '反馈与支持' ||
       moreToolsLayout.feedbackPrompt !== '遇到问题或有建议？' ||
       moreToolsLayout.feedbackLabel !== '去反馈' ||
@@ -1215,10 +1215,10 @@ async function main() {
       activeSnapshot.actionIconCount !== 0 ||
       activeSnapshot.actionAriaLabel !== '更新手动快照' ||
       activeSnapshot.actionTitle !== '' ||
-      activeSnapshot.selectHeight !== 26 ||
-      activeSnapshot.actionHeight !== 26 ||
+      activeSnapshot.selectHeight !== 28 ||
+      activeSnapshot.actionHeight !== 28 ||
       activeSnapshot.actionGap !== 2 ||
-      activeSnapshot.checkRightInset !== 6 ||
+      activeSnapshot.checkRightInset !== 4 ||
       activeSnapshot.actionBackground !== 'rgba(0, 0, 0, 0)' ||
       activeSnapshot.matchingSelectedBackground ||
       hoveredSnapshotActionBackground === 'rgba(0, 0, 0, 0)' ||
@@ -1757,7 +1757,7 @@ async function main() {
       Math.abs(previewToolbarLayout.toolbarHeight - initialToolbarStart.toolbarHeight) > 0.5 ||
       previewToolbarLayout.selectCount !== 1 ||
       previewToolbarLayout.selectHeights.some((height) => height !== 26) ||
-      previewToolbarLayout.selectRadii.some((radius) => radius !== 6) ||
+      previewToolbarLayout.selectRadii.some((radius) => radius !== 8) ||
       previewToolbarLayout.segmentedCount !== 1 ||
       previewToolbarLayout.segmentedHeights.some((height) => height !== 26) ||
       JSON.stringify(previewToolbarLayout.labels) !== JSON.stringify(['预览预设', '预览主题']) ||
@@ -1842,7 +1842,7 @@ async function main() {
       const menu = control.querySelector<HTMLElement>('.preview-export-menu')!;
       const triggerBounds = trigger.getBoundingClientRect();
       const menuBounds = menu.getBoundingClientRect();
-      const referencePanel = document.querySelector<HTMLElement>('.table-dropdown')!;
+      const referencePanel = document.querySelector<HTMLElement>('.heading-dropdown')!;
       const menuStyle = getComputedStyle(menu);
       const referenceStyle = getComputedStyle(referencePanel);
       return {
@@ -1852,9 +1852,9 @@ async function main() {
         leftAligned: Math.abs(menuBounds.left - triggerBounds.left) <= 0.5,
         itemCount: menu.querySelectorAll('[role="menuitem"]').length,
         surfaceMatchesToolbarMenu: [
-          menuStyle.backgroundColor, menuStyle.borderTopColor, menuStyle.borderRadius, menuStyle.boxShadow
+          menuStyle.backgroundColor, menuStyle.borderTopWidth, menuStyle.borderRadius, menuStyle.boxShadow
         ].join('|') === [
-          referenceStyle.backgroundColor, referenceStyle.borderTopColor, referenceStyle.borderRadius, referenceStyle.boxShadow
+          referenceStyle.backgroundColor, referenceStyle.borderTopWidth, referenceStyle.borderRadius, referenceStyle.boxShadow
         ].join('|')
       };
     });

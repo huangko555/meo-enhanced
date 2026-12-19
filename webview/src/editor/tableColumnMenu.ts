@@ -1,3 +1,4 @@
+import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import type { TableLayouts } from '../application/tableLayouts';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 
@@ -14,10 +15,17 @@ export function priorityButtons(language: UiLanguage, enable: boolean, count: nu
   const buttons = [action(enable
     ? zh ? '优先展开此列' : 'Prioritize this column'
     : zh ? '取消此列优先' : 'Remove priority', () => apply(false))];
-  if (count > 1) buttons.push(action(enable
-    ? zh ? '优先展开全部 ' + count + ' 个同名列' : 'Prioritize all ' + count + ' matching columns'
-    : zh ? '取消全部 ' + count + ' 个同名列的优先' : 'Remove priority from all ' + count + ' matches',
-  () => apply(true)));
+  if (count > 1) {
+    const batch = action(enable
+      ? zh ? '优先展开同名列' : 'Prioritize matching columns'
+      : zh ? '取消同名列优先' : 'Remove priority from matching columns',
+    () => apply(true));
+    const total = document.createElement('span');
+    total.className = 'meo-column-count';
+    total.textContent = zh ? `共 ${count} 列` : `${count} total`;
+    batch.append(' ', total);
+    buttons.push(batch);
+  }
   return buttons;
 }
 
@@ -95,6 +103,7 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       title.textContent = zh ? '调整此列宽度' : 'Adjust this column’s width';
       const actions = document.createElement('div');
       actions.className = 'meo-column-actions';
+      overlayScrollbar(actions);
       actions.append(...priorityButtons(lang, enable, matches.length, all => run(() => {
         layouts.applyPriority(matches[0], enable, all);
       })), document.createElement('hr'));
@@ -139,7 +148,7 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       const tip = Math.max(tipInset, Math.min(center - left, width - tipInset));
       const travel = Math.max(0, (actions.getBoundingClientRect().width - title.getBoundingClientRect().width) / 2);
       const shift = Math.max(-travel, Math.min(travel, tip - width / 2));
-      menu.style.setProperty('--target-tip', tip + 'px');
+      menu.style.setProperty('--target-tip', (tip - menu.clientLeft) + 'px');
       title.style.transform = 'translateX(' + shift + 'px)';
     };
     const opening = window.setTimeout(() => {

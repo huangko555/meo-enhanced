@@ -1,3 +1,4 @@
+import { overlayScrollbar } from './overlayScrollbar';
 import { createElement, ChevronRight, Ellipsis, Info } from 'lucide';
 import { createToolbarDropdown, type ToolbarDropdown } from './toolbarDropdown';
 import { createTooltip } from './tooltip';
@@ -64,6 +65,7 @@ export function createCheckSettings(navigation: ReturnType<typeof createCheckGro
   const updates: (() => void)[] = [];
   const box = document.createElement('section');
   box.className = 'meo-check-options';
+  overlayScrollbar(box);
   box.id = 'meo-check-options';
   box.setAttribute('role', 'dialog');
   const status = document.createElement('div');

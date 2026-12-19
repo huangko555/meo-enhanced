@@ -1,3 +1,4 @@
+import { overlayScrollbar } from './overlayScrollbar';
 import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, createElement as icon, Info, Plus, Search, Trash2, TriangleAlert, X } from 'lucide';
 import {
   canBindCommand, customShortcutActionAvailableAt, customShortcutActionFitsScope,
@@ -8,6 +9,7 @@ import {
   type CustomShortcut, type CustomShortcutAction, type EditingPreferences, type EditingPreferencesChange
 } from '../../../src/foundation/editingPreferences';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
+import { alignDropdown } from './toolbarDropdown';
 import type { EditingPreferencesUpdateResult } from '../../../src/protocol/editingPreferences';
 import {
   commandTitle, commandTitles, customShortcutActionTitle, customShortcutActionTitles, customShortcutScopeTitles, customShortcutTitle,
@@ -207,6 +209,7 @@ export function createCustomShortcutSettings(options: {
     const back = iconButton(ArrowLeft, t('返回自定义动作', 'Back to custom actions'), () => closeEditor(true));
     header.append(back, title);
     const body = element('div', 'settings-shortcut-page-body');
+    overlayScrollbar(body);
     const fields = element('div', 'settings-shortcut-page-fields');
     const basics = element('div', 'settings-shortcut-basics');
     const name = element('input', 'settings-shortcut-field-input');
@@ -216,7 +219,7 @@ export function createCustomShortcutSettings(options: {
     name.placeholder = t('例如，插入会议纪要', 'e.g. Insert meeting notes');
     let closeMenu: ((restoreFocus: boolean) => void) | undefined;
 
-    function showMenu(panel: HTMLElement, trigger: HTMLButtonElement, align: 'match' | 'start' | 'end', onClose: () => void) {
+    function showMenu(panel: HTMLElement, trigger: HTMLButtonElement, onClose: () => void) {
       closeMenu?.(false);
       const events = new AbortController();
       const { signal } = events;
@@ -237,13 +240,10 @@ export function createCustomShortcutSettings(options: {
         const target = trigger.getBoundingClientRect();
         if (!trigger.isConnected || target.bottom <= bounds.top || target.top >= bounds.bottom) { close(false); return; }
         const margin = 8, gap = 4;
-        const width = Math.min(align === 'match' ? target.width : 320, bounds.width - 2 * margin);
-        const left = align === 'end' ? target.right - width : target.left;
         const below = Math.max(0, bounds.bottom - margin - target.bottom - gap);
         const above = Math.max(0, target.top - gap - bounds.top - margin);
-        panel.style.width = width + 'px';
-        panel.style.left = Math.max(bounds.left + margin, Math.min(left, bounds.right - margin - width)) + 'px';
         panel.style.maxHeight = '';
+        alignDropdown(panel, target, bounds);
         const openAbove = panel.offsetHeight > below && above > below;
         panel.style.maxHeight = (openAbove ? above : below) + 'px';
         panel.style.top = openAbove ? '' : target.bottom + gap + 'px';
@@ -263,6 +263,7 @@ export function createCustomShortcutSettings(options: {
     const scopeTitle = t('生效范围', 'Scope');
     const scopeMenu = element('div', 'preview-dropdown-panel settings-shortcut-scope-menu');
     scopeMenu.id = 'meo-shortcut-scope-menu';
+    overlayScrollbar(scopeMenu);
     scopeMenu.hidden = true;
     scopeMenu.setAttribute('role', 'listbox');
     scopeMenu.setAttribute('aria-label', scopeTitle);
@@ -294,7 +295,7 @@ export function createCustomShortcutSettings(options: {
       return { value, control, description: t(descriptionZh, descriptionEn), hint: undefined as ReturnType<typeof createTooltip> | undefined };
     });
     function openScope() {
-      showMenu(scopeMenu, scope, 'match', () => { for (const { hint } of scopeOptions) hint?.hide(); });
+      showMenu(scopeMenu, scope, () => { for (const { hint } of scopeOptions) hint?.hide(); });
       scopeOptions.find(({ value }) => value === current.draft.scope)?.control.focus();
     }
     scope.addEventListener('keydown', event => {
@@ -351,6 +352,9 @@ export function createCustomShortcutSettings(options: {
     pickerSearch.setAttribute('aria-label', pickerSearch.placeholder);
     const searchBox = element('div', 'settings-shortcut-picker-search');
     const pickerResults = element('div', 'settings-shortcut-picker-results');
+    pickerResults.setAttribute('role', 'listbox');
+    pickerResults.setAttribute('aria-label', t('选择步骤', 'Choose a step'));
+    overlayScrollbar(pickerResults);
     const pickerClear = button('', () => {
       pickerSearch.value = '';
       renderChoices();
@@ -379,15 +383,17 @@ export function createCustomShortcutSettings(options: {
       }
       const trigger = stepTrigger(index);
       pickerSearch.value = '';
-      renderChoices();
-      showMenu(picker, trigger, trigger === add ? 'end' : 'start', () => { pickingIndex = null; });
+      renderChoices(index);
+      showMenu(picker, trigger, () => { pickingIndex = null; });
       if (!picker.hidden) {
         pickingIndex = index;
         pickerSearch.focus({ preventScroll: true });
       }
     }
 
-    function renderChoices() {
+    function renderChoices(index = pickingIndex) {
+      const step = index === null ? undefined : current.draft.actions[index];
+      const selected = step?.type === 'command' ? step.command : step?.type;
       const query = normalizeSettingsSearch(pickerSearch.value);
       pickerClear.hidden = !pickerSearch.value;
       const choices = actionChoices.filter(choice => settingsSearchMatches(query, ...choice.labels, ...choice.keywords));
@@ -409,6 +415,8 @@ export function createCustomShortcutSettings(options: {
           else stepTrigger(index).focus();
         }, 'preview-dropdown-option');
         option.dataset.shortcutChoice = choice.action.type === 'command' ? choice.action.command : choice.action.type;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', String(option.dataset.shortcutChoice === selected));
         if (disabled) option.setAttribute('aria-disabled', 'true');
         option.append(element('span', 'settings-shortcut-picker-name', t(zh, en)));
         const restriction = stepLocationNote(choice.action, current.draft.scope, false);
@@ -423,7 +431,7 @@ export function createCustomShortcutSettings(options: {
       if (!choices.length) pickerResults.append(element('p', 'settings-description settings-shortcut-picker-empty', t('没有匹配的步骤', 'No matching steps')));
       pickerResults.scrollTop = 0;
     }
-    pickerSearch.addEventListener('input', renderChoices);
+    pickerSearch.addEventListener('input', () => renderChoices());
     picker.addEventListener('keydown', event => {
       if (event.isComposing) return;
       if (event.key === 'Escape' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {

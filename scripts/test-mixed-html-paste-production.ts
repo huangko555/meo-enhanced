@@ -128,12 +128,14 @@ try {
     assert.equal(await page.$eval(option('plain'), element => element === document.activeElement), true);
     assert.equal(await page.evaluate(() => (window as any).editor.getText()), originalMarkdown, mode + ': moving the highlight does not apply the option');
     const rows = await page.$eval('.meo-paste-options-menu', menu => {
-      let rowTop = menu.getBoundingClientRect().top + menu.clientTop;
+      const panel = menu.getBoundingClientRect();
+      let rowTop = panel.top + parseFloat(getComputedStyle(menu).paddingTop);
       return [...menu.querySelectorAll('button')].map(element => {
         const bounds = element.getBoundingClientRect();
-        const fillsRow = Math.abs(bounds.top - rowTop) < 1 && Math.abs(bounds.width - menu.clientWidth) < 1;
+        const fillsRow = Math.abs(bounds.top - rowTop) < 1 && Math.abs(bounds.left - panel.left) < .5 && Math.abs(bounds.right - panel.right) < .5;
         rowTop = bounds.bottom;
         return {
+          command: element.matches('[role=menuitem]:not([aria-checked]):not([aria-selected])'),
           background: getComputedStyle(element).backgroundColor,
           before: getComputedStyle(element, '::before').content,
           decoration: getComputedStyle(element).textDecorationLine,
@@ -141,11 +143,16 @@ try {
         };
       });
     });
+    assert.ok(rows.every(row => row.command), mode + ': paste options are commands with no persistent selection');
     assert.equal(rows[0].background, 'rgba(0, 0, 0, 0)', mode + ': the previous option is clear even with the pointer still over it');
+    assert.ok(await page.$eval(trigger, element => {
+      const style = getComputedStyle(element);
+      return style.borderWidth === '1px' && style.borderColor !== 'rgba(0, 0, 0, 0)' && style.borderColor !== style.backgroundColor;
+    }), mode + ': the floating Ctrl button keeps a visible edge');
     assert.deepEqual(rows.map(row => row.before), ['none', 'none'], mode + ': choices have no checkmarks');
     assert.deepEqual(rows.map(row => row.decoration), ['none', 'none'], mode + ': focusing an option does not underline the label');
     assert.ok(rows.every(row => row.fillsRow), mode + ': both choices fill the panel edge to edge');
-    assert.notEqual(rows[1].background, 'rgba(0, 0, 0, 0)', mode + ': only the focused option is highlighted');
+    assert.notEqual(rows[1].background, 'rgba(0, 0, 0, 0)', mode + ': focus has a visible fill');
     await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(() => (window as any).editor.getText()), textOnly, mode + ': Markdown syntax and table structure are removed');
     await undoRedo('', textOnly);

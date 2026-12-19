@@ -1,4 +1,6 @@
+import { overlayScrollbar } from './overlayScrollbar';
 import { createElement, Search, X } from 'lucide';
+import { alignDropdown } from './toolbarDropdown';
 
 type FontPickerLabels = { search: string; clear: string; empty: string; reset: string; resetShort: string; refresh: string; refreshShort: string; missing: string };
 let nextPickerId = 0;
@@ -33,6 +35,7 @@ export function createPreviewFontPicker(controlClass: string, labelText: string,
   const resetLabel = document.createElement('span');
   reset.append(resetLabel);
   const results = document.createElement('div'); results.className = 'preview-font-results'; results.setAttribute('role', 'presentation');
+  overlayScrollbar(results);
   const empty = document.createElement('div'); empty.className = 'preview-font-message'; empty.hidden = true;
   const status = document.createElement('div'); status.className = 'preview-font-message'; status.setAttribute('role', 'status'); status.hidden = true;
   const refresh = document.createElement('button'); refresh.type = 'button'; refresh.className = 'preview-font-action preview-font-refresh';
@@ -43,7 +46,7 @@ export function createPreviewFontPicker(controlClass: string, labelText: string,
   list.append(results); panel.append(searchRow, list, empty, status); document.body.append(panel);
   let labels: FontPickerLabels = { search: '', clear: '', empty: '', reset: '', resetShort: '', refresh: '', refreshShort: '', missing: '' };
   let active: HTMLButtonElement | undefined;
-  let panelLeft: number | undefined;
+  let anchor: DOMRect | undefined;
   let composing = false;
   const events = new AbortController();
   const selectedOption = () => select.selectedOptions.item(0) ?? select.options.item(0);
@@ -71,11 +74,10 @@ export function createPreviewFontPicker(controlClass: string, labelText: string,
     const below = window.innerHeight - bounds.bottom - 8;
     const above = bounds.top - 8;
     panel.style.maxHeight = `${Math.max(0, below, above)}px`;
+    // Font labels can move the trigger. Anchor each session to its opening position.
+    alignDropdown(panel, anchor ??= bounds);
     const openAbove = panel.offsetHeight > below && above > below;
     panel.style.maxHeight = `${Math.max(0, openAbove ? above : below)}px`;
-    // Font labels can move the trigger; keep this opening's anchor until closed.
-    panelLeft = Math.max(8, Math.min(panelLeft ?? bounds.left, window.innerWidth - panel.offsetWidth - 8));
-    panel.style.left = `${panelLeft}px`;
     panel.style.top = `${openAbove ? Math.max(8, bounds.top - panel.offsetHeight - 4) : bounds.bottom + 4}px`;
   };
   const setActive = (option: HTMLButtonElement | undefined) => {
@@ -128,7 +130,7 @@ export function createPreviewFontPicker(controlClass: string, labelText: string,
   const open = () => {
     if (select.disabled) return;
     activePickerClose?.(); activePickerClose = close;
-    panelLeft = undefined;
+    anchor = undefined;
     panel.hidden = false; trigger.setAttribute('aria-expanded', 'true');
     searchInput.value = ''; refreshOptions(); searchInput.focus({ preventScroll: true }); onLoad(false);
   };
@@ -163,7 +165,7 @@ export function createPreviewFontPicker(controlClass: string, labelText: string,
     if (event.isComposing || composing) return;
     event.preventDefault(); close(true);
   }, { capture: true, signal: events.signal });
-  window.addEventListener('resize', position, { signal: events.signal });
+  window.addEventListener('resize', () => { anchor = undefined; position(); }, { signal: events.signal });
   window.addEventListener('scroll', event => { if (!(event.target instanceof Node) || !panel.contains(event.target)) position(); }, { capture: true, signal: events.signal });
   setLabel(labelText);
   return {

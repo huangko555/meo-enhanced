@@ -437,7 +437,13 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
         && getComputedStyle(title, '::after').content === 'none';
     }), 'The column menu uses a plain group heading without a trailing decoration');
     assert.deepEqual(await page.$$eval(menu + ' button', items => items.map(el => el.textContent)),
-      ['Prioritize this column', 'Prioritize all 2 matching columns', 'Reset all widths in this table', 'Adjust table column widths…']);
+      ['Prioritize this column', 'Prioritize matching columns 2 total', 'Reset all widths in this table', 'Adjust table column widths…']);
+    assert.equal(await page.$eval(menu + ' .meo-column-count', count => {
+      const row = count.parentElement!;
+      return count.textContent === '2 total' && row.nextElementSibling?.tagName === 'HR'
+        && row.parentElement?.firstElementChild === row.previousElementSibling
+        && getComputedStyle(count).color !== getComputedStyle(row).color;
+    }), true, 'The count is separate, and both column actions stay together before the table divider');
     await page.screenshot({ path: path.resolve('tmp/table-column-menu-' + theme + '.png') });
     assert.deepEqual(await saved(), beforeCancel, 'Hovering does not modify the table');
     await page.click(grip, { count: 2 });

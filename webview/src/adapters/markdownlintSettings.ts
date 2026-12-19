@@ -1,3 +1,4 @@
+import { overlayScrollbar } from './overlayScrollbar';
 import { ArrowLeft, BookOpen, ChevronRight, createElement, RotateCcw, Search, X } from 'lucide';
 import type { UiLanguage } from '../../../src/foundation/uiLanguage';
 import { defaultLineLength, effectiveRules, profileDefaults, ruleCodes, ruleFields, ruleProfile, type GlobalRules, type RuleParameters, type RuleProfile } from '../../../src/protocol/markdownlintRules';
@@ -94,6 +95,7 @@ export function createRuleSettings(options: {
     dismiss?.();
     if (shown) return;
     const box = node('div', 'meo-rule-menu');
+    overlayScrollbar(box);
     box.setAttribute('role', 'menu');
     box.setAttribute('aria-label', code);
     const events = new AbortController();
@@ -200,6 +202,7 @@ export function createRuleSettings(options: {
       notice.append(node('span', '', t('当前文档优先使用项目规则 · ', 'This file uses project rules · ') + file), view);
     });
     const list = node('div', 'meo-rules-list');
+    overlayScrollbar(list);
     const empty = node('p', 'meo-rule-empty', t('没有匹配的规则', 'No matching rules'));
     const categoryFilter = createToolbarDropdown('meo-rule-category-control', t('规则分类', 'Category'));
     dialog.append(categoryFilter.panel);

@@ -372,7 +372,12 @@ try {
     const captureActions = async (name: string) => {
       const info = await page.$eval(panel + ' .meo-actions-list', list => {
         const rows = Array.from(list.querySelectorAll<HTMLElement>('[role=option]'));
-        const { top, bottom } = list.getBoundingClientRect();
+        const { top, bottom, left, right } = list.getBoundingClientRect();
+        const search = list.parentElement!.querySelector('.meo-actions-search')!.getBoundingClientRect();
+        if (Math.abs(search.left - left) > .5 || Math.abs(search.right - right) > .5 || !rows.length || !rows.every(row => {
+          const rect = row.getBoundingClientRect();
+          return Math.abs(rect.left - left) < .5 && Math.abs(rect.right - right) < .5 && getComputedStyle(row).borderRadius === '0px';
+        })) throw new Error('Quick actions and the search divider must span the full list, including submenus');
         const groups = list.querySelectorAll('.meo-actions-group');
         const first = rows.filter(row => groups[1] && row.compareDocumentPosition(groups[1]) & Node.DOCUMENT_POSITION_FOLLOWING);
         return { first: first.map(row => row.dataset.command), visible: first.filter(row => row.getBoundingClientRect().top >= top && row.getBoundingClientRect().bottom <= bottom).length };
@@ -790,13 +795,14 @@ try {
         const sub = panel.querySelector('.is-open > div')!.getBoundingClientRect();
         const options = Array.from(panel.querySelectorAll(selector));
         const pitch = rows[1].top - rows[0].top;
-        return { singleColumn: rows.every((row, i) => !i || (row.left === rows[0].left && row.top >= rows[i - 1].bottom &&
+        return { fullWidth: rows.every(row => Math.abs(row.left - menu.left) < .5 && Math.abs(row.right - menu.right) < .5),
+          singleColumn: rows.every((row, i) => !i || (row.left === rows[0].left && row.top >= rows[i - 1].bottom &&
             Math.abs(row.top - rows[i - 1].top - pitch) < 1)),
-          toRight: sub.left >= menu.right && sub.right <= innerWidth && sub.bottom <= innerHeight,
+          toRight: Math.abs(sub.left - menu.right) < 0.5 && sub.right <= innerWidth && sub.bottom <= innerHeight,
           labels: options.filter(el => el.matches('.table-grid-cell') ? el.hasAttribute('aria-label') :
             el.querySelector('svg') && el.querySelector('span')?.textContent && !!(el.querySelector('span') as HTMLElement).offsetWidth).length };
       }, selector);
-      assert.deepEqual(result, { singleColumn: true, toRight: true, labels: count });
+      assert.deepEqual(result, { fullWidth: true, singleColumn: true, toRight: true, labels: count });
     };
     await assertFlyout('.heading-dropdown-option', 6);
     await page.hover('.is-insert-menu [data-action=task]');
@@ -2777,11 +2783,14 @@ try {
       const option = results.querySelector<HTMLElement>('.preview-dropdown-option')!;
       return {
         scrollable: results.scrollHeight > results.clientHeight,
-        scrollbarWidth: getComputedStyle(results, '::-webkit-scrollbar').width,
+        scrollbarWidth: getComputedStyle(results, '::before').width,
+        gutter: (results as HTMLElement).offsetWidth - results.clientWidth,
+        insets: [option.getBoundingClientRect().left - results.getBoundingClientRect().left,
+          results.getBoundingClientRect().right - option.getBoundingClientRect().right],
         radius: getComputedStyle(option).borderRadius,
       };
     });
-    assert.deepEqual(menu, { scrollable: true, scrollbarWidth: '10px', radius: '3px' });
+    assert.deepEqual(menu, { scrollable: true, scrollbarWidth: '10px', gutter: 0, insets: [4, 4], radius: '5px' });
     assert.equal(await page.$eval(codeBlock + ' .settings-shortcut-picker-name', option => option.textContent), '代码块');
     assert.ok(await page.$eval(pickerResults, list => Array.from(list.children).every(option => option.matches('button[data-shortcut-choice]'))),
       'The step menu is one continuous list of options');
@@ -3601,15 +3610,15 @@ try {
               return cap.height === 20 && Math.abs(cap.top + cap.height / 2 - ink.top - ink.height / 2) < 0.5 && Math.abs(cap.left + cap.width / 2 - ink.left - ink.width / 2) < 0.5;
             }), arrowIcon: !!footer.querySelector('kbd[aria-label] svg'),
             unifiedGuidance: getComputedStyle(footer).backgroundColor === getComputedStyle(popup).backgroundColor,
-            insetSeparator: (() => { const line = getComputedStyle(footer, '::before'), frame = getComputedStyle(footer);
-              return line.content !== 'none' && parseFloat(line.left) >= 8 && parseFloat(line.right) >= 8 && parseFloat(line.height) === 1
+            fullSeparator: (() => { const line = getComputedStyle(footer, '::before'), frame = getComputedStyle(footer);
+              return line.content !== 'none' && parseFloat(line.left) === 0 && parseFloat(line.right) === 0 && parseFloat(line.height) === 1
                 && frame.borderTopWidth === '0px' && frame.borderBottomWidth === '0px'; })(),
             text: view.state.doc.toString(), selection: view.state.selection.main.toJSON(), updates: (window as any).__messages.filter((m: any) => m.type === 'updateEditingPreferences').length };
         });
         assert.equal(layout.kind, item.kind, label); assert.equal(layout.placement, above ? 'above' : 'below', label + ': actual placement');
         assert.equal(layout.fits && layout.singleLine, true, label + ': complete guidance fits one line: ' + JSON.stringify(layout));
         assert.deepEqual(layout.keys, ['↑↓', 'Enter', 'Esc']); assert.ok(layout.width >= (language === 'en' ? 304 : 288), label + ': widened fixed minimum');
-        assert.equal(layout.centeredKeys && layout.arrowIcon && layout.unifiedGuidance && layout.insetSeparator, true, label + ': centered key contents, vector arrows, shared surface and an inset separator');
+        assert.equal(layout.centeredKeys && layout.arrowIcon && layout.unifiedGuidance && layout.fullSeparator, true, label + ': centered key contents, vector arrows, shared surface and a full-width separator');
         assert.ok(above ? layout.footer.bottom <= layout.list.top + 1 : layout.footer.top >= layout.list.bottom - 1, label + ': guidance stays away from input');
         if (mode === 'source') await (await page.$('.meo-input-suggestions:not([hidden])'))!.screenshot({ path: path.join(folder, `${language}-${item.name ?? item.kind}.png`), captureBeyondViewport: false });
         await page.locator('.meo-suggestion-settings').click();
@@ -3714,7 +3723,7 @@ try {
         const toggle = document.querySelector('[data-action="contentMaxWidth"]')!;
         const switchBox = toggle.getBoundingClientRect();
         const parentLabel = toggle.querySelector('.more-tools-option-label')!.getBoundingClientRect();
-        return row.previousElementSibling === toggle && label.right <= stepper.left && label.top >= switchBox.bottom
+        return row.previousElementSibling === toggle && stepper.width === 84 && label.right <= stepper.left && label.top >= switchBox.bottom
           && label.left > parentLabel.left;
       }), 'the numeric row sits below the switch row with an indented label');
       assert.ok(await page.$eval(quick, row => {
@@ -3982,6 +3991,7 @@ try {
     });
     for (const large of [false, true]) {
       const text = sample + (large ? '\n\nPlain paragraph.\n\n'.repeat(7000) : '');
+      assert.equal(assessLargeDocument(text).boundedEditorWork, large);
       await openFixture(text, 'source', false, 'hidden', true);
       await page.waitForSelector('.editor-wrapper:not(.meo-preload-editor-shell) .cm-content');
       await page.waitForFunction(() => !(window as any).EditingSettingsHarness.syntaxParserRunning((window as any).EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.cm-editor'))));
@@ -3998,7 +4008,22 @@ try {
       assert.deepEqual(await page.$$eval('.more-tools-panel [role="menuitemcheckbox"]', nodes => nodes
         .filter(node => node.getClientRects().length).map(node => (node as HTMLElement).dataset.action)),
         ['sourceLineNumbers', 'longCodeBlockFolding', 'contentMaxWidth', 'latexDelimiters']);
-      assert.equal(await page.$eval('.more-tools-section-label', node => node.textContent), '快速设置');
+      assert.equal(await page.$eval('.more-tools-panel', node => node.getAttribute('aria-label')), '快速设置');
+      assert.equal(await page.evaluate(() => {
+        const h = (window as any).EditingSettingsHarness;
+        const view = h.EditorView.findFromDOM(document.querySelector('.cm-editor'));
+        return h.usesLargeDocumentDerivedWorkBudget(view.state);
+      }), large);
+      assert.deepEqual(await page.$eval('.more-tools-panel', panel => {
+        const box = (selector: string) => panel.querySelector(selector)!.getBoundingClientRect();
+        const rows = ['.editor-appearance-control', '.ui-language-control', '.editor-font-size-controls'].map(box);
+        return {
+          sameEdges: rows.every(rect => rect.left === rows[0].left && rect.right === rows[0].right),
+          widths: [rows[0].width, box('.editor-font-size-stepper').width],
+          heights: rows.map(rect => rect.height),
+          dividers: panel.querySelectorAll(':scope > [role=separator]').length
+        };
+      }), { sameEdges: true, widths: [170, 60], heights: [26, 26, 26], dividers: 2 });
       assert.equal(await page.$eval(quickSwitchSelector, node => node.getAttribute('aria-checked')), 'false');
       await showQuickMathHint('开启后，将 \\(...\\) 识别为行内公式，将 \\[...\\] 识别为块级公式。');
       await page.click('.more-tools-wrapper > .format-button');
@@ -4035,7 +4060,7 @@ try {
           : String.raw`When enabled, recognize \(...\) as inline math and \[...\] as display math.`);
         await page.click('.settings-close');
         await page.click('.more-tools-wrapper > .format-button');
-        assert.equal(await page.$eval('.more-tools-section-label', node => node.textContent), language === 'zh-CN' ? '快速设置' : 'Quick settings');
+        assert.equal(await page.$eval('.more-tools-panel', node => node.getAttribute('aria-label')), language === 'zh-CN' ? '快速设置' : 'Quick settings');
         assert.equal(await page.$eval(`${quickSwitchSelector} .more-tools-option-label`, node => node.textContent), language === 'zh-CN' ? 'LaTeX 风格公式' : 'LaTeX math delimiters');
         assert.equal(await page.$eval(quickSwitchSelector, node => node.getAttribute('aria-checked')), 'true');
         assert(await page.$eval(`${quickSwitchSelector} .more-tools-option-label`, node => node.scrollWidth <= node.clientWidth), 'quick switch label fits');
@@ -4305,7 +4330,12 @@ try {
   assert.equal(await page.$$eval('.more-tools-panel .more-tools-option', elements => elements.filter(e => e.getClientRects().length).length), 7);
   assert.deepEqual(await page.$$eval('.more-tools-panel [role="menuitemcheckbox"]', elements => elements
     .filter(e => e.getClientRects().length).map(e => (e as HTMLElement).dataset.action)), ['sourceLineNumbers', 'longCodeBlockFolding', 'contentMaxWidth', 'latexDelimiters']);
-  assert.deepEqual(await page.$$eval('.more-tools-panel .more-tools-section-label', elements => elements.map(element => element.textContent)), ['快速设置', '全部设置', '反馈与支持']);
+  assert.deepEqual(await page.$eval('.more-tools-panel', panel => [
+    panel.getAttribute('aria-label'), panel.querySelector('.more-tools-settings-button')?.textContent,
+    panel.querySelector('.more-tools-separator[aria-label]')?.getAttribute('aria-label')
+  ]), ['快速设置', '全部设置…', '反馈与支持']);
+  assert.deepEqual(await page.$$eval('.more-tools-panel > [role=separator]', dividers =>
+    dividers.map(divider => divider.nextElementSibling?.classList.contains('more-tools-navigation-option'))), [true, true]);
   assert.equal(await page.$eval('.more-tools-sponsor-button', element => element.previousElementSibling?.classList.contains('more-tools-feedback-link')), true);
   await page.evaluate(() => { (window as any).__failNextEnvironment = true; });
   await page.click('.more-tools-sponsor-button');
@@ -4924,7 +4954,7 @@ try {
     await page.click('.settings-tab[data-tab="appearance"]'); await page.click(`[data-appearance-mode="${appearance}"]`);
     assert.equal(await page.evaluate(() => document.documentElement.lang), language);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.editorAppearance), appearance);
-    assert.equal(await page.$eval('.more-tools-settings-button', element => element.textContent), language === 'en' ? 'Appearance · Input · Shortcuts · etc.' : '外观 · 输入 · 快捷键 · 其他');
+    assert.equal(await page.$eval('.more-tools-settings-button', element => element.textContent), language === 'en' ? 'All settings…' : '全部设置…');
     await page.click('.settings-tab[data-tab="shortcuts"]');
     assert.equal(await page.$eval('[data-command="saveAs"] .settings-item-title', e => e.textContent), language === 'en' ? 'Save as…' : '另存为…');
     assert.ok(await page.$('[data-command="saveAs"] [data-edit-command="saveAs"]'));
@@ -4944,7 +4974,7 @@ try {
       return label(active).color === label(idle).color && icon(active).color === icon(idle).color
         && Number(label(active).fontWeight) > Number(label(idle).fontWeight);
     }), 'Selection emphasizes the category with weight while keeping the ordinary label and icon colors');
-    assert.equal(await page.$eval('.more-tools-section-label:not(:first-child)', e => getComputedStyle(e).borderTopWidth), '0px', 'category uses one separator source');
+    assert.equal(await page.$eval('.more-tools-panel .more-tools-separator', e => getComputedStyle(e).borderTopWidth), '0px', 'category uses one separator source');
 
     await page.setViewport({ width: 430, height: 740 });
     await page.click('.settings-tab[data-tab="general"]');

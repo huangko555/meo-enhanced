@@ -378,23 +378,25 @@ async function main(): Promise<void> {
     await page.click('.more-tools-wrapper > button');
     const settingsMenuGeometry = await page.evaluate(() => {
       const panel = document.querySelector<HTMLElement>('.more-tools-panel')!;
-      const separator = panel.querySelector<HTMLElement>('.more-tools-section-label:not(:first-child)')!;
+      const separator = panel.querySelector<HTMLElement>('.more-tools-separator')!;
       const panelRect = panel.getBoundingClientRect();
       const separatorRect = separator.getBoundingClientRect();
-      const separatorStyle = getComputedStyle(separator, '::before');
-      if (separatorStyle.content === 'none' || Number.parseFloat(separatorStyle.height) <= 0) {
+      const separatorStyle = getComputedStyle(separator);
+      if (separatorStyle.backgroundColor === 'rgba(0, 0, 0, 0)' || separatorRect.height !== 1) {
         throw new Error('Settings section divider must be visible');
       }
       return {
-        leftInset: separatorRect.left + Number.parseFloat(separatorStyle.left) - panelRect.left,
-        rightInset: panelRect.right - separatorRect.right + Number.parseFloat(separatorStyle.right)
+        leftInset: separatorRect.left - panelRect.left,
+        rightInset: panelRect.right - separatorRect.right
       };
     });
-    const expectedLeft = changesMenuGeometry.panelLeft + settingsMenuGeometry.leftInset;
-    const expectedRight = changesMenuGeometry.panelRight - settingsMenuGeometry.rightInset;
+    // Both dividers reach the content edges. Only the settings panel has a frame.
+    const expectedLeft = changesMenuGeometry.panelLeft;
+    const expectedRight = changesMenuGeometry.panelRight;
     if (
-      Math.abs(changesMenuGeometry.lastOptionBottomInset - changesMenuGeometry.lastOptionLeftInset) > 0.5 ||
-      Math.abs(changesMenuGeometry.lastOptionBottomInset - changesMenuGeometry.lastOptionRightInset) > 0.5 ||
+      changesMenuGeometry.lastOptionBottomInset !== 4 ||
+      changesMenuGeometry.lastOptionLeftInset !== 0 || changesMenuGeometry.lastOptionRightInset !== 0 ||
+      settingsMenuGeometry.leftInset !== 1 || settingsMenuGeometry.rightInset !== 1 ||
       Math.abs(changesMenuGeometry.headerDividerLeft - expectedLeft) > 0.5 ||
       Math.abs(changesMenuGeometry.headerDividerRight - expectedRight) > 0.5 ||
       Math.abs(changesMenuGeometry.sectionDividerLeft - expectedLeft) > 0.5 ||
@@ -539,7 +541,7 @@ async function main(): Promise<void> {
       }
       await page.click('.changes-review-trigger');
       await page.click('.more-tools-wrapper > button');
-      await page.hover('.more-tools-section-label');
+      await page.hover('.more-tools-panel .more-tools-separator');
       const switches = await page.$$eval('.more-tools-option[role="menuitemcheckbox"]', elements => elements.map(element => getComputedStyle(element).backgroundColor));
       assert.ok(switches.length > 0 && switches.every(color => color === 'rgba(0, 0, 0, 0)'), `${appearance}: Settings switches have no persistent row backgrounds`);
       await page.hover('.more-tools-option[data-action="sourceLineNumbers"]');
@@ -552,9 +554,11 @@ async function main(): Promise<void> {
       for (const { selector, state, selected } of hoverStates) {
         assert.deepEqual(state, selected ? selectedState : settingsHover, `${appearance}: ${selector} preserves its radio-selection/hover state`);
       }
-      const headings = await page.$$eval('.more-tools-panel .more-tools-section-label, .changes-review-panel .changes-review-section-label', elements => elements.map(element => getComputedStyle(element).color));
-      assert.equal(headings.length, 5, 'Settings and changes expose three and two group headings');
-      assert.equal(new Set(headings).size, 1, 'Both menus share the same weaker heading color');
+      const headings = await page.$$eval('.changes-review-panel .changes-review-section-label', elements => elements.map(element => getComputedStyle(element).color));
+      assert.equal(headings.length, 2, 'Changes retains two group headings');
+      assert.equal(await page.$$eval('.more-tools-panel [role=separator]', items => items.length), 2,
+        'Settings groups use two separators without repeated headings');
+      assert.equal(new Set(headings).size, 1, 'Both comparison headings use the same weaker color');
       for (const color of headings) {
         assert.ok(contrast(color, idle.backgrounds[1]!) < contrast(settingsHover.color, idle.backgrounds[1]!), `${appearance}: group headings are weaker than ordinary options`);
         const background = channels(idle.backgrounds[1]!);

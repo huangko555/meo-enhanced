@@ -292,9 +292,10 @@ export async function checkScrollbarSurfaces(browser: Browser, bundle: string) {
           await page.waitForSelector('.settings-window[open]');
           const pane = await page.$eval('.settings-content', element => {
             const el = element as HTMLElement;
-            return { overflow: el.scrollHeight > el.clientHeight, gutter: el.offsetWidth - el.clientWidth };
+            return { overflow: el.scrollHeight > el.clientHeight, gutter: el.offsetWidth - el.clientWidth,
+              rail: getComputedStyle(el, '::before').width };
           });
-          assert.deepEqual(pane, { overflow: true, gutter: 10 }, 'settings use the UI scrollbar');
+          assert.deepEqual(pane, { overflow: true, gutter: 0, rail: '10px' }, 'settings overlay the UI scrollbar without a gutter');
           if (process.env.MEO_TEST_SCREENSHOTS) {
             await page.mouse.move(0, 0);
             await page.screenshot({ path: path.join(process.env.MEO_TEST_SCREENSHOTS, appearance + '-settings.png') });
