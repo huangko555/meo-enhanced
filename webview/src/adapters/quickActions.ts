@@ -1,14 +1,15 @@
+import { tableCommandIcons } from './tableCommandIcons';
+import { tableShortcutCommands } from '../application/tableCommand';
 import { overlayScrollbar } from './overlayScrollbar';
 import {
-  createElement, type IconNode, AArrowDown, AArrowUp, AlignCenter, AlignLeft, AlignRight, ArrowDown,
-  ArrowDownAZ, ArrowDownZA, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpToLine,
+  createElement, type IconNode, AArrowDown, AArrowUp, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpToLine,
   BetweenHorizontalEnd, BetweenHorizontalStart, Bold, BookOpen, Brackets, BrushCleaning, ChevronDown,
   ChevronRight, ChevronUp, ChevronsDown, ChevronsDownUp, ChevronsUp, ChevronsUpDown, Clipboard,
-  Code, Columns2, Command, Copy, CornerDownLeft, Ellipsis, Eye, FileCheck2, FilePenLine, FolderInput,
+  Code, Command, Copy, CornerDownLeft, Ellipsis, Eye, FileCheck2, FilePenLine, FolderInput,
   FolderTree, Hash, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Highlighter, Image,
   Italic, Keyboard, LayoutTemplate, Link, List, ListChecks, ListCollapse, ListFilter, ListOrdered,
-  ListTree, Maximize, MessageSquare, MessageSquareText, Minimize, Minus, PanelTop, Pencil, Plus, Quote,
-  Redo2, Replace, Rows2, Search, Settings, Sigma, SquareCheck, SquareCode, Strikethrough, Subscript,
+  ListTree, Maximize, MessageSquare, MessageSquareText, Minimize, Minus, PanelTop, Pencil, Quote,
+  Redo2, Replace, Search, Settings, Sigma, SquareCheck, SquareCode, Strikethrough, Subscript,
   SunMoon, Superscript, Table2, TableProperties, Terminal, TextCursorInput, TextSearch, TextSelect,
   Trash2, Underline, Undo2, X, Zap
 } from 'lucide';
@@ -19,16 +20,6 @@ import { actionRank, actionSpellings } from '../application/actionSearch';
 import { commandTitle, commandTitles, customShortcutTitle, settingsText, shortcutSearchKeywords, shortcutSections, sectionTitles } from '../application/settingsCatalog';
 
 type ActionIcon = IconNode | (() => SVGElement | HTMLImageElement);
-
-// Keep the table menu's directional badges inside the action list's 16px icon slot.
-function tableIcon(base: IconNode, badge: IconNode, x: number, y: number) {
-  return () => {
-    const icon = createElement(base, { width: 16, height: 16, 'aria-hidden': 'true' });
-    icon.append(createElement(badge, { x, y, width: 13, height: 13, 'stroke-width': 3.5,
-      class: badge === Plus ? 'meo-action-badge is-add' : 'meo-action-badge' }));
-    return icon;
-  };
-}
 
 const commandIcons: Partial<Record<EditorCommandId, ActionIcon>> = {
   undo: Undo2, redo: Redo2, plain: Clipboard, find: Search, replace: Replace,
@@ -42,12 +33,7 @@ const commandIcons: Partial<Record<EditorCommandId, ActionIcon>> = {
   bullet: List, ordered: ListOrdered, taskList: SquareCheck, taskDone: ListChecks, quote: Quote,
   codeBlock: SquareCode, rule: Minus, formatHtml: BrushCleaning,
   insertTable: Table2, convert: TableProperties, cellBreak: CornerDownLeft, editCell: Pencil,
-  rowAbove: tableIcon(Rows2, Plus, 5.5, -3), rowBelow: tableIcon(Rows2, Plus, 5.5, 14),
-  columnBefore: tableIcon(Columns2, Plus, -3, 5.5), columnAfter: tableIcon(Columns2, Plus, 14, 5.5),
-  rowDelete: tableIcon(Rows2, X, 13, 13), columnDelete: tableIcon(Columns2, X, 13, 13),
-  moveRowUp: ArrowUp, moveRowDown: ArrowDown, moveColumnLeft: ArrowLeft, moveColumnRight: ArrowRight,
-  alignLeft: AlignLeft, alignCenter: AlignCenter, alignRight: AlignRight,
-  sortAscending: ArrowDownAZ, sortDescending: ArrowDownZA, copyMarkdown: Copy, copyCsv: Copy,
+  copyMarkdown: Copy, copyCsv: Copy,
   all: TextSelect, expandSelection: Maximize, shrinkSelection: Minimize, nextOccurrence: TextSearch,
   addCursor: TextCursorInput, lineComment: MessageSquare, selectionComment: MessageSquareText,
   moveUp: ArrowUp, moveDown: ArrowDown, copyUp: Copy, copyDown: Copy, deleteLine: Trash2,
@@ -278,7 +264,9 @@ export function createQuickActions(options: {
         const keys = hints[id] ?? [];
         const fields = [...titles, ...actionSpellings(titles[0]), ...(titles === commandTitles[id] ? [] : [...commandTitles[id], ...actionSpellings(commandTitles[id][0])]),
           id, ...shortcutSearchKeywords[id], ...keys, ...keys.map(k => k.replaceAll(' ', ''))];
-        const entry: Entry = { id, section: heading, group: text(heading[0], heading[1]), titles, fields, shortcut: keys[0], icon: snapshot.icons[id] ?? commandIcons[id],
+        const tableCommand = tableShortcutCommands[id];
+        const entry: Entry = { id, section: heading, group: text(heading[0], heading[1]), titles, fields, shortcut: keys[0],
+          icon: snapshot.icons[id] ?? (tableCommand ? tableCommandIcons[tableCommand] : commandIcons[id]),
           run: () => { if (options.canRun(id)) options.execute(id); } };
         if (snapshot.canRun(id)) byId.set(id, entry);
         else unavailable.push({ ...entry, unavailable: text(...unavailableReason(id)) });

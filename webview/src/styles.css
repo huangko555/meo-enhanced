@@ -9729,19 +9729,6 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .meo-actions-list [role='option'] > :is(svg, img) { flex: none; color: inherit; stroke-width: 1.75; }
 .meo-actions-list [role='option'] > svg[data-icon] { width: 16px; height: 16px; stroke-width: calc(1.75 * 16 / 24); }
 .meo-actions-list [role='option'][data-command='bold'] > svg { stroke-width: 2.75; }
-.meo-actions-list [role='option'] > svg:first-child { overflow: visible; }
-.meo-actions-list .meo-action-badge {
-  --badge-surface: var(--meo-ui-surface-raised);
-  filter: drop-shadow(1px 0 var(--badge-surface)) drop-shadow(-1px 0 var(--badge-surface))
-    drop-shadow(0 1px var(--badge-surface)) drop-shadow(0 -1px var(--badge-surface));
-}
-.meo-actions-list [aria-selected='true'] .meo-action-badge { --badge-surface: var(--meo-ui-surface-hover); }
-.meo-actions-list [role='option']:not([aria-disabled='true']) .meo-action-badge.is-add {
-  color: var(--meo-ui-success-emphasis, var(--meo-ui-success));
-}
-.meo-actions-list :is([data-command='rowDelete'], [data-command='columnDelete']):not([aria-disabled='true']) .meo-action-badge {
-  color: var(--meo-ui-danger-emphasis, var(--meo-ui-danger));
-}
 .meo-actions-list [role='option'] > span:first-of-type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meo-actions-list [role='option'] small { margin-inline-start: 3px; font-size: 12px; color: var(--meo-ui-text-muted-on-raised); }
 .meo-actions-list [aria-disabled='true'] { color: var(--meo-ui-text-muted-on-raised); cursor: default; }
@@ -10639,11 +10626,19 @@ dialog.meo-table-layout {
 }
 .meo-edge-menu .meo-column-actions {
   min-width: 158px;
+  & button { padding-inline: 12px; gap: 8px; }
+  & button > svg { flex: none; opacity: .88; pointer-events: none; }
+  & > button:not(:has(> svg))::before { content: ''; flex: 0 0 16px; }
   & button:disabled { color: var(--meo-ui-text-disabled); cursor: default; background: transparent; }
   & .meo-table-alignments {
-    display: flex; padding: 0 8px; gap: 2px;
-    & button { flex: 1; padding: 3px 6px; justify-content: center; gap: 4px; border-radius: 5px; white-space: nowrap; }
-    & button[aria-pressed='true'] { background: var(--meo-ui-surface-selected); color: var(--meo-ui-text-selected); }
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    & button {
+      justify-content: center; white-space: nowrap;
+      /* Keep the entire segment clickable, including the gap around the highlight. */
+      padding: 2px 5px; border: solid transparent; border-width: 2px 4px;
+      border-radius: 10px / 8px; background-clip: padding-box;
+    }
+    & button[aria-pressed='true'] { background-color: var(--meo-ui-surface-selected); color: var(--meo-ui-text-selected); }
   }
   & button[data-table-action='delete-table'] { min-width: 184px; }
 }

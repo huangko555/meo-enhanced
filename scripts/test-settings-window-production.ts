@@ -4,6 +4,7 @@ import os from 'node:os';
 import { once } from 'node:events';
 import { Worker as LintWorker } from 'node:worker_threads';
 import path from 'node:path';
+import { tableShortcutCommands } from '../webview/src/application/tableCommand';
 import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
 import { saveClipboardImageFile } from '../src/host/clipboardImageSave';
 import { createImageStorageHost, type ImageStorageContext } from '../src/host/imageStorage';
@@ -351,22 +352,25 @@ try {
       assert.equal(await page.$eval(panel + ' [aria-selected=true]', el => el.getAttribute('data-command')), id, query);
     };
     const checkTableIcons = async (disabled: boolean) => {
-      for (const [query, id] of [['上方插入行', 'rowAbove'], ['左侧插入列', 'columnBefore'], ['删除行', 'rowDelete'], ['删除列', 'columnDelete']]) {
+      for (const [query, id, angle] of [
+        ['上方插入行', 'rowAbove', 90], ['下方插入行', 'rowBelow', 270],
+        ['左侧插入列', 'columnBefore', 0], ['右侧插入列', 'columnAfter', 180],
+        ['删除行', 'rowDelete', null], ['删除列', 'columnDelete', null]
+      ] as const) {
         await search(query, id);
-        const colors = await page.$eval(panel + ' [aria-selected=true]', row => ({
-          disabled: row.getAttribute('aria-disabled') === 'true',
-          text: getComputedStyle(row).color,
-          icon: getComputedStyle(row.querySelector('svg')!).color,
-          badge: getComputedStyle(row.querySelector('svg svg')!).color
-        }));
-        assert.equal(colors.disabled, disabled, id);
-        const deleting = id.endsWith('Delete');
-        assert.equal(colors.icon, colors.text, id + ' keeps the row or column outline neutral');
-        if (disabled) assert.equal(colors.badge, colors.text, id);
-        else {
-          const [red, green, blue] = colors.badge.match(/\d+/g)!.map(Number);
-          assert.ok(deleting ? red > Math.max(green, blue) : green > Math.max(red, blue), id + ' ' + colors.badge);
-        }
+        const info = await page.$eval(panel + ' [aria-selected=true]', row => {
+          const icon = row.querySelector(':scope > svg')!;
+          return { disabled: row.getAttribute('aria-disabled') === 'true', text: getComputedStyle(row).color,
+            color: getComputedStyle(icon).color, width: icon.getBoundingClientRect().width,
+            stroke: getComputedStyle(icon).strokeWidth, badge: !!icon.querySelector('svg'),
+            transforms: Array.from(icon.children, child => child.getAttribute('transform')) };
+        });
+        assert.equal(info.disabled, disabled, id);
+        assert.equal(info.color, info.text, id);
+        assert.equal(info.width, 16, id);
+        assert.equal(info.stroke, '1.75px', id);
+        assert.equal(info.badge, false, id);
+        if (angle !== null) assert.deepEqual(info.transforms, Array(2).fill('rotate(' + angle + ' 12 12)'), id);
       }
     };
     const captureActions = async (name: string) => {
@@ -572,10 +576,34 @@ try {
     if (process.argv.includes('--capture-writing-ui')) await page.screenshot({ path: `${screenshotDir}/shortcuts.png` });
     await page.keyboard.press('Escape');
     await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
-    const table = '| 城市 | 日期 |\n| --- | --- |\n| B | 2 |\n| A | 1 |';
+    const table = '| 城市 | 日期 | 备注 |\n| --- | --- | --- |\n| B | 2 | x |\n| A | 1 | y |\n| C | 3 | z |';
     await openFixture(table, 'live');
-    await page.locator('tbody tr:first-child .meo-md-html-table-cell-preview').click();
+    // The middle cell makes all four move commands available in Quick Actions.
+    await page.locator('tbody tr:nth-child(2) td:nth-child(2) .meo-md-html-table-cell-preview').click();
     await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement);
+    const shapes = new Map<string, string>();
+    for (const edge of ['row', 'column']) {
+      await page.locator('.meo-edge-' + edge).setTimeout(2500).click();
+      const icons = await page.$$eval('.meo-edge-menu [data-table-action]', buttons => buttons.map(button =>
+        [button.getAttribute('data-table-action')!, button.querySelector('svg')!.innerHTML] as const));
+      for (const [command, shape] of icons) shapes.set(command, shape);
+    }
+    await page.keyboard.press('Escape');
+    await openActions();
+    const tableIndex = await page.$$eval(panel + ' [role=option]', rows =>
+      rows.findIndex(row => row.querySelector('span')?.textContent === '表格行列与对齐…'));
+    assert.ok(tableIndex >= 0);
+    for (let i = 0; i < tableIndex; i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await captureActions('table-menu');
+    for (const [id, command] of Object.entries(tableShortcutCommands)) {
+      const shape = await page.$eval(panel + ' [data-command="' + id + '"] > svg:first-child', svg => svg.innerHTML);
+      assert.equal(shape, shapes.get(command), id + ' must match its table edge menu icon');
+    }
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.locator('tbody tr:first-child .meo-md-html-table-cell-preview').click();
+    await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement && document.activeElement.value === 'B');
     await openActions();
     await checkTableIcons(false);
     await search('升序排列', 'sortAscending');

@@ -102,6 +102,44 @@ async function exerciseTableEdges(page: Page) {
   const groups = () => page.$$eval('.meo-edge-menu .meo-column-actions :is(button, hr)', items =>
     items.map(item => item.tagName === 'HR' ? '|' : item.getAttribute('data-table-action')
       ?? item.getAttribute('data-width-action')).join(' '));
+  const checkIcons = async () => {
+    const items = await page.$$eval('.meo-edge-menu .meo-column-actions button', buttons => buttons.map(button => {
+      const icon = button.querySelector('svg');
+      const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode()!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return { action: button.getAttribute('data-table-action'), icon: icon?.getAttribute('aria-hidden'),
+        width: icon?.getBoundingClientRect().width, x: range.getBoundingClientRect().left };
+    }));
+    for (const item of items) {
+      const illustrated = !!item.action;
+      assert.equal(item.icon, illustrated ? 'true' : undefined, JSON.stringify(item));
+      if (illustrated) assert.equal(item.width, 16);
+      if (!item.action?.startsWith('align-')) {
+        assert.ok(Math.abs(item.x - items[0].x) < 1, JSON.stringify(items));
+      }
+    }
+    if (items.some(item => item.action === 'align-left')) {
+      const segments = await page.$$eval('.meo-edge-menu .meo-table-alignments button', buttons => buttons.map(button => {
+        const parent = button.closest('.meo-column-actions')!.getBoundingClientRect();
+        const rect = button.getBoundingClientRect();
+        const style = getComputedStyle(button);
+        return { offset: rect.left - parent.left, width: rect.width, full: parent.width,
+          edgeHit: document.elementFromPoint(rect.left + 1, rect.top + rect.height / 2) === button,
+          inset: style.backgroundClip === 'padding-box' && parseFloat(style.borderLeftWidth) > 0
+            && parseFloat(style.borderTopLeftRadius) > parseFloat(style.borderLeftWidth),
+          divider: getComputedStyle(button, '::before').content !== 'none',
+          selected: button.ariaPressed === 'true', background: style.backgroundColor };
+      }));
+      assert.deepEqual(segments.map(b => b.divider), [false, false, false]);
+      assert.equal(segments.filter(b => b.selected).length, 1);
+      for (const [index, b] of segments.entries()) {
+        assert.ok(Math.abs(b.width - b.full / 3) < 1 && Math.abs(b.offset - index * b.full / 3) < 1);
+        assert.ok(b.inset && b.edgeHit, 'Inset the rounded fill without shrinking the click target');
+        assert.equal(b.background !== 'rgba(0, 0, 0, 0)', b.selected);
+      }
+    }
+  };
   const apply = async (name: string) => {
     await page.click(cmd(name));
     await settle(page);
@@ -151,6 +189,7 @@ async function exerciseTableEdges(page: Page) {
       assert.ok(await column.evaluate(button => button.isConnected), 'Keep the same column handle throughout the approach');
     }
     await edge('column');
+    await checkIcons();
     await page.keyboard.press('Escape');
     await move(row.x - 42, head.y - 15);
     await edge('table');
@@ -420,16 +459,17 @@ async function exerciseTableEdges(page: Page) {
   await start();
   await select();
   await edge('row');
-  assert.equal(await groups(), 'insert-row-above insert-row-below | move-row-up move-row-down | clear-cells | delete-row');
+  await checkIcons();
+  assert.equal(await groups(), 'insert-row-above insert-row-below | move-row-up move-row-down | delete-row');
   assert.equal(await page.$eval(cmd('delete-row'), b => b.textContent), 'Delete selected rows');
   assert.equal(await page.$eval(cmd('move-row-down'), b => b.textContent), 'Move selected rows down');
-  assert.equal(await page.$eval(cmd('clear-cells'), b => b.getAttribute('aria-label')), 'Clear selected cells, 4 total');
+  assert.equal(await page.$(cmd('clear-cells')), null);
   await page.keyboard.press('Escape');
   await settle(page);
   assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), 4, 'Escape closes only the popup');
   await edge('column');
   assert.equal(await groups(), 'insert-column-left insert-column-right | move-column-left move-column-right | '
-    + 'align-left align-center align-right | priority manage | clear-cells | delete-column');
+    + 'align-left align-center align-right | priority manage | delete-column');
   assert.equal(await page.$eval(cmd('delete-column'), b => b.textContent), 'Delete selected columns');
   assert.equal(await page.$eval(cmd('move-column-right'), b => b.textContent), 'Move selected columns right');
   assert.equal(await page.$eval('.meo-edge-menu [data-width-action=priority]', b => b.textContent), 'Prioritize selected columns');
@@ -439,7 +479,9 @@ async function exerciseTableEdges(page: Page) {
   await start();
   await select();
   await edge('row');
-  await apply('clear-cells');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Delete');
+  await settle(page);
   assert.deepEqual((await text()).split('\n').slice(2).map(row => row.replaceAll(' ', '')), ['|||c2|', '|||c1|', '|a3|b3|c3|']);
   await start();
   await select();
@@ -464,6 +506,7 @@ async function exerciseTableEdges(page: Page) {
   await page.mouse.move(1, 1);
   await settle(page);
   await edge('table');
+  await checkIcons();
   assert.equal(await groups(), 'copy-table | manage | delete-table');
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {

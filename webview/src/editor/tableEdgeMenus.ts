@@ -1,4 +1,5 @@
-import { AlignCenter, AlignLeft, AlignRight, Table2, createElement } from 'lucide';
+import { Copy, Table2, createElement, type IconNode } from 'lucide';
+import { tableCommandIcons } from '../adapters/tableCommandIcons';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
@@ -11,14 +12,12 @@ type State = {
   rows: number;
   columns: number;
   alignments: readonly (string | null)[];
-  editCell: (() => void) | null;
 };
 type Commands = {
   preserveFocus(pointerId: number): void;
   state(): State;
   cell(row: number, column: number): HTMLTableCellElement | undefined;
   command(command: TableCommand, target: TableCommandTarget): void;
-  clear(): void;
   copy(): void;
 };
 
@@ -41,6 +40,10 @@ function scopeFor(edge: Edge, index: number, state: State): Scope {
   } };
 }
 
+const menuIcon = (icon: IconNode) => createElement(icon, {
+  width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true'
+});
+
 function populate(actions: HTMLElement, scope: Scope, state: State, commands: Commands,
   source: ColumnMenuSource, table: HTMLTableElement, line: number, language: UiLanguage,
   run: (apply: () => void) => void, signal: AbortSignal) {
@@ -53,6 +56,7 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
   const add = (label: string, command: TableCommand, enabled = true, parent = actions) => {
     const item = action(label, () => run(() => commands.command(command, target)));
     item.dataset.tableAction = command;
+    item.prepend(menuIcon(tableCommandIcons[command]));
     const shortcut = Object.entries(tableShortcutCommands).find(([, value]) => value === command)?.[0];
     if (shortcut) {
       item.dataset.tooltip = label;
@@ -66,6 +70,7 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
   if (edge === 'table') {
     const copy = action(zh ? '复制表格' : 'Copy table', () => run(commands.copy));
     copy.dataset.tableAction = 'copy-table';
+    copy.prepend(menuIcon(Copy));
     actions.append(copy);
     divider();
     actions.append(...columnWidthActions(source.layouts, line, null, 0, language, table, run));
@@ -85,7 +90,7 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
     });
     const caption = document.createElement('span');
     caption.textContent = s.deleteTable;
-    remove.replaceChildren(caption);
+    remove.replaceChildren(menuIcon(tableCommandIcons['delete-table']), caption);
     remove.dataset.tableAction = 'delete-table';
     actions.append(remove);
     return;
@@ -105,12 +110,10 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
     divider();
     const align = document.createElement('div');
     align.className = 'meo-table-alignments';
-    for (const [value, icon, name] of [
-      ['left', AlignLeft, s.alignColumnLeftShort], ['center', AlignCenter, s.alignColumnCenterShort],
-      ['right', AlignRight, s.alignColumnRightShort]
+    for (const [value, name] of [
+      ['left', s.alignColumnLeftShort], ['center', s.alignColumnCenterShort], ['right', s.alignColumnRightShort]
     ] as const) {
       const button = add(name, `align-${value}`, true, align);
-      button.prepend(createElement(icon, { width: 14, height: 14, 'aria-hidden': 'true' }));
       button.ariaPressed = String(state.alignments.slice(first, last + 1).every(a => (a || 'left') === value));
     }
     actions.append(align);
@@ -124,19 +127,6 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
       divider();
       actions.append(...widths);
     }
-  }
-  const range = target.selection;
-  if (range) {
-    const cells = (range.toColumn - range.fromColumn + 1) * (range.toRow - range.fromRow + 1);
-    divider();
-    const clear = action(zh ? '清空所选单元格' : 'Clear selected cells', () => run(commands.clear));
-    clear.setAttribute('aria-label', clear.textContent + (zh ? '，共 ' + cells + ' 格' : ', ' + cells + ' total'));
-    clear.dataset.tableAction = 'clear-cells';
-    actions.append(clear);
-  } else if (state.editCell && (row ? state.target.row : state.target.column) === first) {
-    divider();
-    const edit = state.editCell;
-    actions.append(action(s.tableEditEntireCell, () => run(edit)));
   }
   divider();
   if (row) add(scoped(s.deleteRow, '删除所选行', 'Delete selected rows'), 'delete-row', count > 0 && count < state.rows);

@@ -8761,8 +8761,7 @@ export function bindMountedTableMenus(
       const target = owner.currentCommandTarget();
       return {
         active, target: { ...target, selection: active && selected ? target.selection : null },
-        rows: owner.tableData.rows.length, columns: owner.tableData.colCount, alignments: owner.tableData.alignments,
-        editCell: active && !refs.contextButtons.editEntireCell.hidden ? () => refs.contextButtons.editEntireCell.click() : null
+        rows: owner.tableData.rows.length, columns: owner.tableData.colCount, alignments: owner.tableData.alignments
       };
     },
     cell: (row, col) => refs.cellGrid[row]?.[col],
@@ -8772,7 +8771,6 @@ export function bindMountedTableMenus(
       void owner.requestTableCommand(command, true, command.startsWith('insert-')
         ? { ...target, insertionFocus: 'first-cell' } : target);
     },
-    clear: () => owner.clearSelectedCellContents(),
     copy() {
       const matrix = owner.readCellMatrix();
       void copyBlockText(serializeTableMarkdown(owner.tableData.indent, matrix.headerCells, matrix.alignments ?? [], matrix.rows));
