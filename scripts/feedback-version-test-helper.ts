@@ -73,8 +73,15 @@ export async function testFeedbackVersionPopover(ownerPage: Page, script: string
       const copyStyle = getComputedStyle(document.querySelector('.feedback-version-copy')!);
       const note = document.querySelector('.feedback-version-status') as HTMLElement;
       const noteStyle = getComputedStyle(note);
+      const panel = note.closest<HTMLElement>('.feedback-version-information')!;
+      const divider = note.getBoundingClientRect();
+      const body = panel.getBoundingClientRect();
+      const values = panel.querySelector('.feedback-version-values')!.getBoundingClientRect();
       const valuesStyle = getComputedStyle(document.querySelector('.feedback-version-values')!);
-      return { gap: menu.left - popup.right, height: popup.height, topDifference: popup.top - anchor.top,
+      return {
+        separatorInsets: [divider.left - body.left - panel.clientLeft, body.right - divider.right - panel.clientLeft],
+        noteIndent: divider.left + parseFloat(noteStyle.paddingLeft) - values.left,
+        gap: menu.left - popup.right, height: popup.height, topDifference: popup.top - anchor.top,
         iconOnly: document.querySelector('.feedback-version-copy')!.textContent === '' && !!document.querySelector('.feedback-version-copy > svg'),
         copyBorder: copyStyle.borderTopStyle !== 'none' && parseFloat(copyStyle.borderTopWidth) > 0,
         valuesBorder: valuesStyle.borderTopStyle !== 'none' && parseFloat(valuesStyle.borderTopWidth) > 0,
@@ -84,7 +91,9 @@ export async function testFeedbackVersionPopover(ownerPage: Page, script: string
         noteLines: (note.clientHeight - parseFloat(noteStyle.paddingTop) - parseFloat(noteStyle.paddingBottom)) / parseFloat(noteStyle.lineHeight),
         noteSeparator: parseFloat(noteStyle.borderTopWidth) > 0 };
     });
-    assert.ok(geometry.gap >= 0 && geometry.gap <= 2.5, 'The version popover stays close to its parent menu');
+    assert.ok(Math.abs(geometry.gap) <= 0.5, 'The version panel meets the parent edge: ' + JSON.stringify(geometry));
+    assert.ok(geometry.separatorInsets.every(inset => Math.abs(inset) <= 0.5), 'The divider reaches both inside edges');
+    assert.ok(Math.abs(geometry.noteIndent) <= 0.5, 'The note retains the version label inset');
     assert.equal(geometry.iconOnly, true, 'Copy uses an icon with an accessible label');
     assert.equal(geometry.copyBorder, true, 'The icon button has a visible frame');
     assert.ok(Math.abs(geometry.topDifference) <= 0.5, 'The popover top aligns with the feedback row top');
@@ -112,17 +121,18 @@ export async function testFeedbackVersionPopover(ownerPage: Page, script: string
     assert.equal(await page.$eval('.feedback-version-popover', e => (e as HTMLElement).hidden), true);
     await page.hover('.more-tools-feedback-link');
     await page.waitForSelector('.feedback-version-popover:not([hidden])');
-    const gap = await page.$eval('.feedback-version-popover', e => {
+    const seam = await page.$eval('.feedback-version-popover', e => {
       const r = e.getBoundingClientRect(), anchor = document.querySelector('.more-tools-feedback-link')!.getBoundingClientRect();
-      return { x: r.right + 1, y: (anchor.top + anchor.bottom) / 2 };
+      return { x: r.right, y: (anchor.top + anchor.bottom) / 2 };
     });
-    await page.mouse.move(gap.x, gap.y, { steps: 5 });
+    await page.mouse.move(seam.x, seam.y, { steps: 5 });
+    await new Promise(resolve => setTimeout(resolve, 150));
     assert.equal(await page.$eval('.feedback-version-popover', e => (e as HTMLElement).hidden), false,
       'Crossing the pointer bridge cancels the pending dismissal');
     await page.hover('.feedback-version-copy');
     await page.click('.feedback-version-copy');
     await page.waitForFunction(() => /已复制|Copied/.test(document.querySelector('.feedback-version-copy')!.getAttribute('aria-label')!));
-    assert.equal(await page.$eval('.feedback-version-popover', e => (e as HTMLElement).hidden), false, 'Crossing the gap and copying keeps the popover open');
+    assert.equal(await page.$eval('.feedback-version-popover', e => (e as HTMLElement).hidden), false, 'Crossing the seam and copying keeps the popover open');
     assert.equal(await page.$eval('.more-tools-panel', e => (e as HTMLElement).hidden), false);
     assert.equal(await page.evaluate(() => (window as any).writes[0]), 'MEO Enhanced: 0.4.0-test\nVisual Studio Code: 1.143.1-test\n'
       + (appearance === 'light' ? 'OS: Windows 11 Pro (10.0.26200) (x64)' : 'OS: Linux 6.8.0 (arm64)\nRemote: ssh-remote'));
@@ -198,7 +208,9 @@ export async function testFeedbackVersionPopover(ownerPage: Page, script: string
     });
     await page.waitForFunction(() => {
       const popup = document.querySelector<HTMLElement>('.feedback-version-popover')!, anchor = document.querySelector('.more-tools-feedback-link')!;
-      return popup.dataset.side === 'right' && Math.abs(popup.getBoundingClientRect().top - anchor.getBoundingClientRect().top) <= 0.5;
+      const menu = document.querySelector('.more-tools-panel')!.getBoundingClientRect();
+      return popup.dataset.side === 'right' && Math.abs(popup.getBoundingClientRect().left - menu.right) <= 0.5
+        && Math.abs(popup.getBoundingClientRect().top - anchor.getBoundingClientRect().top) <= 0.5;
     });
     await page.setViewport({ width: 800, height: 320 });
     await page.waitForFunction(() => {
@@ -209,6 +221,20 @@ export async function testFeedbackVersionPopover(ownerPage: Page, script: string
       const fixture = (window as any).feedbackFixture;
       fixture.menu.style.left = ''; fixture.menu.style.right = '16px'; fixture.popover.reposition();
     });
+    await page.setViewport({ width: 320, height: 700 });
+    for (const [side, top] of [['bottom', '60px'], ['top', '380px']] as const) {
+      await page.evaluate(top => {
+        const fixture = (window as any).feedbackFixture;
+        fixture.menu.style.top = top;
+        fixture.popover.reposition();
+      }, top);
+      await page.waitForFunction(side => {
+        const popup = document.querySelector<HTMLElement>('.feedback-version-popover')!;
+        const panel = popup.getBoundingClientRect(), menu = document.querySelector('.more-tools-panel')!.getBoundingClientRect();
+        return popup.dataset.side === side && Math.abs(side === 'bottom' ? panel.top - menu.bottom : panel.bottom - menu.top) <= 0.5;
+      }, {}, side);
+    }
+    await page.$eval('.more-tools-panel', menu => { (menu as HTMLElement).style.top = '60px'; });
     await page.setViewport({ width: 320, height: 450 });
     await page.waitForFunction(() => {
       const e = document.querySelector<HTMLElement>('.feedback-version-popover')!, r = e.getBoundingClientRect();

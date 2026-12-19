@@ -10,7 +10,6 @@ export function createFeedbackVersionPopover(options: {
 }) {
   const { anchor, menu, information } = options;
   const doc = anchor.ownerDocument, view = doc.defaultView!;
-  const menuGap = 2;
   const element = doc.createElement('div'); element.className = 'feedback-version-popover';
   element.id = 'feedback-version-popover'; element.hidden = true; element.setAttribute('role', 'dialog');
   element.append(information.element); doc.body.append(element);
@@ -36,12 +35,12 @@ export function createFeedbackVersionPopover(options: {
     element.style.width = `${Math.min(232, view.innerWidth - 16)}px`;
     const { width, height } = element.getBoundingClientRect();
     let left: number, top = clamp(a.top, 8, view.innerHeight - height - 8);
-    if (m.left - width - menuGap >= 8) { left = m.left - width - menuGap; element.dataset.side = 'left'; }
-    else if (m.right + width + menuGap <= view.innerWidth - 8) { left = m.right + menuGap; element.dataset.side = 'right'; }
+    if (m.left - width >= 8) { left = m.left - width; element.dataset.side = 'left'; }
+    else if (m.right + width <= view.innerWidth - 8) { left = m.right; element.dataset.side = 'right'; }
     else {
       left = clamp(m.right - width, 8, view.innerWidth - width - 8);
-      top = m.bottom + height + menuGap <= view.innerHeight - 8 ? m.bottom + menuGap
-        : m.top - height - menuGap >= 8 ? m.top - height - menuGap : clamp(a.bottom + menuGap, 8, view.innerHeight - height - 8);
+      top = m.bottom + height <= view.innerHeight - 8 ? m.bottom
+        : m.top - height >= 8 ? m.top - height : clamp(a.bottom, 8, view.innerHeight - height - 8);
       element.dataset.side = top >= m.bottom ? 'bottom' : top + height <= m.top ? 'top' : 'overlap';
     }
     element.style.left = `${left}px`; element.style.top = `${top}px`;
