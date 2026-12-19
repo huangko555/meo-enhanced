@@ -360,8 +360,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
           type: 'uiLanguageChanged', uiLanguage, uiLanguagePreference: uiLanguage, automaticUiLanguage: 'en'
         } })), language);
         await settle(page);
-        assert.equal(await page.$eval(menu + ' > .meo-actions-group', el => el.textContent),
-          language === 'zh-CN' ? '调整此列宽度' : 'Adjust this column’s width');
+        assert.equal(await page.$(menu + ' > .meo-actions-group'), null, 'Language changes keep the menu caption-free');
         assert.equal(await page.$eval(menu + ' button:last-child', el => el.textContent),
           language === 'zh-CN' ? '调整表格列宽…' : 'Adjust table column widths…');
       }
@@ -372,28 +371,27 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       assert.equal(await page.$('.meo-column-target'), null, 'No horizontal indicator over the table');
       assert.ok(await page.$eval(menu, (panel, cell, pinnedY) => {
         const popup = panel.getBoundingClientRect();
-        const arrow = getComputedStyle(panel, '::before');
+        const arrow = panel.querySelector<SVGSVGElement>('.meo-column-arrow')!;
+        const style = getComputedStyle(arrow);
         const above = popup.bottom < cell.y;
-        const center = popup.left + panel.clientLeft + parseFloat(arrow.left);
+        const bounds = arrow.getBoundingClientRect();
+        const center = bounds.left + bounds.width / 2;
         const target = Math.max(popup.left + 24, Math.min(cell.x + cell.width / 2, popup.right - 24));
-        const color = above ? arrow.borderTopColor : arrow.borderBottomColor;
-        const height = parseFloat(above ? arrow.borderTopWidth : arrow.borderBottomWidth);
-        const inset = parseFloat(above ? arrow.bottom : arrow.top);
         const gap = above ? cell.y - popup.bottom : popup.top - (pinnedY ?? cell.y + cell.height);
-        const title = panel.querySelector('.meo-actions-group')!.getBoundingClientRect();
         const actions = panel.querySelector('.meo-column-actions')!.getBoundingClientRect();
-        const labelCenter = Math.max(actions.left + title.width / 2, Math.min(center, actions.right - title.width / 2));
-        const labelGap = above ? popup.bottom - title.bottom : title.top - popup.top;
-        return gap > 0 && gap < 2 && inset >= 0 && inset + height <= 9
+        const clearance = above ? bounds.top - actions.bottom : actions.top - bounds.bottom;
+        const scale = arrow.getScreenCTM()!;
+        const ink = arrow.getBBox();
+        const stroke = parseFloat(style.strokeWidth) * scale.a;
+        const halfWidth = (ink.width * scale.a + stroke) / 2;
+        return gap > 0 && gap < 2 && clearance >= 0 && clearance <= 3
+          && bounds.top >= popup.top && bounds.bottom <= popup.bottom && (above ? scale.d < 0 : scale.d > 0)
           && center > cell.x && center < cell.x + cell.width && Math.abs(center - target) < 1
-          && Math.abs(title.left + title.width / 2 - labelCenter) < 1
-          && title.left >= actions.left - 1 && title.right <= actions.right + 1
-          && labelGap >= height + inset && labelGap <= height + inset + 3
-          && (above ? title.top >= actions.bottom - 1 : title.bottom <= actions.top + 1)
-          && center - parseFloat(arrow.borderLeftWidth) >= popup.left + 17
-          && center + parseFloat(arrow.borderRightWidth) <= popup.right - 17
-          && color === getComputedStyle(panel).color && color !== getComputedStyle(panel).backgroundColor && height >= 7;
-      }, cell, pinnedY), 'The arrow aims at the column midpoint independently of the available caption space');
+          && center - halfWidth >= popup.left + 17 && center + halfWidth <= popup.right - 17
+          && ink.height * Math.abs(scale.d) >= 9 && halfWidth >= 5 && stroke >= 1 && stroke < 2
+          && style.fill === 'none' && style.stroke === getComputedStyle(panel).color
+          && style.stroke !== getComputedStyle(panel).backgroundColor && style.filter === 'contrast(1.25)';
+      }, cell, pinnedY), 'The thin, unfilled arrow points into the column and stays clear of the actions');
     };
     const checkNoMenu = async () => {
       await new Promise(resolve => setTimeout(resolve, 350));
@@ -425,17 +423,8 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     };
     await openColumn(grip, true);
     await checkMenuLanguage();
-    assert.equal(await page.$eval(menu + ' > .meo-actions-group', el => el.textContent), 'Adjust this column’s width');
     assert.equal(await page.$eval(menu, el => el.getAttribute('aria-label')), '编号');
-    assert.ok(await page.$eval(menu + ' > .meo-actions-group', title => {
-      const style = getComputedStyle(title);
-      const option = getComputedStyle(title.parentElement!.querySelector('button')!);
-      return !title.querySelector('svg, button') && style.cursor === 'default' && style.borderBottomWidth === '0px'
-        && style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.color !== option.color
-        && style.textAlign === 'center' && option.textAlign === 'left'
-        && parseFloat(style.fontSize) < parseFloat(option.fontSize) && style.paddingLeft === option.paddingLeft
-        && getComputedStyle(title, '::after').content === 'none';
-    }), 'The column menu uses a plain group heading without a trailing decoration');
+    assert.equal(await page.$eval(menu + ' button', el => getComputedStyle(el).textAlign), 'left');
     assert.deepEqual(await page.$$eval(menu + ' button', items => items.map(el => el.textContent)),
       ['Prioritize this column', 'Prioritize matching columns 2 total', 'Reset all widths in this table', 'Adjust table column widths…']);
     assert.equal(await page.$eval(menu + ' .meo-column-count', count => {
@@ -1027,19 +1016,18 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       await page.waitForSelector(manyHeaders, { visible: true, timeout: 2500 });
       for (const side of ['first', 'last']) {
         await openColumn(manyHeaders + ':' + side + '-child [data-table-resize-column]');
-        assert.equal(await page.$eval(menu + ' > .meo-actions-group', el => el.textContent),
-          language === 'zh-CN' ? '调整此列宽度' : 'Adjust this column’s width');
-        // The longer English actions force the menu against the viewport edges.
+        assert.equal(await page.$eval(menu + ' button', el => el.textContent),
+          language === 'zh-CN' ? '优先展开此列' : 'Prioritize this column');
+        const offset = await page.$eval(menu, panel => {
+          const arrow = panel.querySelector('.meo-column-arrow')!.getBoundingClientRect();
+          const popup = panel.getBoundingClientRect();
+          return arrow.left + arrow.width / 2 - (popup.left + popup.width / 2);
+        });
+        // Only the wider English menu reaches the viewport edges in this fixture.
         if (language === 'en') {
-          const { shift, offset } = await page.$eval(menu, panel => {
-            const title = panel.querySelector('.meo-actions-group')!.getBoundingClientRect();
-            const bounds = panel.getBoundingClientRect();
-            const textCenter = title.left + title.width / 2 - bounds.left;
-            const tip = panel.clientLeft + parseFloat(getComputedStyle(panel, '::before').left);
-            return { shift: textCenter - bounds.width / 2, offset: tip - textCenter };
-          });
-          assert.ok(side === 'first' ? shift < -1 : shift > 1, 'The caption moves with the arrow near the ' + side + ' column');
-          if (side === 'last') assert.ok(offset > 1, 'The last column stays targeted when the English caption hits the right edge');
+          assert.ok(side === 'first' ? offset < -1 : offset > 1, 'The arrow follows the ' + side + ' column at the viewport edge');
+        } else {
+          assert.ok(Math.abs(offset) < 1, 'The compact menu fits centered on the ' + side + ' column');
         }
         await page.screenshot({ path: path.resolve('tmp/table-column-' + language + '-' + side + '-' + theme + '.png') });
         await page.keyboard.press('Escape');

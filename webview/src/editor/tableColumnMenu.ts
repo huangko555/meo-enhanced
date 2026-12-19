@@ -1,3 +1,4 @@
+import { ArrowUp, createElement } from 'lucide';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import type { TableLayouts } from '../application/tableLayouts';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
@@ -98,9 +99,6 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       menu.style.removeProperty('max-height');
       menu.setAttribute('role', 'group');
       menu.setAttribute('aria-label', cell.innerText.trim() || (zh ? '第 ' + (index + 1) + ' 列' : 'Column ' + (index + 1)));
-      const title = document.createElement('div');
-      title.className = 'meo-actions-group';
-      title.textContent = zh ? '调整此列宽度' : 'Adjust this column’s width';
       const actions = document.createElement('div');
       actions.className = 'meo-column-actions';
       overlayScrollbar(actions);
@@ -112,7 +110,10 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       actions.append(action(getUiStrings(lang).manageTableWidths + '…', () => run(() => {
         (frame ?? table).dispatchEvent(new CustomEvent('meo-manage-table-widths', { bubbles: true, detail: { line } }));
       })));
-      menu.replaceChildren(title, actions);
+      const arrow = createElement(ArrowUp, {
+        class: 'meo-column-arrow', width: 16, height: 16, 'stroke-width': 2.625, 'aria-hidden': 'true'
+      });
+      menu.replaceChildren(arrow, actions);
       menu.onpointerenter = stay;
       menu.onpointerleave = depart;
       menu.onmousedown = e => e.preventDefault();
@@ -142,14 +143,10 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       menu.style.maxHeight = Math.max(42, space) + 'px';
       menu.style.left = left + 'px';
       menu.style.top = (above ? edge - menu.offsetHeight - 1 : edge + 1) + 'px';
-      // Leave 17px beyond the 7px half-width of the arrow on either side.
-      // A long caption can move independently without pulling the arrow off target.
+      // Keep the arrow clear of the rounded corners on either side.
       const tipInset = Math.min(24, width / 2);
       const tip = Math.max(tipInset, Math.min(center - left, width - tipInset));
-      const travel = Math.max(0, (actions.getBoundingClientRect().width - title.getBoundingClientRect().width) / 2);
-      const shift = Math.max(-travel, Math.min(travel, tip - width / 2));
       menu.style.setProperty('--target-tip', (tip - menu.clientLeft) + 'px');
-      title.style.transform = 'translateX(' + shift + 'px)';
     };
     const opening = window.setTimeout(() => {
       render();
