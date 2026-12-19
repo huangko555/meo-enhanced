@@ -327,7 +327,7 @@ async function exerciseTableEdges(page: Page) {
   await page.mouse.move(1, 1);
   await settle(page);
   await edge('table');
-  assert.equal(await groups(), 'copy-table manage delete-table');
+  assert.equal(await groups(), 'copy-table | manage | delete-table');
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       async writeText(value: string) { (window as any).copiedTable = value; }

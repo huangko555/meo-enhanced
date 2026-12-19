@@ -67,7 +67,9 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
     const copy = action(zh ? '复制表格' : 'Copy table', () => run(commands.copy));
     copy.dataset.tableAction = 'copy-table';
     actions.append(copy);
+    divider();
     actions.append(...columnWidthActions(source.layouts, line, null, 0, language, table, run));
+    divider();
     const remove = action(s.deleteTable, () => {
       if (remove.classList.contains('is-armed')) {
         run(() => commands.command('delete-table', target));
