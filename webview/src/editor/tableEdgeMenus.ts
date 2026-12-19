@@ -14,6 +14,7 @@ type State = {
   editCell: (() => void) | null;
 };
 type Commands = {
+  preserveFocus(pointerId: number): void;
   state(): State;
   cell(row: number, column: number): HTMLTableCellElement | undefined;
   command(command: TableCommand, target: TableCommandTarget): void;
@@ -259,14 +260,19 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         refresh();
       }
     }, opts);
+    // VS Code can restore the old caret and refocus its frame while a
+    // handle is being clicked. Neither event should cancel that click.
+    const dismissOnFocusChange = () => {
+      if (Array.from(controls.values()).some(({ button }) => button.matches(':hover, :active'))) return;
+      hovered = null;
+      close();
+      refresh();
+    };
     window.addEventListener('focusin', event => {
       if (event.target instanceof Element && event.target.closest('.meo-md-html-table-shell') !== shell
-        && !inside(event.target)) {
-        hovered = null;
-        close();
-        refresh();
-      }
+        && !inside(event.target)) dismissOnFocusChange();
     }, opts);
+    window.addEventListener('blur', dismissOnFocusChange, { signal: tracking.signal });
     window.addEventListener('pointerdown', event => {
       if (inside(event.target as Node)) return;
       close();
@@ -289,7 +295,6 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       if (!popup?.panel.contains(event.target as Node)) reposition();
     }, opts);
     window.addEventListener('resize', reposition, opts);
-    window.addEventListener('blur', reposition, opts);
     const observer = new ResizeObserver(refresh);
     observer.observe(table);
     observer.observe(table.tHead!);
@@ -320,6 +325,10 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       if (popup && popup.trigger === controls.get(edge)?.button) return;
       const button = controls.get(edge)?.button ?? marker(edge);
       if (!button.isConnected) {
+        // Handles live outside the editor DOM and bypass its border hit policy.
+        button.onpointerdown = event => {
+          if (event.button === 0) commands.preserveFocus(event.pointerId);
+        };
         button.onclick = () => open(edge);
         document.body.append(button);
       }

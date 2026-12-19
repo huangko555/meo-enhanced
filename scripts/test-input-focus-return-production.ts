@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
+import { assessLargeDocument } from '../src/foundation/largeDocument';
 import type { Frame, Page } from 'puppeteer-core';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
@@ -384,6 +385,65 @@ async function checkTableActivationBoundaries(page: Page, frame: Frame): Promise
   await settle(frame);
 }
 
+async function checkInactiveTableMenus(page: Page, frame: Frame) {
+  const original = (await readEditor(frame)).text;
+  const activate = async () => {
+    await returnToFrame(page);
+    await frame.evaluate(() => {
+      window.dispatchEvent(new MessageEvent('message', {data: {type: 'hostWindowFocusChanged', focused: true}}));
+      window.dispatchEvent(new MessageEvent('message', {data: {type: 'focusEditor'}}));
+    });
+  };
+  for (const large of [false, true]) {
+    const fixture = 'Prose caret.\n\n| A | B |\n| --- | --- |\n| one | two |\n| three | four |\n\n'
+      + 'More content.\n\n'.repeat(large ? 40000 : 20);
+    assert.equal(assessLargeDocument(fixture).boundedEditorWork, large);
+    await frame.evaluate(value => {
+      const view = (window as any).EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor'));
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value }, selection: { anchor: 2 } });
+      view.scrollDOM.scrollTop = 0;
+    }, fixture);
+    await settle(frame, 8);
+    for (const edge of ['row', 'column']) for (const cycle of ['native', 'held', 'released']) {
+      const trigger = '.meo-edge-' + edge;
+      const label = edge + ' menu on activation, ' + cycle + ', large=' + large;
+      await (await frame.$('.cm-line'))!.click();
+      await page.focus('#host-control');
+      await frame.evaluate(() => window.dispatchEvent(new MessageEvent('message', {data: {type: 'hostWindowFocusChanged', focused: false}})));
+      await (await frame.waitForSelector(edge === 'row' ? 'tbody td' : 'thead th'))!.hover();
+      const marker = (await frame.waitForSelector(trigger, {visible: true, timeout: 1500}))!;
+      await marker.hover();
+      assert.equal(await frame.evaluate(() => document.hasFocus()), false, label);
+      if (edge === 'row') await activate();
+      await page.mouse.down();
+      if (edge === 'column') await activate();
+      await settle(frame, 3);
+      const refocus = async () => {
+        await page.focus('#host-control');
+        await frame.evaluate(() => (document.activeElement as HTMLElement).blur());
+        await settle(frame, 3);
+        await activate();
+      };
+      if (cycle === 'held') await refocus();
+      await page.mouse.up();
+      await settle(frame, 4);
+      if (cycle === 'released') {
+        await refocus();
+        await settle(frame, 4);
+      }
+      assert.equal(await frame.$$eval('[data-menu-edge]', panels => panels.map(panel => panel.getAttribute('data-menu-edge')).join()), edge, label);
+      await page.keyboard.press('Escape');
+      await settle(frame, 2);
+      assert.equal(await frame.$('.meo-edge-menu'), null, label);
+    }
+  }
+  await frame.evaluate(value => {
+    const view = (window as any).EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor'));
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value }, selection: { anchor: 0 } });
+  }, original);
+  await settle(frame, 6);
+}
+
 async function checkInactiveScrollTableActivation(page: Page, frame: Frame): Promise<void> {
   const original = (await readEditor(frame)).text;
   for (const large of [false, true]) for (const recovery of ['native', 'held-cycle', 'released-cycle'] as const) {
@@ -660,6 +720,7 @@ try {
           if (!process.argv.includes('--only=table-boundaries')) await checkTableActivationClick(page, frame);
           await checkTableActivationBoundaries(page, frame);
         }
+        await checkInactiveTableMenus(page, frame);
         await checkInactiveScrollTableActivation(page, frame);
       }
       if (onlyTable) continue;

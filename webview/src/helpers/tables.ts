@@ -8772,12 +8772,15 @@ export const sourceTableHeaderLineField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field)
 });
 
-export function bindMountedTableMenus(table: HTMLTableElement, source: ColumnMenuSource, language: () => UiLanguage) {
+export function bindMountedTableMenus(
+  table: HTMLTableElement, source: ColumnMenuSource, language: () => UiLanguage, preserveFocus: (pointerId: number) => void
+) {
   const shell = table.closest<HTMLElement>('.meo-md-html-table-shell');
   const owner = shell && tableDomOwners.get(shell);
   if (!shell || !owner?.domRefs) return () => {};
   const refs = owner.domRefs;
   const menus = bindTableEdgeMenus(shell, table, source, language, {
+    preserveFocus,
     state() {
       const focus = document.activeElement;
       const focusedTable = focus?.closest('.meo-md-html-table-shell');

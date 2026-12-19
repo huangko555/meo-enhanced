@@ -2466,11 +2466,16 @@ function* createEditorSteps({
   );
   const tableHistoryFocusAdapter = createCodeMirrorTableHistoryFocusAdapter();
   const historySelectionAdapter = createCodeMirrorHistorySelectionAdapter();
+  const preserveTablePointerFocus = (pointerId: number) => {
+    const previous = lastFocusedEditorTarget;
+    tablePointerFocus = { pointerId,
+      nativeTarget: previous?.isConnected && view.contentDOM.contains(previous) ? previous : view.contentDOM };
+  };
   const tableColumnWidthAdapter = createCodeMirrorDomTableColumnWidthAdapter({
     root: parent,
     policy: tableColumnWidthPolicy,
     layouts: tableLayouts,
-    bindTableMenus: bindMountedTableMenus,
+    bindTableMenus: (table, source, language) => bindMountedTableMenus(table, source, language, preserveTablePointerFocus),
     onResizeStart(table) {
       beginTableColumnResizeViewport(view, table, () => currentMode === 'live');
     },
@@ -3201,9 +3206,7 @@ function* createEditorSteps({
         if (hit.kind !== 'cell') {
           // A border has no text hit. Keep the accepted native/document caret;
           // only the column-width owner may change geometry during a drag.
-          const previous = lastFocusedEditorTarget;
-          tablePointerFocus = { pointerId: event.pointerId,
-            nativeTarget: previous?.isConnected && view.contentDOM.contains(previous) ? previous : view.contentDOM };
+          preserveTablePointerFocus(event.pointerId);
           if (hit.kind === 'border') {
             event.preventDefault();
             event.stopPropagation();
