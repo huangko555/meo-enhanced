@@ -2,7 +2,7 @@ import { AlignCenter, AlignLeft, AlignRight, Table2, createElement } from 'lucid
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
-import { action, columnWidthActions, type ColumnMenuSource } from './tableColumnMenu';
+import { action, columnWidthActions, headerApproach, type ColumnMenuSource } from './tableColumnMenu';
 
 type Edge = 'column' | 'row' | 'table';
 type State = {
@@ -154,6 +154,51 @@ function marker(edge: Edge) {
   button.onmousedown = e => e.preventDefault();
   if (edge === 'table') button.append(createElement(Table2, { width: 13, height: 13, 'aria-hidden': 'true' }));
   return button;
+}
+
+// Probe just beyond the pointer instead of placing hit boxes over text or
+// line numbers. One listener per scroller, independent of the table count.
+type Approach = (cell: HTMLTableCellElement) => void;
+const approaches = new WeakMap<HTMLElement, Map<Element, Approach>>();
+function bindApproach(viewport: HTMLElement, shell: HTMLElement, show: Approach) {
+  let owners = approaches.get(viewport);
+  if (!owners) {
+    approaches.set(viewport, owners = new Map());
+    viewport.addEventListener('pointermove', approachTable, true);
+  }
+  owners.set(shell, show);
+  return () => {
+    owners.delete(shell);
+    if (!owners.size) {
+      viewport.removeEventListener('pointermove', approachTable, true);
+      approaches.delete(viewport);
+    }
+  };
+}
+
+function approachTable(event: PointerEvent) {
+  if (event.buttons || event.pointerType === 'touch' || !(event.target instanceof Element)
+    || event.target.closest('table, button, [data-table-resize-column]')) return;
+  const owners = approaches.get(event.currentTarget as HTMLElement);
+  const { clientX: x, clientY: y } = event;
+  const left = 48;
+  const probe = (dx: number, dy: number) => {
+    const hit = document.elementFromPoint(x + dx, y + dy);
+    const selector = dy ? 'th[data-table-col]' : 'th[data-table-col], td[data-table-row]';
+    // A newly visible handle can itself cover the probe point.
+    const cell = hit?.closest('.meo-table-edge')
+      ? document.elementsFromPoint(x + dx, y + dy).find((el): el is HTMLTableCellElement => el.matches(selector))
+      : hit?.closest<HTMLTableCellElement>(selector);
+    const shell = cell?.closest('.meo-md-html-table-shell');
+    const show = shell && owners?.get(shell);
+    if (!cell || !show) return false;
+    const first = (cell.parentElement as HTMLTableRowElement).cells[0];
+    if (dx && x >= first.getBoundingClientRect().left) return false;
+    if (dy && y >= cell.getBoundingClientRect().top) return false;
+    show(dx ? first : cell);
+    return true;
+  };
+  if (!probe(0, headerApproach) && !probe(left, 0)) probe(left, headerApproach);
 }
 
 /** One set of controls per engaged table. Sticky headers stay passive copies. */
@@ -397,6 +442,11 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     const name = count > 1 ? count + (zh ? ' 行' : ' rows') : zh ? '行操作' : 'Row actions';
     at(scope, Math.max(5, left - 3), (y1 + y2) / 2, name);
   }
+  const unbindApproach = bindApproach(viewport, shell, cell => {
+    if (held || popup || hovered === cell) return;
+    hovered = cell;
+    refresh();
+  });
   shell.classList.add('has-table-edges');
   shell.addEventListener('pointermove', event => {
     if (event.buttons || event.pointerType === 'touch') return;
@@ -404,6 +454,9 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     const cell = target.closest('[data-table-resize-column]') ? null
       : target.closest<HTMLTableCellElement>('th[data-table-col], td[data-table-row]');
     if (!cell && approachingCorner(event)) return;
+    // At the document start the shell itself owns the gap above the header.
+    if (target === shell && hovered?.tagName === 'TH' && event.clientY < wrap.getBoundingClientRect().top
+      && event.clientX < table.getBoundingClientRect().right) return;
     if (popup && (!cell || popup.trigger.dataset.tableEdge === (cell.tagName === 'TH' ? 'column' : 'row'))) return;
     if (hovered === cell) return;
     hovered = cell;
@@ -430,6 +483,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   return {
     refresh,
     dispose() {
+      unbindApproach();
       lifetime.abort();
       cancelAnimationFrame(frame);
       reset();

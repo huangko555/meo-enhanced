@@ -126,6 +126,55 @@ async function exerciseTableEdges(page: Page) {
     assert.ok(Math.abs(positions[0][1] - (a.y + b.y + b.height) / 2) < 1);
     assert.ok(Math.abs(positions[1][0] - (a.x + b.x + b.width) / 2) < 1);
   };
+  for (const large of [false, true]) {
+    const sample = 'Above the table.\n\n' + table + (large ? '\n| a | b | c |'.repeat(1200) : '');
+    assert.equal(await page.evaluate(value => {
+      (window as any).editor?.destroy();
+      return (window as any).mount(value);
+    }, sample), large);
+    await settle(page);
+    const head = (await (await page.$(selector + ' th:nth-child(2)'))!.boundingBox())!;
+    const row = (await (await page.$(body(2, 0)))!.boundingBox())!;
+    const x = head.x + head.width / 2, y = row.y + row.height / 2;
+    const move = async (x: number, y: number) => {
+      await page.mouse.move(x, y);
+      await settle(page);
+    };
+    await move(x, head.y - 25);
+    assert.equal(await page.$('.meo-table-edge'), null);
+    await move(x, head.y - 17);
+    assert.equal(await page.$eval('.meo-edge-column', b => b.getAttribute('aria-label')), 'Beta');
+    assert.ok(await page.$('.meo-edge-table'));
+    const column = (await page.$('.meo-edge-column'))!;
+    for (const offset of [15, 12, 8, 4, 0]) {
+      await move(x, head.y - offset);
+      assert.ok(await column.evaluate(button => button.isConnected), 'Keep the same column handle throughout the approach');
+    }
+    await edge('column');
+    await page.keyboard.press('Escape');
+    await move(row.x - 42, head.y - 15);
+    await edge('table');
+    await page.keyboard.press('Escape');
+    await move(row.x - 54, y);
+    assert.equal(await page.$('.meo-table-edge'), null);
+    await move(row.x - 43, y);
+    assert.ok(await page.$eval('.meo-edge-row', (button, y) => {
+      const rect = button.getBoundingClientRect();
+      return Math.abs(rect.top + rect.height / 2 - y) < 1;
+    }, y));
+    const handle = (await page.$('.meo-edge-row'))!;
+    for (const offset of [47, 38, 23, 16, 7, 3]) {
+      await move(row.x - offset, y);
+      assert.ok(await handle.evaluate(button => button.isConnected), 'Keep the same row handle throughout the approach');
+    }
+    await edge('row');
+    await apply('insert-row-below');
+    assert.ok(await page.$('textarea:focus[data-table-row="3"]'));
+    await page.mouse.move(x, head.y - 17);
+    await page.mouse.click(x, head.y - 17);
+    await settle(page);
+    assert.equal(await page.$('.meo-edge-menu, .meo-table-edge'), null, 'Approach does not steal clicks above the header');
+  }
   const layoutColumns = () => page.evaluate(() => {
     const app = window as any;
     return app.layouts.output(app.editor.getText())?.find((layout: { line: number }) => layout.line === 1)?.columns;
@@ -889,7 +938,14 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await clickMarker(box.x + box.width / 2, box.y);
     };
-    await previewMenu();
+    await frame!.$eval('.meo-table-scroll > table thead th', el => el.scrollIntoView({ block: 'center' }));
+    await settle(page);
+    const approach = (await (await frame!.$('.meo-table-scroll > table thead th'))!.boundingBox())!;
+    await page.mouse.move(approach.x + approach.width / 2, approach.y - 16);
+    await settle(page);
+    assert.ok(await page.$(marker), 'Preview also reveals a column handle from above');
+    await page.mouse.move(approach.x + approach.width / 2, approach.y - 12);
+    await clickMarker(approach.x + approach.width / 2, approach.y);
     await checkMenuLanguage();
     assert.equal(await page.$eval(menu + ' button', item => item.textContent), 'Remove priority');
     await page.click(menu + ' [data-width-action=matching]');

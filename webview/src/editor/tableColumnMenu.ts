@@ -76,6 +76,8 @@ export function columnWidthActions(layouts: TableLayouts, line: number, first: n
   return items;
 }
 
+export const headerApproach = 20;
+
 // The trigger and popup live in the editor document, even over a sandboxed Preview.
 let shown: { owner: HTMLElement; cell: HTMLTableCellElement; marker: HTMLButtonElement; close(): void } | undefined;
 
@@ -86,7 +88,9 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
   const hover = (event: PointerEvent) => {
     if (event.buttons || event.pointerType === 'touch' || shown?.marker.ariaExpanded === 'true') return;
     const target = event.target as Element;
-    const cell = target.closest<HTMLTableCellElement>('thead th');
+    const cell = target.closest<HTMLTableCellElement>('thead th')
+      ?? (!target.closest('table, button') && doc.elementFromPoint(event.clientX, event.clientY + headerApproach)
+        ?.closest<HTMLTableCellElement>('thead th'));
     if (!cell || shown?.cell === cell || cell.style.cursor === 'col-resize'
       || target.closest('[data-table-resize-column]')) return;
     const table = resolve(cell);
@@ -176,6 +180,8 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
     for (const root of new Set([document, doc])) {
       root.addEventListener('pointermove', e => {
         if (menu || marker.contains(e.target as Node)) return;
+        if (root === doc && e.clientY >= rect.top - headerApproach && e.clientY < rect.top
+          && e.clientX >= rect.left && e.clientX < rect.right) return;
         if (!cell.contains(e.target as Node) || cell.style.cursor === 'col-resize'
           || (e.target as Element).closest('[data-table-resize-column]')) close();
       }, options);
