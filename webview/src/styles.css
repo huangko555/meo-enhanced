@@ -10293,19 +10293,23 @@ dialog.meo-table-layout {
   &::after { content: none; }
 }
 .meo-edge-menu .meo-column-actions {
+  --item-padding: 12px;
   min-width: 158px;
-  & button { padding-inline: 12px; gap: 8px; }
+  & button { padding-inline: var(--item-padding); gap: 8px; }
   & button > svg { flex: none; opacity: .88; pointer-events: none; }
   & > button:not(:has(> svg))::before { content: ''; flex: 0 0 16px; }
   & button:disabled { color: var(--meo-ui-text-disabled); cursor: default; background: transparent; }
   & .meo-table-alignments {
+    --highlight-inset: 4px;
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
     & button {
       justify-content: center; white-space: nowrap;
       /* Keep the entire segment clickable, including the gap around the highlight. */
-      padding: 2px 5px; border: solid transparent; border-width: 2px 4px;
+      padding: 2px calc(var(--item-padding) - var(--highlight-inset));
+      border: solid transparent; border-width: 2px var(--highlight-inset);
       border-radius: 10px / 8px; background-clip: padding-box;
     }
+    & button:first-child { justify-content: flex-start; }
     & button[aria-pressed='true'] { background-color: var(--meo-ui-surface-selected); color: var(--meo-ui-text-selected); }
   }
   & button[data-keyboard-active] {
