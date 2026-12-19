@@ -648,8 +648,7 @@ async function main() {
       const alignmentEditor = await create('| A | B |\n| --- | --- |\n| one | two |');
       document.querySelector<HTMLTextAreaElement>('tbody textarea')!.focus();
       await waitFrames(1);
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Align selected column left"]')!
-        .click();
+      harness.clickTableAction('align-left');
       await waitFrames();
       const alignmentBeforeShift = document.querySelector<HTMLTableCellElement>('thead th')?.style.textAlign ?? '';
       alignmentEditor.view.dispatch({ changes: { from: 0, insert: 'intro\n' } });
@@ -818,8 +817,7 @@ async function main() {
       );
       const focusedTableStyle = getComputedStyle(document.querySelector('.meo-md-html-table')!);
       const focusedTableOutline = { style: focusedTableStyle.outlineStyle, width: focusedTableStyle.outlineWidth };
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!
-        .click();
+      harness.clickTableAction('delete-row');
       await waitFrames();
       const deleteRowsSource = deleteRowsEditor.view.state.doc.toString();
       deleteRowsEditor.destroy();
@@ -856,8 +854,7 @@ async function main() {
         document.querySelector<HTMLElement>('td[data-table-row="3"][data-table-col="0"]')!,
         25
       );
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!
-        .click();
+      harness.clickTableAction('delete-row');
       await waitFrames();
       const pendingEditDeleteSource = pendingEditDeleteEditor.view.state.doc.toString();
       pendingEditDeleteEditor.destroy();
@@ -908,8 +905,7 @@ async function main() {
         document.querySelector<HTMLElement>('td[data-table-row="1"][data-table-col="0"]')!,
         26
       );
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Insert row below"]')!
-        .click();
+      harness.clickTableAction('insert-row-below');
       await waitFrames(5);
       const insertDiffSource = insertDiffEditor.view.state.doc.toString();
       const insertDiffMarkers = Array.from(
@@ -981,8 +977,7 @@ async function main() {
       pendingAppendInput.focus();
       pendingAppendInput.value = 'expanded';
       pendingAppendInput.dispatchEvent(new Event('input', { bubbles: true }));
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Insert row below"]')!
-        .click();
+      harness.clickTableAction('insert-row-below');
       await waitFrames(5);
       const pendingAppendSource = pendingAppendEditor.view.state.doc.toString();
       const pendingAppendMarkers = Array.from(
@@ -1008,8 +1003,7 @@ async function main() {
       pendingPrependInput.focus();
       pendingPrependInput.value = 'new';
       pendingPrependInput.dispatchEvent(new Event('input', { bubbles: true }));
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Insert row above"]')!
-        .click();
+      harness.clickTableAction('insert-row-above');
       await waitFrames(5);
       const pendingPrependSource = pendingPrependEditor.view.state.doc.toString();
       const pendingPrependMarkers = Array.from(
@@ -1052,8 +1046,7 @@ async function main() {
         document.querySelector<HTMLElement>('td[data-table-row="1"][data-table-col="0"]')!,
         27
       );
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!
-        .click();
+      harness.clickTableAction('delete-row');
       await waitFrames(5);
       const trackedRowDeleteSource = pendingPrependEditor.view.state.doc.toString();
       document.querySelector<HTMLTableElement>('.meo-md-html-table')!.dispatchEvent(new KeyboardEvent('keydown', {
@@ -1076,8 +1069,7 @@ async function main() {
         document.querySelector<HTMLElement>('td[data-table-row="1"][data-table-col="0"]')!,
         28
       );
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Insert column right"]')!
-        .click();
+      harness.clickTableAction('insert-column-right');
       await waitFrames(5);
       const trackedRowAfterColumnMarkers = Array.from(
         document.querySelectorAll<HTMLElement>('.meo-md-html-table-diff-marker')
@@ -1094,8 +1086,7 @@ async function main() {
         document.querySelector<HTMLElement>('td[data-table-row="1"][data-table-col="1"]')!,
         22
       );
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete column"]')!
-        .click();
+      harness.clickTableAction('delete-column');
       await waitFrames();
       const deleteColumnsSource = deleteColumnsEditor.view.state.doc.toString();
       deleteColumnsEditor.destroy();
@@ -1999,8 +1990,7 @@ async function main() {
         bubbles: true,
         cancelable: true
       }));
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!
-        .click();
+      harness.clickTableAction('delete-row');
       for (let frame = 0; frame < 5; frame += 1) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
@@ -2100,8 +2090,7 @@ async function main() {
         bubbles: true,
         cancelable: true
       }));
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!
-        .click();
+      harness.clickTableAction('delete-row');
       for (let frame = 0; frame < 5; frame += 1) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
@@ -2203,8 +2192,7 @@ async function main() {
         bubbles: true,
         cancelable: true
       }));
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!
-        .click();
+      harness.clickTableAction('delete-row');
       for (let frame = 0; frame < 5; frame += 1) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
@@ -2279,8 +2267,7 @@ async function main() {
           bubbles: true,
           cancelable: true
         }));
-        document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!
-          .click();
+        harness.clickTableAction('delete-row');
         await waitFrames(5);
       };
       await waitFrames(3);

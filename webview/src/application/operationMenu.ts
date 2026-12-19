@@ -12,7 +12,7 @@ export const foldActions = ['foldAll', 'foldLevel2', 'foldLevel3', 'foldLevel4',
 export const bulkFoldActions = ['foldAll', 'unfoldAll', ...foldActions.slice(1)] as const;
 export const editorActions: readonly (EditorCommandId | 'tableMenu')[] = [
   'plain', 'headingUp', 'headingDown', 'taskDone', 'formatHtml', 'convert', 'cellBreak', 'tableMenu',
-  'copyMarkdown', 'copyCsv', 'editCell', 'expandSelection', 'shrinkSelection', 'nextOccurrence', 'skipOccurrence',
+  'copyMarkdown', 'copyCsv', 'openTableMenu', 'editCell', 'expandSelection', 'shrinkSelection', 'nextOccurrence', 'skipOccurrence',
   'addCursor', 'splitCursors', 'lineComment', 'selectionComment', 'previousIssue', 'nextIssue', 'issueActions', 'mode', 'preview'
 ];
 export const tableActions = shortcutSections.table.filter(id => commandContext(id) === 'table' && !editorActions.includes(id));
@@ -32,6 +32,8 @@ export function canOrganizeLocalAttachments(uri: string | null, editable: boolea
 
 export function unavailableReason(id: EditorCommandId): readonly [string, string] {
   if (id === 'organizeAttachments') return ['需要可编辑的本地文档', 'Requires an editable local file'];
+  if (id === 'openTableMenu') return ['需要在实时表格中编辑或选中单元格', 'Edit or select cells in a Live table'];
+  if (id === 'completeHtml') return ['需要在 HTML 源码中启用自动补全', 'Requires HTML source with autocomplete enabled'];
   if (id === 'editCell') return ['需要实时表格中的多行单元格', 'Requires a multiline Live table cell'];
   if (id === 'sortAscending' || id === 'sortDescending') return ['需要实时表格中至少两行数据', 'Requires two Live table data rows'];
   if (commandContext(id) === 'table') return ['仅在适用的表格单元格内可用', 'Requires an eligible table cell'];

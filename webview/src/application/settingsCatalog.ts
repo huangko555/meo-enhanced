@@ -108,7 +108,7 @@ export const typingCatalog: readonly { key: keyof InputAssistance; section: Typi
   { key: 'slash', section: 'candidates', title: ['斜杠命令', 'Slash commands'], description: ['在正文中输入 / 搜索命令。输入 /table3x4 可插入 4 列、3 行数据的表格。', 'Type / in prose to search commands. /table3x4 inserts 3 data rows × 4 columns.'] },
   { key: 'emoji', section: 'candidates', title: ['表情名称候选', 'Emoji name suggestions'], description: ['输入 :名称 并选择候选后插入表情；未选择时保留原文。', 'Type :name and choose a suggestion to insert an emoji. Unselected text stays literal.'] },
   { key: 'math', section: 'candidates', title: ['公式自动补全', 'Math autocomplete'], description: ['在公式内输入反斜杠和命令名称显示候选，选择后用 Tab 填写参数。', 'Type a backslash and command name in math to show suggestions. Use Tab to fill template arguments.'] },
-  { key: 'html', section: 'candidates', title: ['HTML 自动补全', 'HTML autocomplete'], description: ['编辑 HTML 时显示标签、属性和预设属性值候选；Ctrl+Space 可手动唤起。', 'Suggest tags, attributes and predefined values while editing HTML. Press Ctrl+Space to open manually.'] },
+  { key: 'html', section: 'candidates', title: ['HTML 自动补全', 'HTML autocomplete'], description: ['编辑 HTML 时显示标签、属性和预设属性值候选。', 'Suggest tags, attributes and predefined values while editing HTML.'] },
   { key: 'slashPreferAbove', section: 'candidates', title: ['候选菜单优先在上方显示', 'Prefer suggestion menus above'], description: ['减少与输入法候选窗口的重叠。', 'Helps keep suggestions clear of the IME candidate window.'] }
 ];
 export const tablePasteContexts = [
@@ -117,6 +117,14 @@ export const tablePasteContexts = [
   { title: ['代码', 'Code'], description: ['代码块和行内代码保留文本，不做格式转换。', 'Code blocks and inline code keep the text without format conversion.'] }
 ] as const;
 export const shortcutDescriptions: Partial<Record<EditorCommandId, readonly [string, string]>> = {
+  openTableMenu: ['在实时表格中打开行、列或整表操作菜单，保留当前选区。', 'Open row, column or table actions in a Live table without changing the selection.'],
+  completeHtml: ['在 HTML 源码中显示候选，需要启用 HTML 自动补全。', 'Show suggestions inside HTML source when HTML autocomplete is enabled.'],
+  undoSelection: ['仅恢复之前的选区或光标位置，不撤销正文。', 'Restore the previous selection or cursor position without undoing text edits.'],
+  redoSelection: ['仅重做选区或光标变化，不改动正文。', 'Redo a selection or cursor change without editing text.'],
+  toggleTabFocus: ['开启后，Tab 和 Shift+Tab 在控件之间移动焦点。', 'When enabled, Tab and Shift+Tab move focus between controls.'],
+  blankBelow: ['在正文下方插入空行。编辑块公式时结束编辑。', 'Insert a blank line below the text, or finish editing a display formula.'],
+  rowBelow: ['在当前表格行下方插入新行，光标保留在同一列。', 'Insert a table row below and stay in the current column.'],
+  indentSelection: ['按当前语言的缩进规则调整所选行或当前行。', 'Reindent selected lines or the current line using the active language rules.'],
   sortAscending: ['在实时表格内按当前列的显示内容排序。', 'Sort a Live table by the displayed values of the current column.'],
   sortDescending: ['在实时表格内按当前列的显示内容排序。', 'Sort a Live table by the displayed values of the current column.'],
   editCell: ['在实时表格内编辑含多行内容的单元格。', 'Edit a multiline cell in a Live table.'],
@@ -137,9 +145,9 @@ export function modeOptions(key: 'pairMode' | 'skipMode' | 'deleteMode', languag
 export const shortcutSections = {
   document: ['save', 'saveAs', 'undo', 'redo', 'copy', 'cut', 'paste', 'plain', 'delete', 'find', 'replace', 'checkDocument', 'organizeAttachments', 'findPrevious', 'findNext', 'manageTableWidths', 'exportDocument', 'exportZip', 'exportHtml', 'exportHtmlWithContents', 'exportPdf', 'exportPdfWithContents', 'exportDocx', 'exportDocxWithContents'],
   format: ['bold', 'italic', 'inlineCode', 'strike', 'highlight', 'underline', 'kbd', 'link', 'wikiLink', 'image', 'inlineMath', 'blockMath', 'boldItalic', 'superscript', 'subscript', 'linkTitle', 'autoLink', 'imageTitle'],
-  blocks: ['heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6', 'headingUp', 'headingDown', 'bullet', 'ordered', 'taskList', 'taskDone', 'quote', 'codeBlock', 'rule', 'formatHtml', 'indent', 'enter', 'tab', 'headingId', 'lineBreak', 'definition'],
-  table: ['insertTable', 'convert', 'tableNav', 'cellBreak', 'rowAbove', 'rowBelow', 'rowDelete', 'moveRowUp', 'moveRowDown', 'columnBefore', 'columnAfter', 'columnDelete', 'moveColumnLeft', 'moveColumnRight', 'alignLeft', 'alignCenter', 'alignRight', 'copyMarkdown', 'copyCsv', 'sortAscending', 'sortDescending', 'editCell'],
-  selection: ['all', 'selection', 'home', 'expandSelection', 'shrinkSelection', 'nextOccurrence', 'skipOccurrence', 'addCursor', 'splitCursors'],
+  blocks: ['heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6', 'headingUp', 'headingDown', 'bullet', 'ordered', 'taskList', 'taskDone', 'quote', 'codeBlock', 'rule', 'formatHtml', 'completeHtml', 'indent', 'indentMore', 'indentLess', 'indentList', 'outdentList', 'indentSelection', 'toggleTabFocus', 'enter', 'tab', 'headingId', 'lineBreak', 'definition'],
+  table: ['insertTable', 'openTableMenu', 'convert', 'tableNav', 'cellBreak', 'rowAbove', 'rowBelow', 'rowDelete', 'moveRowUp', 'moveRowDown', 'columnBefore', 'columnAfter', 'columnDelete', 'moveColumnLeft', 'moveColumnRight', 'alignLeft', 'alignCenter', 'alignRight', 'copyMarkdown', 'copyCsv', 'sortAscending', 'sortDescending', 'editCell'],
+  selection: ['all', 'selectLine', 'undoSelection', 'redoSelection', 'syntaxLeft', 'syntaxRight', 'selectSyntaxLeft', 'selectSyntaxRight', 'matchingBracket', 'selection', 'home', 'expandSelection', 'shrinkSelection', 'nextOccurrence', 'skipOccurrence', 'addCursor', 'splitCursors'],
   lines: ['lineComment', 'selectionComment', 'moveUp', 'moveDown', 'copyUp', 'copyDown', 'deleteLine', 'blankAbove', 'blankBelow'],
   navigation: ['navigateBack', 'navigateForward', 'lastEdit', 'goToLine', 'toggleSection', 'foldAll', 'unfoldAll', 'foldLevel', 'previousIssue', 'nextIssue', 'issueActions', 'backToTop', 'foldLevel2', 'foldLevel3', 'foldLevel4', 'foldLevel5', 'foldLevel6'],
   views: ['quickActions', 'mode', 'preview', 'openFileTree', 'resetWindowZoom', 'escape', 'outline', 'toggleToolbar', 'settings', 'liveMode', 'sourceMode', 'previewMode', 'sidePreview', 'scrollSync', 'alignPreview', 'alignSource', 'lineNumbers', 'contentWidth', 'fontLarger', 'fontSmaller', 'outlineMode', 'outlineSide', 'previewPreset', 'theme', 'shortcutSettings', 'presetSettings']
@@ -206,6 +214,22 @@ export const commandTitles: Record<EditorCommandId, readonly [string, string]> =
   definition: ['插入术语与定义', 'Insert definition list'],
   sortAscending: ['按当前列升序排列', 'Sort column ascending'],
   sortDescending: ['按当前列降序排列', 'Sort column descending'],
+  undoSelection: ['撤销选区变化', 'Undo selection change'],
+  redoSelection: ['重做选区变化', 'Redo selection change'],
+  selectLine: ['选中当前行', 'Select current line'],
+  matchingBracket: ['跳转到匹配括号', 'Go to matching bracket'],
+  syntaxLeft: ['按语法结构向左移动', 'Move left by syntax'],
+  syntaxRight: ['按语法结构向右移动', 'Move right by syntax'],
+  selectSyntaxLeft: ['按语法结构向左选择', 'Select left by syntax'],
+  selectSyntaxRight: ['按语法结构向右选择', 'Select right by syntax'],
+  toggleTabFocus: ['切换 Tab 焦点导航', 'Toggle Tab focus mode'],
+  indentMore: ['增加行缩进', 'Indent lines'],
+  indentLess: ['减少行缩进', 'Outdent lines'],
+  indentList: ['增加列表缩进', 'Indent list items'],
+  outdentList: ['减少列表缩进', 'Outdent list items'],
+  indentSelection: ['自动调整选区缩进', 'Reindent selection'],
+  openTableMenu: ['打开表格操作菜单', 'Open table actions menu'],
+  completeHtml: ['手动唤起 HTML 补全', 'Show HTML completions'],
   editCell: ['编辑整个单元格', 'Edit entire cell'],
   quickActions: ['快捷操作', 'Quick actions'],
   navigateBack: ['文档内后退', 'Go back in document'], navigateForward: ['文档内前进', 'Go forward in document'],
@@ -276,6 +300,22 @@ export const imageLocationSearchKeywords: SearchKeywords = [
     + 'Images & attachments ' + imageLocationVariables.map(([, , en]) => en).join(' ')
 ];
 export const shortcutSearchKeywords: Readonly<Record<EditorCommandId, SearchKeywords>> = {
+  undoSelection: ['光标 回退 选择历史', 'cursor selection history back'],
+  redoSelection: ['光标 恢复 选择历史', 'cursor selection history forward'],
+  selectLine: ['整行选择', 'select whole line'],
+  matchingBracket: ['配对括号 跳转', 'matching brace bracket pair'],
+  syntaxLeft: ['光标 上一节点', 'cursor previous syntax node'],
+  syntaxRight: ['光标 下一节点', 'cursor next syntax node'],
+  selectSyntaxLeft: ['扩展选区 上一节点', 'extend selection previous node'],
+  selectSyntaxRight: ['扩展选区 下一节点', 'extend selection next node'],
+  toggleTabFocus: ['键盘 退出编辑区 制表符', 'keyboard navigation accessibility tab focus'],
+  indentMore: ['增加缩进 右移', 'increase indentation'],
+  indentLess: ['减少缩进 反缩进 左移', 'decrease indentation unindent'],
+  indentList: ['列表 降级 单元格', 'nest list table cell'],
+  outdentList: ['列表 提级 单元格', 'unindent list table cell'],
+  indentSelection: ['自动缩进 代码 排版', 'indent selection automatically code'],
+  openTableMenu: ['表格菜单 行操作 列操作 菜单键 右键', 'table row column context menu'],
+  completeHtml: ['自动补全 标签 属性 候选', 'manual suggest autocomplete tag attribute'],
   formatHtml: ['整理代码 排版 缩进 换行 HTML片段 块状公式 数学 LaTeX 源码 美化', 'format HTML fragment formula math LaTeX source code pretty print indentation line breaks'],
   save: ['存盘 写入文件', 'persist write file disk'],
   saveAs: ['另存 换名保存 新路径保存 保存到', 'save as save under new name new path save to'],

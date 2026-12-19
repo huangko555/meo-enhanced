@@ -10,6 +10,7 @@ import { saveClipboardImageFile } from '../src/host/clipboardImageSave';
 import { createImageStorageHost, type ImageStorageContext } from '../src/host/imageStorage';
 import type { ImageLocationRequest } from '../src/protocol/imageStorage';
 import { defaultInputAssistance, editorCommandIds, insertCurrentTimeExampleId, insertCurrentTimeExampleName, type CustomShortcutAction } from '../src/foundation/editingPreferences';
+import { canBindCommand } from '../src/application/editingPreferences';
 import { createEditingPreferencesHost } from '../src/host/editingPreferences';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
 import { version as productVersion } from '../package.json';
@@ -574,7 +575,9 @@ try {
     await openActions(); await search('打开快捷键设置', 'shortcutSettings'); await page.keyboard.press('Enter');
     await page.waitForSelector('.settings-window[open] [data-edit-command=toggleSection]');
     assert.equal(await page.$$eval('.settings-window .settings-native', rows => rows.length), 11);
-    assert.equal(await page.$$eval('.settings-window [data-edit-command]', rows => rows.length), 136);
+    assert.deepEqual(await page.$$eval('.settings-window [data-edit-command]', rows =>
+      rows.map(row => row.getAttribute('data-edit-command')).sort()), editorCommandIds.filter(canBindCommand).sort(),
+      'Every configurable command has exactly one shortcut recorder');
     await page.locator('.settings-search').fill('折叠');
     await page.waitForSelector('.settings-window [data-command=lastEdit]', { hidden: true });
     if (process.argv.includes('--capture-writing-ui')) await page.screenshot({ path: `${screenshotDir}/shortcuts.png` });
@@ -631,6 +634,12 @@ try {
     await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement && document.activeElement.value === 'B');
     await openActions();
     await checkTableIcons(false);
+    await search('打开表格操作菜单', 'openTableMenu');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-menu-edge="row"] [data-keyboard-active]', { timeout: 2500 });
+    await page.keyboard.press('Escape');
+    assert.ok(await page.evaluate(() => document.activeElement instanceof HTMLTextAreaElement && document.activeElement.value === 'B'));
+    await openActions();
     await search('升序排列', 'sortAscending');
     assert.equal(await page.$(panel + ' [aria-disabled=true]'), null);
     await page.keyboard.press('Enter');
@@ -638,6 +647,29 @@ try {
     await chord('z');
     await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('tbody textarea')?.value === 'B', { timeout: 3000 });
     assert.equal((await read()).text, table);
+    const [first, last] = await page.evaluate(() =>
+      // Start outside the active textarea so the gesture selects cells, not text.
+      ['tr:nth-child(2) td:first-child', 'tr:nth-child(3) td:nth-child(2)'].map(selector => {
+        const rect = document.querySelector('tbody ' + selector + ' .meo-md-html-table-cell-preview')!.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      }));
+    await page.mouse.move(first.x, first.y);
+    await page.mouse.down();
+    await page.mouse.move(last.x, last.y, { steps: 5 });
+    await page.mouse.up();
+    const selectedCells = () => page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length);
+    assert.equal(await selectedCells(), 4);
+    for (const accept of [false, true]) {
+      await page.keyboard.down('Alt'); await page.keyboard.press('/'); await page.keyboard.up('Alt');
+      await search('打开表格操作菜单', 'openTableMenu');
+      assert.equal(await selectedCells(), 4, 'The action search may borrow focus without clearing the selected rectangle');
+      if (accept) {
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('[data-menu-edge="row"] [data-keyboard-active]', { timeout: 2500 });
+      }
+      await page.keyboard.press('Escape');
+      assert.equal(await selectedCells(), 4, 'Both cancellation and menu dismissal restore the selected cells');
+    }
     assert.deepEqual(errors, []);
     console.log('Operation catalog passed: curated and full lists, search, navigation, templates, history and document scales');
     if (process.argv.includes('--operations-only')) { await closeTestBrowser(browser); process.exit(0); }
@@ -2515,6 +2547,25 @@ try {
         return harness.usesLargeDocumentDerivedWorkBudget(harness.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor')).state);
       });
       assert.equal(optimized, large, `${mode}: expected document-scale policy`);
+      await select('keep this');
+      await press('l', 'Alt');
+      assert.equal(await page.evaluate(() => {
+        const view = (window as any).EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor'));
+        const { from, to } = view.state.selection.main;
+        return view.state.sliceDoc(from, to).trim();
+      }), 'keep this');
+      await select('keep this');
+      await press(']', 'Control');
+      assert.ok((await editorSnapshot()).content.startsWith('  keep this'));
+      await press('[', 'Control');
+      assert.equal((await editorSnapshot()).content, text);
+      await press('Enter', 'Control');
+      assert.ok((await editorSnapshot()).content.startsWith('keep this\n\n\n'));
+      await press('z', 'Control');
+      await page.waitForFunction(expected => {
+        const view = (window as any).EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor'));
+        return view.state.doc.toString() === expected;
+      }, { timeout: 3000 }, text);
       await select('keep this', true);
       await press('k', 'Control', 'Shift');
       let snapshot = await editorSnapshot();
@@ -2543,6 +2594,30 @@ try {
         : select(text);
       const tableRows = () => editorSnapshot().then(state => state.content.split('\n').filter(line => line.startsWith('|')));
       await enterCell(2, 1, 'omega');
+      if (mode === 'live') {
+        const menu = '.meo-edge-menu [data-keyboard-active]';
+        const bindMenu = async (keys: string[] | null) => page.evaluate(keys => {
+          const g = window as any;
+          if (keys) g.__preferences.shortcuts.openTableMenu = keys;
+          else delete g.__preferences.shortcuts.openTableMenu;
+          window.dispatchEvent(new MessageEvent('message', { data: { type: 'editingPreferencesChanged',
+            preferences: g.__preferences, revision: ++g.__revision } }));
+        }, keys);
+        for (const keys of [[], ['Ctrl + Alt + J']]) {
+          await bindMenu(keys);
+          await press('F10', 'Shift');
+          await press('ContextMenu');
+          assert.equal(await page.$(menu), null, 'Neither original gesture may bypass a cleared or replaced binding');
+        }
+        await press('j', 'Control', 'Alt');
+        await page.waitForSelector(menu, { timeout: 2500 });
+        await press('Escape');
+        await bindMenu(null);
+        await press('ContextMenu');
+        await page.waitForSelector(menu, { timeout: 2500 });
+        await press('Escape');
+        assert.equal((await editorSnapshot()).column, '1');
+      }
       await press('Tab');
       await page.waitForFunction(mode => {
         const view = (window as any).EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor'));

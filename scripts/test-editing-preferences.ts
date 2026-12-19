@@ -42,6 +42,53 @@ assert.ok(settingsSearchMatches(' ', 'anything'));
 assert.ok(settingsSearchMatches('_', 'symbols * _ ~'));
 assert.equal(settingsSearchMatches('image theme', 'Image storage folder'), false, 'all query terms must match the same setting');
 assert.equal(settingsSearchMatches('csv table', 'CSV only'), false);
+// New independent editor commands must go through the same router as settings.
+for (const path of ['webview/src/editor.ts', 'webview/src/helpers/latexMathEditing.ts']) {
+  const source = readFileSync(path, 'utf8');
+  assert.doesNotMatch(source, /\b(?:historyKeymap|defaultKeymap)\b/, path + ' must not reinstall configurable defaults');
+  for (const [, key] of source.matchAll(/\bkey:\s*['"]([^'"]+)['"]/g)) {
+    assert.match(key, /^(?:Escape|(?:Shift-)?(?:Enter|Tab)|End|Backspace|Delete|Arrow(?:Left|Right|Up|Down))$/,
+      path + ': declare independent gestures in defaultShortcuts instead of bypassing conflict detection');
+  }
+}
+assert.doesNotMatch(readFileSync('webview/src/editor/tableEdgeMenus.ts', 'utf8'), /['"](?:F10|ContextMenu)['"]/);
+assert.doesNotMatch(readFileSync('webview/src/editor/inputSuggestions.ts', 'utf8'), /event\.code\s*===\s*['"]Space['"]/);
+for (const platform of ['windows', 'other', 'mac'] as const) {
+  const bindings = defaultShortcuts(platform);
+  for (const id of editorCommandIds) {
+    if (!canBindCommand(id) || !bindings[id].length) continue;
+    assert.deepEqual(shortcutConflicts(id, bindings[id], {}, platform), [], platform + ': ' + id);
+    for (const key of bindings[id]) assert.equal(normalizeShortcut(key), key, id);
+  }
+  const mac = platform === 'mac';
+  assert.deepEqual(bindings.undoSelection, [mac ? 'Cmd + U' : 'Ctrl + U']);
+  assert.deepEqual(bindings.redoSelection, [mac ? 'Cmd + Shift + U' : 'Alt + U']);
+  assert.deepEqual(bindings.selectLine, [mac ? 'Ctrl + L' : 'Alt + L']);
+  assert.deepEqual(bindings.toggleTabFocus, mac ? [] : ['Ctrl + M']);
+  assert.deepEqual(bindings.syntaxLeft, [mac ? 'Ctrl + ArrowLeft' : 'Alt + ArrowLeft']);
+  assert.deepEqual(bindings.openTableMenu, ['Shift + F10', 'ContextMenu']);
+  for (const id of ['undoSelection', 'redoSelection', 'openTableMenu', 'completeHtml', 'selectLine', 'toggleTabFocus',
+    'matchingBracket', 'syntaxLeft', 'syntaxRight', 'indentSelection', 'indentList', 'outdentList', 'indentMore', 'indentLess'] as const) {
+    if (!bindings[id].length) continue;
+    assert.deepEqual(shortcutConflicts('bold', bindings[id], {}, platform), [id]);
+    assert.deepEqual(effectiveShortcuts({ bold: bindings[id] }, platform)[id], [], id + ': existing binding takes precedence');
+    assert.deepEqual(effectiveShortcuts({ [id]: [] }, platform)[id], []);
+  }
+  const plain = { ctrl: false, meta: false, alt: false, shift: false };
+  const menuKey = { ...plain, key: 'ContextMenu' };
+  assert.equal(resolveShortcut(menuKey, {}, platform, 'editor'), null);
+  assert.equal(resolveShortcut(menuKey, {}, platform, 'table'), 'openTableMenu');
+  assert.equal(resolveShortcut({ ...plain, key: 'Enter', ctrl: true }, {}, platform, 'editor'), 'blankBelow');
+  assert.equal(resolveShortcut({ ...plain, key: 'Enter', ctrl: true }, {}, platform, 'table'), platform === 'windows' ? 'rowBelow' : 'cellBreak');
+  const bracket = { ...plain, key: '|', code: 'Backslash', shift: true, ctrl: !mac, meta: mac };
+  assert.equal(resolveShortcut(bracket, {}, platform, 'editor'), 'matchingBracket');
+  assert.deepEqual(shortcutConflicts('bold', [shortcutFromStroke(bracket)!], {}, platform), ['matchingBracket']);
+  for (const code of ['KeyI', 'Backquote']) {
+    const dead = { ...plain, code, key: 'Dead', alt: true };
+    assert.equal(resolveShortcut(dead, {}, platform, 'editor'), mac ? 'completeHtml' : null);
+    assert.equal(resolveShortcut({ ...dead, composing: true }, {}, platform, 'editor'), null);
+  }
+}
 const windowsBindings = defaultShortcuts('windows');
 assert.deepEqual(windowsBindings.codeBlock, ['Ctrl + Shift + K']);
 assert.deepEqual(windowsBindings.deleteLine, []);
@@ -74,6 +121,9 @@ assert.deepEqual(shortcutConflicts('bold', ['Ctrl + Shift + )'], savedZoom.short
 const legacyRule: CustomShortcut = { id: 'legacy-file-key', name: 'File key', scope: 'editor',
   strokes: ['Ctrl + Shift + #'], actions: [{ type: 'snippet', template: 'existing' }] };
 assert.deepEqual(effectiveShortcuts({}, 'windows', [legacyRule]).openFileTree, []);
+assert.deepEqual(effectiveShortcuts({}, 'windows', [{ ...legacyRule, strokes: ['Ctrl + Space'] }]).completeHtml, []);
+assert.deepEqual(effectiveShortcuts({}, 'windows', [{ ...legacyRule, strokes: ['Shift + F10'],
+  actions: [{ type: 'command', command: 'rowAbove' }] }]).openTableMenu, ['ContextMenu']);
 assert.deepEqual(decodeWebviewToHostMessage({ type: 'openFileTree' }), { type: 'openFileTree' });
 assert.deepEqual(decodeWebviewToHostMessage({ type: 'resetWindowZoom' }), { type: 'resetWindowZoom' });
 const defaults = { input: { ...defaultInputAssistance }, shortcuts: {} };

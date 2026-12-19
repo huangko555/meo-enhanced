@@ -1,3 +1,4 @@
+import { handleEditorShortcut } from '../webview/src/helpers/shortcuts';
 import { createEditor as createProductionEditor } from '../webview/src/editor';
 import {
   initializeMermaidEditorRuntime,
@@ -59,11 +60,20 @@ export function createEditor(options: TestEditorOptions) {
     if (!name || type !== 'dark' || !colors || !Array.isArray(tokenColors)) throw new Error('Invalid Dark+ test theme');
     setShikiTheme({ ...darkPlus, name, type, colors, tokenColors }, 'source');
   }
-  return createProductionEditor({
+  const editor = createProductionEditor({
     ...options,
     onApplyTransaction: options.onApplyTransaction ?? (edit => options.onApplyChanges?.(edit.after.toString())),
     mermaidDiagramPresentationFactory: factory
   });
+  // Standalone fixtures have no index.ts window listener. Route real key events
+  // through the same resolver after any fixture-specific capture handler.
+  editor.view.dom.addEventListener('keydown', event => {
+    if (!event.defaultPrevented) handleEditorShortcut(event, {
+      editor, editableMode: editor.view.dom.classList.contains('meo-mode-live') ? 'live' : 'source',
+      editorSurfaceActive: true, requestSave() {}, openFindPanel() {}, requestMode() {}
+    });
+  }, true);
+  return editor;
 }
 
 export function refreshMermaidTheme(): void {

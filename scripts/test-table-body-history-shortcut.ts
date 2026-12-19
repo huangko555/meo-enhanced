@@ -27,6 +27,63 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 350));
   };
 
+  for (const mode of ['live', 'source'] as const) {
+    for (const large of [false, true]) {
+      const text = 'Alpha (beta)\n\n' + (large ? 'Paragraph for optimized editing.\n\n'.repeat(8000) : '');
+      await page.evaluate(({ mode, text }) => {
+        const g = window as any, harness = g.TableBodyHistoryHarness;
+        const editor = g.__editor = harness.createEditor({
+          parent: document.getElementById('app')!, initialMode: mode, text, onApplyChanges() {}
+        });
+        g.bindings = { undo: [], redo: [] };
+        g.__onShortcut = (event: KeyboardEvent) => harness.handleEditorShortcut(event, {
+          editor, editableMode: mode, editorSurfaceActive: true, shortcuts: g.bindings
+        });
+        window.addEventListener('keydown', g.__onShortcut, true);
+        editor.view.dispatch({ selection: { anchor: 0 } });
+        editor.view.focus();
+      }, { mode, text });
+      const press = async (modifier: 'Control' | 'Alt', key: string) => {
+        await page.keyboard.down(modifier);
+        await page.keyboard.press(key);
+        await page.keyboard.up(modifier);
+      };
+      const snapshot = () => page.evaluate(() => {
+        const state = (window as any).__editor.view.state;
+        return [state.doc.line(1).text, state.selection.main.anchor, state.selection.main.head];
+      });
+      await page.keyboard.type('x');
+      for (const modifier of ['Control', 'Alt'] as const) {
+        await press(modifier, 'u');
+        assert.deepEqual(await snapshot(), ['xAlpha (beta)', 1, 1], mode + ' selection history cannot replay edits');
+      }
+      await page.keyboard.press('ArrowRight');
+      await press('Control', 'u');
+      assert.deepEqual(await snapshot(), ['xAlpha (beta)', 1, 1]);
+      await press('Alt', 'u');
+      assert.deepEqual(await snapshot(), ['xAlpha (beta)', 2, 2]);
+      await page.evaluate(() => { (window as any).bindings = { undo: [], redo: [], undoSelection: ['Ctrl + Q'], redoSelection: [] }; });
+      await press('Control', 'u');
+      await press('Control', 'z');
+      assert.deepEqual(await snapshot(), ['xAlpha (beta)', 2, 2]);
+      await press('Control', 'q');
+      await press('Alt', 'u');
+      assert.deepEqual(await snapshot(), ['xAlpha (beta)', 1, 1]);
+      await page.evaluate(() => { (window as any).bindings = {}; });
+      await press('Control', 'z');
+      await page.waitForFunction(() => (window as any).__editor.view.state.doc.line(1).text === 'Alpha (beta)', { timeout: 2500 });
+      await press('Alt', 'u');
+      assert.equal((await snapshot())[0], 'Alpha (beta)', 'Selection redo cannot consume a pending document redo');
+      await press('Control', 'y');
+      await page.waitForFunction(() => (window as any).__editor.view.state.doc.line(1).text === 'xAlpha (beta)', { timeout: 2500 });
+      await page.evaluate(() => {
+        const g = window as any;
+        window.removeEventListener('keydown', g.__onShortcut, true);
+        g.__editor.destroy(); g.__editor = null;
+      });
+    }
+  }
+
   for (const kind of ['header', 'cell'] as const) {
     const text = [
       ...Array.from({ length: 8 }, (_, i) => `Before ${i}`),

@@ -42,6 +42,23 @@ try {
     await closed();
   };
   for (const mode of ['source', 'live']) {
+    step = mode + ': reassigned and cleared manual completion';
+    await prepare(mode, '<pr|');
+    await page.evaluate(mode => {
+      const g = window as any;
+      g.completionKeys = [];
+      g.routeCompletion = (event: KeyboardEvent) => g.EditingFeaturesHarness.handleEditorShortcut(event, {
+        editor: g.editor, editableMode: mode, editorSurfaceActive: true, shortcuts: { completeHtml: g.completionKeys }
+      });
+      window.addEventListener('keydown', g.routeCompletion, true);
+    }, mode);
+    await manual(); await closed();
+    await page.evaluate(() => { (window as any).completionKeys = ['Ctrl + J']; });
+    await manual(); await closed();
+    await page.keyboard.down('Control'); await page.keyboard.press('j'); await page.keyboard.up('Control');
+    await open(); await choose('pre');
+    assert.equal(await text(), '<pre');
+    await page.evaluate(() => window.removeEventListener('keydown', (window as any).routeCompletion, true));
     step = mode + ': unfinished block tag names';
     await prepare(mode, '|'); await page.keyboard.type('<p'); await open();
     const visibleWarnings = () => page.$$eval('.meo-md-html-warning', nodes => nodes.filter(node => !(node as HTMLElement).hidden && node.getClientRects().length).length);
@@ -158,7 +175,7 @@ try {
         detail: selected.querySelector('.meo-input-suggestion-detail')?.textContent };
     });
     assert.ok(geometry.top >= 0 && geometry.bottom <= geometry.caretTop, 'HTML obeys the shared above preference');
-    assert.equal(geometry.radius, '10px');
+    assert.equal(geometry.radius, '12px', 'HTML uses the shared suggestion panel radius');
     assert.equal(geometry.rowHeight, 28);
     assert.equal(geometry.detail, undefined, 'HTML candidates do not repeat their type in a second column');
     const selected = () => page.$eval(menu + ' [aria-selected="true"]', node => Number((node as HTMLElement).dataset.suggestionIndex));

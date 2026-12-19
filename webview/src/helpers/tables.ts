@@ -59,7 +59,7 @@ import { nativeInputViewportReference } from '../editor/nativeInputViewport';
 import { commitObservedEditorSize, flushEditorLayout } from '../editor/layoutMeasurement';
 import { editorViewportBounds } from '../editor/editorViewportBounds';
 import { preserveTableColumnResizeLayout } from './tableColumnResizeViewport';
-import { changedDocumentRange, runEditorHistoryCommand } from './historyCommands';
+import { changedDocumentRange } from './historyCommands';
 import { createOpenLinkButton } from './linkOpenButton';
 import { MARKDOWN_TAG_PATTERN, collectHexColorRangesFromText, isHexColorLikeLiteral } from '../../../src/shared/hexColorSwatches';
 import { createColorSwatchElement, createInteractiveColorSwatchElement } from './colorSwatches';
@@ -804,11 +804,6 @@ function targetElementFrom(target: EventTarget | null): Element | null {
   return target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
 }
 
-function isPrimaryModifier(event: Pick<KeyboardEvent, 'altKey' | 'metaKey' | 'ctrlKey'>): boolean {
-  if (event.altKey) return false;
-  return event.metaKey || event.ctrlKey;
-}
-
 function isModifierLinkActivationEvent(event: PointerEvent): boolean {
   return Boolean(getModifierLinkActivationHref(event));
 }
@@ -821,15 +816,6 @@ function getModifierLinkActivationHref(event: PointerEvent): string {
   if (!(link instanceof Element)) return '';
   const href = link.getAttribute('data-meo-link-href');
   return href || '';
-}
-
-function isUndoShortcut(event: KeyboardEvent): boolean {
-  return event.key.toLowerCase() === 'z' && !event.shiftKey;
-}
-
-function isRedoShortcut(event: KeyboardEvent): boolean {
-  const key = event.key.toLowerCase();
-  return (key === 'z' && event.shiftKey) || key === 'y';
 }
 
 // Table widget inline preview + pipe-aware row parsing are table-specific and
@@ -1394,7 +1380,7 @@ function renumberTableCellOrderedLists(input: HTMLTextAreaElement) {
   if (changes.length) applyTableCellEditorChanges(input, changes);
 }
 
-function adjustTableCellListIndent(input: HTMLTextAreaElement, direction: 'indent' | 'outdent', renumber: boolean) {
+export function adjustTableCellListIndent(input: HTMLTextAreaElement, direction: 'indent' | 'outdent', renumber: boolean, checkOnly = false) {
   const value = input.value;
   const selectionStart = input.selectionStart ?? 0;
   const selectionEnd = input.selectionEnd ?? selectionStart;
@@ -1421,6 +1407,7 @@ function adjustTableCellListIndent(input: HTMLTextAreaElement, direction: 'inden
   }
 
   if (!changes.length) return false;
+  if (checkOnly) return true;
   applyTableCellEditorChanges(input, changes);
   if (renumber) renumberTableCellOrderedLists(input);
   return true;
@@ -3466,7 +3453,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   readonly cellSymbolSnapshots = new Map<number, readonly AutomaticSymbolPair[]>();
   private readonly composition = new TableCellComposition();
   pendingCellSwitchCommit: boolean;
-  refreshEdgeMenus?: () => void;
+  edgeMenus?: ReturnType<typeof bindTableEdgeMenus>;
   activeTarget: TableActionTarget;
   searchState: TableSearchState | null;
   stickyHeaderAdapterFactory: TableStickyHeaderAdapterFactory;
@@ -3967,7 +3954,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const row = Math.min(Math.max(target.row ?? 0, 0), this.tableData.rows.length);
     const col = Math.min(Math.max(target.col ?? 0, 0), Math.max(0, this.tableData.colCount - 1));
     this.activeTarget = { row, col };
-    this.refreshEdgeMenus?.();
+    this.edgeMenus?.refresh();
     this.view?.plugin(tableLineNumbers)?.request();
   }
 
@@ -4214,7 +4201,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
   applySelection(range: TableSelectionRange | null) {
     if (!this.domRefs) return;
-    this.refreshEdgeMenus?.();
+    this.edgeMenus?.refresh();
     const showSelectionStyle = this.cellSelection.selectedCellRange() !== null;
     const { table, cellGrid } = this.domRefs;
     table.classList.toggle('has-table-cell-selection', range !== null && showSelectionStyle);
@@ -4486,7 +4473,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     if (shell instanceof HTMLElement) {
       shell.classList.toggle('is-interacting', active);
     }
-    this.refreshEdgeMenus?.();
+    this.edgeMenus?.refresh();
     this.stickyHeaderAdapter.invalidate();
     const view = this.getEditorView(container);
     if (!view) return;
@@ -4639,19 +4626,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         replacedInput
       );
     });
-    return true;
-  }
-
-  handleHistoryShortcut(event: KeyboardEvent, table: HTMLTableElement) {
-    if (!isPrimaryModifier(event) || (!isUndoShortcut(event) && !isRedoShortcut(event))) {
-      return false;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    const wrap = this.domRefs?.wrap ?? table;
-    const view = this.getEditorView(wrap);
-    if (!view) return true;
-    runEditorHistoryCommand(view, isUndoShortcut(event) ? 'undo' : 'redo');
     return true;
   }
 
@@ -4917,9 +4891,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (this.composition.handlesKey(event)) return;
-      if (this.handleHistoryShortcut(event, table)) {
-        return;
-      }
       if (
         (event.key === 'Delete' || event.key === 'Backspace') &&
         !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
@@ -4948,6 +4919,9 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       if (phase === 'text-candidate' || phase === 'dragging') return;
       const nextTarget = event.relatedTarget;
       if (nextTarget instanceof Element && nextTarget.closest('.meo-hex-color-adjustment')) return;
+      // A modal temporarily owns focus. Keep the rectangle for actions executed
+      // after focus returns, just as the pointer and Escape handlers do.
+      if (nextTarget instanceof Element && nextTarget.closest('dialog[open]') && this.cellSelection.selectedCellRange()) return;
       const wrap = this.domRefs?.wrap ?? table;
       const container = this.domRefs?.container ?? wrap;
       if (nextTarget instanceof Node && container.contains(nextTarget)) return;
@@ -6412,14 +6386,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         );
         return;
       }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === ']' || event.key === '[')) {
-        const preferences = this.view?.state.facet(inputAssistanceFacet) ?? defaultInputAssistance;
-        if (adjustTableCellListIndent(input, event.key === ']' ? 'indent' : 'outdent', preferences.renumberOrderedLists)) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-        return;
-      }
       if (
         (event.key === 'Backspace' || event.key === 'Delete')
         && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
@@ -6693,7 +6659,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     }
     this.syncTableDiffMarkers();
     for (const task of Array.from(this.layoutTasks)) task();
-    this.refreshEdgeMenus?.();
+    this.edgeMenus?.refresh();
   }
 
   syncTableDiffMarkers() {
@@ -7351,7 +7317,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   refreshUiLanguage(language: UiLanguage) {
     if (!this.domRefs) return;
     this.domRefs.stickyHeaderViewport.dataset.tooltip = getUiStrings(language).returnToTableHeader;
-    this.refreshEdgeMenus?.();
+    this.edgeMenus?.refresh();
   }
 
   toDOM(view: EditorView, previous?: HtmlTableController) {
@@ -7675,7 +7641,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     this.cleanupFns.push(() => {
       table.removeEventListener('meo-table-column-width-projected', onColumnWidthProjected);
     });
-    this.refreshEdgeMenus?.();
+    this.edgeMenus?.refresh();
     this.wireTableSelection(table);
     this.pendingResizeRows = true;
     this.scheduleLayout({ resizeRows: true });
@@ -8077,9 +8043,9 @@ export function bindMountedTableMenus(
       void copyBlockText(serializeTableMarkdown(owner.tableData.indent, matrix.headerCells, matrix.alignments ?? [], matrix.rows));
     }
   });
-  owner.refreshEdgeMenus = menus.refresh;
+  owner.edgeMenus = menus;
   return () => {
-    if (owner.refreshEdgeMenus === menus.refresh) owner.refreshEdgeMenus = undefined;
+    if (owner.edgeMenus === menus) owner.edgeMenus = undefined;
     menus.dispose();
   };
 }
@@ -8095,9 +8061,14 @@ function mountedTableOwner(view: EditorView) {
 export function canRunMountedTableCommand(view: EditorView, command: EditorCommandId) {
   const owner = mountedTableOwner(view);
   if (!owner) return false;
+  if (command === 'openTableMenu') return owner.edgeMenus?.canOpen() ?? false;
   if (command === 'editCell') return !!owner.wholeCellCandidate();
   const mapped = tableShortcutCommands[command];
   return !!mapped && owner.canRunAction(mapped);
+}
+
+export function openMountedTableMenu(view: EditorView) {
+  return mountedTableOwner(view)?.edgeMenus?.openForSelection() ?? false;
 }
 
 export function editMountedTableCell(view: EditorView) {

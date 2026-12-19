@@ -26,7 +26,7 @@ import type { TableCommand, TableCommandTarget } from './application/tableComman
 import { webviewShortcutPlatform } from './helpers/shortcuts';
 import { bindEditorWidgetInteractions } from './editor/editorWidgetInteractions';
 import { emptyMarkdownTable, parseMarkdownTable, serializeDelimitedTable } from './application/delimitedTable';
-import { bindMountedTableMenus, canRunMountedTableCommand, editMountedTableCell, requestMountedTableShortcut, mountedTableClipboardText } from './helpers/tables';
+import { adjustTableCellListIndent, openMountedTableMenu, bindMountedTableMenus, canRunMountedTableCommand, editMountedTableCell, requestMountedTableShortcut, mountedTableClipboardText } from './helpers/tables';
 import { htmlCommentEditing } from './editor/htmlCommentEditing';
 import { nativeSymbolInput, planNativeHtmlCommentToggle } from './editor/nativeTypingAssistance';
 import { canRunCustomEditorCommand, formatMultipleSelections, toggleMarkdownComment, runEditorCommand, secondarySelections } from './editor/commands';
@@ -38,7 +38,7 @@ import { documentEdit, documentSnapshot } from './adapters/documentSnapshot';
 import type { DocumentText, DocumentTextEdit } from '../../src/foundation/documentSnapshot';
 import { EditorView, keymap, highlightActiveLine, lineNumbers, highlightActiveLineGutter, scrollPastEnd, type Command, type ViewUpdate } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
-import { cursorDocStart, cursorPageDown, cursorPageUp, defaultKeymap, deleteLine, history, historyKeymap, indentMore, indentLess, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
+import { cursorDocStart, cursorPageDown, cursorPageUp, standardKeymap, simplifySelection, history, indentMore, indentLess, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { markdownKeymap } from '@codemirror/lang-markdown';
 import { boundedMarkdownInputPrefix, editorMarkdownLanguage, getEditorMarkdownLanguage } from './liveMode';
 import { indentUnit, syntaxTree, forceParsing, type Language } from '@codemirror/language';
@@ -193,7 +193,7 @@ import {
   type ViewportAnchorToken
 } from './helpers/viewportController';
 import { collectRenderableHtmlBlocks, setHtmlEditingRangeEffect } from './helpers/htmlContent';
-import { setEditorHistoryRunner, type EditorHistoryDirection } from './helpers/historyCommands';
+import { consumeEditorHistoryCommand, setEditorHistoryRunner, type EditorHistoryDirection } from './helpers/historyCommands';
 import { createEditorHistoryApplication, type EditorHistoryContext, type EditorHistoryViewport } from './application/editorHistory';
 import { createEditorHistoryEffectAdapter, type EditorHistoryRestoreRequest } from './adapters/editorHistoryEffectAdapter';
 import { createEditorHistoryRuntime, type EditorHistoryRuntime } from './adapters/editorHistoryRuntime';
@@ -1539,16 +1539,6 @@ function* createEditorSteps({
     return result === true;
   };
 
-  const editorHistoryKeymap = historyKeymap.map((binding) => ({
-    ...binding,
-    run: () => {
-      const key = binding.key?.toLowerCase() ?? '';
-      const direction = key.includes('y') || key.includes('shift-z') ? 'redo' : 'undo';
-      void requestEditorHistoryReplay(direction);
-      return true;
-    }
-  }));
-
   const measureTextareaSelectionStart = (input: HTMLTextAreaElement, index: number) => {
     const projected = tableCellProjectedCaretRect(input, index);
     if (projected) return { left: projected.left, top: projected.top,
@@ -2599,6 +2589,28 @@ function* createEditorSteps({
     }, () => current() && view.state.doc === doc && view.state.selection.main.head === pos && view.hasFocus);
     flushEditorLayout(view);
   });
+  const inputSuggestions = createInputSuggestions({ slashActions, inputContext, protectedBlockRange, mathContext: getMathCompletionBody, requestLinks: requestLinkCandidates, currentHeadings: () => currentHeadingSuggestions(readDocumentTextProjection(view.state.doc)),
+    openSettings: openInputSuggestionSettings,
+    renderMathPreview: source => renderLatexMathToHtml(source, 'inline'),
+    cellCoords: measureTextareaSelectionStart,
+    insertSlash: withInsertionViewport,
+    focusTable: focusInsertedTable,
+    focusMath: acceptLayout => {
+      view.dispatch({ effects: supersedeLiveInputDerivedWork() });
+      acceptLayout();
+      view.focus();
+    },
+    replaceCell: (input, value, anchor, head) => {
+      if (input !== getActiveTableInput()) return false;
+      commitPendingTableEdits(view);
+      const current = getActiveTableInput();
+      if (!current) return false;
+      updateActiveTableInput(current, value, anchor, head);
+      if (value.slice(anchor - 4, anchor) === '<!--' && value.slice(anchor, anchor + 3) === '-->') nativeSymbolInput(current)?.beginComment(anchor, anchor);
+      commitPendingTableEdits(view);
+      return true;
+    }
+  });
   const state = EditorState.create({
     doc: initialDocument,
     selection: { anchor: initialCursorPos },
@@ -2619,35 +2631,12 @@ function* createEditorSteps({
         () => viewportController.captureUserScrollCurrentness(),
         hrefFromSourceLinkNode
       )),
-      Prec.highest(createInputSuggestions({ slashActions, inputContext, protectedBlockRange, mathContext: getMathCompletionBody, requestLinks: requestLinkCandidates, currentHeadings: () => currentHeadingSuggestions(readDocumentTextProjection(view.state.doc)),
-        openSettings: openInputSuggestionSettings,
-        renderMathPreview: source => renderLatexMathToHtml(source, 'inline'),
-        cellCoords: measureTextareaSelectionStart,
-        insertSlash: withInsertionViewport,
-        focusTable: focusInsertedTable,
-        focusMath: acceptLayout => {
-          view.dispatch({ effects: supersedeLiveInputDerivedWork() });
-          acceptLayout();
-          view.focus();
-        },
-        replaceCell: (input, value, anchor, head) => {
-          if (input !== getActiveTableInput()) return false;
-          commitPendingTableEdits(view);
-          const current = getActiveTableInput();
-          if (!current) return false;
-          updateActiveTableInput(current, value, anchor, head);
-          if (value.slice(anchor - 4, anchor) === '<!--' && value.slice(anchor, anchor + 3) === '-->') nativeSymbolInput(current)?.beginComment(anchor, anchor);
-          commitPendingTableEdits(view);
-          return true;
-        }
-      })),
+      Prec.highest(inputSuggestions),
       EditorState.allowMultipleSelections.of(true),
       chineseWordNavigation,
       secondarySelections,
       orderedListRenumberTransactionFilter(() => !applyingExternal && !editorDestroyed),
       keymap.of([
-        { key: 'Mod-/', run: () => runCommentCommand(true) },
-        { key: 'Alt-A', run: () => runCommentCommand(false) },
         { key: 'Escape', run: editorView => {
           if (currentMode !== 'live' || editorView.composing || blockReadingFocusAt(editorView.state)) return false;
           if (finishMermaidEditing(editorView) || finishDisplayMathEditing(editorView)) return true;
@@ -2658,8 +2647,6 @@ function* createEditorSteps({
         } },
         { key: 'Tab', run: (view) => indentMermaidSource(view, false) || indentDisplayMathSource(view, false) || appendSourceTableRowOnTab(view) || indentListByTwoSpaces(view) || indentMore(view) },
         { key: 'Shift-Tab', run: (view) => indentMermaidSource(view, true) || indentDisplayMathSource(view, true) || outdentListByTwoSpaces(view) || indentLess(view) },
-        { key: 'Alt-]', run: indentListByTwoSpaces },
-        { key: 'Alt-[', run: outdentListByTwoSpaces },
         { key: 'End', run: view => moveLiveHtmlBreakLineEnd(view, false), shift: view => moveLiveHtmlBreakLineEnd(view, true) },
         { key: 'Backspace', run: deleteBackwardSmart },
         { key: 'Delete', run: view => {
@@ -2680,15 +2667,16 @@ function* createEditorSteps({
             (view.state.facet(inputAssistanceFacet).lists && handleEnterInList(view))
         },
         { key: 'Shift-Enter', run: (view) => insertIndentedCodeNewline(view, resolvedSyntaxTreeAt(view.state, view.state.selection.main.to), false) || insertTableCellLineBreak(view) },
-        { key: 'Ctrl-Enter', run: (view) => finishDisplayMathEditing(view) || (webviewShortcutPlatform === 'windows'
-          ? isInsideTableCell(view.state, view.state.selection.main.head) : insertTableCellLineBreak(view)) },
         { key: 'ArrowUp', run: (view) => tryEnterAdjacentTable(view, 'up') || tryMoveAcrossRenderedBlockSource(view, false, true) },
         { key: 'ArrowDown', run: (view) => tryEnterAdjacentTable(view, 'down') || tryMoveAcrossRenderedBlockSource(view, true, true) },
         ...markdownKeymap.map(binding => ({ ...binding, run: (view: EditorView) =>
           (binding.key === 'Backspace' && selectedDisplayMathBody(view.state))
           || (binding.key === 'Enter' && !view.state.facet(inputAssistanceFacet).lists)
             ? false : binding.run?.(view) ?? false })),
-        ...defaultKeymap.filter(binding => webviewShortcutPlatform !== 'windows' || binding.run !== deleteLine).map(binding => {
+        // Only native text navigation and editing belong here. The shared shortcut
+        // resolver owns configurable commands, including both kinds of history.
+        { key: 'Escape', run: simplifySelection },
+        ...standardKeymap.map(binding => {
           if (binding.key === 'Enter') return { ...binding, run: insertLiteralSourceNewline, shift: insertLiteralSourceNewline };
           if (binding.run === cursorDocStart) return { ...binding, run: (target: EditorView) => {
             if (currentMode !== 'live') return cursorDocStart(target);
@@ -2705,8 +2693,7 @@ function* createEditorSteps({
             return { ...binding, run: withPageNavigation(binding.run), shift: binding.shift && withPageNavigation(binding.shift) };
           }
           return binding;
-        }),
-        ...editorHistoryKeymap
+        })
       ]),
       historyCompartment.of(history()),
       listHistoryFocus,
@@ -3673,17 +3660,7 @@ function* createEditorSteps({
     // swallowed while the native window was away.
     if (tablePointerFocus) tablePointerFocus = null;
     const key = event.key.toLowerCase();
-    const isHistory = (event.ctrlKey || event.metaKey) && (key === 'z' || key === 'y');
     const isModifier = key === 'control' || key === 'shift' || key === 'alt' || key === 'meta' || key === 'altgraph';
-    if (isHistory) {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('.meo-mermaid-toolbar, .meo-latex-math-toolbar')) {
-        event.preventDefault();
-        event.stopPropagation();
-        void requestEditorHistoryReplay(key === 'z' && !event.shiftKey ? 'undo' : 'redo');
-      }
-      return;
-    }
     if (!isModifier) void editorHistoryRuntime?.dispatch({ type: 'cancelRestore' });
   };
   onHistoryKeyUp = (event) => {
@@ -3703,7 +3680,7 @@ function* createEditorSteps({
     if ((event.inputType === 'historyUndo' || event.inputType === 'historyRedo') && event.target === view.contentDOM) {
       event.preventDefault();
       event.stopPropagation();
-      void requestEditorHistoryReplay(event.inputType === 'historyUndo' ? 'undo' : 'redo');
+      consumeEditorHistoryCommand(view, event.inputType === 'historyUndo' ? 'undo' : 'redo');
     } else if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') {
       void editorHistoryRuntime?.dispatch({ type: 'cancelRestore' });
     }
@@ -4819,9 +4796,9 @@ function* createEditorSteps({
     setTableStickyHeaderEnabled(enabled: boolean) {
       tableStickyHeaderAdapterFactory.setEnabled(enabled);
     },
-    isTableFocused() { return !!getActiveTableInput() || isInsideTableCell(view.state, view.state.selection.main.head); },
+    isTableFocused() { return !!getActiveTableInput() || canRunMountedTableCommand(view, 'openTableMenu') || isInsideTableCell(view.state, view.state.selection.main.head); },
     isCustomShortcutTableFocused() {
-      return !!getActiveTableInput() || isInTableStructure(view.state);
+      return !!getActiveTableInput() || canRunMountedTableCommand(view, 'openTableMenu') || isInTableStructure(view.state);
     },
     isFeaturedCommand(command: EditorCommandId) {
       const { state } = view;
@@ -4836,7 +4813,12 @@ function* createEditorSteps({
       if (command === 'undo' || command === 'redo') return readHistoryAvailability()[command];
       if (editorTemplate(command)) return canInsertTemplate(command);
       const cellInput = getActiveTableInput();
-      if (command === 'editCell' || command === 'sortAscending' || command === 'sortDescending' || cellInput && tableShortcutCommands[command]) {
+      if (cellInput && (command === 'indentList' || command === 'outdentList')) {
+        return !cellInput.readOnly && !cellInput.disabled &&
+          adjustTableCellListIndent(cellInput, command === 'indentList' ? 'indent' : 'outdent', false, true);
+      }
+      if (command === 'completeHtml') return !cellInput && !!view.plugin(inputSuggestions)?.completeHtml(true);
+      if (command === 'openTableMenu' || command === 'editCell' || command === 'sortAscending' || command === 'sortDescending' || cellInput && tableShortcutCommands[command]) {
         return canRunMountedTableCommand(view, command);
       }
       if (cellInput) return !cellInput.readOnly && !cellInput.disabled;
@@ -4857,6 +4839,15 @@ function* createEditorSteps({
     },
     executeCommand(command: EditorCommandId, reportFailure?: (error: unknown) => void, repeat = false): boolean {
       if (view.state.readOnly) return false;
+      if (command === 'openTableMenu') return openMountedTableMenu(view);
+      if (command === 'completeHtml') return !getActiveTableInput() && !!view.plugin(inputSuggestions)?.completeHtml(false);
+      if (command === 'indentList' || command === 'outdentList') {
+        const input = getActiveTableInput();
+        if (input) return adjustTableCellListIndent(input, command === 'indentList' ? 'indent' : 'outdent',
+          view.state.facet(inputAssistanceFacet).renumberOrderedLists);
+        if (isInTableStructure(view.state)) return false;
+        return command === 'indentList' ? indentListByTwoSpaces(view) : outdentListByTwoSpaces(view);
+      }
       if (command === 'formatHtml') {
         if (getActiveTableInput()) return false;
         const operation = canFormatDisplayMathSource(view.state) ? formatActiveDisplayMathSource(view)
@@ -4914,6 +4905,7 @@ function* createEditorSteps({
         if (command !== 'cellBreak') return false;
       }
       if (command === 'cellBreak') { if (getActiveTableInput()) return insertMountedTableCellBreak(view); return insertTableCellLineBreak(view); }
+      if (command === 'blankBelow' && finishDisplayMathEditing(view)) return true;
       if (folding.revealForLineCommand(view, command, repeat)) return true;
       return runEditorCommand(view, command, protectedBlockRange);
     },

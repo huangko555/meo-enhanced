@@ -1,6 +1,10 @@
 import { EditorSelection, Transaction, type EditorState, type StateEffect, type SelectionRange } from '@codemirror/state';
 import { EditorView, Decoration, WidgetType, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { moveLineUp, moveLineDown, copyLineUp, copyLineDown, deleteLine, selectParentSyntax, isolateHistory } from '@codemirror/commands';
+import {
+  cursorMatchingBracket, cursorSyntaxLeft, cursorSyntaxRight, selectSyntaxLeft, selectSyntaxRight, selectLine,
+  toggleTabFocusMode, indentMore, indentLess, indentSelection, undoSelection, redoSelection, insertBlankLine,
+  moveLineUp, moveLineDown, copyLineUp, copyLineDown, deleteLine, selectParentSyntax, isolateHistory
+} from '@codemirror/commands';
 import { selectNextOccurrence } from '@codemirror/search';
 import { syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import type { SyntaxNode, Tree } from '@lezer/common';
@@ -230,8 +234,31 @@ function selectedDelimitedCells(view: EditorView): string[][] | null {
   return cells && cells[0].length > 1 ? cells : null;
 }
 
+// CodeMirror's selection commands fall back to a document edit at the end
+// of selection history. Never dispatch that transaction or consume its history.
+function replaySelectionOnly(view: EditorView, command: 'undoSelection' | 'redoSelection', checkOnly: boolean) {
+  let available = false;
+  const replay = command === 'undoSelection' ? undoSelection : redoSelection;
+  replay({ state: view.state, dispatch(tr) {
+    if (tr.docChanged || !tr.isUserEvent('select')) return;
+    available = true;
+    if (!checkOnly) view.dispatch(tr);
+  } });
+  return available;
+}
+
+const textCommands = {
+  selectLine, matchingBracket: cursorMatchingBracket, syntaxLeft: cursorSyntaxLeft, syntaxRight: cursorSyntaxRight,
+  selectSyntaxLeft, selectSyntaxRight, toggleTabFocus: toggleTabFocusMode, indentMore, indentLess, indentSelection
+};
+
 export function canRunCustomEditorCommand(view: EditorView, command: EditorCommandId): boolean {
   const { state } = view;
+  if (command === 'undoSelection' || command === 'redoSelection') return replaySelectionOnly(view, command, true);
+  if (command === 'indentList' || command === 'outdentList') return selectedLines(view).some(line => {
+    const marker = readMarkdownListPrefix(line.text);
+    return marker && (command === 'indentList' || marker.leadingWhitespace.length > 0);
+  });
   if (command === 'headingUp' || command === 'headingDown') return headingTargets(state, command, true).size > 0;
   if (command === 'convert') return selectedDelimitedCells(view) !== null;
   if (command === 'taskDone') return selectedLines(view).some(line => readMarkdownListPrefix(line.text)?.taskBracketStart !== undefined);
@@ -250,15 +277,20 @@ export function canRunCustomEditorCommand(view: EditorView, command: EditorComma
 }
 
 export function runEditorCommand(view: EditorView, command: EditorCommandId, protectedRange: MarkdownBlockGuard): boolean {
+  if (command === 'undoSelection' || command === 'redoSelection') return replaySelectionOnly(view, command, false);
+  if (command in textCommands) {
+    const active = view.dom.ownerDocument.activeElement;
+    const focused = active instanceof HTMLElement && view.dom.contains(active) ? EditorView.findFromDOM(active) : null;
+    return textCommands[command as keyof typeof textCommands](focused ?? view);
+  }
   if (/^heading/.test(command) || ['bullet', 'ordered', 'taskList', 'taskDone', 'quote'].includes(command)) return toggleLines(view, command, protectedRange);
   if (command === 'inlineMath') return wrapInlineMath(view);
   const lineCommands = { moveUp: moveLineUp, moveDown: moveLineDown, copyUp: copyLineUp, copyDown: copyLineDown, deleteLine };
   if (command in lineCommands) return structuralLineCommand(view, lineCommands[command as keyof typeof lineCommands]);
-  if (command === 'blankAbove' || command === 'blankBelow') {
-    const line = view.state.doc.lineAt(view.state.selection.main.head);
-    const above = command === 'blankAbove';
-    const from = above ? line.from : line.to;
-    view.dispatch({ changes: { from, insert: '\n' }, selection: EditorSelection.cursor(above ? from : from + 1), annotations: annotation });
+  if (command === 'blankBelow') return insertBlankLine(view);
+  if (command === 'blankAbove') {
+    const from = view.state.doc.lineAt(view.state.selection.main.head).from;
+    view.dispatch({ changes: { from, insert: '\n' }, selection: EditorSelection.cursor(from), annotations: annotation });
     return true;
   }
   if (command === 'convert') {

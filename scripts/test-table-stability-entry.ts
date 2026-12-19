@@ -20,6 +20,17 @@ import { createWidgetRemountProbe } from './widget-remount-test-helpers';
 import { usesLargeDocumentDerivedWorkBudget } from '../webview/src/editor/liveInputDerivedWork';
 import { handleEditorShortcut } from '../webview/src/helpers/shortcuts';
 
+function clickTableAction(action: string) {
+  const target = document.activeElement!;
+  const press = (key: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  press('ContextMenu');
+  const selector = '.meo-edge-menu [data-table-action="' + action + '"]';
+  if (!document.querySelector(selector) && document.querySelector('[data-menu-edge="row"]')) press('ArrowRight');
+  const button = document.querySelector<HTMLButtonElement>(selector);
+  if (!button || button.disabled) throw new Error('Unavailable table action: ' + action + ' for ' + target.outerHTML.slice(0, 120));
+  button.click();
+}
+
 const getTableProvenanceSnapshot = () => {
   const view = EditorView.findFromDOM(document.querySelector('.cm-editor')!);
   const snapshot = getTableTransactionProvenanceSnapshot(view.state);
@@ -34,6 +45,7 @@ const getTableProvenanceSnapshot = () => {
   TableStabilityHarness?: {
     usesLargeDocumentDerivedWorkBudget: typeof usesLargeDocumentDerivedWorkBudget;
     handleEditorShortcut: typeof handleEditorShortcut;
+    clickTableAction: typeof clickTableAction;
     applyUiTheme: typeof applyUiTheme;
     applyBuiltInVisualBaseline: typeof applyBuiltInVisualBaseline;
     createEditor: typeof createEditor;
@@ -52,7 +64,7 @@ const getTableProvenanceSnapshot = () => {
   };
 }).TableStabilityHarness = {
   usesLargeDocumentDerivedWorkBudget,
-  handleEditorShortcut,
+  handleEditorShortcut, clickTableAction,
   applyUiTheme,
   applyBuiltInVisualBaseline,
   createEditor,

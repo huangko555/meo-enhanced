@@ -27,13 +27,13 @@ export type ShortcutStroke = {
 const fixedCommands = new Set<EditorCommandId>(['copy', 'cut', 'paste', 'selection', 'home', 'enter', 'tab', 'escape', 'delete', 'indent', 'tableNav']);
 const globalCommands = new Set<EditorCommandId>([...viewCommandIds, 'save', 'saveAs', 'find', 'replace', 'mode', 'preview', 'openFileTree', 'resetWindowZoom']);
 const tableCommands = new Set<EditorCommandId>([
-  'sortAscending', 'sortDescending', 'editCell',
+  'openTableMenu', 'sortAscending', 'sortDescending', 'editCell',
   'cellBreak', 'rowAbove', 'rowBelow', 'rowDelete', 'columnBefore', 'columnAfter', 'columnDelete',
   'moveRowUp', 'moveRowDown', 'moveColumnLeft', 'moveColumnRight', 'alignLeft', 'alignCenter', 'alignRight', 'copyMarkdown', 'copyCsv'
 ]);
 // A step must have the same meaning in the raw Source cell and the Live cell input.
 const cellEditingCommands = new Set<EditorCommandId>([
-  'undo', 'redo', 'bold', 'italic', 'inlineCode', 'strike', 'highlight', 'underline', 'kbd',
+  'indentList', 'outdentList', 'undo', 'redo', 'bold', 'italic', 'inlineCode', 'strike', 'highlight', 'underline', 'kbd',
   'link', 'wikiLink', 'inlineMath', 'selectionComment'
 ]);
 
@@ -52,6 +52,20 @@ export function defaultShortcuts(platform: ShortcutPlatform): Record<EditorComma
     quickActions: ['Alt + /'], previousIssue: ['Shift + F8'], nextIssue: ['F8'], issueActions: [primary + ' + .'],
     navigateBack: ['Alt + Shift + ArrowLeft'], navigateForward: ['Alt + Shift + ArrowRight'], lastEdit: ['Alt + Shift + L'],
     save: [`${primary} + S`], saveAs: [`${primary} + Shift + S`], undo: [`${primary} + Z`], redo: platform === 'mac' ? ['Cmd + Shift + Z'] : ['Ctrl + Y', 'Ctrl + Shift + Z'],
+    undoSelection: [primary + ' + U'], redoSelection: platform === 'mac' ? ['Cmd + Shift + U'] : ['Alt + U'],
+    openTableMenu: ['Shift + F10', 'ContextMenu'],
+    completeHtml: platform === 'mac' ? ['Ctrl + Space', 'Alt + `', 'Alt + I'] : ['Ctrl + Space'],
+    selectLine: [platform === 'mac' ? 'Ctrl + L' : 'Alt + L'],
+    matchingBracket: [primary + ' + Shift + \\'],
+    syntaxLeft: [platform === 'mac' ? 'Ctrl + ArrowLeft' : 'Alt + ArrowLeft'],
+    syntaxRight: [platform === 'mac' ? 'Ctrl + ArrowRight' : 'Alt + ArrowRight'],
+    // The other platforms already use Shift+Alt+arrows for navigation, and Shift+Alt+M switches modes.
+    selectSyntaxLeft: platform === 'mac' ? ['Ctrl + Shift + ArrowLeft'] : [],
+    selectSyntaxRight: platform === 'mac' ? ['Ctrl + Shift + ArrowRight'] : [],
+    toggleTabFocus: platform === 'mac' ? [] : ['Ctrl + M'],
+    indentMore: [primary + ' + ]'], indentLess: [primary + ' + ['],
+    indentList: ['Alt + ]'], outdentList: ['Alt + ['], indentSelection: [primary + ' + Alt + \\'],
+    blankBelow: platform === 'mac' ? ['Cmd + Enter', 'Ctrl + Enter'] : ['Ctrl + Enter'],
     find: [`${primary} + F`], replace: platform === 'mac' ? ['Cmd + Alt + F'] : ['Ctrl + H'],
     all: [`${primary} + A`], copy: [`${primary} + C`], cut: [`${primary} + X`], paste: [`${primary} + V`],
     lineComment: [`${primary} + /`], selectionComment: ['Alt + Shift + A'], formatHtml: ['Alt + Shift + F'],
@@ -71,7 +85,7 @@ export function defaultShortcuts(platform: ShortcutPlatform): Record<EditorComma
 }
 
 const namedKeys: Record<string, string> = {
-  esc: 'Escape', escape: 'Escape', enter: 'Enter', tab: 'Tab', space: 'Space', backspace: 'Backspace', delete: 'Delete',
+  contextmenu: 'ContextMenu', esc: 'Escape', escape: 'Escape', enter: 'Enter', tab: 'Tab', space: 'Space', backspace: 'Backspace', delete: 'Delete',
   home: 'Home', end: 'End', pageup: 'PageUp', pagedown: 'PageDown',
   arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight',
   '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', plus: 'Plus'
@@ -90,15 +104,20 @@ export function normalizeShortcut(value: string, secondStroke = false): string |
   const key = namedKeys[rawKey.toLowerCase()] ?? (/^f(?:[1-9]|1\d|2[0-4])$/i.test(rawKey) ? rawKey.toUpperCase()
     : rawKey.length === 1 ? rawKey.toUpperCase() : null);
   if (!key || key === 'Tab' || key === 'Escape' && modifiers.size === 0) return null;
-  if (!secondStroke && modifiers.size === 0 && !/^F\d+$/.test(key)) return null;
+  if (!secondStroke && modifiers.size === 0 && key !== 'ContextMenu' && !/^F\d+$/.test(key)) return null;
   if (!secondStroke && modifiers.size === 1 && modifiers.has('Shift') && key.length === 1) return null;
   return [...['Ctrl', 'Cmd', 'Alt', 'Shift'].filter(modifier => modifiers.has(modifier)), key].join(' + ');
 }
 
 export function shortcutFromStroke(stroke: ShortcutStroke, secondStroke = false): string | null {
-  if (stroke.composing || stroke.altGraph || ['Control', 'Meta', 'Alt', 'Shift', 'Process', 'Dead', 'Unidentified'].includes(stroke.key)) return null;
+  if (stroke.composing || stroke.altGraph || ['Control', 'Meta', 'Alt', 'Shift', 'Process', 'Unidentified'].includes(stroke.key)) return null;
+  // macOS reports Option+I and Option+backquote as dead keys. Only recognize
+  // those explicit HTML gestures, never a bare accent or composition input.
+  if (stroke.key === 'Dead' && !(stroke.alt && !stroke.ctrl && !stroke.meta && !stroke.shift &&
+    (stroke.code === 'KeyI' || stroke.code === 'Backquote'))) return null;
   let key = stroke.key === ' ' ? 'Space' : stroke.key === '+' ? 'Plus' : stroke.key;
   if (key === '／') key = '/';
+  if (stroke.alt && stroke.code === 'Backquote' && stroke.key === 'Dead') key = '`';
   // Physical letters retain shortcuts while an IME or alternate layout is active.
   if (stroke.code && /^Key[A-Z]$/.test(stroke.code)) key = stroke.code.slice(3);
   // Layouts such as German use Shift+7 for '/'. That Shift produces the key;
@@ -115,6 +134,7 @@ export function shortcutStrokeCandidates(stroke: ShortcutStroke, secondStroke = 
   if (!key) return [];
   // Preserve shortcuts recorded as the shifted character while also matching
   // defaults expressed as a key on the number row.
+  if (stroke.code === 'Backslash' && stroke.shift && stroke.key === '|') return [key, key.slice(0, -1) + '\\'];
   const digit = /^Digit([0-9])$/.exec(stroke.code ?? '')?.[1];
   const physical = digit && stroke.shift && (stroke.ctrl || stroke.alt || stroke.meta) && !key.endsWith(' + /')
     ? shortcutFromStroke({ ...stroke, key: digit }, secondStroke) : null;
@@ -122,14 +142,21 @@ export function shortcutStrokeCandidates(stroke: ShortcutStroke, secondStroke = 
 }
 
 const protectedDefaultCommands: readonly EditorCommandId[] = [
-  'previousIssue', 'nextIssue', 'issueActions', 'saveAs', 'formatHtml', 'codeBlock', 'strike', 'rowBelow', 'moveRowUp', 'moveRowDown', 'openFileTree'
+  'undoSelection', 'redoSelection', 'selectLine', 'matchingBracket', 'syntaxLeft', 'syntaxRight',
+  'selectSyntaxLeft', 'selectSyntaxRight', 'toggleTabFocus', 'indentMore', 'indentLess',
+  'indentList', 'outdentList', 'indentSelection', 'openTableMenu', 'completeHtml',
+  'blankBelow', 'previousIssue', 'nextIssue', 'issueActions', 'saveAs', 'formatHtml', 'codeBlock', 'strike', 'rowBelow', 'moveRowUp', 'moveRowDown', 'openFileTree'
 ];
 const shiftedNumberRowKeys: Readonly<Record<string, string>> = {
   'Alt + Shift + %': 'Alt + Shift + 5', 'Ctrl + Shift + #': 'Ctrl + Shift + 3', 'Ctrl + Shift + )': 'Ctrl + Shift + 0'
 };
 
 function sameShortcutKey(left: string, right: string, platform: ShortcutPlatform): boolean {
-  return left === right || platform === 'windows' && (shiftedNumberRowKeys[left] ?? left) === (shiftedNumberRowKeys[right] ?? right);
+  if (left === right) return true;
+  if (left.endsWith('Shift + |') || right.endsWith('Shift + |')) {
+    return left.replace(/Shift \+ \|$/, 'Shift + \\') === right.replace(/Shift \+ \|$/, 'Shift + \\');
+  }
+  return platform === 'windows' && (shiftedNumberRowKeys[left] ?? left) === (shiftedNumberRowKeys[right] ?? right);
 }
 
 export function effectiveShortcuts(
@@ -212,7 +239,13 @@ function commandAvailableAt(command: EditorCommandId, position: ShortcutLocation
     || context === 'table' && isTableLocation(position);
 }
 
+const proseCommands = new Set<EditorCommandId>([
+  'undoSelection', 'redoSelection', 'selectLine', 'matchingBracket', 'syntaxLeft', 'syntaxRight',
+  'selectSyntaxLeft', 'selectSyntaxRight', 'toggleTabFocus', 'indentMore', 'indentLess', 'indentSelection', 'completeHtml', 'blankBelow'
+]);
+
 function builtinCommandAvailableAt(command: EditorCommandId, position: ShortcutLocation, platform: ShortcutPlatform): boolean {
+  if (proseCommands.has(command)) return position === 'prose';
   if (platform === 'windows' && (command === 'moveUp' || command === 'moveDown' || command === 'codeBlock')) return position === 'prose';
   return commandAvailableAt(command, position);
 }
@@ -257,7 +290,7 @@ export function customShortcutCanRunAt(
 export function customShortcutActionCanContinue(action: CustomShortcutAction): boolean {
   return action.type === 'snippet' || action.type === 'command'
     && (action.command === 'cellBreak' || commandContext(action.command) === 'editor'
-      && !['undo', 'redo', 'plain', 'formatHtml', 'insertTable', 'convert', 'image', 'headingId', 'definition', 'linkTitle', 'imageTitle', 'autoLink'].includes(action.command));
+      && !['undo', 'redo', 'openTableMenu', 'completeHtml', 'plain', 'formatHtml', 'insertTable', 'convert', 'image', 'headingId', 'definition', 'linkTitle', 'imageTitle', 'autoLink'].includes(action.command));
 }
 
 export function customShortcutStepOutOfOrder(shortcut: Pick<CustomShortcut, 'scope' | 'actions'>, index: number): boolean {

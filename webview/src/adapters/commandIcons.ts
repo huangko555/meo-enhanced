@@ -1,4 +1,5 @@
 import {
+  IndentIncrease, IndentDecrease, ListIndentIncrease, ListIndentDecrease, AlignLeft,
   type IconNode, AArrowDown, AArrowUp, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpToLine,
   BetweenHorizontalEnd, BetweenHorizontalStart, Bold, BookOpen, Brackets, BrushCleaning, ChevronDown,
   ChevronUp, ChevronsDown, ChevronsDownUp, ChevronsUp, ChevronsUpDown, Clipboard,
@@ -28,6 +29,22 @@ export type ToolbarIcons = Record<keyof typeof stateIcons |
 type StaticCommand = Exclude<ActionCommandId, TableShortcutId | keyof ToolbarIcons>;
 
 export const commandIcons = {
+  undoSelection: Undo2,
+  redoSelection: Redo2,
+  selectLine: TextSelect,
+  matchingBracket: Brackets,
+  syntaxLeft: ArrowLeft,
+  syntaxRight: ArrowRight,
+  selectSyntaxLeft: ArrowLeftToLine,
+  selectSyntaxRight: ArrowRightToLine,
+  toggleTabFocus: Keyboard,
+  indentMore: IndentIncrease,
+  indentLess: IndentDecrease,
+  indentList: ListIndentIncrease,
+  outdentList: ListIndentDecrease,
+  indentSelection: AlignLeft,
+  openTableMenu: Ellipsis,
+  completeHtml: Code,
   undo: Undo2, redo: Redo2, plain: Clipboard, find: Search, replace: Replace,
   findPrevious: ArrowUp, findNext: ArrowDown, checkDocument: FileCheck2, organizeAttachments: FolderInput,
   boldItalic: Bold.map(([tag, attrs]) => [tag, { ...attrs, transform: 'translate(3 0) skewX(-12)' }]),

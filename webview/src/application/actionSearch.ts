@@ -8,6 +8,7 @@ import type { SlashCommand } from './slashCommands';
 // and full syllables without shipping a general-purpose pronunciation database.
 const syllables: Record<string, string> = {};
 for (const group of [
+  'bian变 kuo括 fa法 jie结 gou构 shao少 cai菜 shou手 huan唤 qi起 bu补',
   'bi闭 de的 wang网 duo多 chang常 jing精 pai排 han含 xue学 dong动 zhen诊 xiu修',
   'an按 ban版 bao保包 ben本 bi比 bian编边 biao标表 bie别 cang藏 cao操 ce侧测 cha查插',
   'chao超 che撤 cheng成 chong重 chu出除处 chuang窗 chun纯 ci磁 cu粗 cun存 cuo错 da打大',

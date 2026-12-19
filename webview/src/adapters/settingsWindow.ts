@@ -239,7 +239,14 @@ export function createSettingsWindow(options: {
     return row;
   }
   function renderTyping(item: typeof typingCatalog[number]) {
-    const row = settingRow(t(...item.title), item.description && t(...item.description)); row.dataset.setting = item.key;
+    let description = item.description && t(...item.description);
+    if (item.key === 'html') {
+      const preferences = options.getPreferences();
+      const keys = effectiveShortcuts(preferences.shortcuts, options.platform, preferences.customShortcuts).completeHtml;
+      const hint = keys.map(key => key.replaceAll(' + ', '+')).join(t(' 或 ', ' or '));
+      if (hint) description += t(`${hint} 可手动唤起。`, ` Press ${hint} to open manually.`);
+    }
+    const row = settingRow(t(...item.title), description); row.dataset.setting = item.key;
     if (item.detail) {
       const title = row.querySelector('.settings-item-title')!;
       const info = element('span', 'more-tools-option-info');

@@ -5,12 +5,11 @@ import { EditorSelection, EditorState, StateEffect, StateField, Transaction } fr
 import { EditorView, Decoration, WidgetType, keymap, lineNumbers, type DecorationSet } from '@codemirror/view';
 import { renderedBlockSourceBoundaryKeys } from './renderedBlockSourceNavigation';
 import { applySourceLinePrefix, outerOffsetToSourceOffset, sourceOffsetToOuterOffset } from './sourceLinePrefix';
-import { defaultKeymap, indentLess, indentMore } from '@codemirror/commands';
+import { standardKeymap, simplifySelection, indentLess, indentMore } from '@codemirror/commands';
 import { createCopyCodeButton, createSelectAllCodeButton } from './codeBlockControls';
 import { renderLatexMathToHtml, parseLatexMathAt, type LatexMathRange } from './math';
 import { getViewportController, visualLineContextMargin } from './viewportController';
 import { applyLiveBlockIndent, liveBlockIndentKey, type LiveBlockIndentValue } from './blockIndent';
-import { consumeEditorHistoryCommand } from './historyCommands';
 import { attachLatexMathViewport, type LatexMathViewportController } from './latexMathViewport';
 import {
   markLiveInputNestedProjection,
@@ -625,11 +624,9 @@ class LatexMathEditingController {
               selection: () => this.getModeSelection(),
               releaseProjection: () => this.cancelModeSelectionRestore()
             }),
-            { key: 'Mod-z', run: () => consumeEditorHistoryCommand(this.outerView, 'undo') },
-            { key: 'Mod-y', run: () => consumeEditorHistoryCommand(this.outerView, 'redo') },
-            { key: 'Mod-Shift-z', run: () => consumeEditorHistoryCommand(this.outerView, 'redo') },
+            { key: 'Escape', run: simplifySelection },
             { key: 'Tab', run: indentMore, shift: indentLess },
-            ...defaultKeymap
+            ...standardKeymap
           ]),
           EditorView.updateListener.of((update) => {
             this.innerInteractionContinuity?.observe(update);

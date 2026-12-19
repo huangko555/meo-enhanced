@@ -97,7 +97,11 @@ export const handleEditorShortcut = (event: KeyboardEvent, context: ShortcutHand
     const location = editingLocation(editorFocused);
     const rule = matcher.match(event, stroke, rules, location, context.editableMode, action => actionAvailable(action, context));
     if (rule === 'waiting') { consume(); return true; }
-    if (rule && runCustomShortcut(rule, context, location, () => editingLocation(editor.hasFocus()))) { consume(); return true; }
+    if (rule && runCustomShortcut(rule, context, location, () => editingLocation(editor.hasFocus()))) {
+      consume();
+      if (rule.actions.some(action => action.type === 'command' && action.command === 'openTableMenu')) event.stopImmediatePropagation();
+      return true;
+    }
   }
   const command = resolveShortcut(stroke, context.shortcuts ?? {}, platform, scope, rules);
   if (command === 'openFileTree' || command === 'resetWindowZoom') {
@@ -118,8 +122,14 @@ export const handleEditorShortcut = (event: KeyboardEvent, context: ShortcutHand
   if ((command === 'previousIssue' || command === 'nextIssue' || command === 'issueActions') &&
     (!editable || !targetElement || !editor.view?.contentDOM.contains(targetElement))) return false;
   if (isViewCommand(command) && !context.canRunViewCommand?.(command)) return false;
+  if (command === 'openTableMenu' && (context.editableMode !== 'live' || !editor.canRunCustomShortcutCommand?.(command))) return false;
+  if (command === 'completeHtml' && !editor.canRunCustomShortcutCommand?.(command)) return false;
   consume();
-  if (!event.repeat || !isViewCommand(command)) runShortcutCommand(command, context, undefined, event.repeat);
+  // The table's dismissal listener runs later on this same window capture phase.
+  if (command === 'openTableMenu') event.stopImmediatePropagation();
+  if (!event.repeat || !(isViewCommand(command) || command === 'toggleTabFocus' || command === 'openTableMenu')) {
+    runShortcutCommand(command, context, undefined, event.repeat);
+  }
   return true;
 };
 

@@ -1,7 +1,7 @@
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { createRequestPrefix } from '../adapters/requestIdentity';
 import { ArrowUpDown, createElement } from 'lucide';
-import { EditorSelection, EditorState, Transaction, StateEffect, type Annotation, type Extension, type TransactionSpec } from '@codemirror/state';
+import { EditorSelection, EditorState, Transaction, StateEffect, type Annotation, type TransactionSpec } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { CompletionContext, type Completion } from '@codemirror/autocomplete';
@@ -72,7 +72,7 @@ export function createInputSuggestions(options: {
   /** Viewport coordinates of the painted cell caret. */
   readonly cellCoords?: (input: HTMLTextAreaElement, offset: number) => { left: number; top: number; paintedElement: HTMLElement };
   readonly currentHeadings: () => readonly LinkCandidate[];
-}): Extension {
+}) {
   const plugin = ViewPlugin.fromClass(class {
     readonly popup = document.createElement('div');
     ariaInput: HTMLElement | null = null;
@@ -754,16 +754,17 @@ export function createInputSuggestions(options: {
       else complete(() => {});
       if (item.kind === 'directory') this.schedule();
     }
+    completeHtml(checkOnly: boolean) {
+      const { state } = this.view;
+      if (this.composing || this.view.compositionStarted || state.readOnly || this.cellInput || !state.facet(inputAssistanceFacet).html) return false;
+      const head = state.selection.main.head;
+      if (!htmlLanguage.isActiveAt(state, head, -1) && !incompleteHtmlCompletion(state, head, true, options.inputContext)) return false;
+      if (!checkOnly) { this.dismissed = false; this.htmlActivation = 'explicit'; this.schedule(); }
+      return true;
+    }
     keydown(event: KeyboardEvent) {
       if (event.isComposing || this.composing || this.view.compositionStarted || event.keyCode === 229) return false;
       if (this.view.state.readOnly) { this.resetFields(); this.clear(); return false; }
-      const manualHtml = !event.shiftKey && !event.metaKey && (event.ctrlKey && !event.altKey && event.code === 'Space'
-        || !event.ctrlKey && event.altKey && /Mac/.test(navigator.platform) && ['Backquote', 'KeyI'].includes(event.code));
-      if (manualHtml && !this.cellInput && this.view.state.facet(inputAssistanceFacet).html
-        && (htmlLanguage.isActiveAt(this.view.state, this.view.state.selection.main.head, -1)
-          || incompleteHtmlCompletion(this.view.state, this.view.state.selection.main.head, true, options.inputContext))) {
-        event.preventDefault(); this.dismissed = false; this.htmlActivation = 'explicit'; this.schedule(); return true;
-      }
       if (event.ctrlKey || event.metaKey || event.altKey) return false;
       if (event.key === 'Tab' && this.fields.length && this.popup.hidden) {
         event.preventDefault();

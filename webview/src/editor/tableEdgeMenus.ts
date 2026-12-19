@@ -506,17 +506,15 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     hovered = cell;
     refresh();
   });
-  shell.addEventListener('keydown', event => {
-    if (event.isComposing || !(event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey)) return;
-    if (!commands.state().active) return;
+  function openForSelection() {
+    if (!commands.state().active || !source.isCurrent()) return false;
     hovered = null;
     project();
     const edge = edges.find(item => controls.has(item));
-    if (!edge) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
+    if (!edge) return false;
     open(edge, true);
-  }, options);
+    return true;
+  }
   shell.addEventListener('pointermove', event => {
     if (event.buttons || event.pointerType === 'touch') return;
     const target = event.target as Element;
@@ -550,7 +548,8 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   shell.addEventListener('meo-table-column-width-projected', refresh, options);
   if (shell.matches('.is-interacting, :focus-within')) refresh();
   return {
-    refresh,
+    refresh, openForSelection,
+    canOpen: () => commands.state().active && source.isCurrent(),
     dispose() {
       unbindApproach();
       lifetime.abort();
