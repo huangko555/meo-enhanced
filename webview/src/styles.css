@@ -6672,6 +6672,12 @@ body:is(.outline-resizing, .check-width-resizing) .preview-frame {
   margin: 0 0 0 var(--meo-html-table-indent);
 }
 
+/* A document starting with a table must expose its editable header above the sticky threshold. */
+.cm-editor .meo-md-html-table-shell[data-meo-rendered-block-start-line='1'] {
+  box-sizing: border-box;
+  padding-top: 9px;
+}
+
 .cm-editor .meo-md-html-table-shell:focus-within,
 .cm-editor .meo-md-html-table-shell.is-interacting,
 .cm-editor .meo-md-html-table-shell.is-context-menu-open {
@@ -7040,7 +7046,6 @@ html[data-meo-ui-contrast='high'] .cm-editor .meo-md-html-table {
 
 .cm-editor .meo-md-html-table-column-resize-handle::after {
   content: var(--meo-table-resize-highlight, none);
-  opacity: var(--meo-table-resize-column-opacity, 1);
   position: absolute;
   top: -1px;
   bottom: -1px;
@@ -10599,36 +10604,26 @@ dialog.meo-table-layout {
   color: var(--meo-ui-text-muted-on-raised);
   font-size: 12px;
 }
-.cm-editor .meo-md-html-table th > .meo-md-html-table-column-resize-handle::before {
-  content: var(--meo-table-resize-highlight, none); pointer-events: none;
-  opacity: var(--meo-table-resize-column-opacity, 1);
-  position: absolute; z-index: 1; top: min(50%, 0.25em + 0.5lh); left: 50%; transform: translate(-50%, -50%);
-  width: 6px; height: 15px; border-radius: 3px;
-  background: radial-gradient(circle, white 1px, transparent 1.25px) center / 6px 5px #316dca;
+.meo-column-marker {
+  position: fixed; z-index: var(--meo-layer-document-popover);
+  transform: translate(-50%, -50%); width: 26px; height: 10px;
+  border: 0; border-radius: 5px; padding: 0; cursor: pointer;
+  background: var(--meo-ui-surface); color: var(--meo-ui-text);
+  box-shadow: inset 0 0 0 1px var(--meo-ui-border-float);
+  &::before { content: ''; position: absolute; inset: -4px 0; }
+  &::after {
+    content: ''; position: absolute; inset: 0 4px;
+    background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) center / 6px 100%;
+  }
+  &:is(:hover, :focus-visible, [aria-expanded='true']) {
+    background: var(--meo-ui-accent); color: var(--meo-ui-on-accent); box-shadow: none;
+  }
 }
 .meo-column-menu {
   z-index: var(--meo-layer-document-popover); width: max-content; max-width: min(300px, 100vw - 26px);
-  display: flex; flex-direction: column; box-sizing: border-box; padding-top: 18px;
-  &.is-above { padding-block: 8px 18px; }
+  display: flex; flex-direction: column; box-sizing: border-box;
   max-height: calc(100dvh - 26px); color: var(--meo-ui-text);
   font: 13px/1.5 var(--vscode-font-family, system-ui);
-  & > .meo-column-arrow {
-    position: absolute; pointer-events: none;
-    top: 1px; left: var(--target-tip); transform: translateX(-50%);
-    filter: contrast(1.25);
-  }
-  &.is-above > .meo-column-arrow { top: auto; bottom: 1px; transform: translateX(-50%) scaleY(-1); }
-  /* Only the open marker intercepts resize gestures. The hover margin stays click-through. */
-  & > .meo-column-marker {
-    position: fixed; cursor: default;
-    left: var(--marker-x); top: var(--marker-y); transform: translate(-50%, -50%);
-    width: 16px; height: 16px; border-radius: 8px;
-    background: radial-gradient(circle, white 1px, transparent 1.25px) center / 100% 5px #316dca;
-    @media (prefers-reduced-motion: no-preference) {
-      transition: width 120ms ease-out, height 120ms ease-out;
-      @starting-style { width: 6px; height: 15px; }
-    }
-  }
   & > .meo-column-actions { overflow-y: auto; }
   & hr { margin: 6px 0; border: 0; border-top: 1px solid var(--meo-ui-separator); }
 }

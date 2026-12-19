@@ -369,7 +369,8 @@ async function main(): Promise<void> {
         }, {
           source: `data:image/png;base64,${screenshot}`,
           headerWidth: rect.width,
-          headerHeight: rect.height,
+          // The screenshot starts at the floored viewport pixel, including the fractional top inset.
+          headerHeight: rect.bottom - clip.y,
           clipWidth: clip.width,
           clipHeight: clip.height
         });
@@ -384,7 +385,7 @@ async function main(): Promise<void> {
     const assertAlignedGeometry = (geometry: Awaited<ReturnType<typeof runGeometryScenario>>['before']) => {
       assert.equal(geometry.visible, true, JSON.stringify(geometry));
       assert.ok(Math.abs(geometry.chromeTop! - geometry.scrollerTop!) <= 1, JSON.stringify(geometry));
-      assert.ok(Math.abs(geometry.stickyHeaderTop! - geometry.chromeTop!) <= 1, JSON.stringify(geometry));
+      assert.ok(Math.abs(geometry.stickyHeaderTop! - geometry.chromeTop! - 8) <= 1, JSON.stringify(geometry));
       assert.ok(geometry.firstColumnDelta! <= 1, JSON.stringify(geometry));
       assert.notEqual(geometry.mainHeaderBackground, geometry.editorBackground, JSON.stringify(geometry));
       assert.equal(geometry.mainHeaderBackground, geometry.stripedRowBackground, JSON.stringify(geometry));
@@ -784,7 +785,7 @@ async function main(): Promise<void> {
       [false, false, true]
     );
     assert.ok(Math.abs(result.appeared.chromeTop - result.appeared.scrollerTop) <= 1);
-    assert.ok(Math.abs(result.controls[0] - result.controls[1]) <= 1);
+    assert.ok(Math.abs(result.controls[1] - result.controls[0] - 8) <= 1);
     assert.ok(Math.abs(result.outerAligned.chromeTop - result.outerAligned.scrollerTop) <= 1);
     assert.deepEqual(result.domContract.stickyCols, result.domContract.normalCols);
     assert.deepEqual([result.domContract.normalHandles, result.domContract.stickyHandles], [2, 2]);

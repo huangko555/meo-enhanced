@@ -2,7 +2,7 @@ import type { UiLanguage } from '../../../src/foundation/uiLanguage';
 import { createTableDividers, type DividerActions } from '../adapters/tableDividers';
 import { tableColumnResize } from './tableColumnWidthPolicy';
 import { createTooltip } from '../adapters/tooltip';
-import { columnMenuDotCenter, trackColumnMenu, type ColumnMenuSource } from './tableColumnMenu';
+import { trackColumnMenu, type ColumnMenuSource } from './tableColumnMenu';
 
 const dividers = createTableDividers(tableColumnResize);
 export const { beginColumnDrag, minimumColumnWidth, dividerDragThreshold, targetAfterResize, renderTableDrag, createDividerDwell } = dividers;
@@ -49,38 +49,16 @@ export function bindTableDividers(owner: HTMLElement, actions: DividerActions & 
 }) {
   const doc = owner.ownerDocument;
   const hint = trackDividerHover(doc, actions.language);
-  const menu = actions.columnMenu && trackColumnMenu(actions.columnMenu, actions.language);
-  const dots = doc.createElement('div');
-  if (menu) {
-    dots.className = 'meo-column-dots';
-    dots.style.cssText = 'position:absolute;left:-2px;width:6px;height:15px;border-radius:3px;'
-      + 'background:radial-gradient(circle,white 1px,transparent 1.25px) center/6px 5px #316dca';
-  }
-  let markerY = 0;
+  const disposeMenu = actions.columnMenu && trackColumnMenu(owner, actions.columnMenu, actions.language, cell => {
+    const table = cell.closest('table');
+    return table && table.tHead?.rows[0] === cell.parentElement && actions.enabled(table) ? table : null;
+  });
   return dividers.bindTableDividers(owner, actions, {
-    position(bar, header, top, height, cell) {
-      if (!menu) return;
-      markerY = columnMenuDotCenter(cell, header, top);
-      dots.hidden = height < 18;
-      dots.style.top = markerY - top - 7.5 + 'px';
-      if (!dots.parentElement) {
-        bar.style.opacity = 'var(--meo-table-resize-column-opacity, 1)';
-        bar.append(dots);
-      }
-    },
-    hover(table, cell, index, header, event) {
-      if (menu) {
-        if (dots.hidden) menu.leave();
-        else if (menu.hover(table, table.tHead!.rows[0].cells[index], dots.parentElement!, event, header.right, markerY)) {
-          hint.hide();
-          return;
-        }
-        if (event.clientY >= header.top && event.clientY <= header.bottom) { hint.hide(); return; }
-      }
+    hover(table, cell, event) {
       hint.schedule(cell, event, () => actions.adjusted(table));
     },
     press: hint.hide,
-    leave() { hint.hide(); menu?.leave(); },
-    dispose() { menu?.hide(); }
+    leave: hint.hide,
+    dispose() { disposeMenu?.(); }
   });
 }

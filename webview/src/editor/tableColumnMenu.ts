@@ -1,4 +1,3 @@
-import { ArrowUp, createElement } from 'lucide';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import type { TableLayouts } from '../application/tableLayouts';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
@@ -36,69 +35,57 @@ export type ColumnMenuSource = {
   isCurrent(): boolean;
 };
 
-// Live pads the reading layer, Preview pads the cell. Ignore extra lines in either.
-export function columnMenuDotCenter(content: Element, rect: DOMRect, visibleTop = -Infinity) {
-  const style = content.ownerDocument.defaultView!.getComputedStyle(content);
-  const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
-  const first = parseFloat(style.paddingTop) + line / 2;
-  return Math.max(visibleTop + 10, rect.top + Math.min(rect.height / 2, first));
-}
+// The trigger and popup live in the editor document, even over a sandboxed Preview.
+let shown: { owner: HTMLElement; cell: HTMLTableCellElement; marker: HTMLButtonElement; close(): void } | undefined;
 
-const menuOffset = 12; // 8px radius plus a 4px gap.
-const markerMargin = 16;
-const menuMargin = 6;
-
-function keepsColumnMenuOpen(x: number, y: number, cx: number, cy: number, panel: DOMRect) {
-  if (Math.abs(x - cx) <= markerMargin && Math.abs(y - cy) <= markerMargin) return true;
-  if (x >= panel.left - menuMargin && x <= panel.right + menuMargin
-    && y >= panel.top - menuMargin && y <= panel.bottom + menuMargin) return true;
-  // A diagonal approach to a distant menu item can leave the marker before reaching the panel.
-  const edge = panel.top > cy ? panel.top : panel.bottom;
-  const progress = (y - cy) / (edge - cy);
-  return progress > 0 && progress < 1
-    && x >= cx + (panel.left - cx) * progress && x <= cx + (panel.right - cx) * progress;
-}
-
-/** Keep the controls in the editor document, including for sandboxed preview frames. */
-export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLanguage) {
-  let active: { cell: HTMLTableCellElement; close(): void; leave(): void } | undefined;
-  const hide = () => active?.close();
-  const leave = () => active?.leave();
-  const hover = (table: HTMLTableElement, cell: HTMLTableCellElement, guide: HTMLElement,
-    event: PointerEvent, markerX: number, markerY: number) => {
-    if (event.buttons || event.pointerType === 'touch') { hide(); return false; }
-    // The wider guide retention area must not start a menu outside the 6px marker.
-    if (active?.cell !== cell && Math.abs(event.clientX - markerX) > 3) { leave(); return false; }
-    if (Math.abs(event.clientY - markerY) > 7.5) { leave(); return false; }
-    if (active?.cell === cell) return true;
-    hide();
-    const doc = cell.ownerDocument;
-    const frame = doc === document ? null : doc.defaultView!.frameElement as HTMLElement | null;
-    const owners = new Set([document, doc]);
+export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, language: () => UiLanguage,
+  resolve: (cell: HTMLTableCellElement) => HTMLTableElement | null) {
+  const doc = owner.ownerDocument;
+  const frame = doc === document ? null : doc.defaultView!.frameElement as HTMLElement | null;
+  const hover = (event: PointerEvent) => {
+    if (event.buttons || event.pointerType === 'touch' || shown?.marker.ariaExpanded === 'true') return;
+    const target = event.target as Element;
+    const cell = target.closest<HTMLTableCellElement>('thead th');
+    if (!cell || shown?.cell === cell || cell.style.cursor === 'col-resize'
+      || target.closest('[data-table-resize-column]')) return;
+    const table = resolve(cell);
+    if (!table || !source.isCurrent()) return;
+    const rect = cell.getBoundingClientRect();
+    const clip = cell.closest('.meo-md-html-table-wrap, .meo-md-html-table-sticky-header, .meo-table-scroll');
+    const bounds = clip?.getBoundingClientRect();
+    const offset = frame?.getBoundingClientRect();
+    const originY = (offset?.top ?? 0) + (frame?.clientTop ?? 0);
+    const originX = (offset?.left ?? 0) + (frame?.clientLeft ?? 0);
+    const start = Math.max(0, originX + Math.max(rect.left, bounds?.left ?? 0));
+    const end = Math.min(window.innerWidth, originX + Math.min(rect.right, bounds?.right ?? rect.right));
+    if (end <= start) return;
+    const center = (start + end) / 2;
+    const anchor = originY + Math.max(rect.top, frame ? 6 : 0);
     const index = cell.cellIndex;
+    const marker = document.createElement('button');
+    marker.type = 'button';
+    marker.className = 'meo-column-marker';
+    marker.ariaExpanded = 'false';
+    marker.style.left = center + 'px';
+    marker.style.top = anchor + 'px';
+    const label = () => {
+      const zh = language() === 'zh-CN';
+      const title = cell.innerText.trim() || (zh ? '第 ' + (index + 1) + ' 列' : 'Column ' + (index + 1));
+      marker.setAttribute('aria-label', (zh ? '列宽菜单，' : 'Column width menu, ') + title);
+      return title;
+    };
+    label();
     const events = new AbortController();
     const options = { capture: true, signal: events.signal };
     let menu: HTMLElement | undefined;
-    let originX = 0, originY = 0;
-    let panel: DOMRect;
-    let closing: number | undefined;
-    const stay = () => {
-      window.clearTimeout(closing);
-      closing = undefined;
-    };
     const close = () => {
-      stay();
-      window.clearTimeout(opening);
       events.abort();
       menu?.remove();
-      guide.style.removeProperty('--meo-table-resize-column-opacity');
-      active = undefined;
+      marker.remove();
+      shown = undefined;
     };
-    const depart = () => {
-      closing ??= window.setTimeout(close, 200);
-    };
-    // Once open, the pointer can leave the resize handle and even cross documents.
-    active = { cell, close, leave() { if (!menu) close(); } };
+    shown?.close();
+    shown = { owner, cell, marker, close };
     const current = () => cell.isConnected && table.isConnected && source.isCurrent();
     const render = () => {
       if (!current() || !cell.getClientRects().length) { close(); return; }
@@ -117,7 +104,7 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       menu.className = 'meo-layout-actions meo-column-menu';
       menu.style.removeProperty('max-height');
       menu.setAttribute('role', 'group');
-      menu.setAttribute('aria-label', cell.innerText.trim() || (zh ? '第 ' + (index + 1) + ' 列' : 'Column ' + (index + 1)));
+      menu.setAttribute('aria-label', label());
       const actions = document.createElement('div');
       actions.className = 'meo-column-actions';
       overlayScrollbar(actions);
@@ -129,36 +116,13 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       actions.append(action(getUiStrings(lang).manageTableWidths + '…', () => run(() => {
         (frame ?? table).dispatchEvent(new CustomEvent('meo-manage-table-widths', { bubbles: true, detail: { line } }));
       })));
-      const arrow = createElement(ArrowUp, {
-        class: 'meo-column-arrow', width: 16, height: 16, 'stroke-width': 2.625, 'aria-hidden': 'true'
-      });
-      const marker = document.createElement('span');
-      marker.className = 'meo-column-marker';
-      marker.setAttribute('aria-hidden', 'true');
-      marker.ondblclick = () => run(() => layouts.resetTable(line));
-      menu.replaceChildren(marker, arrow, actions);
-      menu.onpointerenter = stay;
+      menu.replaceChildren(actions);
       menu.onmousedown = e => e.preventDefault();
-      if (!menu.isConnected) {
-        guide.style.setProperty('--meo-table-resize-column-opacity', '0');
-        document.body.append(menu);
-      }
-      // Point into the visible part of the column to the left of the divider.
-      const rect = cell.getBoundingClientRect();
-      const offset = frame?.getBoundingClientRect();
-      originY = (offset?.top ?? 0) + (frame?.clientTop ?? 0);
-      originX = (offset?.left ?? 0) + (frame?.clientLeft ?? 0);
-      const clip = cell.closest('.meo-md-html-table-wrap, .meo-md-html-table-sticky-header, .meo-table-scroll');
-      const bounds = clip?.getBoundingClientRect();
-      const start = Math.max(0, originX + Math.max(rect.left, bounds?.left ?? 0));
-      const end = Math.min(window.innerWidth, originX + Math.min(rect.right, bounds?.right ?? rect.right));
-      if (end <= start) { close(); return; }
+      if (!menu.isConnected) document.body.append(menu);
       const width = menu.getBoundingClientRect().width;
-      const center = (start + end) / 2;
-      const left = Math.max(8, Math.min(window.innerWidth - width - 8, Math.max(center - width / 2, end - width + 16)));
-      const anchor = originY + markerY;
-      const top = anchor - menuOffset;
-      const below = anchor + menuOffset;
+      const left = Math.max(8, Math.min(window.innerWidth - width - 8, center - width / 2));
+      const top = anchor - 9;
+      const below = anchor + 9;
       const above = window.innerHeight - below < menu.offsetHeight + 9
         && top - originY > window.innerHeight - below;
       const edge = above ? top : below;
@@ -167,43 +131,39 @@ export function trackColumnMenu(source: ColumnMenuSource, language: () => UiLang
       menu.style.maxHeight = Math.max(42, space) + 'px';
       menu.style.left = left + 'px';
       menu.style.top = (above ? edge - menu.offsetHeight : edge) + 'px';
-      menu.style.setProperty('--marker-x', (originX + markerX) + 'px');
-      menu.style.setProperty('--marker-y', anchor + 'px');
-      // Keep the arrow clear of the rounded corners on either side.
-      const tipInset = Math.min(24, width / 2);
-      const tip = Math.max(tipInset, Math.min(center - left, width - tipInset));
-      menu.style.setProperty('--target-tip', (tip - menu.clientLeft) + 'px');
-      panel = menu.getBoundingClientRect();
     };
-    const opening = window.setTimeout(() => {
+    marker.onmousedown = e => e.preventDefault();
+    marker.onclick = () => {
+      if (menu) { close(); return; }
+      marker.ariaExpanded = 'true';
       render();
-      if (!menu?.isConnected) return;
-      for (const owner of owners) {
-        owner.addEventListener('pointermove', e => {
-          const x = e.clientX + (owner === document ? 0 : originX);
-          const y = e.clientY + (owner === document ? 0 : originY);
-          if (keepsColumnMenuOpen(x, y, originX + markerX, originY + markerY, panel)) stay();
-          else depart();
-        }, options);
-        owner.addEventListener('pointerout', e => { if (!e.relatedTarget) depart(); }, options);
-      }
+      if (events.signal.aborted) return;
       const observer = new MutationObserver(render);
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
       events.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
-    }, 250);
-    for (const owner of owners) {
-      owner.addEventListener('pointerdown', e => {
-        if (!menu?.contains(e.target as Node)) close();
+    };
+    for (const root of new Set([document, doc])) {
+      root.addEventListener('pointermove', e => {
+        if (menu || marker.contains(e.target as Node)) return;
+        if (!cell.contains(e.target as Node) || cell.style.cursor === 'col-resize'
+          || (e.target as Element).closest('[data-table-resize-column]')) close();
       }, options);
-      owner.addEventListener('scroll', e => { if (!menu?.contains(e.target as Node)) close(); }, options);
-      owner.addEventListener('keydown', e => {
+      root.addEventListener('pointerdown', e => {
+        if (!marker.contains(e.target as Node) && !menu?.contains(e.target as Node)) close();
+      }, options);
+      root.addEventListener('scroll', e => { if (!menu?.contains(e.target as Node)) close(); }, options);
+      root.addEventListener('keydown', e => {
         if (e.key === 'Escape' && menu) { e.preventDefault(); e.stopPropagation(); }
         close();
       }, options);
     }
     window.addEventListener('resize', close, options);
     window.addEventListener('blur', close, options);
-    return true;
+    document.body.append(marker);
   };
-  return { hover, hide, leave };
+  owner.addEventListener('pointermove', hover, true);
+  return () => {
+    owner.removeEventListener('pointermove', hover, true);
+    if (shown?.owner === owner) shown.close();
+  };
 }

@@ -11,8 +11,7 @@ export type DividerActions = {
 };
 
 type DividerFeedback = {
-  position(bar: HTMLElement, header: DOMRect, top: number, height: number, cell: HTMLTableCellElement): void;
-  hover(table: HTMLTableElement, cell: HTMLElement, index: number, header: DOMRect, event: PointerEvent): void;
+  hover(table: HTMLTableElement, cell: HTMLElement, event: PointerEvent): void;
   press(): void;
   leave(): void;
   dispose(): void;
@@ -88,6 +87,7 @@ export function createTableDividers(policy: ReturnType<typeof createTableColumnR
     const events = new win.AbortController();
     const options = { signal: events.signal, capture: true };
     const bar = doc.createElement('div');
+    bar.className = 'meo-table-divider-guide';
     bar.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;width:2px;background:#316dca';
     const dwell = createDividerDwell();
     let guide: { table: HTMLTableElement; index: number } | undefined;
@@ -145,18 +145,16 @@ export function createTableDividers(policy: ReturnType<typeof createTableColumnR
       bar.style.top = top + 'px';
       const height = Math.max(0, Math.min(bounds.bottom, viewport?.bottom ?? win.innerHeight) - top);
       bar.style.height = height + 'px';
-      feedback?.position(bar, header, top, height, cell);
       if (!bar.isConnected) {
         if (immediate) { dwell.cancel(); show(); }
         else dwell.schedule(show);
       }
-      return header;
     };
     const hover = (event: PointerEvent, target = event.target) => {
       const divider = !event.buttons && hit(event, target);
       if (!divider) { if (guide) clear(); return; }
       const { cell, table, index } = divider;
-      const header = highlight(table, index, event.type === 'pointerup');
+      highlight(table, index, event.type === 'pointerup');
       const surface = cell.querySelector<HTMLElement>(':scope > .meo-layout-header') ?? cell;
       if (surface !== hovered) {
         if (hovered) hovered.style.cursor = cursor;
@@ -164,7 +162,7 @@ export function createTableDividers(policy: ReturnType<typeof createTableColumnR
         cursor = surface.style.cursor;
         surface.style.cursor = 'col-resize';
       }
-      if (event.type === 'pointermove') feedback?.hover(table, cell, index, header, event);
+      if (event.type === 'pointermove') feedback?.hover(table, cell, event);
     };
     doc.addEventListener('pointermove', event => {
       if (!drag) { hover(event); return; }

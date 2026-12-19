@@ -368,95 +368,55 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       }
     };
     assert.equal(await page.$(menu), null, 'Body hover only suggests the header action');
-    assert.notEqual(await page.$eval(grip, el => getComputedStyle(el, '::before').content), 'none');
-    const checkArrow = async (cell: { x: number; y: number; width: number; height: number }, markerY: number) => {
-      assert.equal(await page.$('.meo-column-target'), null, 'No horizontal indicator over the table');
-      await page.waitForFunction(selector => {
-        const marker = document.querySelector(selector + ' > .meo-column-marker');
-        return marker && marker.getBoundingClientRect().width === 16;
-      }, { timeout: 1500 }, menu);
-      assert.ok(await page.$eval(menu, (panel, cell, markerY) => {
-        const popup = panel.getBoundingClientRect();
-        const trigger = panel.querySelector('.meo-column-marker')!;
-        const marker = getComputedStyle(trigger);
-        const arrow = panel.querySelector<SVGSVGElement>('.meo-column-arrow')!;
-        const style = getComputedStyle(arrow);
-        const above = popup.bottom < markerY;
-        const bounds = arrow.getBoundingClientRect();
-        const center = bounds.left + bounds.width / 2;
-        const target = Math.max(popup.left + 24, Math.min(cell.x + cell.width / 2, popup.right - 24));
-        const gap = (above ? markerY - popup.bottom : popup.top - markerY) - 8;
-        const actions = panel.querySelector('.meo-column-actions')!.getBoundingClientRect();
-        const clearance = above ? bounds.top - actions.bottom : actions.top - bounds.bottom;
-        const scale = arrow.getScreenCTM()!;
-        const ink = arrow.getBBox();
-        const stroke = parseFloat(style.strokeWidth) * scale.a;
-        const halfWidth = (ink.width * scale.a + stroke) / 2;
-        return Math.abs(gap - 4) < 1 && clearance >= 0 && clearance <= 3
-          && marker.height === '16px' && marker.borderRadius === '8px' && marker.cursor === 'default'
-          && document.elementFromPoint(parseFloat(marker.left), markerY) === trigger
-          && Math.abs(parseFloat(marker.top) - markerY) < 1 && Math.abs(parseFloat(marker.left) - cell.x - cell.width) < 3
-          && bounds.top >= popup.top && bounds.bottom <= popup.bottom && (above ? scale.d < 0 : scale.d > 0)
-          && center > cell.x && center < cell.x + cell.width && Math.abs(center - target) < 1
-          && center - halfWidth >= popup.left + 17 && center + halfWidth <= popup.right - 17
-          && ink.height * Math.abs(scale.d) >= 9 && halfWidth >= 5 && stroke >= 1 && stroke < 2
-          && style.fill === 'none' && style.stroke === getComputedStyle(panel).color
-          && style.stroke !== getComputedStyle(panel).backgroundColor && style.filter === 'contrast(1.25)';
-      }, cell, markerY), 'Menu follows the round marker vertically and the arrow points into the column');
-    };
+    const marker = '.meo-column-marker';
+    assert.equal(await page.$(marker), null, 'Body hover leaves the column menu hidden');
     const checkRetention = async () => {
       const panel = (await page.$(menu))!;
-      const box = (await panel.boundingBox())!;
-      const dot = (await (await panel.$('.meo-column-marker'))!.boundingBox())!;
-      const x = dot.x + dot.width / 2, y = dot.y + dot.height / 2;
-      const sign = box.y > y ? 1 : -1;
-      const hold = async (left: number, top: number) => {
-        await page.mouse.move(left, top);
-        await new Promise(resolve => setTimeout(resolve, 270));
-        assert.ok(await panel.evaluate(el => el.isConnected), 'Keep the same menu at ' + JSON.stringify({ left, top, x, y }));
-      };
-      await hold(x + 14, y - sign * 14);
-      await hold(x, y - sign * 15);
-      await hold(x + (box.x - x) / 4, y + sign * 4);
-      await hold(box.x - 4, box.y + box.height / 2);
-      await page.mouse.move(box.x - 18, box.y + box.height / 2);
-      await new Promise(resolve => setTimeout(resolve, 125));
-      await hold(x, y);
+      await page.mouse.move(1, 1);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      assert.ok(await panel.evaluate(el => el.isConnected), 'Leaving the table keeps the clicked menu open');
       assert.equal(await page.$eval(menu + ' button', el => getComputedStyle(el).cursor), 'pointer');
     };
-    const checkNoMenu = async () => {
-      await new Promise(resolve => setTimeout(resolve, 350));
-      assert.equal(await page.$(menu), null, 'Hovering the divider outside the dots must not open a column menu');
+    const clickMarker = async (x: number, y: number) => {
+      const button = (await page.waitForSelector(marker, { visible: true, timeout: 1500 }))!;
+      const rect = (await button.boundingBox())!;
+      assert.ok(Math.abs(rect.x + rect.width / 2 - x) < 1.1 && Math.abs(rect.y + rect.height / 2 - y) < 1.1
+        && rect.width === 26 && rect.height === 10, JSON.stringify({ rect, x, y }));
+      assert.equal(await page.$(menu), null, 'Hover only reveals the capsule');
+      assert.ok(await button.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return getComputedStyle(el).cursor === 'pointer' && [r.top + 1, r.bottom - 1].every(y =>
+          document.elementFromPoint(r.left + r.width / 2, y) === el);
+      }), 'Both halves of the capsule accept clicks');
+      await button.click();
+      const panel = (await page.waitForSelector(menu, { visible: true, timeout: 1500 }))!;
+      const popup = (await panel.boundingBox())!;
+      assert.equal(await button.evaluate(el => el.ariaExpanded), 'true');
+      assert.equal(await page.$('.meo-column-arrow'), null);
+      assert.ok(Math.abs((popup.y > y ? popup.y - y : y - popup.y - popup.height) - 9) < 1.1,
+        'Leave four pixels between the capsule and menu');
     };
     const openColumn = async (target: string | ElementHandle<Element>, checkMiss = false) => {
       const handle = typeof target === 'string' ? (await page.$(target))! : target;
       await handle.hover();
-      const box = (await handle.boundingBox())!;
-      const x = box.x + box.width / 2;
-      const center = await handle.evaluate(el => {
-        const style = getComputedStyle(el.closest('th')!.querySelector('.meo-md-html-table-cell-preview')!);
-        return parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2;
-      });
       if (checkMiss) {
-        await page.mouse.move(x, box.y + 2);
-        await checkNoMenu();
-        // Only internal handles have space on both sides of the marker.
-        if (box.width === 6) {
-          await page.mouse.move(x + 4, box.y + center);
-          await checkNoMenu();
-        }
+        await new Promise(resolve => setTimeout(resolve, 350));
+        assert.equal(await page.$(menu), null);
+        assert.equal(await page.$(marker), null, 'The divider only resizes');
+        assert.notEqual(await handle.evaluate(el => getComputedStyle(el, '::after').content), 'none');
       }
-      await page.waitForFunction(el => getComputedStyle(el, '::before').content !== 'none', { timeout: 1500 }, handle);
-      const marker = await handle.evaluate(el => {
-        const dots = getComputedStyle(el, '::before');
-        return { center: parseFloat(dots.top), width: dots.width, height: dots.height };
-      });
-      assert.ok(Math.abs(marker.center - center) < 1 && marker.width === '6px' && marker.height === '15px',
-        'The narrow trigger aligns with the first line, even when another cell wraps');
-      await page.mouse.move(x, box.y + center);
-      await page.waitForSelector(menu, { visible: true, timeout: 2000 });
-      await checkArrow(await handle.evaluate(el => el.closest('th')!.getBoundingClientRect().toJSON()), box.y + center);
-      assert.equal(await handle.evaluate(el => getComputedStyle(el, '::after').opacity), '0', 'Opening hides the divider');
+      const box = await handle.evaluate(el => el.closest('th')!.getBoundingClientRect().toJSON());
+      const x = box.x + box.width / 2;
+      await page.mouse.move(x, box.y + box.height / 2);
+      if (checkMiss) await new Promise(resolve => setTimeout(resolve, 320));
+      await clickMarker(x, box.y);
+      assert.equal(await handle.evaluate(el => getComputedStyle(el, '::after').content), 'none');
+      if (checkMiss) {
+        await page.click(marker);
+        assert.equal(await page.$(menu), null, 'Second click dismisses the menu');
+        await page.mouse.move(x, box.y + box.height / 2);
+        await clickMarker(x, box.y);
+      }
     };
     await openColumn(grip, true);
     await checkRetention();
@@ -472,8 +432,8 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
         && getComputedStyle(count).color !== getComputedStyle(row).color;
     }), true, 'The count is separate, and both column actions stay together before the table divider');
     await page.screenshot({ path: path.resolve('tmp/table-column-menu-' + theme + '.png') });
-    await page.hover(menu + ' .meo-column-marker');
-    const activePoint = await page.$eval(menu + ' .meo-column-marker', el => {
+    await page.hover(marker);
+    const activePoint = await page.$eval(marker, el => {
       const box = el.getBoundingClientRect();
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     });
@@ -481,11 +441,11 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.mouse.move(activePoint.x + 35, activePoint.y, { steps: 5 });
     await page.mouse.up();
     await page.mouse.move(activePoint.x, activePoint.y);
-    assert.deepEqual(await firstWidths(), grown, 'Dragging the open circle does not resize Live columns');
+    assert.deepEqual(await firstWidths(), grown, 'Dragging the capsule does not resize Live columns');
     assert.deepEqual(await saved(), beforeCancel, 'Hovering does not modify the table');
     await page.click(grip, { count: 2 });
     await settle(page);
-    assert.equal(await page.$(menu), null, 'Closing the menu clears its arrow');
+    assert.equal(await page.$(menu), null, 'Outside click closes the column menu');
     assert.equal(await page.$(tooltip), null);
     assert.deepEqual((await saved()).at(-1).state.layouts, [], 'Double-click resets every column of this table');
     assert.ok((await firstWidths()).every((width, index) => Math.abs(width - before[index]) < 2), 'Natural widths restored');
@@ -503,6 +463,12 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.waitForSelector(stickyGrip, { visible: true, timeout: 2000 });
     await settle(page);
     await openColumn(stickyGrip, true);
+    assert.ok(await page.$eval(stickyGrip, handle => {
+      const row = handle.closest('th')!.getBoundingClientRect();
+      const chrome = handle.closest('.meo-md-html-table-sticky-chrome')!.getBoundingClientRect();
+      return Math.abs(row.top - chrome.top - 8) <= 1 && Math.abs(row.bottom - chrome.bottom) <= 1;
+    }), 'Sticky header reserves room above the top rule');
+    await page.screenshot({ path: path.resolve('tmp/table-column-sticky-' + theme + '.png') });
     await checkMenuLanguage();
     assert.equal(await page.$eval(menu, el => el.getAttribute('aria-label')), '详细说明');
     assert.equal(await page.$$eval(menu + ' button', items => items.length), 2, 'Unique headers omit batch actions');
@@ -550,14 +516,12 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     const previewMenu = async () => {
       await frame!.$eval('.meo-table-scroll > table thead th', el => el.scrollIntoView({ block: 'center' }));
       await settle(page);
-      const point = await divider();
-      await page.mouse.move(point.x, point.y);
-      await page.waitForSelector(menu, { visible: true, timeout: 2000 });
+      const box = (await (await frame!.$('.meo-table-scroll > table thead th'))!.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await clickMarker(box.x + box.width / 2, box.y);
     };
     await previewMenu();
     await checkMenuLanguage();
-    const previewCell = (await (await frame!.$('.meo-table-scroll > table thead th'))!.boundingBox())!;
-    await checkArrow(previewCell, previewCell.y + previewCell.height / 2);
     assert.equal(await page.$eval(menu + ' button', item => item.textContent), 'Remove priority');
     await page.click(menu + ' button:nth-of-type(2)');
     await settle(page);
@@ -566,12 +530,8 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     const viewport = (await (await page.$('.preview-frame'))!.boundingBox())!;
     await tall.evaluate(cell => { (cell as HTMLElement).style.height = '150px'; });
     await settle(page);
-    const firstLine = await tall.evaluate(cell => {
-      const style = getComputedStyle(cell);
-      return parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2;
-    });
     for (const bottom of [viewport.height + 95, viewport.height - 30, 50, -30]) {
-      await page.mouse.move(0, 0);
+      await page.keyboard.press('Escape');
       await page.waitForSelector(menu, { hidden: true, timeout: 2000 });
       await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
       // Preview disallows frame scripts. Listen from the editor, like the production bindings.
@@ -595,26 +555,17 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       await settle(page);
       const box = (await tall.boundingBox())!;
       assert.ok(Math.abs(box.y + box.height - viewport.y - bottom) < 2, 'Scrolled the tall preview header into position');
-      const above = bottom > viewport.height;
-      const x = box.x + box.width - 1;
-      const y = Math.max(viewport.y + 10, box.y + firstLine);
-      if (bottom > 0) {
-        await page.mouse.move(x, Math.min(viewport.y + viewport.height - 3, box.y + box.height - 10));
-        await checkNoMenu();
+      const x = box.x + box.width / 2;
+      const y = Math.max(viewport.y + 6, box.y);
+      await page.mouse.move(x, Math.max(viewport.y + 15, Math.min(viewport.y + viewport.height - 3, box.y + box.height - 10)));
+      if (bottom < 0) {
+        assert.equal(await page.$(marker), null, 'A fully scrolled-out Preview header has no floating trigger');
+        continue;
       }
-      await page.mouse.move(x, y);
-      await page.waitForSelector(menu, { visible: true, timeout: 2000 });
-      await checkArrow(box, y);
+      await clickMarker(x, y);
+      const above = bottom > viewport.height;
       assert.equal(await page.$eval(menu, el => el.classList.contains('is-above')), above);
-      assert.ok(await frame!.evaluate(() => {
-        const guide = document.querySelector('.meo-column-dots')?.parentElement;
-        return !guide || getComputedStyle(guide).opacity === '0';
-      }), 'The editor marker replaces the preview guide');
       if (above || bottom === 50) await checkRetention();
-      await page.mouse.move(x, y + (above ? -10 : 10));
-      await new Promise(resolve => setTimeout(resolve, 160));
-      await page.mouse.move(x, y + (above ? -16 : 16));
-      await settle(page);
       assert.ok(await page.$eval(menu + ' button', button => {
         const rect = button.getBoundingClientRect();
         return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === button;
@@ -666,18 +617,18 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.waitForSelector('dialog.meo-table-layout', { hidden: true });
     const edge = await divider();
     await page.mouse.move(edge.x, edge.y);
-    await frame!.waitForSelector('.meo-column-dots', { visible: true, timeout: 1500 });
+    await frame!.waitForSelector('.meo-table-divider-guide', { visible: true, timeout: 1500 });
     for (const offset of [-3, 5]) {
       await page.mouse.move(edge.x + offset, edge.y);
-      assert.ok(await frame!.$('.meo-column-dots'), 'Preview keeps the guide across both sides of the same divider');
+      assert.ok(await frame!.$('.meo-table-divider-guide'), 'Preview keeps the guide across both sides of the same divider');
     }
     await page.mouse.move(edge.x + 8, edge.y);
-    assert.equal(await frame!.$('.meo-column-dots'), null, 'Preview clears the guide beyond the holding range');
+    assert.equal(await frame!.$('.meo-table-divider-guide'), null, 'Preview clears the guide beyond the holding range');
     await page.mouse.move(edge.x - 4, edge.y);
-    assert.equal(await frame!.$('.meo-column-dots'), null, 'Text next to the divider remains outside the hit zone');
+    assert.equal(await frame!.$('.meo-table-divider-guide'), null, 'Text next to the divider remains outside the hit zone');
     await page.mouse.down();
     await page.mouse.move(edge.x, edge.y);
-    assert.equal(await frame!.$('.meo-column-dots'), null, 'Selecting across the divider does not activate its controls');
+    assert.equal(await frame!.$('.meo-table-divider-guide'), null, 'Selecting across the divider does not activate its controls');
     await page.mouse.move(edge.x + 10, edge.y);
     await page.mouse.up();
     await page.mouse.click(edge.x - 10, edge.y);
@@ -700,14 +651,19 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       };
     });
     const original = await dragGeometry();
-    await page.waitForSelector(menu + ' .meo-column-marker', { visible: true, timeout: 1500 });
+    assert.equal(await page.$(marker), null, 'Preview divider hover only shows the resize guide');
+    assert.equal(await page.$(menu), null, 'Waiting over a Preview divider does not open a menu');
+    await previewMenu();
+    await page.hover(marker);
     await page.mouse.down();
     await page.mouse.move(edge.x + 32, edge.y, { steps: 5 });
     await page.mouse.up();
-    assert.deepEqual(await dragGeometry(), original, 'The open circle intercepts resizing over the preview frame');
-    await page.mouse.move(edge.x, edge.y - 10);
+    assert.deepEqual(await dragGeometry(), original, 'Dragging the capsule cannot resize Preview columns');
+    // The popup can cover the middle of a narrow header. Grab the exposed top of its divider.
+    const exposed = (await (await frame!.$('.meo-table-scroll > table thead th'))!.boundingBox())!;
+    await page.mouse.move(edge.x, exposed.y + 3);
     await page.mouse.down();
-    assert.equal(await page.$(menu), null, 'Pressing the divider outside the circle dismisses the menu immediately');
+    assert.equal(await page.$(menu), null, 'Pressing the divider dismisses the menu immediately');
     // At full width growth comes from all columns to the right. Shrinking
     // leaves those columns unchanged and moves the table edge with the pointer.
     for (const delta of [12, -8, 16]) {
@@ -817,8 +773,9 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     const bodyCell = '.meo-table-scroll > table tbody td';
     const bodyRect = (await (await currentFrame!.$(bodyCell))!.boundingBox())!;
     await page.mouse.move(bodyRect.x + bodyRect.width - 1, bodyRect.y + bodyRect.height / 2);
+    await currentFrame!.waitForSelector('.meo-table-divider-guide', { visible: true, timeout: 1500 });
     await checkResetHint(currentFrame!, bodyCell);
-    assert.ok(await currentFrame!.$('.meo-column-dots'));
+    assert.ok(await currentFrame!.$('.meo-table-divider-guide'));
     assert.equal(await page.$(menu), null);
     await page.mouse.click(adjusted.x, adjusted.y, { count: 2 });
     await settle(page);
@@ -837,7 +794,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     const box = (await cell!.boundingBox())!;
     const pointer = { x: box.x + box.width - 1, y: box.y + box.height / 2 };
     await page.mouse.move(pointer.x, pointer.y);
-    assert.equal(await github!.$('.meo-column-dots'), null, 'Native GitHub dividers have no inline controls');
+    assert.equal(await github!.$('.meo-table-divider-guide'), null, 'Native GitHub dividers have no inline controls');
     await page.mouse.down();
     await page.mouse.move(pointer.x + 8, pointer.y, { steps: 5 });
     await page.mouse.up();
@@ -1085,13 +1042,13 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
         assert.equal(await page.$eval(menu + ' button', el => el.textContent),
           language === 'zh-CN' ? '优先展开此列' : 'Prioritize this column');
         const offset = await page.$eval(menu, panel => {
-          const arrow = panel.querySelector('.meo-column-arrow')!.getBoundingClientRect();
+          const capsule = document.querySelector('.meo-column-marker')!.getBoundingClientRect();
           const popup = panel.getBoundingClientRect();
-          return arrow.left + arrow.width / 2 - (popup.left + popup.width / 2);
+          return capsule.left + capsule.width / 2 - (popup.left + popup.width / 2);
         });
         // Only the wider English menu reaches the viewport edges in this fixture.
         if (language === 'en') {
-          assert.ok(side === 'first' ? offset < -1 : offset > 1, 'The arrow follows the ' + side + ' column at the viewport edge');
+          assert.ok(side === 'first' ? offset < -1 : offset > 1, 'The capsule follows the ' + side + ' column at the viewport edge');
         } else {
           assert.ok(Math.abs(offset) < 1, 'The compact menu fits centered on the ' + side + ' column');
         }
@@ -1197,6 +1154,10 @@ try {
       const first = (await page.waitForSelector(selector + ' th:first-child [data-table-resize-column]'))!;
       await settle(page);
       assert.equal(await first.evaluate(el => el.closest('table')!.hasAttribute('data-meo-table-windowed')), large);
+      assert.equal(await page.$('.meo-md-html-table-sticky-chrome.is-visible'), null,
+        'At the start of the document the editable header remains uncovered');
+      await page.click(selector + ' thead th:first-child .meo-md-html-table-cell-preview');
+      assert.ok(await page.$('th textarea:focus'), 'The first header can still be edited');
       await page.click(selector + ' tbody td:first-child .meo-md-html-table-cell-preview');
       await page.keyboard.press('End');
       const input = (await page.waitForSelector('textarea:focus', { timeout: 2000 }))!;
@@ -1207,25 +1168,23 @@ try {
       await page.mouse.move(x, box.y + box.height - 10);
       await new Promise(resolve => setTimeout(resolve, 320));
       assert.equal(await page.$('.meo-column-menu'), null, 'The old bottom position remains drag-only');
-      const lineCenter = await first.evaluate(el => {
-        const style = getComputedStyle(el.closest('th')!.querySelector('.meo-md-html-table-cell-preview')!);
-        return parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2;
-      });
-      assert.ok(lineCenter < box.height / 2 - 5, 'Exercise a real multiline header');
-      await page.mouse.move(x, box.y + lineCenter);
+      const cell = await first.evaluate(el => el.closest('th')!.getBoundingClientRect().toJSON());
+      assert.ok(cell.height > 35, 'Exercise a real multiline header');
+      await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height / 2);
+      await page.click('.meo-column-marker');
       const popup = (await page.waitForSelector('.meo-column-menu', { visible: true, timeout: 2000 }))!;
-      assert.ok(Math.abs((await popup.boundingBox())!.y - box.y - lineCenter - 12) < 1);
-      await page.mouse.move(x + 14, box.y + lineCenter - 12);
+      const markerRect = (await (await page.$('.meo-column-marker'))!.boundingBox())!;
+      assert.ok(Math.abs(markerRect.y + markerRect.height / 2 - cell.y) < 1 && markerRect.y >= 0);
+      const menuRect = (await popup.boundingBox())!;
+      assert.ok(Math.abs(menuRect.y - markerRect.y - markerRect.height - 4) < 1,
+        JSON.stringify({ cell, menuRect, markerRect }));
+      await page.mouse.move(x, box.y + box.height + 100);
       await new Promise(resolve => setTimeout(resolve, 270));
-      assert.ok(await popup.evaluate(el => el.isConnected), 'Small pointer slips keep ordinary and windowed menus open');
-      await page.mouse.move(x, box.y + lineCenter);
-      await page.mouse.down();
-      await page.mouse.move(x + 14, box.y + lineCenter);
-      await page.mouse.up();
+      assert.ok(await popup.evaluate(el => el.isConnected), 'Ordinary and windowed menus stay open away from the header');
       await settle(page);
       assert.ok(await input.evaluate((el, caret) => el === document.activeElement
         && (el as HTMLTextAreaElement).selectionStart === caret && (el as HTMLTextAreaElement).selectionEnd === caret, caret),
-        'Pressing the open circle preserves the current cell and caret');
+        'Pressing the capsule preserves the current cell and caret');
       await page.keyboard.press('Escape');
       assert.equal(await page.$('.meo-column-menu'), null);
       assert.equal(await first.evaluate(el => getComputedStyle(el, '::after').opacity), '1');

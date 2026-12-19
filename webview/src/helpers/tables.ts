@@ -466,6 +466,9 @@ function stabilizeHistoryScrollTop(
   }
 }
 
+// Keep the upper half of the 10px column button clear of the scroller edge.
+const stickyColumnMenuSpace = 8;
+
 export function tableUsableViewportBounds(view: EditorView, element: Element) {
   const viewport = view.scrollDOM.getBoundingClientRect();
   // Editing the primary header must never compete with its passive clone.
@@ -480,15 +483,16 @@ export function tableUsableViewportBounds(view: EditorView, element: Element) {
   // History restoration can run in the same checkpoint that replaces the
   // table, before the Sticky adapter has marked the new clone visible. Infer
   // the reserved header band from the primary table during that brief gap.
+  const stickyBottom = viewport.top + stickyColumnMenuSpace + (headerRect?.height ?? 0);
   const bodyOverlapsStickyBand = Boolean(
     headerRect && element.closest('tbody')
-    && elementRect.top < viewport.top + headerRect.height
+    && elementRect.top < stickyBottom
   );
-  const headerFits = !headerRect || tableHeaderFitsStickyViewport(viewport.height, headerRect.height);
+  const headerFits = !headerRect || tableHeaderFitsStickyViewport(viewport.height, headerRect.height, stickyColumnMenuSpace);
   const inferredStickyBottom = headerFits && tableRect && headerRect
     && tableRect.bottom > viewport.top
     && (headerRect.bottom <= viewport.top || bodyOverlapsStickyBand)
-    ? viewport.top + headerRect.height
+    ? stickyBottom
     : viewport.top;
   return {
     top: Math.max(
@@ -841,7 +845,7 @@ function isTableControlTarget(target: EventTarget | null): boolean {
 
 
 function isEditingMenuTarget(target: EventTarget | null): boolean {
-  return Boolean(target instanceof Element && target.closest('.selection-inline-menu, .meo-input-suggestions, .meo-hex-color-adjustment, .meo-column-marker'));
+  return Boolean(target instanceof Element && target.closest('.selection-inline-menu, .meo-input-suggestions, .meo-hex-color-adjustment, .meo-column-marker, .meo-column-menu'));
 }
 
 function targetElementFrom(target: EventTarget | null): Element | null {
@@ -3584,7 +3588,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     return this.stickyHeaderAdapterFactory.create({
       scheduler: this.layoutScheduler,
       resolveElements: () => this.resolveStickyHeaderElements(),
-      controlsHeight: () => 0,
+      controlsHeight: () => stickyColumnMenuSpace,
       navigateToSourceHeader: () => this.navigateToSourceHeader()
     });
   }

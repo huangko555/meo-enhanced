@@ -1,6 +1,6 @@
 import type { TableLayouts } from '../application/tableLayouts';
 import { createDividerDwell, dividerDragThreshold, minimumColumnWidth, targetAfterResize, trackDividerHover } from './tableDividers';
-import { columnMenuDotCenter, trackColumnMenu } from './tableColumnMenu';
+import { trackColumnMenu } from './tableColumnMenu';
 import { uiLanguageFacet } from './uiLanguage';
 import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
@@ -679,22 +679,18 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
 
     const language = () => currentView!.state.facet(uiLanguageFacet);
     const hint = trackDividerHover(table.ownerDocument, language);
-    const menu = layouts && trackColumnMenu({
+    if (layouts) cleanups.push(trackColumnMenu(handleRoot, {
       layouts, lineFor: () => sourceLine(table, true, true), isCurrent: isCurrentBinding
-    }, language);
+    }, language, cell => {
+      if (dragPreviewActive) return null;
+      const surface = cell.closest('table');
+      return surface === table || surface === stickyTableFor(table) ? table : null;
+    }));
     let dragged = false;
     const hoverDivider = (event: PointerEvent) => {
       const handle = handleAt(event.target);
       if (handle && !dragPreviewActive && !event.buttons && event.pointerType !== 'touch') {
         highlight(handle.dataset.tableResizeColumn, false);
-      }
-      const header = handle?.closest('th');
-      if (menu && handle && header && !dragPreviewActive && !event.buttons) {
-        hint.hide();
-        const rect = handle.getBoundingClientRect();
-        const content = header.querySelector('.meo-md-html-table-cell-preview') ?? header;
-        menu.hover(table, header, handleRoot, event, rect.left + rect.width / 2, columnMenuDotCenter(content, rect));
-        return;
       }
       if (!layouts?.active || dragPreviewActive || !handle) { hint.hide(); return; }
       hint.schedule(handle, event, () => isCurrentBinding() && !!layouts.get(sourceLine(table, true)));
@@ -711,17 +707,15 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     handleRoot.addEventListener('pointermove', hoverDivider, true);
     const leaveDivider = (event: PointerEvent) => {
       // Chromium reports a transition to the newly visible ::after as an exit
-      // and re-entry on the same handle. Keep the menu and reset timers running.
+      // and re-entry on the same handle. Keep the reset timer running.
       if (event.target === event.relatedTarget) return;
       hint.hide();
-      menu?.leave();
     };
     handleRoot.addEventListener('pointerout', leaveDivider, true);
     handleRoot.addEventListener('pointerdown', hint.hide, true);
     handleRoot.addEventListener('dblclick', onDouble, true);
     cleanups.push(() => {
       hint.hide();
-      menu?.hide();
       handleRoot.removeEventListener('pointermove', hoverDivider, true);
       handleRoot.removeEventListener('pointerout', leaveDivider, true);
       handleRoot.removeEventListener('pointerdown', hint.hide, true);

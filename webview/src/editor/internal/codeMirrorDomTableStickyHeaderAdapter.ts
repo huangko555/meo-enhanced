@@ -103,6 +103,7 @@ function applyLayout(
   elements.stickyShadow.style.left = `${rect.left}px`;
   elements.stickyShadow.style.width = `${rect.width}px`;
   elements.stickyShadow.hidden = false;
+  elements.stickyHeaderViewport.style.top = `${rect.height - headerHeight.y}px`;
   elements.stickyHeaderViewport.style.height = `${headerHeight.y}px`;
   elements.stickyTable.style.width = `${tableWidth.x}px`;
   // Keep resize handles above the viewport's bottom rule in the same stacking context.
