@@ -10171,8 +10171,14 @@ dialog.meo-table-layout {
   & h2 { margin: 0; font-size: 17px; font-weight: 600; }
   & > header p { grid-column: 1 / -1; margin: 4px 0 0; color: var(--meo-ui-text-muted-on-raised); font-size: 12px; }
   & > header strong { color: var(--meo-ui-text); font-weight: 600; }
+  & .meo-layout-priority-hint { white-space: nowrap; }
+  & .meo-layout-priority-hint svg, & .meo-layout-header.is-priority > svg {
+    border-radius: 50%; background: var(--meo-ui-accent); color: var(--meo-ui-on-accent);
+  }
+  & .meo-layout-priority-hint svg { vertical-align: -3px; margin-right: 4px; width: 14px; height: 14px; }
   & > footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 13px var(--layout-inset); border-top: 1px solid var(--meo-ui-separator); }
-  & > footer button:first-child { margin-right: auto; padding-inline: 6px; }
+  & > footer > button { margin-right: auto; padding-inline: 6px; }
+  & .meo-layout-footer-actions { display: flex; gap: 8px; }
   & .meo-layout-apply { min-width: 72px; background: var(--meo-ui-accent); color: var(--meo-ui-on-accent); border-color: transparent; }
   & .meo-layout-apply:enabled:hover { background: var(--meo-ui-accent-hover); }
   & .meo-layout-list {
@@ -10202,7 +10208,7 @@ dialog.meo-table-layout {
   }
   & .meo-layout-section { font-weight: 600; font-size: 14px; }
   & .meo-layout-location { font-size: 12px; color: var(--meo-ui-text-muted-on-raised); }
-  & .meo-layout-caption button { padding: 0 6px; flex: none; font-size: 12px; }
+  & .meo-layout-caption button { padding: 0; flex: none; width: 26px; height: 26px; min-height: 0; }
   & .meo-layout-caption button:disabled { display: none; }
   & .meo-layout-sample { overflow-x: auto; overscroll-behavior-x: contain; padding-right: 5px; }
   & .meo-layout-grid { position: relative; }
@@ -10248,12 +10254,12 @@ dialog.meo-table-layout {
     & > svg { flex: none; opacity: 0; pointer-events: none; }
     &:is(:hover, :focus-visible, [aria-expanded=true]) > svg { opacity: .85; }
     &.is-priority { background: var(--meo-ui-surface-selected); box-shadow: inset 0 2px var(--meo-ui-accent); }
-    &.is-priority > svg { opacity: 1; color: var(--meo-ui-accent-text); }
+    &.is-priority > svg { opacity: 1; }
   }
   @media (max-width: 540px) {
     & td, & .meo-layout-header { padding-inline: 5px; }
     & .meo-layout-header { gap: 1px; }
-    & .meo-layout-header > svg { width: 10px; }
+    & .meo-layout-header > svg { width: 12px; height: 12px; }
   }
 }
 .meo-layout-actions {

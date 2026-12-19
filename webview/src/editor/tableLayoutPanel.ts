@@ -1,5 +1,5 @@
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
-import { Check, ChevronDown, X, createElement } from 'lucide';
+import { ChevronDown, RotateCcw, X, createElement } from 'lucide';
 import { planAutomaticTableWidths } from '../../../src/foundation/automaticTableWidths';
 import { createTableColumnWidthSamples } from '../../../src/foundation/tableColumnWidthSamples';
 import type { ColumnWidth, TableSizing } from '../../../src/foundation/tableLayouts';
@@ -57,16 +57,24 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
   const close = button('', () => dialog.close(), 'settings-button settings-subtle');
   close.setAttribute('aria-label', t('关闭', 'Close'));
   close.append(createElement(X, { width: 16, height: 16 }));
-  const description = node('p', '', t('点击表头设置优先展开。', 'Choose a header to prioritize it. '));
+  const priorityIcon = () => createElement([
+    ['path', { d: 'M3 8h10M6 4.75 3 8l3 3.25M10 4.75 13 8l-3 3.25' }]
+  ], { width: 16, height: 16, viewBox: '0 0 16 16', 'stroke-width': 1.5, 'aria-hidden': 'true' });
+  const resetIcon = () => createElement(RotateCcw, { width: 15, height: 15, 'aria-hidden': 'true' });
+  const description = node('p', '', t('点击表头设置 ', 'Click a header to '));
+  const priorityHint = node('span', 'meo-layout-priority-hint', t('优先展开', 'prioritize a column'));
+  priorityHint.prepend(priorityIcon());
+  description.append(priorityHint, t('。', '. '));
   description.append(nativePreviewWidths
     ? t('使用 GitHub README 时，列宽仅用于实时编辑和 Word 导出，', 'With GitHub README, widths apply only to live editing and Word export. ')
     : t('列宽用于预览和导出，', 'Widths apply to preview and exports. '));
-  description.append(node('strong', '', t('不会修改 Markdown。', 'Markdown stays unchanged.')));
+  description.append(node('strong', '', t('不会修改 Markdown 源码。', 'Your Markdown source stays unchanged.')));
   header.append(title, close, description);
   const list = node('div', 'meo-layout-list');
   overlayScrollbar(list);
   const footer = node('footer');
-  const resetAll = node('button', 'settings-button settings-subtle', t('全部恢复自动', 'Reset all tables'));
+  const resetAll = node('button', 'settings-button settings-subtle', t('重置所有表格列宽', 'Reset all widths'));
+  resetAll.prepend(resetIcon());
   const cancel = button(t('取消', 'Cancel'), () => dialog.close());
   const apply = button(t('应用', 'Apply'), () => {
     if (readText() !== text) {
@@ -76,7 +84,9 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
     layouts.applyChanges(changes, widths);
     dialog.close();
   }, 'settings-button meo-layout-apply');
-  footer.append(resetAll, cancel, apply);
+  const actions = node('div', 'meo-layout-footer-actions');
+  actions.append(cancel, apply);
+  footer.append(resetAll, actions);
   dialog.append(header, list, footer, node('style', '', services.contentStyles));
   if (!tables.length) list.append(node('p', 'meo-layout-empty', t('当前文档没有 Markdown 表格。', 'This document has no Markdown tables.')));
 
@@ -110,7 +120,7 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
       const name = item.headers[i] || t('第 ' + (i + 1) + ' 列', 'Column ' + (i + 1));
       control.setAttribute('aria-label', name + (priority ? t('，优先展开', ', prioritized') : ''));
       control.querySelector(':scope > svg')?.remove();
-      control.append(createElement(priority ? Check : ChevronDown, { width: 13, height: 13 }));
+      control.append(priority ? priorityIcon() : createElement(ChevronDown, { width: 14, height: 14 }));
     });
     paint(item);
   };
@@ -234,10 +244,13 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
     const item: Preview = {
       line, table, grid, edge, headers, tracks, buttons: [], columns, base: columns,
       widthPercent: layouts.widthPercent(line), preferred: [], typical: [],
-      reset: button(t('恢复自动', 'Reset widths'), () => { reset(item); refresh(); }, 'settings-button settings-subtle')
+      reset: button('', () => { reset(item); refresh(); }, 'settings-button settings-subtle')
     };
     previews.set(table, item);
     const ordinal = t('表格 ', 'Table ') + (number + 1);
+    item.reset.append(resetIcon());
+    item.reset.setAttribute('aria-label', t('重置' + ordinal + ' 的列宽', 'Reset column widths for ' + ordinal));
+    item.reset.dataset.tooltip = t('重置列宽，恢复自动分配并取消优先展开', 'Reset to automatic column widths and remove priorities');
     const location = t('第 ' + line + ' 行', 'Line ' + line);
     const sectionTitle = title && tables[number - 1]?.title !== title;
     caption.append(node('span', 'meo-layout-number', ordinal));
@@ -337,8 +350,9 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
   refresh();
   const unbindConfirmation = bindSettingsConfirmation(resetAll, {
     id: 'meo-reset-document-widths', language,
-    message: () => t('将当前文档的所有表格恢复为自动列宽？', 'Reset widths for every table in this document?'),
-    confirmLabel: t('全部恢复', 'Reset all'),
+    message: () => t('将当前文档的所有表格恢复为自动列宽，并取消优先展开？',
+      'Restore automatic column widths and remove priorities for all tables in this document?'),
+    confirmLabel: t('全部重置', 'Reset all'),
     run: () => { previews.forEach(reset); refresh(); }
   });
   const unbind = bindTableDividers(dialog, {
