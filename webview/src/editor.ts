@@ -2522,7 +2522,7 @@ function* createEditorSteps({
     (error) => console.error('Table command Runtime failed', error)
   );
   const requestSourceTableCommand = (
-    view: EditorView, table: SourceTable, command: TableCommand, insertedRowFocus?: TableCommandTarget['insertedRowFocus']
+    view: EditorView, table: SourceTable, command: TableCommand, insertionFocus?: TableCommandTarget['insertionFocus']
   ) => {
     const registration = tableCommandTargetRegistry.register(createSourceTableCommandTarget(
       view, table, run => viewportController.preserveDocumentAnchorWhileMutation(run, true),
@@ -2532,7 +2532,7 @@ function* createEditorSteps({
     ));
     return tableCommandRuntime.dispatch({
       type: 'request', command, target: {
-        tableId: registration.id, row: table.row, column: table.column, selection: null, insertedRowFocus
+        tableId: registration.id, row: table.row, column: table.column, selection: null, insertionFocus
       }, enabled: true
     }).finally(() => registration.dispose());
   };

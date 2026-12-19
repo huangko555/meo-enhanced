@@ -5434,8 +5434,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
             effects: [...previous, getTableHistoryFocus(view.state).effect(afterFocus, beforeFocus)] } };
         }
       }
-      const movedToInsertedRow = command === 'insert-row-below' && target.insertedRowFocus !== undefined;
-      const preserveViewport = command !== 'delete-table' && !movedToInsertedRow;
+      const preserveViewport = command !== 'delete-table' && !target.insertionFocus;
       if (!confirmation) return plan.transaction ? { ...plan, preserveViewport } : plan;
       if (!plan.transaction) {
         confirmation.settle('failed');
@@ -5462,13 +5461,11 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     switch (command) {
       case 'insert-row-above': {
         const firstRow = selectedRows.length ? Math.min(...selectedRows) : bodyRow;
-        return firstRow === null
-          ? this.buildAddRowAfter(dom, -1, column ?? 0)
-          : this.buildAddRowBefore(dom, firstRow, column ?? 0);
+        return this.buildInsertRow(dom, firstRow ?? 0, column ?? 0, target.insertionFocus);
       }
       case 'insert-row-below': {
         const lastRow = selectedRows.length ? Math.max(...selectedRows) : bodyRow;
-        return this.buildAddRowAfter(dom, lastRow ?? -1, column ?? 0, target.insertedRowFocus);
+        return this.buildInsertRow(dom, (lastRow ?? -1) + 1, column ?? 0, target.insertionFocus);
       }
       case 'move-row-up':
         return this.buildMoveRows(dom, selectedRows, 'up', column ?? 0, target.row ?? 1);
@@ -5481,13 +5478,13 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         const firstColumn = selectedColumns.length ? Math.min(...selectedColumns) : column;
         return firstColumn === null
           ? { transaction: null, outcome: 'no-op' }
-          : this.buildAddColumnBefore(dom, firstColumn, target.row ?? 0);
+          : this.buildInsertColumn(dom, firstColumn, target);
       }
       case 'insert-column-right': {
         const lastColumn = selectedColumns.length ? Math.max(...selectedColumns) : column;
         return lastColumn === null
           ? { transaction: null, outcome: 'no-op' }
-          : this.buildAddColumnAfter(dom, lastColumn, target.row ?? 0);
+          : this.buildInsertColumn(dom, lastColumn + 1, target);
       }
       case 'move-column-left':
         return this.buildMoveColumns(dom, selectedColumns, 'left', target.row ?? 0, column ?? 0);
@@ -6019,18 +6016,18 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     };
   }
 
-  buildAddRowAfter(
-    dom: HTMLElement, rowIndex: number, focusColumn: number, insertedRowFocus?: TableCommandTarget['insertedRowFocus']
+  buildInsertRow(
+    dom: HTMLElement, rowIndex: number, focusColumn: number, insertionFocus?: TableCommandTarget['insertionFocus']
   ): TableCommandTransactionPlan {
     const matrix = this.readCellMatrix();
     if (!matrix.headerCells.length) return { transaction: null, outcome: 'no-op' };
-    const insertAt = Math.min(Math.max(rowIndex + 1, 0), matrix.rows.length);
-    const focusTarget = insertedRowFocus
-      ? { row: insertAt + 1, col: insertedRowFocus === 'first-cell' ? 0 : focusColumn, caret: 0 }
+    const insertAt = Math.min(Math.max(rowIndex, 0), matrix.rows.length);
+    const focusTarget = insertionFocus
+      ? { row: insertAt + 1, col: insertionFocus === 'first-cell' ? 0 : focusColumn, caret: 0 }
       : this.focusTargetAfterRowInsertion(insertAt, focusColumn);
     // A windowed table's offscreen rows are still estimates. Its targeted
     // row reveal already preserves the visible region without a shell anchor.
-    const tableTop = insertedRowFocus && !this.rowWindow ? this.domRefs?.shell.getBoundingClientRect().top : undefined;
+    const tableTop = insertionFocus && !this.rowWindow ? this.domRefs?.shell.getBoundingClientRect().top : undefined;
     const sourcePlan = this.buildInsertSourceRowTransaction(dom, insertAt, matrix.headerCells.length, focusTarget, tableTop);
     if (sourcePlan) return sourcePlan;
     matrix.rows.splice(insertAt, 0, new Array(matrix.headerCells.length).fill(''));
@@ -6058,25 +6055,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         ? active.selectionStart ?? 0
         : 0
     };
-  }
-
-  buildAddRowBefore(dom: HTMLElement, rowIndex: number, focusColumn: number): TableCommandTransactionPlan {
-    const matrix = this.readCellMatrix();
-    if (!matrix.headerCells.length) return { transaction: null, outcome: 'no-op' };
-    const insertAt = Math.min(Math.max(rowIndex, 0), matrix.rows.length);
-    const focusTarget = this.focusTargetAfterRowInsertion(insertAt, focusColumn);
-    const sourcePlan = this.buildInsertSourceRowTransaction(dom, insertAt, matrix.headerCells.length, focusTarget);
-    if (sourcePlan) return sourcePlan;
-    matrix.rows.splice(insertAt, 0, new Array(matrix.headerCells.length).fill(''));
-    const sourceRowOrder = matrix.rows.map((_row, index) => (
-      index < insertAt ? index : index === insertAt ? -1 : index - 1
-    ));
-    return this.buildMatrixTransaction(
-      matrix,
-      dom,
-      focusTarget,
-      { sourceRowOrder }
-    );
   }
 
   buildMoveRows(
@@ -6297,10 +6275,10 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     };
   }
 
-  buildAddColumnAfter(dom: HTMLElement, colIndex: number, focusRow: number): TableCommandTransactionPlan {
+  buildInsertColumn(dom: HTMLElement, colIndex: number, target: TableCommandTarget): TableCommandTransactionPlan {
     const matrix = this.readCellMatrix();
     if (!matrix.headerCells.length) return { transaction: null, outcome: 'no-op' };
-    const insertAt = Math.min(Math.max(colIndex + 1, 0), matrix.headerCells.length);
+    const insertAt = Math.min(Math.max(colIndex, 0), matrix.headerCells.length);
     matrix.headerCells.splice(insertAt, 0, '');
     matrix.rows = matrix.rows.map((row) => {
       const next = row.slice();
@@ -6310,7 +6288,10 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const alignments = normalizeRow(this.tableData.alignments, matrix.headerCells.length - 1, '').map((value) => value ?? null);
     alignments.splice(insertAt, 0, null);
     matrix.alignments = alignments;
-    return this.buildMatrixTransaction(matrix, dom, this.focusTargetAfterColumnInsertion(insertAt, focusRow));
+    const focus = target.insertionFocus === 'first-cell'
+      ? { row: 0, col: insertAt, caret: 0 }
+      : this.focusTargetAfterColumnInsertion(insertAt, target.row ?? 0);
+    return this.buildMatrixTransaction(matrix, dom, focus);
   }
 
   focusTargetAfterColumnInsertion(insertAt: number, fallbackRow: number): PendingCellFocus {
@@ -6326,22 +6307,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         ? active.selectionStart ?? 0
         : 0
     };
-  }
-
-  buildAddColumnBefore(dom: HTMLElement, colIndex: number, focusRow: number): TableCommandTransactionPlan {
-    const matrix = this.readCellMatrix();
-    if (!matrix.headerCells.length) return { transaction: null, outcome: 'no-op' };
-    const insertAt = Math.min(Math.max(colIndex, 0), matrix.headerCells.length);
-    matrix.headerCells.splice(insertAt, 0, '');
-    matrix.rows = matrix.rows.map((row) => {
-      const next = row.slice();
-      next.splice(insertAt, 0, '');
-      return next;
-    });
-    const alignments = normalizeRow(this.tableData.alignments, matrix.headerCells.length - 1, '').map((value) => value ?? null);
-    alignments.splice(insertAt, 0, null);
-    matrix.alignments = alignments;
-    return this.buildMatrixTransaction(matrix, dom, this.focusTargetAfterColumnInsertion(insertAt, focusRow));
   }
 
   buildMoveColumns(
@@ -6590,7 +6555,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         event.preventDefault();
         event.stopPropagation();
         void this.requestTableCommand('insert-row-below', true, {
-          tableId: this.tableCommandTargetId, row: rowIndex, column: colIndex, selection: null, insertedRowFocus: 'first-cell'
+          tableId: this.tableCommandTargetId, row: rowIndex, column: colIndex, selection: null, insertionFocus: 'first-cell'
         });
         return;
       }
@@ -8796,7 +8761,12 @@ export function bindMountedTableMenus(
       };
     },
     cell: (row, col) => refs.cellGrid[row]?.[col],
-    command: (command, target) => { void owner.requestTableCommand(command, true, target); },
+    command(command, target) {
+      // Edge menus close on use. The persistent keyboard toolbar keeps its
+      // editing anchor, and Ctrl+Enter continues in the current column.
+      void owner.requestTableCommand(command, true, command.startsWith('insert-')
+        ? { ...target, insertionFocus: 'first-cell' } : target);
+    },
     clear: () => owner.clearSelectedCellContents(),
     copy() {
       const matrix = owner.readCellMatrix();
@@ -8832,7 +8802,7 @@ export function requestMountedTableShortcut(view: EditorView, command: EditorCom
   if (skipIfDisabled && !enabled) return false;
   const target = owner.currentCommandTarget();
   if (command === 'rowBelow' && active instanceof HTMLTextAreaElement) {
-    return owner.requestTableCommand(mapped, enabled, { ...target, insertedRowFocus: 'current-column' });
+    return owner.requestTableCommand(mapped, enabled, { ...target, insertionFocus: 'current-column' });
   }
   return owner.requestTableCommand(mapped, enabled, target);
 }

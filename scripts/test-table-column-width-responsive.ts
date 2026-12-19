@@ -126,6 +126,63 @@ async function exerciseTableEdges(page: Page) {
     assert.ok(Math.abs(positions[0][1] - (a.y + b.y + b.height) / 2) < 1);
     assert.ok(Math.abs(positions[1][0] - (a.x + b.x + b.width) / 2) < 1);
   };
+  const checkInsertedCell = async (row: number, column: number) => {
+    const target = selector + ' textarea[data-table-row="' + row + '"][data-table-col="' + column + '"]';
+    await page.waitForSelector(target + ':focus', { timeout: 2000 });
+    await settle(page);
+    assert.ok(await page.$eval(target, el => {
+      const input = el as HTMLTextAreaElement;
+      const rect = input.getBoundingClientRect(), view = input.closest('.cm-scroller')!.getBoundingClientRect();
+      return input === document.activeElement && input.value === '' && input.selectionStart === 0 && input.selectionEnd === 0
+        && rect.top >= view.top - 1 && rect.bottom <= view.bottom + 1;
+    }), 'The new first cell is visible and ready for typing');
+  };
+  for (const [command, row, column] of [
+    ['insert-row-above', 2, 0], ['insert-row-below', 3, 0],
+    ['insert-column-left', 0, 1], ['insert-column-right', 0, 2]
+  ] as const) {
+    await start();
+    const isRow = command.startsWith('insert-row');
+    await page.hover(isRow ? body(2, 1) : selector + ' thead th:nth-child(2)');
+    await edge(isRow ? 'row' : 'column');
+    await apply(command);
+    await checkInsertedCell(row, column);
+    await page.keyboard.type('X');
+    assert.equal(await page.$eval('textarea:focus', el => (el as HTMLTextAreaElement).value), 'X');
+  }
+  await start();
+  await select();
+  await edge('column');
+  await apply('insert-column-right');
+  await checkInsertedCell(0, 2);
+  await start();
+  await select();
+  await edge('row');
+  await apply('insert-row-below');
+  await checkInsertedCell(3, 0);
+  for (const large of [false, true]) {
+    const sample = table + '\n| tail | b | c |'.repeat(large ? 1200 : 100);
+    assert.equal(await page.evaluate(value => {
+      (window as any).editor.destroy();
+      return (window as any).mount(value);
+    }, sample), large);
+    await settle(page);
+    assert.equal(await page.$eval(selector, el => el.hasAttribute('data-meo-table-windowed')), large);
+    await page.$eval('.cm-scroller', el => { el.scrollTop = 480; });
+    await page.waitForSelector('.meo-md-html-table-sticky-chrome.is-visible', { visible: true });
+    await page.hover(body(25, 1));
+    await edge('row');
+    await apply('insert-row-below');
+    await checkInsertedCell(26, 0);
+    const floating = '.meo-md-html-table-sticky-chrome.is-visible thead th:nth-child(2)';
+    const header = (await (await page.waitForSelector(floating, { visible: true, timeout: 2000 }))!.boundingBox())!;
+    await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
+    await settle(page);
+    await edge('column');
+    await apply('insert-column-right');
+    await checkInsertedCell(0, 2);
+    assert.equal(await page.$('.meo-md-html-table-sticky-chrome.is-visible'), null, 'The editable header is exposed');
+  }
   const leave = async (x: number, y: number) => {
     await page.mouse.click(x, y);
     await settle(page);

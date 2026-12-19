@@ -578,6 +578,16 @@ async function tableCase(large: boolean, command: string, selected = false) {
       }), label + ': focus returns to a visible cell');
     } else assert.equal(await page.$('.meo-md-html-table-shell'), null, label + ': table removed');
     const afterInteraction = await captureHistoryInteraction(page, { witness: 'Controls' });
+    const inserted = new Map([
+      ['insert-row-above', [2, 0]], ['insert-row-below', [3, 0]],
+      ['insert-column-left', [0, 1]], ['insert-column-right', [0, 2]]
+    ]).get(command);
+    if (inserted) {
+      assert.deepEqual(await page.$eval('textarea:focus', el => {
+        const input = el as HTMLTextAreaElement;
+        return [Number(input.dataset.tableRow), Number(input.dataset.tableCol), input.value, input.selectionStart, input.selectionEnd];
+      }), [...inserted, '', 0, 0], label + ': focus the inserted first cell');
+    }
     // This fixture appends pending text at End. The source at the actual
     // command boundary decides whether it belongs to this atomic undo step.
     const acceptedCell = beforeInteraction!.text.split('\n')[cellBefore.focus.sourceLine! - 1].split('|')[Number(cellBefore.focus.col) + 1].trim();
@@ -650,7 +660,12 @@ async function longTableCase(command: string) {
       assert.ok(result.samples.every((sample, index) => index === 0 || sample.scroll >= result.samples[index - 1].scroll - 1), 'Sorting reveals once without pulling back');
     } else {
       assert.ok(result.samples.every(sample => Math.abs(sample.scroll - result.samples[0].scroll) <= 1), command + ': retain long-table viewport');
-      assert.ok(settled.every(sample => sample.row === '41'), command + ': retain the active body row');
+      const expectedRow = command === 'insert-row-below' ? '42' : '41';
+      assert.ok(settled.every(sample => sample.row === expectedRow), command + ': focus the intended body row');
+      if (command === 'insert-row-below') {
+        assert.ok(result.sourceAligned && result.inputVisible);
+        assert.ok(await page.$('textarea:focus[data-table-col="0"]'), 'New row starts in the first column');
+      }
     }
     assert.deepEqual(host.errors, []);
     cases++;
