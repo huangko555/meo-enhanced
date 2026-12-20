@@ -236,9 +236,12 @@ export function createCustomShortcutSettings(options: {
       trigger.setAttribute('aria-expanded', 'true');
 
       const place = () => {
+        if (!trigger.isConnected) { close(false); return; }
         const bounds = body.getBoundingClientRect();
+        // A collapsed viewport cannot tell us whether the trigger scrolled out of view.
+        if (!bounds.width || !bounds.height) return;
         const target = trigger.getBoundingClientRect();
-        if (!trigger.isConnected || target.bottom <= bounds.top || target.top >= bounds.bottom) { close(false); return; }
+        if (target.bottom <= bounds.top || target.top >= bounds.bottom) { close(false); return; }
         const margin = 8, gap = 4;
         const below = Math.max(0, bounds.bottom - margin - target.bottom - gap);
         const above = Math.max(0, target.top - gap - bounds.top - margin);

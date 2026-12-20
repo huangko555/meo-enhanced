@@ -2880,6 +2880,13 @@ try {
       'Step restrictions share a right edge across different action names');
     await page.$eval(codeBlock, option => option.scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: screenshots + '/shortcut-action-menu.png' });
+    const viewport = page.viewport()!;
+    await page.setViewport({ width: 1, height: 1 });
+    await page.waitForFunction(() => document.querySelector('.settings-shortcut-page-body')?.clientHeight === 0);
+    await page.setViewport(viewport);
+    await page.waitForFunction(() => document.querySelector('.settings-shortcut-page-body')!.clientHeight > 0);
+    assert.ok(await page.$eval(pickerSearch, input => input === document.activeElement && input.getClientRects().length > 0),
+      'The step picker retains search focus across a temporary collapse of the settings viewport');
     await page.keyboard.press('Escape');
     await page.locator(scope).click();
     await page.waitForSelector(scopeMenu, { visible: true });
