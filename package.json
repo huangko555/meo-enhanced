@@ -337,7 +337,7 @@
                           "properties": {
                             "type": { "const": "command" },
                             "command": { "enum": [
-                              "quickActions", "navigateBack", "navigateForward", "lastEdit", "checkDocument",
+                              "quickActions", "navigateBack", "navigateForward", "lastEdit", "checkDocument", "viewHistory",
                               "organizeAttachments", "goToLine", "toggleSection", "foldAll", "unfoldAll",
                               "foldLevel", "outline", "toggleToolbar", "settings", "previousIssue",
                               "nextIssue", "issueActions", "findPrevious", "findNext", "manageTableWidths", "exportDocument",
@@ -486,6 +486,7 @@
                   "navigateForward",
                   "lastEdit",
                   "checkDocument",
+                  "viewHistory",
                   "organizeAttachments",
                   "goToLine",
                   "toggleSection",

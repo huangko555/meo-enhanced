@@ -15,7 +15,7 @@ for (const group of [
   'dai代带 dan单 dang档当 dao导到 di低 dian点 ding定 duan段断 dui对 er二 fan返 fang方',
   'fen分 fu复附符 gai改 gao高 ge格各割隔 geng更 gong公工共 guan关管 guang光 gui规 guo过 hang行航',
   'hao号 hou后 hua化划 huan换 hui回恢 huo或 ji辑级技际 jia加 jian检件键剪简间建健 jiang降 jiao较焦 jie捷节接',
-  'jin进今 ju居具 kai开 kang康 kong空 kou口 kuai快块 kuo扩 lan览栏 li例历 lian链 liang亮',
+  'jin进今 ju居具 kai开 kan看 kang康 kong空 kou口 kuai快块 kuo扩 lan览栏 li例历 lian链 liang亮',
   'lie列 ling另 liu六 lu录路 ma码 mao锚 ming名 mo模默 mu目 nei内 nian年 pan盘',
   'pei配 pi匹 pian片 qi齐期 qian前签 qie切 qu区取 quan全 ren任认 ri日 rong容 ru入',
   'san三 shan删 shang上 she设 sheng升 shi实式时试释示史 shou首 shu树数术 shuang双 si四 sou搜 suo缩索',

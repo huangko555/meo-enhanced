@@ -143,7 +143,7 @@ export function modeOptions(key: 'pairMode' | 'skipMode' | 'deleteMode', languag
   return (['smart', 'always', 'off'] as const).map((value, index) => ({ value, label: settingsText(language, labels[index][0], labels[index][1]) }));
 }
 export const shortcutSections = {
-  document: ['save', 'saveAs', 'undo', 'redo', 'copy', 'cut', 'paste', 'plain', 'delete', 'find', 'replace', 'checkDocument', 'organizeAttachments', 'findPrevious', 'findNext', 'manageTableWidths', 'exportDocument', 'exportZip', 'exportHtml', 'exportHtmlWithContents', 'exportPdf', 'exportPdfWithContents', 'exportDocx', 'exportDocxWithContents'],
+  document: ['save', 'saveAs', 'undo', 'redo', 'copy', 'cut', 'paste', 'plain', 'delete', 'find', 'replace', 'checkDocument', 'viewHistory', 'organizeAttachments', 'findPrevious', 'findNext', 'manageTableWidths', 'exportDocument', 'exportZip', 'exportHtml', 'exportHtmlWithContents', 'exportPdf', 'exportPdfWithContents', 'exportDocx', 'exportDocxWithContents'],
   format: ['bold', 'italic', 'inlineCode', 'strike', 'highlight', 'underline', 'kbd', 'link', 'wikiLink', 'image', 'inlineMath', 'blockMath', 'boldItalic', 'superscript', 'subscript', 'linkTitle', 'autoLink', 'imageTitle'],
   blocks: ['heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6', 'headingUp', 'headingDown', 'bullet', 'ordered', 'taskList', 'taskDone', 'quote', 'codeBlock', 'rule', 'formatHtml', 'completeHtml', 'indent', 'indentMore', 'indentLess', 'indentList', 'outdentList', 'indentSelection', 'toggleTabFocus', 'enter', 'tab', 'headingId', 'lineBreak', 'definition'],
   table: ['insertTable', 'openTableMenu', 'convert', 'tableNav', 'cellBreak', 'rowAbove', 'rowBelow', 'rowDelete', 'moveRowUp', 'moveRowDown', 'columnBefore', 'columnAfter', 'columnDelete', 'moveColumnLeft', 'moveColumnRight', 'alignLeft', 'alignCenter', 'alignRight', 'copyMarkdown', 'copyCsv', 'sortAscending', 'sortDescending', 'editCell'],
@@ -234,6 +234,7 @@ export const commandTitles: Record<EditorCommandId, readonly [string, string]> =
   quickActions: ['快捷操作', 'Quick actions'],
   navigateBack: ['文档内后退', 'Go back in document'], navigateForward: ['文档内前进', 'Go forward in document'],
   lastEdit: ['返回最后编辑位置', 'Go to last edit'], checkDocument: ['检查文档', 'Check document'],
+  viewHistory: [getUiStrings('zh-CN').viewHistory, getUiStrings('en').viewHistory],
   openFileTree: ['打开文件树', 'Open file tree'],
   resetWindowZoom: ['恢复窗口实际大小', 'Reset window zoom'],
   formatHtml: ['格式化当前块', 'Format current block'],
@@ -455,6 +456,7 @@ export const shortcutSearchKeywords: Readonly<Record<EditorCommandId, SearchKeyw
   quickActions: ['命令面板 操作 搜索', 'command palette actions'],
   navigateBack: ['上一个位置 后退', 'previous position history'], navigateForward: ['下一个位置 前进', 'next position history'],
   lastEdit: ['上次修改', 'previous change'], checkDocument: ['文档健康 检查 诊断 格式检查', 'health diagnostic issues markdownlint lint'],
+  viewHistory: ['版本历史 历史版本 快照 提交 比较 对比 Git', 'history versions snapshot commit compare diff Git'],
   openFileTree: ['文件树 资源管理器 工作区 侧栏', 'file tree explorer workspace sidebar'],
   resetWindowZoom: ['实际大小 窗口缩放 重置 缩放比例', 'actual size reset window zoom scale'],
   enter: ['回车 新行 继续列表', 'return enter new line continue list'],

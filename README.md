@@ -115,7 +115,9 @@ See additions, modifications, and deletions beside the document, with change cou
 | **Compare with Git** | Follows the latest commit by default. Choose a revision by title next to the change counts in the toolbar. In narrow windows, use the dropdown in the comparison menu. **Show more** lists earlier commits. Reopening the document resets the selection to **Latest commit**. |
 | **Manual Snapshot** | Pinning the last saved content for the current document session |
 
-Choose **View Version History…** from the change counts menu to browse, search, and copy read-only Markdown source. Versions are grouped by document, snapshots, and Git commits. **Current document** includes any unsaved edits at the time you opened history. **Back to editor** returns to your draft with the same comparison settings.
+Press **Alt+/** to open Quick actions and search for **View Version History…**. In Live and Source, you can also open it from the change counts menu. Versions are grouped by document, snapshots, and Git commits. **Current document** includes unsaved edits as they were when you opened history. You can search and copy text in this read-only view.
+
+Source and split Source open history in Source. Live and full Preview open it in Preview. Switch modes while browsing and your choice stays with you as you select other versions. **Add comparison version** shows both versions in Source. Close either pane to read the remaining version in the mode you used before comparing. **Back to editor** returns to your draft with its original display mode and comparison settings.
 
 **Before Latest Edits** uses the disk contents before a manual save. External writes up to 10 seconds apart form one group, with the version before the first write as the baseline. If that version is unavailable, the editor compares against the last saved version and omits the missing entry from history.
 

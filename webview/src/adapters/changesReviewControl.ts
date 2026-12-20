@@ -10,11 +10,11 @@ import {
   Plus,
   SquareSplitVertical,
   GitCommitHorizontal,
-  History,
   Save,
   createElement
 } from 'lucide';
 import type { GitBaselinePayload, GitHistoryResult } from '../../../src/protocol/git';
+import { commandIcons } from './commandIcons';
 import type {
   ChangesReviewBaseline,
   ChangesReviewComparison,
@@ -271,7 +271,7 @@ export function createChangesReviewControl(options: {
   browse.className = 'changes-review-option changes-review-browse';
   browse.dataset.action = 'view-history';
   browse.setAttribute('role', 'menuitem');
-  appendIcon(browse, History);
+  appendIcon(browse, commandIcons.viewHistory);
   const browseLabel = document.createElement('span');
   browse.append(browseLabel);
   historySection.append(browse);

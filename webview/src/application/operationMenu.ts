@@ -3,7 +3,7 @@ import { commandContext } from '../../../src/application/editingPreferences';
 import { shortcutSections } from './settingsCatalog';
 
 export const documentActions: readonly (EditorCommandId | 'foldMenu')[] = [
-  'checkDocument', 'navigateBack', 'navigateForward', 'lastEdit', 'organizeAttachments', 'outline',
+  'checkDocument', 'viewHistory', 'navigateBack', 'navigateForward', 'lastEdit', 'organizeAttachments', 'outline',
   'toggleSection', 'foldMenu', 'goToLine', 'sidePreview', 'scrollSync', 'manageTableWidths', 'exportDocument'
 ];
 export const exportActions = ['exportZip', 'exportHtml', 'exportHtmlWithContents', 'exportPdf', 'exportPdfWithContents',

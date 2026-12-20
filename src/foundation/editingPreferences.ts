@@ -1,4 +1,4 @@
-export const viewCommandIds = ['quickActions', 'navigateBack', 'navigateForward', 'lastEdit', 'checkDocument',
+export const viewCommandIds = ['quickActions', 'navigateBack', 'navigateForward', 'lastEdit', 'checkDocument', 'viewHistory',
   'organizeAttachments', 'goToLine', 'toggleSection', 'foldAll', 'unfoldAll', 'foldLevel',
   'outline', 'toggleToolbar', 'settings', 'previousIssue', 'nextIssue', 'issueActions',
   'findPrevious', 'findNext', 'manageTableWidths', 'exportDocument', 'exportZip', 'exportHtml', 'exportHtmlWithContents',

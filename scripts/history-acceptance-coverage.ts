@@ -29,6 +29,8 @@ export const historyAcceptance: readonly Acceptance[] = [
   { commands: ['goToLine', 'toggleSection', 'foldAll', 'unfoldAll', 'foldLevel', 'outline', 'toggleToolbar', 'settings', 'previousIssue', 'nextIssue', 'issueActions', 'findPrevious', 'findNext', 'manageTableWidths', 'exportDocument', 'exportZip', 'exportHtml', 'exportHtmlWithContents', 'exportPdf', 'exportPdfWithContents', 'exportDocx', 'exportDocxWithContents', 'backToTop', 'foldLevel2', 'foldLevel3', 'foldLevel4', 'foldLevel5', 'foldLevel6', 'liveMode', 'sourceMode', 'previewMode', 'sidePreview', 'scrollSync', 'alignPreview', 'alignSource', 'lineNumbers', 'contentWidth', 'fontLarger', 'fontSmaller', 'outlineMode', 'outlineSide', 'previewPreset', 'theme', 'shortcutSettings', 'presetSettings', 'editCell'],
     effect: 'neutral', tests: ['test-settings-window-production.ts', 'test-heading-folds.ts'],
     rule: 'View, inspection, export, and cell focus commands do not create a document edit.' },
+  { commands: ['viewHistory'], effect: 'neutral', tests: ['test-changes-review-consistency.ts'],
+    rule: 'Read-only history and comparison leave the original document and its undo history intact.' },
   { commands: ['quickActions', 'navigateBack', 'navigateForward', 'lastEdit', 'checkDocument'],
     effect: 'neutral', tests: ['test-settings-window-production.ts'],
     rule: 'Opening a panel, navigating, checking or copying leaves document undo intact. Invoked actions retain their own history rules.' },

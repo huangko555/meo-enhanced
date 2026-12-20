@@ -396,6 +396,13 @@ restoreReadingPositionBtn.setAttribute('role', 'menuitemcheckbox');
 restoreReadingPositionBtn.setAttribute('aria-checked', 'true');
 appendMoreToolsOptionContent(restoreReadingPositionBtn, History, activeUiStrings.resumeReadingPositionLabel);
 
+function openVersionHistory() {
+  if (!editor || versionHistory.isOpen()) return;
+  commitEditorTransientEdits();
+  versionHistory.open(getCurrentEditorText(), gitChangesGutterVisible
+    ? fixedBaselineActive ? 'manual' : diffBaselineMode : null, gitBaselineState);
+}
+
 const versionHistory = createVersionHistory({
   send: request => vscode.postMessage(request),
   strings: () => activeUiStrings,
@@ -409,10 +416,8 @@ const versionHistory = createVersionHistory({
 const changesReviewControl = createChangesReviewControl({
   uiLanguage: activeUiLanguage,
   onIntent(intent) {
-    if (intent.type === 'viewHistory' && editor) {
-      commitEditorTransientEdits();
-      versionHistory.open(getCurrentEditorText(), gitChangesGutterVisible
-        ? fixedBaselineActive ? 'manual' : diffBaselineMode : null, gitBaselineState);
+    if (intent.type === 'viewHistory') {
+      openVersionHistory();
       return;
     }
     if (intent.type === 'gitHistoryRequest' || intent.type === 'closeGitHistory') vscode.postMessage(intent);
@@ -3477,6 +3482,7 @@ function viewAction(id: ViewCommandId, outline?: ReturnType<typeof chapterContex
     quickActions.toggle();
   };
   if (id === 'checkDocument') return editing ? () => { editor.commitTransientEdits(); documentCheck.open(); } : undefined;
+  if (id === 'viewHistory') return editor && !versionHistory.isOpen() ? openVersionHistory : undefined;
   if (id === 'navigateBack' || id === 'navigateForward' || id === 'lastEdit') {
     if (!editor?.canNavigate(id, previewNavigationLine())) return;
     return () => {
@@ -3930,7 +3936,9 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
   }
   return {
     open() {
-      mode = 'preview';
+      // The split preview belongs to Source. Comparison temporarily displays
+      // both sources without changing this session's single-version mode.
+      mode = getActiveEditorMode() === 'source' ? 'source' : 'preview';
       diff = createBackgroundDocumentDiff(result => comparison?.publish(result));
       outline.setMode(outlineUiState.mode);
       outline.setWidth(outlineUiState.width);

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Browser, Page } from 'puppeteer-core';
-import { launchTestBrowser } from './browser-test-helpers';
+import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import { compareDocuments } from '../src/shared/gitDiffCore';
 import { versionComparison } from '../webview/src/application/versionComparison';
 import { installGitDiffWorker } from './git-diff-worker-fixture';
@@ -115,7 +115,7 @@ async function assertPendingPresentation(page: Page): Promise<void> {
   await page.evaluate(() => document.getElementById('pending-probe')!.remove());
 }
 
-async function assertTypingPresentation(browser: Browser, mode: 'source' | 'live', large: boolean): Promise<void> {
+async function assertDocumentPresentation(browser: Browser, mode: 'source' | 'live' | 'preview', large: boolean): Promise<void> {
   const page = await browser.newPage();
   try {
     await page.setViewport({ width: 1000, height: 600 });
@@ -145,12 +145,12 @@ async function assertTypingPresentation(browser: Browser, mode: 'source' | 'live
     await page.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
     const text = 'changed\nplain\n\n' + (large ? 'A formatted **paragraph**.\n\n'.repeat(4100) : 'Short paragraph.\n')
       + Array.from({ length: 12 }, (_, n) => 'anchor ' + n + '\nrevision ' + n + '\n').join('');
-    await page.evaluate(({ text, mode }) => {
+    await page.evaluate(({ text, mode, english }) => {
       window.dispatchEvent(new MessageEvent('message', { data: {
         type: 'init', documentId: 'file:///typing-changes.md', text, version: 1,
         savedRevision: { version: 1, text }, diagnostics: [], mode,
-        uiLanguage: mode === 'source' ? 'en' : 'zh-CN', sourceLineNumbers: 'on', previewAppearance: 'dark',
-        previewFontFamily: '', previewSourceColoring: true, editorAppearance: mode === 'source' ? 'light' : 'dark',
+        uiLanguage: english ? 'en' : 'zh-CN', sourceLineNumbers: 'on', previewAppearance: 'dark',
+        previewFontFamily: '', previewSourceColoring: true, editorAppearance: english ? 'light' : 'dark',
         editorFontSizeMode: 'auto', editorFontSize: 14, gitChangesGutter: true,
         gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit',
         fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false,
@@ -164,7 +164,11 @@ async function assertTypingPresentation(browser: Browser, mode: 'source' | 'live
         payload: { available: true, tracked: true, mode: 'current-edit', generation,
           baseText: generation ? text.replace('changed', 'before') : text }
       }}));
-    }, { text, mode });
+    }, { text, mode, english: mode === 'source' || (mode === 'preview' && large) });
+    if (mode === 'preview') {
+      await assertPreviewHistory(page, large);
+      return;
+    }
     await page.waitForSelector('.editor-host > .cm-editor');
     await page.waitForFunction(() => document.querySelector('.changes-review-trigger .changes-review-counts')?.textContent === '+1−1');
     await assertCountsMatchMarkers(page, 'Baseline received before mount');
@@ -246,6 +250,77 @@ async function assertTypingPresentation(browser: Browser, mode: 'source' | 'live
   } finally { await page.close(); }
 }
 
+async function renderOriginalPreview(page: Page, layout: 'full' | 'side') {
+  await page.waitForFunction(layout => (window as any).__sent.some((m: any) =>
+    m.type === 'requestPreviewRender' && m.layout === layout), {}, layout);
+  await page.evaluate(layout => {
+    const request = (window as any).__sent.findLast((m: any) => m.type === 'requestPreviewRender' && m.layout === layout);
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'previewRenderResult', requestId: request.requestId, result: { ok: true, value: {
+        html: '<h1 id="original">Original</h1><p style="height:2400px">Document</p>',
+        hasMermaid: false, styles: { dark: '', light: '' }
+      } }
+    }}));
+  }, layout);
+  await page.waitForFunction(() => !!document.querySelector<HTMLIFrameElement>('#app .preview-frame')
+    ?.contentDocument?.getElementById('original') && !document.querySelector<HTMLElement>('#app .preview-host')!.inert);
+}
+
+async function openHistoryAction(page: Page, query: string) {
+  await page.keyboard.down('Alt');
+  await page.keyboard.press('/');
+  await page.keyboard.up('Alt');
+  const panel = '.meo-quick-actions[open]';
+  await page.waitForSelector(panel + ' input:focus', { timeout: 3000 });
+  await page.locator(panel + ' input').fill(query);
+  assert.equal(await page.$eval(panel + ' [aria-selected=true]', el => el.getAttribute('data-command')), 'viewHistory', query);
+  if (process.env.MEO_TEST_SCREENSHOTS) {
+    fs.mkdirSync(process.env.MEO_TEST_SCREENSHOTS, { recursive: true });
+    await page.screenshot({ path: path.join(process.env.MEO_TEST_SCREENSHOTS, 'action-' + query + '.png') });
+  }
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.version-history[open]', { timeout: 3000 });
+  assert.equal(await page.$(panel), null);
+}
+
+async function assertPreviewHistory(page: Page, large: boolean) {
+  await renderOriginalPreview(page, 'full');
+  const scroll = () => page.$eval('#app .preview-frame', frame => (frame as HTMLIFrameElement).contentWindow!.scrollY);
+  await page.$eval('#app .preview-frame', frame => (frame as HTMLIFrameElement).contentWindow!.scrollTo(0, 260));
+  await waitForFrames(page);
+  const before = await scroll();
+  assert.ok(before > 0);
+  assert.equal(await page.$('.more-tools-panel [data-action="view-history"]'), null);
+  const original = await page.waitForSelector('#app .editor-host > .cm-editor');
+  await openHistoryAction(page, large ? 'version history' : '历史版本');
+  await page.waitForSelector('.version-history[data-mode="preview"]');
+  await page.evaluate(() => {
+    const out = (window as any).__sent;
+    const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+    send({ type: 'gitHistoryResult', requestId: out.findLast((m: any) => m.type === 'gitHistoryRequest').requestId,
+      kind: 'error', reason: 'not-repo' });
+    send({ type: 'documentVersionsResult', requestId: out.findLast((m: any) => m.type === 'documentVersionsRequest').requestId,
+      saved: { text: 'Earlier version' }, beforeEdits: null, snapshot: null });
+  });
+  await page.waitForSelector('.version-history .preview-frame');
+  await page.click('.version-history-compare');
+  await page.click('[data-version="current"]');
+  await page.waitForSelector('.version-history[data-mode="compare"] .has-comparison .cm-content');
+  assert.equal(await page.$$eval('.version-history .cm-content[contenteditable=false]', els => els.length), 2);
+  await page.click('.history-pane-toolbar[data-side="base"] .history-close');
+  await page.waitForSelector('.version-history[data-mode="preview"] .preview-frame');
+  await page.click('.version-history .mode-button[data-mode="source"]');
+  await page.waitForSelector('.version-history[data-mode="source"] .cm-content');
+  assert.ok(await page.$eval('.version-history .cm-content', el => el.textContent!.includes('plain')));
+  await page.click('.version-history-back');
+  await waitForFrames(page);
+  assert.equal(await page.$eval('#app', el => el.dataset.mode), 'preview');
+  assert.ok(await original!.evaluate(el => el === document.querySelector('#app .editor-host > .cm-editor')),
+    'History must retain the original editor mounted behind Preview');
+  assert.equal(await scroll(), before);
+  console.log('Full Preview history roundtrip passed: ' + (large ? 'large' : 'ordinary'));
+}
+
 async function assertVersionHistory(page: Page, text: string, large: boolean, mode: string) {
   const pageErrors: string[] = [];
   page.on('pageerror', err => pageErrors.push(String(err)));
@@ -286,6 +361,13 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   }, text);
   assert.ok(request);
   const surface = '.version-history-body .cm-content';
+  const initialMode = mode === 'source' ? 'source' : 'preview';
+  assert.equal(await page.$eval('.version-history', el => el.getAttribute('data-mode')), initialMode);
+  if (initialMode === 'source') {
+    await page.waitForSelector(surface + '[contenteditable=false]');
+    assert.equal(await page.$('.version-history .preview-frame'), null);
+    await page.click('.version-history .mode-button[data-mode="preview"]');
+  }
   await page.waitForSelector('.version-history[data-mode="preview"] .version-history-locked', { visible: true });
   assert.equal(await page.$('.version-history .mode-button[data-mode="live"], .version-history .source-preview-toggle-button, .version-history [data-action="quickActions"]'), null);
   await page.waitForFunction(() => (window as any).__sent.some((m: any) =>
@@ -785,13 +867,26 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   }
   assert.equal(await page.$eval('.version-history-compare', e => e.getAttribute('aria-label')),
     zh ? '添加对比版本' : 'Add comparison version');
+  if (mode === 'source') await page.click('.version-history .mode-button[data-mode="preview"]');
   await page.click('.version-history-back');
   assert.equal(await page.$('.version-history'), null);
+  assert.equal(await page.$eval('#app', el => el.getAttribute('data-mode')), mode);
   assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), text);
   assert.deepEqual(await page.evaluate(() => (window as any).__viewportTestView().state.selection.toJSON()), selection);
-  await page.waitForFunction(() => document.querySelector('.changes-review-trigger')!.getBoundingClientRect().right <= innerWidth);
-  await page.click('.changes-review-trigger');
-  await page.click('[data-action="view-history"]');
+  await page.setViewport({ width: 1000, height: 600 });
+  if (mode === 'source') {
+    await page.locator('.source-preview-button[aria-pressed=false]').click();
+    await page.waitForSelector('#app .editor-surface[data-source-preview]', { visible: true, timeout: 3000 });
+    await renderOriginalPreview(page, 'side');
+  }
+  const originalScroll = () => page.$eval('#app .editor-host .cm-scroller', el => el.scrollTop);
+  if (large) {
+    await page.$eval('#app .editor-host .cm-scroller', el => { el.scrollTop = 800; });
+    await waitForFrames(page);
+  }
+  const beforeHistory = await originalScroll();
+  if (large) assert.ok(beforeHistory > 0);
+  await openHistoryAction(page, mode === 'source' ? 'history' : 'cklsbb');
   await page.evaluate(() => {
     const out = (window as any).__sent;
     const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
@@ -802,10 +897,15 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   });
   assert.equal(await page.$eval('.version-history-status', e => e.textContent),
     mode === 'live' ? '暂无更早的版本' : 'No earlier versions available');
-  await page.waitForSelector('.version-history[data-mode="preview"]');
-  await page.click('.version-history .mode-button[data-mode="source"]');
+  assert.equal(await page.$eval('.version-history', el => el.getAttribute('data-mode')), initialMode);
+  if (initialMode === 'preview') await page.click('.version-history .mode-button[data-mode="source"]');
   assert.ok(await page.$eval(surface, e => e.textContent!.includes('plainxyz')));
   await page.click('.version-history-back');
+  assert.equal(await page.$eval('#app', el => el.getAttribute('data-mode')), mode);
+  assert.equal(!!await page.$('#app .editor-surface[data-source-preview]'), mode === 'source');
+  await waitForFrames(page);
+  assert.equal(await originalScroll(), beforeHistory, 'Returning to the draft preserves its reading position');
+  assert.deepEqual(await page.evaluate(() => (window as any).__viewportTestView().state.selection.toJSON()), selection);
   assert.deepEqual(pageErrors, []);
   assert.ok(await page.evaluate(() => !(window as any).__sent.some((m: any) =>
     m.type === 'setDiffBaselineMode' || m.type === 'saveDocumentRevision' || m.action === 'select')));
@@ -829,6 +929,16 @@ function assertComparisonProjection() {
   assert.equal(project('same', 'same').stops.length, 0);
 }
 
+async function withBrowser(run: (browser: Browser) => Promise<void>) {
+  const browser = await launchTestBrowser();
+  try {
+    await run(browser);
+  } catch (error) {
+    return closeTestBrowser(browser, error);
+  }
+  await closeTestBrowser(browser);
+}
+
 async function main(): Promise<void> {
   assertComparisonProjection();
   const build = await Bun.build({
@@ -840,8 +950,7 @@ async function main(): Promise<void> {
   });
   if (!build.success) throw new Error(build.logs.map(String).join('\n'));
 
-  const browser = await launchTestBrowser();
-  try {
+  await withBrowser(async browser => {
     const page = await browser.newPage();
     await page.setViewport({ width: 900, height: 520, deviceScaleFactor: 1 });
     await page.setContent(`<!doctype html><body class="vscode-dark"><div id="app" class="editor-root">
@@ -1201,14 +1310,14 @@ async function main(): Promise<void> {
       }
       await page.click('.more-tools-wrapper > button');
     }
-    for (const mode of ['source', 'live'] as const) {
-      for (const large of [false, true]) await assertTypingPresentation(browser, mode, large);
-    }
-    console.log('changes review consistency checks passed');
-  } finally {
-    await browser.close();
-    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+  // Isolate the preview frames and delayed workers of each mode in a fresh browser.
+  for (const mode of ['preview', 'source', 'live'] as const) {
+    await withBrowser(async browser => {
+      for (const large of [false, true]) await assertDocumentPresentation(browser, mode, large);
+    });
   }
+  console.log('changes review consistency checks passed');
 }
 
-await main();
+await main().finally(() => fs.rmSync(tempDir, { recursive: true, force: true }));

@@ -428,7 +428,7 @@ try {
       assert.equal(await select(start), large);
       await openActions();
       const info = await captureActions(large ? 'large-live' : 'live');
-      assert.deepEqual(info.first, ['checkDocument', 'organizeAttachments', 'outline', 'toggleSection', 'foldMenu', 'goToLine', 'manageTableWidths', 'exportDocument']);
+      assert.deepEqual(info.first, ['checkDocument', 'viewHistory', 'organizeAttachments', 'outline', 'toggleSection', 'foldMenu', 'goToLine', 'manageTableWidths', 'exportDocument']);
       const bulkIds = ['foldAll', 'unfoldAll', 'foldLevel2'];
       assert.equal(await page.$(back), null);
       await page.click(panel + ' [data-command=foldMenu]');
@@ -545,7 +545,7 @@ try {
     await page.waitForFunction(() => !!document.querySelector<HTMLIFrameElement>('.preview-host iframe')?.contentDocument?.body?.textContent?.includes('徒步计划'));
     await openActions();
     const info = await captureActions('source-split');
-    assert.deepEqual(info.first, ['checkDocument', 'navigateBack', 'navigateForward', 'lastEdit', 'organizeAttachments',
+    assert.deepEqual(info.first, ['checkDocument', 'viewHistory', 'navigateBack', 'navigateForward', 'lastEdit', 'organizeAttachments',
       'outline', 'toggleSection', 'foldMenu', 'goToLine', 'sidePreview', 'scrollSync', 'manageTableWidths', 'exportDocument']);
     for (let step = 1; step < info.first.length; step++) await page.keyboard.press('ArrowDown');
     await captureActions('source-split-end');
