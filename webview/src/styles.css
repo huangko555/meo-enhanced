@@ -10283,19 +10283,21 @@ dialog.meo-table-layout {
   font-size: 12px;
 }
 .meo-column-marker, .meo-table-edge {
+  --handle-stroke: inset 0 0 0 1px var(--meo-ui-border-float);
   position: fixed; z-index: var(--meo-layer-document-popover);
   transform: translate(-50%, -50%); width: 26px; height: 10px;
   border: 0; border-radius: 5px; padding: 0; cursor: pointer;
   background: var(--meo-ui-surface); color: var(--meo-ui-text);
-  box-shadow: inset 0 0 0 1px var(--meo-ui-border-float);
-  &.is-priority { box-shadow: inset 0 0 0 1.5px var(--meo-table-resize-guide); }
+  box-shadow: var(--handle-stroke);
+  &.is-priority { --handle-stroke: inset 0 0 0 1.5px var(--meo-table-resize-guide); }
   &::before { content: ''; position: absolute; inset: -4px 0; }
   &::after {
     content: ''; position: absolute; inset: 0 4px;
     background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) center / 6px 100%;
   }
   &:is(:hover, :focus-visible, [aria-expanded='true']) {
-    background: var(--meo-table-resize-guide); color: white; box-shadow: none;
+    --handle-stroke: none;
+    background: var(--meo-table-resize-guide); color: white;
   }
 }
 /* Only the visible upper half overlaps the toolbar's bottom padding. */
@@ -10308,9 +10310,17 @@ dialog.meo-table-layout {
   width: 10px; height: 26px;
   transform: translate(-100%, -50%);
   border-radius: 5px 0 0 5px;
+  box-shadow: none;
   &::before { inset: 0 0 0 -8px; }
   &.is-header-row::before { left: -2px; }
-  &::after { inset: 4px 0; background-size: 100% 6px; }
+  /* Keep the column's fractional stroke. Clip only the side shared with the grid,
+     leaving the dots and the extended hit area in their original positions. */
+  &::after {
+    inset: 0 -2px 0 0; padding: 4px 2px 4px 0;
+    border-radius: inherit; box-shadow: var(--handle-stroke);
+    clip-path: inset(-2px 2px -2px -2px); pointer-events: none;
+    background-size: 100% 6px; background-origin: content-box; background-clip: content-box;
+  }
 }
 .meo-edge-menu.is-replaced { visibility: hidden; }
 .meo-edge-menu.is-replaced > .meo-table-submenu { visibility: visible; }
