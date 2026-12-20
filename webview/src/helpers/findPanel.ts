@@ -203,7 +203,7 @@ export const createFindPanel = (toggleBtn: HTMLButtonElement, uiLanguage: UiLang
 export const createFindPanelController = (
   elements: FindPanelElements,
   getEditor: () => any,
-  toolbar: HTMLElement,
+  toolbar: HTMLElement | null,
   modeGroup: HTMLElement,
   getSelectedSurfaceText: (() => string) | undefined,
   initialUiLanguage: UiLanguage,
@@ -267,6 +267,8 @@ export const createFindPanelController = (
   };
 
   const updateFindPanelAnchor = (): void => {
+    // Pane-local panels follow their containing toolbar through CSS.
+    if (!toolbar) return;
     const toolbarRect = toolbar.getBoundingClientRect();
     const modeGroupRect = (modeGroup.hidden ? elements.toggleBtn : modeGroup).getBoundingClientRect();
     const rightOffset = Math.max(0, toolbarRect.right - modeGroupRect.right);

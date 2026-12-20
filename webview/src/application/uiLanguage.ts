@@ -393,9 +393,13 @@ export type UiStrings = Readonly<{
   yesterday: string;
   historyViewing: string;
   historyCompare: string;
-  historyCompareOther: string;
-  historyEndCompare: string;
-  historySwap: string;
+  historySetBase: string;
+  historySetBaseHint: string;
+  historyCloseBase: string;
+  historyCloseTarget: string;
+  historyFindBase: string;
+  historyFindTarget: string;
+  historyChanges: string;
   historyBase: string;
   historyTarget: string;
   historyPrevious: string;
@@ -685,10 +689,14 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historySaved: 'Saved on disk', historyBefore: 'Saved before these edits', historySnapshotInfo: 'Pinned in this session',
     yesterday: 'Yesterday',
     historyViewing: 'Viewing',
-    historyCompare: 'Compare with current document',
-    historyCompareOther: 'Compare with another version',
-    historyEndCompare: 'End comparison',
-    historySwap: 'Swap versions',
+    historyCompare: 'Add comparison version',
+    historySetBase: 'Set as base',
+    historySetBaseHint: 'Use the right version as the base and move it to the left',
+    historyCloseBase: 'Close the left pane and keep reading the right version',
+    historyCloseTarget: 'Close the right pane and keep reading the left version',
+    historyFindBase: 'Find in left pane',
+    historyFindTarget: 'Find in right pane',
+    historyChanges: 'Go to change',
     historyBase: 'Base',
     historyTarget: 'Target',
     historyPrevious: 'Previous change',
@@ -1004,12 +1012,16 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historySaved: '磁盘上的已保存内容', historyBefore: '本轮修改前保存的内容', historySnapshotInfo: '本次打开期间固定的已保存内容',
     yesterday: '昨天',
     historyViewing: '正在查看',
-    historyCompare: '与当前文档并排比较',
-    historyCompareOther: '与其他版本并排比较',
-    historyEndCompare: '结束比较',
-    historySwap: '交换两侧版本',
-    historyBase: '基准版本',
-    historyTarget: '对比版本',
+    historyCompare: '添加对比版本',
+    historySetBase: '设为基准',
+    historySetBaseHint: '以右侧版本为基准，移到左侧并重新计算增删',
+    historyCloseBase: '关闭左栏，继续阅读右侧版本',
+    historyCloseTarget: '关闭右栏，继续阅读左侧版本',
+    historyFindBase: '在左栏查找',
+    historyFindTarget: '在右栏查找',
+    historyChanges: '跳转到更改',
+    historyBase: '基准',
+    historyTarget: '对比',
     historyPrevious: '上一处更改',
     historyNext: '下一处更改',
     historyCurrent: '当前文档', historyReadOnly: '只读', historyEmpty: '暂无更早的版本',

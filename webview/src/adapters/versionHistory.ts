@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowLeftRight, Columns2, LockKeyhole, X, createElement } from 'lucide';
+import { ArrowLeft, ArrowLeftRight, LockKeyhole, X, createElement } from 'lucide';
 import type { DocumentVersionsRequest, DocumentVersionsResult } from '../../../src/protocol/documentVersions';
 import type { GitBaselinePayload, GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../../../src/protocol/git';
 import type { ChangesReviewBaseline } from '../application/changesReview';
@@ -20,11 +20,10 @@ export function createVersionHistory(options: {
   send(request: Request): void;
   strings(): UiStrings;
   createReader(dialog: HTMLDialogElement, toolbar: HTMLElement, surface: HTMLElement,
-    diffBar: HTMLElement, onSideChange: (side: 'base' | 'target') => void): {
+    diffBar: HTMLElement, bars: { base: HTMLElement; target: HTMLElement }, onSideChange: (side: 'base' | 'target') => void): {
     selectSide(side: 'base' | 'target'): void;
     open(): void;
-    show(text: string, other?: string, focusTarget?: boolean): void;
-    clear(): void;
+    show(base: Version, other?: Version, focusTarget?: boolean): void;
     close(): void;
     refreshLanguage(): void;
     shortcut(event: KeyboardEvent): boolean;
@@ -46,6 +45,11 @@ export function createVersionHistory(options: {
     return control;
   };
   const back = button(toolbar, 'version-history-back', () => close(true));
+  const bars = { base: document.createElement('div'), target: document.createElement('div') };
+  for (const side of ['base', 'target'] as const) {
+    bars[side].className = 'mode-toolbar history-pane-toolbar';
+    bars[side].dataset.side = side;
+  }
   function picker(side: 'base' | 'target') {
     const control = document.createElement('div');
     control.className = 'preview-select-control version-history-control';
@@ -62,14 +66,25 @@ export function createVersionHistory(options: {
     return { control, caption, trigger, value };
   }
   const base = picker('base');
-  const swap = button(toolbar, 'format-button version-history-swap', () => {
+  const other = picker('target');
+  bars.target.append(other.control);
+  const setBase = button(bars.target, 'version-history-set-base', () => {
     if (!target || !selected) return;
     [selected, target] = [target, selected];
     markSide(activeSide === 'base' ? 'target' : 'base');
     present();
   });
-  swap.append(icon(ArrowLeftRight));
-  const other = picker('target');
+  function closePane(side: 'base' | 'target') {
+    if (!target) return;
+    if (side === 'base') selected = target;
+    target = undefined;
+    selector = base.trigger;
+    markSide('base');
+    present();
+    base.trigger.focus({ preventScroll: true });
+  }
+  const closeBase = button(bars.base, 'format-button history-close', () => closePane('base'));
+  const closeTarget = button(bars.target, 'format-button history-close', () => closePane('target'));
   let selector = base.trigger;
   let activeSide: 'base' | 'target' = 'base';
   function markSide(side: 'base' | 'target') {
@@ -79,31 +94,21 @@ export function createVersionHistory(options: {
       else trigger.removeAttribute('aria-current');
     }
   }
-  const compare = button(toolbar, 'version-history-compare', () => {
-    if (previous) {
-      selected = previous;
-      previous = target = undefined;
-    } else {
-      if (!selected || versions.length < 2) return;
-      previous = selected;
-      if (selected === versions[0]) selected = versions.find(v => v.text !== previous?.text) ?? versions[1];
-      target = versions[0];
-    }
-    selector = base.trigger;
-    markSide('base');
-    present();
-  });
+  const compare = button(toolbar, 'version-history-compare', () => toggleMenu(menu.hidden || selector !== compare, compare));
+  compare.setAttribute('aria-haspopup', 'listbox');
+  compare.setAttribute('aria-controls', 'version-history-options');
+  compare.setAttribute('aria-expanded', 'false');
   const locked = document.createElement('span');
   locked.className = 'version-history-locked';
   toolbar.append(locked);
 
   function updateLabels() {
     const s = strings();
-    const action = target ? s.historyEndCompare
-      : selected && selected === versions[0] ? s.historyCompareOther : s.historyCompare;
     for (const [item, shape, label, compact] of [
       [back, ArrowLeft, s.returnToEditor, window.innerWidth <= 820],
-      [compare, target ? X : Columns2, action, window.innerWidth <= 660],
+      [compare, ArrowLeftRight, s.historyCompare, window.innerWidth <= 480],
+      [closeBase, X, s.historyCloseBase, true],
+      [closeTarget, X, s.historyCloseTarget, true],
       [locked, LockKeyhole, s.historyReadOnly, window.innerWidth <= 660]
     ] as const) {
       if (item.getAttribute('aria-label') === label && item.hasAttribute('data-tooltip') === compact) continue;
@@ -114,6 +119,11 @@ export function createVersionHistory(options: {
         delete item.dataset.tooltip;
         item.append(label);
       }
+    }
+    if (setBase.getAttribute('aria-label') !== s.historySetBase) {
+      setBase.setAttribute('aria-label', s.historySetBase);
+      setBase.dataset.tooltip = s.historySetBaseHint;
+      setBase.replaceChildren(icon(ArrowLeftRight), s.historySetBase);
     }
   }
 
@@ -139,7 +149,6 @@ export function createVersionHistory(options: {
   let versions: Version[] = [];
   let selected: Version | undefined;
   let target: Version | undefined;
-  let previous: Version | undefined;
   let preferred: ChangesReviewBaseline | null;
   let initialGit = false;
   let localId: string | undefined;
@@ -180,7 +189,7 @@ export function createVersionHistory(options: {
     }
     position();
     menu.scrollTop = 0;
-    (list.querySelector<HTMLButtonElement>('[aria-selected=true]') ?? list.querySelector('button'))?.focus();
+    (list.querySelector<HTMLButtonElement>('[aria-selected=true]') ?? list.querySelector('button:not(:disabled)'))?.focus();
   }
 
   function menuText(text: string) {
@@ -196,7 +205,7 @@ export function createVersionHistory(options: {
     const key = focused && document.activeElement instanceof HTMLElement ? document.activeElement.dataset.version : null;
     dialog.setAttribute('aria-label', s.versionHistory);
     updateLabels();
-    const choosingTarget = selector === other.trigger;
+    const choosingTarget = selector === other.trigger || selector === compare;
     for (const [picker, version, label] of [
       [base, selected, target ? s.historyBase : s.historyViewing], [other, target, s.historyTarget]
     ] as const) {
@@ -205,10 +214,10 @@ export function createVersionHistory(options: {
       picker.trigger.setAttribute('aria-label', label + ' · ' + picker.value.textContent);
       picker.value.dataset.tooltip = picker.value.textContent;
     }
-    other.control.hidden = swap.hidden = !target;
-    compare.disabled = !target && (!selected || selected.text === undefined || versions.length < 2);
-    swap.setAttribute('aria-label', s.historySwap);
-    swap.dataset.tooltip = s.historySwap;
+    other.control.hidden = !target;
+    compare.hidden = !!target;
+    compare.disabled = !selected || selected.text === undefined || versions.length < 2;
+    setBase.disabled = !selected || selected.text === undefined || target?.text === undefined;
     list.setAttribute('aria-label', choosingTarget ? s.historyTarget : target ? s.historyBase : s.versionHistory);
     status.textContent = problem ? s[problem] : '';
     status.hidden = !status.textContent;
@@ -231,15 +240,20 @@ export function createVersionHistory(options: {
         toggleMenu(false);
         initialGit = false;
         if (version !== (choosingTarget ? target : selected) || version.text === undefined) {
-          if (choosingTarget) target = version;
-          else selected = version;
+          if (choosingTarget) {
+            target = version;
+            if (selector === compare) {
+              selector = other.trigger;
+              markSide('base');
+            }
+          } else selected = version;
           present();
         }
         selector.focus({ preventScroll: true });
       });
       row.dataset.version = version.key;
       row.setAttribute('role', 'option');
-      row.disabled = !!target && (choosingTarget ? selected : target) === version;
+      row.disabled = (choosingTarget ? selected : target) === version;
       row.setAttribute('aria-selected', String((choosingTarget ? target : selected) === version));
       const lines = document.createElement('span');
       lines.className = 'version-history-lines';
@@ -260,7 +274,7 @@ export function createVersionHistory(options: {
     more.disabled = !!gitRequest;
     more.textContent = gitRequest?.action === 'list' ? s.loading : retry ? s.retryGitHistory : s.moreGitCommits;
     position();
-    if (focused) (focus ?? (more.hidden || more.disabled ? list.querySelector('button') : more))?.focus({ preventScroll: true });
+    if (focused) (focus ?? (more.hidden || more.disabled ? list.querySelector<HTMLButtonElement>('button:not(:disabled)') : more))?.focus({ preventScroll: true });
   }
 
   function select(version: Version) {
@@ -271,13 +285,15 @@ export function createVersionHistory(options: {
   function present() {
     if (!selected) return;
     dialog.classList.toggle('is-comparing', !!target);
-    // Keep only versions on screen and the one to return to, even after paging through Git.
+    if (target && base.control.parentElement !== bars.base) bars.base.prepend(base.control);
+    if (!target && base.control.parentElement !== toolbar) compare.before(base.control);
+    // Keep only the visible versions after paging through Git.
     for (const version of versions) {
-      if (version.key.startsWith('git:') && version !== selected && version !== target && version !== previous) version.text = undefined;
+      if (version.key.startsWith('git:') && version !== selected && version !== target) version.text = undefined;
     }
     const missing = [selected, target].find(version => version && version.text === undefined);
     if (missing) {
-      view?.clear();
+      view?.show(selected, target, activeSide === 'target');
       problem = 'loading';
       const oid = missing.key.slice(4);
       if (gitRequest?.action === 'read' && gitRequest.oid === oid) return render();
@@ -288,7 +304,7 @@ export function createVersionHistory(options: {
       gitRequest = undefined;
     }
     problem = undefined;
-    view?.show(selected.text!, target?.text, activeSide === 'target');
+    view?.show(selected, target, activeSide === 'target');
     render();
   }
 
@@ -390,8 +406,9 @@ export function createVersionHistory(options: {
     view?.close();
     dialog.close();
     dialog.remove();
-    selected = previous = target = localId = gitRequest = undefined;
+    selected = target = localId = gitRequest = undefined;
     selector = base.trigger;
+    compare.before(base.control);
     markSide('base');
     dialog.classList.remove('is-comparing');
     versions = [];
@@ -412,9 +429,9 @@ export function createVersionHistory(options: {
       event.preventDefault();
     } else if (view?.shortcut(event)) {
       toggleMenu(false);
-    } else if ((key === 'ArrowUp' || key === 'ArrowDown') && (event.target === base.trigger || event.target === other.trigger || !menu.hidden)) {
+    } else if ((key === 'ArrowUp' || key === 'ArrowDown') && (event.target === base.trigger || event.target === other.trigger || event.target === compare || !menu.hidden)) {
       event.preventDefault();
-      if (menu.hidden) return toggleMenu(true, event.target === other.trigger ? other.trigger : base.trigger);
+      if (menu.hidden) return toggleMenu(true, event.target as HTMLButtonElement);
       const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled):not([hidden])')];
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       buttons[(index + (key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length]?.focus();
@@ -438,7 +455,7 @@ export function createVersionHistory(options: {
       toggleMenu(false);
       problem = 'loading';
       document.body.append(dialog);
-      view ??= options.createReader(dialog, toolbar, surface, diffBar, markSide);
+      view ??= options.createReader(dialog, toolbar, surface, diffBar, bars, markSide);
       dialog.showModal();
       view.open();
       window.addEventListener('resize', resize);

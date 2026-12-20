@@ -3650,16 +3650,17 @@ let invalidateOpeningMount: (() => void) | undefined;
 // History owns transient readers. The document behind the modal keeps its editor and undo stack.
 let historyReading: ReturnType<typeof createHistoryReadingSurface> | undefined;
 function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLElement, wrapper: HTMLElement,
-  diffBar: HTMLElement, onSideChange: (side: 'base' | 'target') => void) {
+  diffBar: HTMLElement, bars: { base: HTMLElement; target: HTMLElement }, onSideChange: (side: 'base' | 'target') => void) {
   const surface = document.createElement('div');
   surface.className = 'editor-surface';
-  const host = document.createElement('div');
-  const other = document.createElement('div');
-  host.className = other.className = 'editor-host';
-  surface.append(host, other);
+  const column = document.createElement('div');
+  column.className = 'history-reading';
+  const paneTools = document.createElement('div');
+  paneTools.className = 'history-pane-tools';
+  paneTools.append(bars.base, bars.target);
+  column.append(paneTools, surface);
   type Source = ReturnType<NonNullable<typeof editor>['createHistoryReader']>;
-  let left: Source | undefined;
-  let right: Source | undefined;
+  type Version = { key: string; text?: string };
   let reader: Source | undefined;
   let preview: ReturnType<typeof createPreviewController> | undefined;
   let adapter: ReturnType<typeof createPreviewWebviewAdapter> | undefined;
@@ -3670,7 +3671,6 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
   let text = '';
   let loaded = false;
   let line = 1;
-  let returnLine: number | undefined;
   const readingLine = () => preview?.getReadingPosition(0)?.topLine ?? reader?.getVisibleDocumentRange().fromLine ?? 1;
   const modes = createSegmentedControl<Mode>({
     ariaLabel: activeUiStrings.markdownMode, className: 'mode-group', buttonClassName: 'mode-button',
@@ -3692,7 +3692,7 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
     getEditor: () => preview?.getOutlineAdapter() ?? reader ?? null,
     onResizeEnd: () => focus()
   });
-  wrapper.append(surface, outline.sidebar);
+  wrapper.append(column, outline.sidebar);
   const jump = createLineJumpControl(() => loaded ? {
     lines: reader?.lines ?? ((text.match(/\n/g)?.length ?? 0) + 1),
     jump: line => {
@@ -3701,37 +3701,77 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
     }
   } : null);
   jump.lineJumpInput.addEventListener('blur', () => jump.lineJumpControl.classList.remove('is-requested'));
-  const findButton = actionButton(findToggleBtn);
-  findButton.classList.remove('is-active');
-  const elements = createFindPanel(findButton, activeUiLanguage, true);
-  const find = createFindPanelController(elements,
-    () => preview?.getSearchAdapter() ?? reader, toolbar, modes.element,
-    () => (preview ?? reader)?.getSelectedText() ?? '', activeUiLanguage, () => {
-      reader?.setSearchQuery('');
-      preview?.getSearchAdapter().setSearchQuery('');
+  function createPane() {
+    const host = document.createElement('div');
+    host.className = 'editor-host';
+    const findButton = actionButton(findToggleBtn);
+    findButton.classList.remove('is-active');
+    const elements = createFindPanel(findButton, activeUiLanguage, true);
+    let key = '';
+    let source: Source | undefined;
+    const searchSurface = () => source ?? (base.host === host ? preview?.getSearchAdapter() : undefined);
+    const find = createFindPanelController(elements, searchSurface, null, modes.element,
+      () => source?.getSelectedText() ?? (base.host === host ? preview?.getSelectedText() : '') ?? '', activeUiLanguage);
+    bindFindPanelControls(find, () => {
+      findPanelController.setSearchOptions(find.getSearchOptions());
+      postFindOptions();
     });
-  bindFindPanelControls(find, () => {
-    findPanelController.setSearchOptions(find.getSearchOptions());
-    postFindOptions();
-  });
+    const select = () => comparison?.selectSide(base.host === host ? 'base' : 'target');
+    findButton.addEventListener('click', select, true);
+    elements.panel.addEventListener('focusin', select);
+    elements.panel.addEventListener('pointerdown', select);
+    function place(parent: HTMLElement, before: Element) {
+      if (findButton.parentElement !== parent) before.before(findButton, elements.panel);
+      const label = parent === toolbar ? activeUiStrings.find
+        : parent === bars.base ? activeUiStrings.historyFindBase : activeUiStrings.historyFindTarget;
+      findButton.setAttribute('aria-label', findButton.dataset.tooltip = label);
+      elements.panel.setAttribute('aria-label', label);
+      findButton.disabled = !searchSurface();
+    }
+    function unmount() {
+      source?.destroy();
+      source = undefined;
+    }
+    function assign(next: string) {
+      if (key === next) return;
+      unmount();
+      if (find.isVisible()) find.close();
+      elements.findInput.value = '';
+      find.setSearchOptions(findPanelController.getSearchOptions());
+      key = next;
+    }
+    return {
+      host, find, place, assign, unmount,
+      get key() { return key; },
+      get source() { return source; },
+      mount(value: string) { return source ??= editor!.createHistoryReader(host, value); }
+    };
+  }
+  let base = createPane();
+  let target = createPane();
+  surface.append(base.host, target.host);
+  const activeFind = () => reader && reader === target.source ? target.find : base.find;
   const divider = document.createElement('span');
   divider.className = 'format-separator';
   divider.setAttribute('aria-hidden', 'true');
   toolbar.prepend(outlineButton, divider);
-  toolbar.append(findButton, modes.element, jump.lineJumpControl, elements.panel);
+  toolbar.append(modes.element, jump.lineJumpControl);
 
   function updateControls() {
-    dialog.dataset.mode = right ? 'compare' : mode;
-    modes.element.hidden = !!right || dialog.classList.contains('is-comparing');
+    const comparing = dialog.classList.contains('is-comparing');
+    dialog.dataset.mode = comparing ? 'compare' : mode;
+    modes.element.hidden = comparing;
     modes.setActive(mode);
-    findButton.disabled = outlineButton.disabled = jump.lineJumpInput.disabled = !loaded;
+    outlineButton.disabled = jump.lineJumpInput.disabled = !loaded;
     for (const next of ['source', 'preview'] as const) modes.getButton(next).disabled = !loaded;
-    host.hidden = !left;
-    other.hidden = !right;
-    surface.classList.toggle('has-comparison', !!right);
-    host.classList.toggle('is-active', !!left && reader === left);
-    other.classList.toggle('is-active', !!right && reader === right);
-    find.updateAnchor();
+    base.host.hidden = !base.source;
+    target.host.hidden = !target.source;
+    surface.classList.toggle('has-comparison', comparing);
+    base.host.classList.toggle('is-active', !!reader && reader === base.source);
+    target.host.classList.toggle('is-active', !!reader && reader === target.source);
+    if (comparing) base.place(bars.base, bars.base.lastElementChild!);
+    else base.place(toolbar, modes.element);
+    target.place(bars.target, bars.target.lastElementChild!);
   }
   function refreshLanguage() {
     const s = activeUiStrings;
@@ -3739,10 +3779,9 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
     modes.setLabels({ source: s.source, preview: s.preview });
     jump.lineJumpInput.placeholder = s.lineNumber;
     jump.lineJumpInput.setAttribute('aria-label', s.goToLine);
-    findButton.dataset.tooltip = s.find;
-    findButton.setAttribute('aria-label', s.find);
     outline.setUiLanguage(activeUiLanguage);
-    find.setUiLanguage(activeUiLanguage);
+    base.find.setUiLanguage(activeUiLanguage);
+    target.find.setUiLanguage(activeUiLanguage);
     preview?.setUiLanguage(activeUiLanguage);
     comparison?.render();
     updateControls();
@@ -3755,19 +3794,19 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
     updateControls();
     outline.resetDocument();
     if (outline.isVisible()) outline.refresh();
-    if (find.isVisible()) find.refreshForModeChange();
   }
   function changeMode(next: Mode) {
-    if (!loaded || right || next === mode) return;
+    if (!loaded || target.key || next === mode) return;
     line = readingLine();
     mode = next;
-    mount();
+    mount({ key: base.key, text });
   }
   for (const next of ['source', 'preview'] as const) {
     modes.getButton(next).addEventListener('click', () => changeMode(next));
   }
   function action(id: EditorCommandId): (() => unknown) | undefined {
     if (!loaded) return;
+    const find = activeFind();
     switch (id) {
       case 'outline': return () => outlineButton.click();
       case 'outlineMode': return outline.isVisible() ? outline.toggleMode : undefined;
@@ -3790,6 +3829,7 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
     const modifier = event.ctrlKey || event.metaKey;
     const input = (event.target as Element | null)?.closest?.('input, textarea');
     const command = resolveReadingShortcut(event, editingPreferences.shortcuts);
+    const find = activeFind();
     const run = event.key === 'Escape' && find.isVisible() ? find.close
       : command && (!input || command === 'find') ? action(command) : undefined;
     if (!run && !(modifier && (/^[sh]$/i.test(event.key) || (!input && /^[zy]$/i.test(event.key))))) return false;
@@ -3802,54 +3842,62 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
     diff.cancel();
     comparison?.dispose();
     comparison = undefined;
-    left?.destroy();
-    right?.destroy();
-    reader = left = right = undefined;
+    reader = undefined;
     adapter?.dispose();
     adapter = undefined;
     preview?.host.remove();
     preview = undefined;
   }
-  function clear() {
-    if (find.isVisible()) find.close();
+
+  function mount(first: Version, second?: Version, focusTarget = false) {
     release();
-    text = '';
-    loaded = false;
-    updateControls();
-    outline.resetDocument();
-  }
-  function mount(target?: string, focusTarget = false) {
-    release();
-    if (target !== undefined || mode === 'source') {
-      host.hidden = false;
-      reader = left = editor!.createHistoryReader(host, text);
-      if (target !== undefined) {
-        other.hidden = false;
-        right = editor!.createHistoryReader(other, target);
+    // Keep each reader, its scroll anchor and its find session with its version.
+    if (first.key === target.key || second?.key === base.key) {
+      [base, target] = [target, base];
+      surface.prepend(base.host);
+    }
+    base.assign(first.key);
+    target.assign(second?.key ?? '');
+    text = normalizeDocumentText(first.text ?? '');
+    loaded = first.text !== undefined && (!second || second.text !== undefined);
+    if (second || mode === 'source') {
+      if (first.text !== undefined) {
+        base.host.hidden = false;
+        const fresh = !base.source;
+        reader = base.mount(text);
+        if (fresh && line > 1) reader.scrollToLine(line);
+      }
+      if (second?.text !== undefined) {
+        target.host.hidden = false;
+        const otherText = normalizeDocumentText(second.text);
+        const right = target.mount(otherText);
         if (focusTarget) reader = right;
-        comparison = createVersionComparisonView(diffBar, left, right, () => activeUiStrings, focusTarget, side => {
-          reader?.setSearchQuery('');
-          reader = side === 'base' ? left : right;
-          onSideChange(side);
-          refreshTarget();
-        });
-        diff.request(text, target);
-      } else if (line > 1) reader.scrollToLine(line);
-    } else {
+        if (base.source) {
+          comparison = createVersionComparisonView(diffBar, base.source, right, () => activeUiStrings, focusTarget, side => {
+            reader = side === 'base' ? base.source : target.source;
+            onSideChange(side);
+            refreshTarget();
+          });
+          diff.request(text, otherText);
+        }
+      }
+      line = 1;
+    } else if (loaded) {
+      base.unmount();
       const folds = new HeadingFolds();
       folds.subscribe(update => outline.syncFolds(update));
       const session = createPreviewSession({
         headingFolds: folds, tableLayouts: new TableLayouts(),
         isSourceMode: () => false, isCurrentText: source => source === text,
         onShortcut: shortcut,
-        onSearchResultsChanged: () => { if (preview === session.controller) find.updateFindStatusSummary(); },
+        onSearchResultsChanged: () => { if (preview === session.controller) base.find.updateFindStatusSummary(); },
         onRendered: () => { if (preview === session.controller && outline.isVisible()) outline.refresh(); },
         onPaintReady: () => {
           if (preview !== session.controller) return;
           preview.finishLoadingPresentation();
           if (line > 1) preview.getOutlineAdapter().scrollToLine(line);
           line = 1;
-          if (find.isVisible()) find.refreshForModeChange();
+          base.find.refreshForModeChange();
         }
       });
       preview = session.controller;
@@ -3864,38 +3912,37 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
       adapter.setActive({ active: true, text });
     }
     refreshTarget();
+    for (const pane of [base, target]) if (pane.source) pane.find.refreshForModeChange();
   }
-  function show(value: string, target?: string, focusTarget = false) {
-    text = normalizeDocumentText(value);
-    loaded = true;
-    if (target !== undefined) returnLine ??= readingLine();
-    line = target === undefined ? returnLine ?? 1 : 1;
-    if (target === undefined) returnLine = undefined;
-    mount(target === undefined ? undefined : normalizeDocumentText(target), focusTarget);
+  function show(first: Version, second?: Version, focusTarget = false) {
+    const retained = first.key === base.key ? base : first.key === target.key ? target : undefined;
+    line = retained?.source?.scrollAnchor().line ?? (retained && preview ? readingLine() : 1);
+    mount(first, second, focusTarget);
   }
   return {
     open() {
       mode = 'preview';
-      returnLine = undefined;
       diff = createBackgroundDocumentDiff(result => comparison?.publish(result));
       outline.setMode(outlineUiState.mode);
       outline.setWidth(outlineUiState.width);
       outline.setPosition(editorWrapper.dataset.outlinePosition === 'left' ? 'left' : 'right');
       outline.setVisible(outlineController.isVisible());
-      find.setSearchOptions(findPanelController.getSearchOptions());
-      elements.findInput.value = '';
       refreshLanguage();
-      window.addEventListener('resize', find.updateAnchor);
     },
-    clear, show, refreshLanguage, action, shortcut,
+    show, refreshLanguage, action, shortcut,
     selectSide: (side: 'base' | 'target') => comparison?.selectSide(side),
     get preview() { return preview; },
     refreshPreview: () => adapter?.refreshVisible(text, { preserveViewport: true }),
     accept: (message: Parameters<typeof previewAdapter.accept>[0]) => adapter?.accept(message),
     close() {
-      window.removeEventListener('resize', find.updateAnchor);
       outline.setVisible(false);
-      clear();
+      release();
+      base.assign('');
+      target.assign('');
+      text = '';
+      loaded = false;
+      outline.resetDocument();
+      updateControls();
       diff.dispose();
     }
   };

@@ -48,6 +48,13 @@ export function createHistorySource<T>(parent: HTMLElement, text: string, syntax
   const lineAt = (line: number) => doc.line(Math.min(doc.lines, Math.max(1, line)));
   return {
     lines: doc.lines,
+    lineExcerpt(line: number) {
+      const { from, to } = lineAt(line);
+      return doc.sliceString(from, Math.min(to, from + 100)).trim();
+    },
+    clearMarks() {
+      view.dispatch({ effects: changes.reconfigure([]) });
+    },
     markLines(lines: Uint8Array, kind: 'added' | 'deleted') {
       const mark = Decoration.line({ class: 'history-' + kind });
       view.dispatch({ effects: changes.reconfigure(EditorView.decorations.of(current => {
