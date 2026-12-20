@@ -20,7 +20,7 @@ import { decodeEditorCommand, type EditorCommand } from './editorCommands';
 import { decodeUpdateEditingPreferencesRequest, decodeUpdatedEditingPreferencesResponse, decodeEditingPreferencesChangedEvent, type UpdateEditingPreferencesRequest, type UpdatedEditingPreferencesResponse, type EditingPreferencesChangedEvent } from './editingPreferences';
 import { decodeExportSnapshotRequest, decodeExportSnapshotResponse, decodeExportSnapshotReview, type ExportSnapshotRequest, type ExportSnapshotResponse, type ExportSnapshotReview } from './exportSnapshot';
 import { decodeSourceSelectionRequest, decodeSourceSelectionResponse, type SourceSelectionRequest, type SourceSelectionResponse } from './sourceSelection';
-import { decodeDocumentVersionsRequest, decodeDocumentVersionsResult, type DocumentVersionsRequest, type DocumentVersionsResult } from './documentVersions';
+import { decodeSnapshotRequest, decodeSnapshotResponse, type SnapshotRequest, type SnapshotResponse, decodeDocumentVersionsRequest, decodeDocumentVersionsResult, type DocumentVersionsRequest, type DocumentVersionsResult } from './documentVersions';
 import { decodeGitBaselineChangedEvent, decodeGitHistoryRequest, decodeGitHistoryResult,
   type GitBaselineChangedEvent, type GitHistoryRequest, type GitHistoryResult } from './git';
 import { decodeHostConfigurationEvent, type HostConfigurationEvent } from './hostConfigurationEvents';
@@ -40,6 +40,7 @@ import { decodeUpdateUiColorsRequest, decodeUiColorsResult, type UpdateUiColorsR
 import { decodeResolveHtmlStylesRequest, decodeResolvedHtmlStylesResponse, decodeHtmlStylesChanged, type ResolveHtmlStylesRequest, type ResolvedHtmlStylesResponse, type HtmlStylesChanged } from './htmlStyles';
 
 export type WebviewToHostMessage =
+  | SnapshotRequest
   | DocumentVersionsRequest
   | GitHistoryRequest
   | ResolveHtmlStylesRequest
@@ -117,6 +118,7 @@ export type HostToWebviewMessage =
   | ExportSnapshotRequest
   | SourceSelectionRequest
   | BlockExportRequest
+  | SnapshotResponse
   | DocumentVersionsResult
   | GitHistoryResult
   | GitBaselineChangedEvent;
@@ -140,6 +142,7 @@ export function decodeWebviewToHostMessage(value: unknown): WebviewToHostMessage
     ?? decodeSaveDocumentRevisionRequest(value)
     ?? decodeDocumentRevisionRequest(value)
     ?? decodeFlushDocumentEditsResponse(value)
+    ?? decodeSnapshotRequest(value)
     ?? decodeDocumentVersionsRequest(value)
     ?? decodeGitHistoryRequest(value)
     ?? decodeEditorCommand(value)
@@ -203,6 +206,7 @@ export function decodeHostToWebviewMessage(value: unknown): HostToWebviewMessage
     ?? decodePreviewDocumentResponse(value)
     ?? decodeExportSnapshotRequest(value)
     ?? decodeBlockExportRequest(value)
+    ?? decodeSnapshotResponse(value)
     ?? decodeDocumentVersionsResult(value)
     ?? decodeGitHistoryResult(value)
     ?? decodeGitBaselineChangedEvent(value);

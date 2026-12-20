@@ -26,8 +26,12 @@ import {
   type GitHeadDisplayStatus,
   type UiLanguage
 } from '../application/uiLanguage';
+import type { SnapshotAction, SnapshotValue } from '../../../src/protocol/documentVersions';
+import type { RequestResult } from '../../../src/protocol/requestResult';
+import { snapshotLabel, snapshotTime } from './versionOption';
 import { versionTime } from '../application/versionTime';
 import { createGitCommitDropdown, type GitHistoryIntent } from './gitCommitDropdown';
+import { createSnapshotDropdown } from './snapshotDropdown';
 import { createMenuSwitch } from './menuSwitch';
 
 const beforeContentIcon: typeof SquareSplitVertical = [
@@ -78,6 +82,7 @@ function appendIcon(target: HTMLElement, icon: Parameters<typeof createElement>[
 
 export function createChangesReviewControl(options: {
   readonly uiLanguage: UiLanguage;
+  readonly requestSnapshot: (action: SnapshotAction) => Promise<RequestResult<SnapshotValue>>;
   readonly onIntent: (intent: ChangesReviewIntent) => void;
 }): ChangesReviewControl {
   const element = document.createElement('div');
@@ -166,15 +171,25 @@ export function createChangesReviewControl(options: {
     if (baseline === 'current-edit') return value.currentEdits;
     if (baseline === 'recent-save') return value.recentSave;
     if (baseline === 'git-head') return gitTitle();
-    return value.manualSnapshot;
+    const item = snapshots.selected();
+    return item ? snapshotLabel(item, value) : value.manualSnapshot;
   };
 
-  const formatManualSnapshotLabel = (): string => {
-    const value = strings();
-    const time = versionTime(state.manualSnapshot.updatedAt ?? undefined, value.yesterday).short;
-    if (!state.manualSnapshot.exists || !time) return value.manualSnapshotOption;
-    return (language === 'zh-CN' ? value.manualSnapshot : 'Snapshot') + ' · ' + time;
-  };
+  const snapshotAction = document.createElement('button');
+  snapshotAction.type = 'button';
+  snapshotAction.dataset.action = 'pick-snapshot';
+  snapshotAction.setAttribute('aria-haspopup', 'menu');
+  snapshotAction.setAttribute('aria-expanded', 'false');
+  const snapshotTitle = document.createElement('span');
+  snapshotAction.append(snapshotTitle);
+  appendIcon(snapshotAction, ChevronDown, 12);
+  const snapshots = createSnapshotDropdown(snapshotAction, {
+    strings,
+    selected: () => state.markersVisible && state.baseline === 'manual' ? state.manualSnapshot.updatedAt : null,
+    request: options.requestSnapshot,
+    create: () => options.onIntent({ type: state.manualSnapshot.exists ? 'updateManualSnapshot' : 'createManualSnapshot' }),
+    changed: () => { if (!compact.matches) render(); }
+  });
 
   const appendCounts = (target: HTMLElement, counts: Pick<ChangesReviewDiffSummary, 'added' | 'deleted'>): string => {
     const value = strings();
@@ -211,7 +226,7 @@ export function createChangesReviewControl(options: {
   };
 
   const createRadioOption = (
-    baseline: Exclude<ChangesReviewBaseline, 'manual'> | 'none',
+    baseline: ChangesReviewBaseline | 'none',
     label: string,
     iconData: Parameters<typeof createElement>[0],
     warning = false
@@ -286,10 +301,10 @@ export function createChangesReviewControl(options: {
   const positionMenus = (): void => {
     if (open) {
       // Keep the comparison menu on screen before positioning its child dropdown.
-      panel.style.right = compact.matches
-        ? Math.min(0, element.getBoundingClientRect().right - panel.offsetWidth - 12) + 'px' : '';
+      panel.style.right = Math.min(0, element.getBoundingClientRect().right - panel.offsetWidth - 12) + 'px';
     }
     history.position();
+    snapshots.position();
   };
 
   const render = (): void => {
@@ -327,9 +342,24 @@ export function createChangesReviewControl(options: {
     panel.hidden = !open;
     const status = gitHeadDisplayStatus();
     const commit = state.gitBaseline?.commit;
-    const inToolbar = !compact.matches && state.markersVisible && state.baseline === 'git-head' && state.mode !== 'preview';
+    const wide = !compact.matches && state.mode !== 'preview';
+    const snapshotToolbar = wide && (!snapshots.panel.hidden || (state.markersVisible && state.baseline === 'manual'));
+    const inToolbar = wide && !snapshotToolbar && state.markersVisible && state.baseline === 'git-head';
+    if (snapshotToolbar || (compact.matches && open)) {
+      if (snapshotToolbar && snapshotAction.parentElement !== element) panel.before(snapshotAction);
+      snapshotAction.className = snapshotToolbar ? 'changes-review-version' : 'changes-review-split-action';
+      const stamp = state.manualSnapshot.updatedAt;
+      const item = snapshots.selected() ?? (stamp ? { kind: 'manual' as const, updatedAt: stamp } : null);
+      const time = item ? snapshotTime(item, value) : '';
+      const title = item ? (versionTime(item.updatedAt, value.yesterday).short.includes(':')
+        ? time.slice(-8) : time) : value.chooseSnapshot;
+      if (snapshotTitle.textContent !== title) snapshotTitle.textContent = title;
+      if (item) snapshotAction.dataset.tooltip = snapshotLabel(item, value) + ' · ' + time;
+      else delete snapshotAction.dataset.tooltip;
+      snapshotAction.setAttribute('aria-label', snapshotAction.dataset.tooltip ?? value.chooseSnapshot);
+    } else snapshotAction.remove();
     const restoreGitFocus = document.activeElement === gitAction;
-    element.classList.toggle('has-git-version', inToolbar);
+    element.classList.toggle('has-comparison-version', inToolbar || snapshotToolbar);
     if (inToolbar || (compact.matches && open)) {
       if (inToolbar && gitAction.parentElement !== element) panel.before(gitAction);
       gitAction.className = inToolbar ? 'changes-review-version' : 'changes-review-split-action';
@@ -343,7 +373,7 @@ export function createChangesReviewControl(options: {
       gitAction.remove();
     }
     if (!open) {
-      history.position();
+      positionMenus();
       return;
     }
 
@@ -407,56 +437,18 @@ export function createChangesReviewControl(options: {
       baselineHeading,
       createRadioOption('none', value.disableComparison, EyeOff),
       createRadioOption('current-edit', value.currentDiskVersionOption, Save),
-      createRadioOption('recent-save', value.beforeLastSaveVersionOption, FileClock),
-      gitRow
+      createRadioOption('recent-save', value.beforeLastSaveVersionOption, FileClock)
     );
 
-    const snapshotRow = document.createElement('div');
-    snapshotRow.className = 'changes-review-snapshot-row changes-review-split-row';
-    snapshotRow.classList.toggle('is-empty', !state.manualSnapshot.exists);
-    const snapshotSelect = document.createElement('button');
-    snapshotSelect.type = 'button';
-    snapshotSelect.className = 'changes-review-snapshot-select';
-    snapshotSelect.classList.toggle('is-empty', !state.manualSnapshot.exists);
-    snapshotSelect.classList.toggle('is-selected', state.markersVisible && state.baseline === 'manual');
-    snapshotSelect.dataset.action = state.manualSnapshot.exists ? 'select-snapshot' : 'create-snapshot';
-    snapshotSelect.setAttribute('role', 'menuitemradio');
-    snapshotSelect.setAttribute('aria-checked', state.markersVisible && state.baseline === 'manual' ? 'true' : 'false');
-    const snapshotIcon = document.createElement('span');
-    snapshotIcon.className = 'changes-review-option-icon';
-    appendIcon(snapshotIcon, Camera);
-    const snapshotLabel = document.createElement('span');
-    snapshotLabel.className = 'changes-review-option-label';
-    snapshotLabel.textContent = formatManualSnapshotLabel();
-    if (state.manualSnapshot.exists && state.manualSnapshot.updatedAt !== null) {
-      snapshotSelect.dataset.tooltip = value.manualSnapshot + ' · ' + versionTime(state.manualSnapshot.updatedAt, value.yesterday).full;
-    }
-    const snapshotCheck = document.createElement('span');
-    snapshotCheck.className = 'changes-review-check';
-    if (!state.manualSnapshot.exists) {
-      snapshotCheck.classList.add('changes-review-snapshot-create-hint');
-      snapshotCheck.textContent = value.createSnapshot;
-      const createDescription = language === 'zh-CN'
-        ? `${value.createSnapshot}${value.manualSnapshot}`
-        : `${value.createSnapshot} ${value.manualSnapshot}`;
-      snapshotSelect.setAttribute('aria-label', createDescription);
-    } else if (state.markersVisible && state.baseline === 'manual') {
-      appendIcon(snapshotCheck, Check, 14);
-    }
-    snapshotSelect.append(snapshotIcon, snapshotLabel, snapshotCheck);
-    const snapshotAction = document.createElement('button');
-    snapshotAction.type = 'button';
-    snapshotAction.className = 'changes-review-snapshot-action changes-review-split-action';
-    snapshotAction.dataset.action = state.manualSnapshot.exists ? 'update-snapshot' : 'create-snapshot';
-    const snapshotActionText = state.manualSnapshot.exists ? value.updateSnapshot : value.createSnapshot;
-    const snapshotActionDescription = language === 'zh-CN'
-      ? `${snapshotActionText}${value.manualSnapshot}`
-      : `${snapshotActionText} ${value.manualSnapshot}`;
-    snapshotAction.textContent = snapshotActionText;
-    snapshotAction.setAttribute('aria-label', snapshotActionDescription);
-    snapshotRow.append(snapshotSelect);
-    if (state.manualSnapshot.exists) snapshotRow.append(snapshotAction);
-    baselineSection.appendChild(snapshotRow);
+    const snapshotSelect = createRadioOption('manual', value.manualSnapshotOption, Camera);
+    snapshotSelect.dataset.action = 'select-snapshot';
+    if (compact.matches) {
+      const row = document.createElement('div');
+      row.className = 'changes-review-split-row changes-review-snapshot-row';
+      row.append(snapshotSelect, snapshotAction);
+      baselineSection.append(row);
+    } else baselineSection.append(snapshotSelect);
+    baselineSection.append(gitRow);
     browseLabel.textContent = value.viewHistory;
 
     displayHeading.textContent = value.displaySettings;
@@ -474,7 +466,7 @@ export function createChangesReviewControl(options: {
   };
 
   const setOpen = (nextOpen: boolean): void => {
-    if (!nextOpen) history.close();
+    if (!nextOpen) { history.close(); snapshots.close(); }
     open = nextOpen;
     render();
   };
@@ -502,9 +494,13 @@ export function createChangesReviewControl(options: {
       if (!compact.matches && open) setOpen(false);
       history.toggle();
     }
-    if (action === 'select-snapshot') options.onIntent({ type: 'selectManualSnapshot' });
-    if (action === 'create-snapshot') options.onIntent({ type: 'createManualSnapshot' });
-    if (action === 'update-snapshot') options.onIntent({ type: 'updateManualSnapshot' });
+    if (action === 'select-snapshot' && state.manualSnapshot.exists) {
+      options.onIntent({ type: 'selectManualSnapshot' });
+    } else if (action === 'select-snapshot' || action === 'pick-snapshot') {
+      if (!compact.matches && open) setOpen(false);
+      if (snapshots.panel.hidden) snapshots.open();
+      else snapshots.close(true);
+    }
     const toggle = target.closest<HTMLElement>('[data-toggle]')?.dataset.toggle;
     if (toggle === 'before-content') {
       options.onIntent({ type: 'setBeforeContentVisible', visible: !state.beforeContentVisible });
@@ -512,13 +508,15 @@ export function createChangesReviewControl(options: {
   };
 
   const onDocumentPointerDown = (event: PointerEvent): void => {
-    if (!(event.target instanceof Node) || history.panel.contains(event.target)) return;
+    if (!(event.target instanceof Node) || history.panel.contains(event.target) || snapshots.panel.contains(event.target)) return;
+    if (!snapshotAction.contains(event.target)) snapshots.close();
     if (!gitAction.contains(event.target)) history.close();
     if (open && !element.contains(event.target)) setOpen(false);
   };
   const onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
     if (!history.panel.hidden) return history.close(true);
+    if (!snapshots.panel.hidden) return snapshots.close(true);
     if (open) {
       setOpen(false);
       trigger.focus();
@@ -528,7 +526,9 @@ export function createChangesReviewControl(options: {
     if (!compact.matches && open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) setOpen(false);
     history.navigate(event);
   });
+  snapshotAction.addEventListener('keydown', snapshots.navigate);
   const onLayoutChange = () => {
+    snapshots.close();
     const restore = document.activeElement === gitAction || history.panel.contains(document.activeElement);
     history.close();
     render();
@@ -561,11 +561,15 @@ export function createChangesReviewControl(options: {
       render();
     },
     setUiLanguage(nextLanguage) {
-      if (language !== nextLanguage) history.close();
+      if (language !== nextLanguage) { history.close(); snapshots.close(); }
       language = nextLanguage;
       render();
     },
     destroy() {
+      // Retire the anchors with their popovers so delegated tooltips cannot bind after disposal.
+      snapshotAction.remove();
+      gitAction.remove();
+      snapshots.destroy();
       compact.removeEventListener('change', onLayoutChange);
       history.destroy();
       element.removeEventListener('click', onClick);

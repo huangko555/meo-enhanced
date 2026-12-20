@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { mock } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDiffBaselineProtocolAdapter } from '../src/host/diffBaselineProtocolAdapter';
+import { createDocumentSnapshots } from '../src/host/documentSnapshots';
 import { createOpeningTextReceiver, decodeInitMessage } from '../src/protocol/readyInit';
 import { decodePreviewRenderRequest } from '../src/protocol/previewRender';
 import type { UiColors } from '../src/foundation/uiColors';
@@ -15,6 +20,8 @@ const document = createPanelSessionTestDocument(
   createPanelSessionTestUri('C:/preview-startup.md'),
   '# Preview startup\r\n\r\nBody'
 );
+const snapshotRoot = await mkdtemp(join(tmpdir(), 'meo-history-'));
+let confirmSnapshot = false;
 const pageId = 'page_panel_ready';
 let emitSaveStateChange: () => void = () => undefined;
 let emitSave: () => void = () => undefined;
@@ -36,6 +43,10 @@ const mocked = createPanelSessionVscodeMock(document, {
     emitSave = () => listener(document as never);
     return panelSessionDisposable();
   }
+});
+Object.assign(mocked.window, {
+  showWarningMessage: async (_: string, _opts: unknown, confirm: string) => confirmSnapshot ? confirm : undefined,
+  showErrorMessage: async () => undefined
 });
 Object.assign(mocked.ConfigurationTarget, { Workspace: 2, WorkspaceFolder: 3 });
 Object.assign(mocked.workspace, {
@@ -116,7 +127,11 @@ const controller = createPanelSessionController(createPanelSessionControllerPara
       if (failColors) throw new Error('fixture color write failure');
       colors = concurrentColors ?? next; return next;
     },
-    context: { globalState: { ...globalState, get: (key: string, fallback?: unknown) =>
+    diffBaselineOutput: createDiffBaselineProtocolAdapter({
+      readDocumentVersion: () => document.version,
+      post: panel.webview.postMessage
+    }),
+    context: { globalStorageUri: { fsPath: snapshotRoot }, globalState: { ...globalState, get: (key: string, fallback?: unknown) =>
       key === 'editorMode' ? 'preview' : globalState.get(key, fallback) } },
     onDocumentCheckGroupChanged: (group: string) => groupChanges.push(group),
     savedRevisionFile: {
@@ -233,6 +248,46 @@ assert.deepEqual(messages.find(m => m.type === 'documentVersionsResult'), {
   type: 'documentVersionsResult', requestId: 'history-initial',
   saved: { text: document.text.replaceAll('\r\n', '\n'), modifiedAt: 1700000000000 }, beforeEdits: null, snapshot: null
 }, 'History reads the actual disk snapshot without inventing a previous version');
+try {
+  const key = document.uri.toString();
+  const files = createDocumentSnapshots(snapshotRoot, key);
+  await controller.handleMessage({ type: 'setFixedBaseline', enabled: true });
+  await controller.handleMessage({ type: 'updateFixedBaseline' });
+  const manual = await files.list();
+  assert.equal(manual.length, 2);
+  assert.ok(manual[0]!.updatedAt > manual[1]!.updatedAt);
+  const older = manual[1]!.updatedAt;
+  await controller.handleMessage({ type: 'snapshotRequest', action: 'select', requestId: 'choose', updatedAt: older });
+  assert.equal(messages.filter(m => m.type === 'fixedBaselineChanged').at(-1)?.updatedAt, older);
+  await controller.handleMessage({ type: 'snapshotRequest', action: 'read', requestId: 'read', updatedAt: older });
+  assert.deepEqual(messages.find(m => m.requestId === 'read')?.result, {
+    ok: true, value: { text: document.text.replaceAll('\r\n', '\n'), snapshots: [] }
+  });
+  const backup = { type: 'snapshotRequest', action: 'backup', label: 'old version',
+    text: document.text.replaceAll('\r\n', '\n'), requestId: 'cancel' } as const;
+  await controller.handleMessage(backup);
+  assert.deepEqual(await files.list(), manual, 'Cancel must not write a backup');
+  confirmSnapshot = true;
+  await controller.handleMessage({ ...backup, requestId: 'stale', text: 'different draft' });
+  assert.deepEqual(await files.list(), manual, 'Reject stale restores');
+  await controller.handleMessage({ ...backup, requestId: 'confirmed' });
+  const reopened = createDocumentSnapshots(snapshotRoot, key);
+  assert.equal((await reopened.list())[0]?.kind, 'recovery');
+  assert.equal(await reopened.read((await reopened.list())[0]!), backup.text);
+  assert.deepEqual(await createDocumentSnapshots(snapshotRoot, key + '.different').list(), []);
+  await controller.handleMessage({ type: 'snapshotRequest', action: 'delete', requestId: 'remove', updatedAt: older });
+  assert.equal(messages.filter(m => m.type === 'fixedBaselineChanged').at(-1)?.pinned, false);
+  assert.equal((await files.list()).length, 2);
+  for (let n = 0; n < 11; n++) await files.save('manual', 'draft ' + n);
+  for (let n = 0; n < 4; n++) await files.save('recovery', 'restore ' + n);
+  const kept = await reopened.list();
+  assert.equal(kept.filter(item => item.kind === 'manual').length, 10);
+  assert.equal(kept.filter(item => item.kind === 'recovery').length, 3);
+  assert.equal(await reopened.read(kept[0]!), 'restore 3');
+  assert.equal(await reopened.read(kept.at(-1)!), 'draft 1');
+} finally {
+  await rm(snapshotRoot, { recursive: true, force: true });
+}
 controller.dispose();
 assert.equal(imageHeadersDisposed, true, 'disposing the panel must retire pending header reads');
 

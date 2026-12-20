@@ -122,7 +122,8 @@ import type { createImageStorageHost } from '../host/imageStorage';
 import { readVscodeImageStorage } from '../host/vscodeImageStorage';
 import { saveClipboardImageFile } from '../host/clipboardImageSave';
 import type { DocumentRevisionDto, DocumentRevisionResolution } from '../protocol/documentSession';
-import type { DocumentVersionsResult } from '../protocol/documentVersions';
+import type { DocumentVersionsResult, SnapshotResponse, SnapshotValue } from '../protocol/documentVersions';
+import { createDocumentSnapshots } from '../host/documentSnapshots';
 import type { HostEditorEvent } from '../protocol/hostEditorEvents';
 import type { DiagnosticsChangedEvent, SerializedDiagnostic } from '../protocol/diagnostics';
 import { decodeWebviewToHostMessage, type WebviewToHostMessage } from '../protocol/messages';
@@ -369,6 +370,10 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   const workspaceRoot = vscode.workspace.getWorkspaceFolder(document.uri)?.uri.fsPath;
   const gitDocumentState = new GitDocumentState(documentUri.fsPath, workspaceRoot);
   const savedRevisionTracker = new SavedRevisionTracker();
+  const snapshots = context.globalStorageUri && createDocumentSnapshots(context.globalStorageUri.fsPath, documentKey);
+  const snapshotError = () => getUiLanguage() === 'zh-CN'
+    ? '无法访问文档快照，请检查扩展的存储空间和权限。'
+    : 'Cannot access document snapshots. Check extension storage space and permissions.';
   const documentReload = createVscodeDocumentReloadAdapter(document, {
     isTargetEditorActive: () => !disposed && panel.active
   });
@@ -567,6 +572,14 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     stageViewState: (target, text, state) => params.saveAsViewStateHandoff?.stage(target.toString(), text, tableLayoutState ? { ...state, tableLayoutState } : state) ?? (() => undefined),
     onFailure: message => { void vscode.window.showErrorMessage(message); }
   });
+  async function captureSavedSnapshot() {
+    await refreshSavedRevisionNow();
+    const saved = savedRevisionTracker.getCurrentEditBaseline();
+    if (!saved || savedRevisionLifecycle.getUnavailableReason()) return null;
+    const item = await snapshots.save('manual', normalizeDocumentText(saved.text));
+    return savedRevisionTracker.pinSnapshot(saved.text, item.updatedAt);
+  }
+
   let requestDiffBaselineRefresh = (_options: GitBaselineRefreshOptions): void => undefined;
   const diffBaselineSelection = createDiffBaselineSelection<GitBaselinePayload>({
     initialMode: getDiffBaselineMode(),
@@ -575,20 +588,8 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     saved: {
       getPinned: () => savedRevisionTracker.getPinnedBaseline(),
       getPinnedUpdatedAt: () => savedRevisionTracker.getPinnedBaselineUpdatedAt(),
-      pinLatest: async () => {
-        const existing = savedRevisionTracker.getPinnedBaseline();
-        if (existing) return existing;
-        await refreshSavedRevisionNow();
-        return savedRevisionLifecycle.getUnavailableReason()
-          ? null
-          : savedRevisionTracker.pinLatestSavedBaseline();
-      },
-      replacePinned: async () => {
-        await refreshSavedRevisionNow();
-        return savedRevisionLifecycle.getUnavailableReason()
-          ? null
-          : savedRevisionTracker.pinLatestSavedBaseline();
-      },
+      pinLatest: captureSavedSnapshot,
+      replacePinned: captureSavedSnapshot,
       releasePinned: () => savedRevisionTracker.releasePinnedBaseline(),
       resolve: async (baselineMode) => {
         if (!savedRevisionTracker.getCurrentEditBaseline()) await refreshSavedRevisionNow();
@@ -1142,15 +1143,76 @@ export function createPanelSessionController(params: PanelSessionControllerParam
           .getConfiguration(EXTENSION_CONFIG_SECTION)
           .update(GIT_DIFF_DETAILS_VISIBLE_SETTING_KEY, raw.visible, vscode.ConfigurationTarget.Global);
         return;
+      case 'snapshotRequest': {
+        const zh = getUiLanguage() === 'zh-CN';
+        const respond = (result: SnapshotResponse['result']) =>
+          postToWebview({ type: 'snapshotResult', requestId: raw.requestId, result } satisfies SnapshotResponse);
+        const cancel = () => respond({ ok: true, value: { snapshots: [], cancelled: true } });
+        try {
+          if (raw.action === 'backup' || raw.action === 'delete') {
+            const restore = raw.action === 'backup';
+            const confirm = restore ? (zh ? '恢复到当前文档' : 'Restore to Current Document') : (zh ? '删除快照' : 'Delete Snapshot');
+            const detail = raw.action === 'backup'
+              ? (zh ? '将替换编辑器中的内容，包括未保存的修改。恢复前会在扩展本地存储中保留备份，可撤销。'
+                : 'This replaces the editor contents, including unsaved changes. A local backup will be kept in extension storage. You can undo the change.')
+              : (zh ? '删除后无法撤销。' : 'Deletion cannot be undone.');
+            const title = raw.action === 'backup' ? confirm + ' · ' + raw.label.slice(0, 120)
+              : confirm + ' · ' + new Date(raw.updatedAt).toLocaleString(zh ? 'zh-CN' : 'en');
+            if (await vscode.window.showWarningMessage(title, { modal: true, detail }, confirm) !== confirm || disposed) {
+              if (!disposed) await cancel();
+              return;
+            }
+          }
+          const value: SnapshotValue = { snapshots: [] };
+          if (raw.action === 'list') value.snapshots = await snapshots.list();
+          else await enqueue(async () => {
+            if (disposed) return;
+            if (raw.action === 'backup') {
+              if (normalizeDocumentText(document.getText()) !== raw.text) {
+                throw new Error('stale-revision');
+              }
+              await snapshots.save('recovery', raw.text);
+            } else {
+              const item = (await snapshots.list()).find(entry => entry.updatedAt === raw.updatedAt);
+              if (!item) throw new Error('missing snapshot');
+              if (raw.action === 'delete') {
+                await snapshots.remove(item);
+                if (savedRevisionTracker.getPinnedBaselineUpdatedAt() === item.updatedAt) await diffBaselineSelection.releaseFixed();
+              } else {
+                const text = await snapshots.read(item);
+                if (raw.action === 'select') {
+                  savedRevisionTracker.pinSnapshot(text, item.updatedAt);
+                  await diffBaselineSelection.setFixed(true);
+                } else value.text = text;
+              }
+            }
+            if (raw.action !== 'read') value.snapshots = await snapshots.list();
+          });
+          if (!disposed) await respond({ ok: true, value });
+        } catch (error) {
+          const stale = error instanceof Error && error.message === 'stale-revision';
+          const message = stale ? (zh ? '文档已更改，请重新打开历史版本。' : 'Document changed. Reopen version history.') : snapshotError();
+          if (!disposed) {
+            void vscode.window.showErrorMessage(message);
+            await respond({ ok: false, error: { code: stale ? 'stale-revision' : 'operation-failed', message } });
+          }
+        }
+        return;
+      }
       case 'documentVersionsRequest': {
         await refreshSavedRevisionNow();
         if (disposed) return;
         const saved = savedRevisionLifecycle.getUnavailableReason() ? null : savedRevisionTracker.getCurrentEditBaseline();
         const before = savedRevisionTracker.getRecentSaveBaseline();
+        const items = await snapshots?.list().catch(() => {
+          void vscode.window.showErrorMessage(snapshotError());
+          return [];
+        });
         const pinned = savedRevisionTracker.getPinnedBaseline();
         const updatedAt = savedRevisionTracker.getPinnedBaselineUpdatedAt();
         await postToWebview({
           type: 'documentVersionsResult', requestId: raw.requestId,
+          ...(items?.length ? { snapshots: items } : {}),
           saved: saved && { text: normalizeDocumentText(saved.text), modifiedAt: saved.modifiedAt },
           beforeEdits: before && { text: normalizeDocumentText(before.text), modifiedAt: before.modifiedAt },
           snapshot: pinned && updatedAt !== null ? { text: normalizeDocumentText(pinned.text), updatedAt } : null
@@ -1170,12 +1232,19 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         return;
       case 'setFixedBaseline':
         await enqueue(async () => {
-          await diffBaselineSelection.setFixed(raw.enabled);
+          try { await diffBaselineSelection.setFixed(raw.enabled); }
+          catch { void vscode.window.showErrorMessage(snapshotError()); }
         });
         return;
       case 'updateFixedBaseline':
         await enqueue(async () => {
-          await diffBaselineSelection.updateFixed();
+          try {
+            const previous = savedRevisionTracker.getPinnedBaselineUpdatedAt();
+            await diffBaselineSelection.updateFixed();
+            if (!diffBaselineSelection.getState().fixedActive && previous !== savedRevisionTracker.getPinnedBaselineUpdatedAt()) {
+              await diffBaselineSelection.setFixed(true);
+            }
+          } catch { void vscode.window.showErrorMessage(snapshotError()); }
         });
         return;
       case 'releaseFixedBaseline':

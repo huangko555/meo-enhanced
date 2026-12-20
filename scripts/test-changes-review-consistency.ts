@@ -240,7 +240,16 @@ async function assertDocumentPresentation(browser: Browser, mode: 'source' | 'li
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'diffBaselineModeChanged', mode: 'git-head'
     }})));
+    for (const [hover, sibling] of [['.changes-review-version', '.changes-review-trigger'], ['.changes-review-trigger', '.changes-review-version']] as const) {
+      await page.hover(hover);
+      assert.notEqual(await page.$eval(sibling, el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+    }
     await page.click('.changes-review-version');
+    await page.mouse.move(10, 170);
+    assert.ok(await page.$eval('.has-comparison-version', el => {
+      const [left, right] = [...el.querySelectorAll(':scope > button')].map(b => getComputedStyle(b).backgroundColor);
+      return left !== 'rgba(0, 0, 0, 0)' && right !== left;
+    }), 'The inactive half stays highlighted when the pointer moves into the open picker');
     assert.ok(await page.$('.git-history-panel:not([hidden])'), 'Git history opens beside the counts');
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), observed.text,
@@ -669,6 +678,19 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.mouse.click(prev!.x, prev!.y);
   assert.equal(await fraction(), '9/' + total);
   assert.deepEqual(await arrows(), [prev, next]);
+  if (large) {
+    for (const pane of [':first-child', ':last-child']) {
+      // A wheel gesture makes this pane the scroll owner before the other pane can realign it.
+      await page.hover(panes + pane + ' .cm-scroller');
+      await page.mouse.wheel({ deltaY: 470 });
+      await page.waitForSelector(panes + pane + '.is-active');
+      const top = panes + pane + ' .document-scroll-top';
+      await page.waitForSelector(top, { visible: true });
+      await page.click(top);
+      await page.waitForSelector(top, { hidden: true });
+      assert.equal(await page.$eval(panes + pane + ' .cm-scroller', el => el.scrollTop), 0);
+    }
+  }
   await page.click('.history-counts');
   await page.waitForSelector('.history-change-list button[aria-current]', { visible: true });
   await page.click('.history-change-list button:first-child');
@@ -766,6 +788,25 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.waitForFunction(() => document.querySelector('.history-diff-bar [role=status]')?.textContent === '+1−1');
   assert.equal(await page.$eval(panes + ':last-child .history-added', e => e.textContent), 'Captured snapshot');
   assert.equal(await page.$eval(panes + ':first-child .history-deleted', e => e.textContent), 'Before edits');
+  for (const [bar, content] of [[leftBar, 'Before edits'], [rightBar, 'Captured snapshot']] as const) {
+    await page.click(bar + ' .history-save-as');
+    await page.waitForFunction(expected => (window as any).__sent.findLast((m: any) => m.type === 'saveDocumentCopy')?.text === expected, {}, content);
+    await page.evaluate(() => {
+      const copy = (window as any).__sent.findLast((m: any) => m.type === 'saveDocumentCopy');
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'documentCopyResult', requestId: copy.requestId,
+        result: { ok: true, value: { status: 'saved' } } } }));
+    });
+    await page.click(bar + ' .history-restore');
+    await page.waitForFunction(() => (window as any).__sent.some((m: any) => m.action === 'backup' && !m.answered));
+    assert.equal(await page.evaluate(() => {
+      const req = (window as any).__sent.findLast((m: any) => m.action === 'backup');
+      req.answered = true;
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
+        result: { ok: true, value: { cancelled: true, snapshots: [] } } } }));
+      return req.text;
+    }), text);
+    assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), text);
+  }
   if (!large) {
     const start = await page.$eval(panes + ':first-child .cm-line', node => {
       const rect = node.getBoundingClientRect();
@@ -835,7 +876,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   }));
   assert.deepEqual(menu.groups, mode === 'live' ? ['文档', '快照', 'Git 提交'] : ['Document', 'Snapshots', 'Git commits']);
   assert.deepEqual(menu.versions.slice(0, 4), ['current', 'current-edit', 'recent-save', 'manual']);
-  assert.match(menu.snapshotTime!, zh ? /^昨天 \d{2}:\d{2}$/ : /^Yesterday \d{2}:\d{2}$/);
+  assert.match(menu.snapshotTime!, zh ? /^昨天 \d{2}:\d{2}:\d{2}$/ : /^Yesterday \d{2}:\d{2}:\d{2}$/);
   assert.equal(menu.unknownTime, undefined);
   assert.equal(await page.$eval('.version-history-menu [aria-selected=true] small span', e => e.textContent), '示例作者');
   assert.match(await page.$eval('.version-history-menu [aria-selected=true] time', e => e.textContent!), /^2026-\d{2}-\d{2} \d{2}:\d{2}$/);
@@ -909,6 +950,81 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.deepEqual(pageErrors, []);
   assert.ok(await page.evaluate(() => !(window as any).__sent.some((m: any) =>
     m.type === 'setDiffBaselineMode' || m.type === 'saveDocumentRevision' || m.action === 'select')));
+  await page.setViewport({ width: 1100, height: 600 });
+  await openHistoryAction(page, mode === 'source' ? 'history' : 'cklsbb');
+  await page.evaluate(() => {
+    const out = (window as any).__sent;
+    const req = out.findLast((m: any) => m.type === 'documentVersionsRequest');
+    const git = out.findLast((m: any) => m.type === 'gitHistoryRequest');
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'gitHistoryResult', requestId: git.requestId,
+      kind: 'error', reason: 'not-repo' } }));
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'documentVersionsResult', requestId: req.requestId,
+      saved: null, beforeEdits: null, snapshot: null,
+      snapshots: [{ kind: 'recovery', updatedAt: 12345 }, { kind: 'manual', updatedAt: 12344 }] } }));
+    const read = out.findLast((m: any) => m.type === 'snapshotRequest');
+    if (read.action !== 'read' || read.updatedAt !== 12345) throw new Error('Expected lazy recovery snapshot read');
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: read.requestId,
+      result: { ok: true, value: { text: 'Recovered content', snapshots: [] } } } }));
+  });
+  await page.waitForSelector('.version-history-toolbar .history-restore:enabled');
+  await page.click('.version-history-toolbar .history-restore');
+  await page.waitForFunction(() => (window as any).__sent.some((m: any) => m.action === 'backup' && !m.answered));
+  await page.evaluate(() => {
+    const req = (window as any).__sent.findLast((m: any) => m.action === 'backup');
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
+      result: { ok: true, value: { snapshots: [{ kind: 'recovery', updatedAt: 12346 }] } } } }));
+  });
+  await page.waitForSelector('.version-history', { hidden: true });
+  assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), 'Recovered content');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('z');
+  await page.keyboard.up('Control');
+  await page.waitForFunction(original => (window as any).__viewportTestText() === original, {}, text);
+  await page.click('.changes-review-trigger');
+  assert.equal(await page.$('.changes-review-panel .snapshot-entries, .changes-review-panel [data-action="create-snapshot"]'), null);
+  await page.click('[data-action="select-snapshot"]');
+  await page.waitForSelector('.changes-review-version[data-action="pick-snapshot"]', { visible: true });
+  await page.evaluate(() => {
+    const req = (window as any).__sent.findLast((m: any) => m.type === 'snapshotRequest');
+    if (req.action !== 'list') throw new Error('Opening comparison must only fetch snapshot metadata');
+    const snapshots = Array.from({ length: 8 }, (_, i) => ({
+      kind: i === 0 ? 'recovery' : 'manual', updatedAt: 1797785000000 - i * 5000
+    }));
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
+      result: { ok: true, value: { snapshots } } } }));
+  });
+  await page.waitForSelector('.snapshot-entries');
+  assert.equal(await page.$eval('.snapshot-panel', el => el.getAttribute('aria-label')), menu.groups[1]);
+  const stamps = await page.$$eval('.snapshot-entries time', rows => rows.map(el => el.textContent));
+  assert.equal(new Set(stamps).size, 8, 'Snapshots seconds apart remain distinguishable');
+  assert.ok(await page.$eval('.snapshot-entries', el => el.scrollHeight > el.clientHeight
+    && el.clientHeight - parseFloat(getComputedStyle(el).paddingTop) === 6 * el.firstElementChild!.getBoundingClientRect().height && el.scrollWidth <= el.clientWidth));
+  await capture('snapshots');
+  await page.click('.snapshot-entries .changes-review-split-row:nth-child(2) .changes-review-snapshot-select');
+  assert.equal(await page.evaluate(() => (window as any).__sent.findLast((m: any) => m.action === 'select')?.updatedAt), 1797784995000);
+  await page.evaluate(() => {
+    const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+    const req = (window as any).__sent.findLast((m: any) => m.type === 'snapshotRequest');
+    send({ type: 'fixedBaselineChanged', active: true, pinned: true, updatedAt: req.updatedAt });
+    send({ type: 'snapshotResult', requestId: req.requestId, result: { ok: true, value: { snapshots: [] } } });
+  });
+  await page.click('.changes-review-version[data-action="pick-snapshot"]');
+  await page.evaluate(() => {
+    const req = (window as any).__sent.findLast((m: any) => m.type === 'snapshotRequest');
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
+      result: { ok: true, value: { snapshots: [{ kind: 'manual', updatedAt: 1797784995000 }] } } } }));
+  });
+  await page.waitForSelector('.snapshot-entries [aria-checked=true]', { visible: true });
+  await page.click('.snapshot-entries .changes-review-split-action');
+  assert.equal(await page.evaluate(() => (window as any).__sent.findLast((m: any) => m.action === 'delete')?.updatedAt), 1797784995000);
+  await page.keyboard.press('Escape');
+  await page.setViewport({ width: 640, height: 550 });
+  await page.click('.changes-review-trigger');
+  await page.click('.changes-review-snapshot-row [data-action="pick-snapshot"]');
+  await page.waitForSelector('.snapshot-panel', { visible: true });
+  await page.click('.snapshot-panel [data-action="create-snapshot"]');
+  assert.ok(await page.evaluate(() => (window as any).__sent.some((m: any) => m.type === 'updateFixedBaseline')));
+  assert.deepEqual(pageErrors, []);
 }
 
 function assertComparisonProjection() {
@@ -1264,14 +1380,14 @@ async function main(): Promise<void> {
           outline: style.outline, outlineOffset: style.outlineOffset, height: style.height
         };
       });
-      const selectedState = await readMenuState('.changes-review-snapshot-select.is-selected');
+      const selectedState = await readMenuState('[data-action="select-snapshot"].is-selected');
       assert.equal((await readMenuState('[data-toggle="before-content"]')).background, 'rgba(0, 0, 0, 0)', `${appearance}: enabled Changes switch has no persistent row background`);
       const hoverStates = [];
       assert.equal(await page.$('[data-action="pick-git-commit"]'), null, 'Wide menus only select the comparison method');
       await page.setViewport({ width: 680, height: 520, deviceScaleFactor: 1 });
       await page.waitForSelector('.changes-review-git-row', { visible: true });
       for (const selector of ['[data-baseline="recent-save"]', '[data-baseline="git-head"]', '[data-action="pick-git-commit"]',
-        '.changes-review-snapshot-select', '.changes-review-snapshot-action', '[data-toggle="before-content"]']) {
+        '[data-action="select-snapshot"]', '[data-action="pick-snapshot"]', '[data-toggle="before-content"]']) {
         await page.hover(selector);
         const radio = await page.$eval(selector, element =>
           element.getAttribute('role') === 'menuitemradio' ? element.getAttribute('aria-checked') : null);

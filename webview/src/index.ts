@@ -90,6 +90,9 @@ import { createMermaidDiagramPresentationEffectAdapter } from './editor/mermaidD
 import { createMermaidDiagramPresentationFactory } from './editor/mermaidDiagramPresentation';
 import { isAcceptedLineJumpInput, parseLineJumpTarget } from './helpers/lineJump';
 import { createEditorNoticeController } from './helpers/notices';
+import { createRequestLifecycle } from './adapters/requestLifecycle';
+import { createRequestPrefix } from './adapters/requestIdentity';
+import type { SnapshotAction, SnapshotRequest, SnapshotValue } from '../../src/protocol/documentVersions';
 import { createDocumentCopyTransport } from './adapters/documentCopyTransport';
 import { createDocumentSaveAsTransport } from './adapters/documentSaveAsTransport';
 import { createPreviewController } from './helpers/preview';
@@ -403,7 +406,26 @@ function openVersionHistory() {
     ? fixedBaselineActive ? 'manual' : diffBaselineMode : null, gitBaselineState);
 }
 
+const snapshotRequests = createRequestLifecycle<SnapshotValue>(createRequestPrefix(), 120000);
+const requestSnapshot = (action: SnapshotAction) => snapshotRequests.start(
+  requestId => vscode.postMessage({ type: 'snapshotRequest', requestId, ...action } satisfies SnapshotRequest),
+  { timeout: activeUiStrings.historyUnavailable, sendFailed: activeUiStrings.historyUnavailable }
+);
 const versionHistory = createVersionHistory({
+  requestSnapshot,
+  saveAsIcon: () => createCodicon('save-as'),
+  saveAs: text => documentCopyTransport.save(text),
+  async restore(original, next, label, stillSelected) {
+    await documentSessionAdapter.whenIdle();
+    const edit = editor?.prepareTextEdit();
+    if (!edit || edit.text !== original || !stillSelected()) return activeUiStrings.historyStale;
+    const result = await requestSnapshot({ action: 'backup', text: original, label });
+    if (!result.ok) return result.error.message;
+    if (result.value.cancelled || !stillSelected()) return null;
+    if (!edit.applyText(normalizeDocumentText(next))) return activeUiStrings.historyStale;
+    if (getActiveEditorMode() === 'preview') previewAdapter.refreshVisible(getCurrentEditorText(), { preserveViewport: true });
+    return true;
+  },
   send: request => vscode.postMessage(request),
   strings: () => activeUiStrings,
   createReader: (...args) => historyReading = createHistoryReadingSurface(...args),
@@ -414,6 +436,11 @@ const versionHistory = createVersionHistory({
   }
 });
 const changesReviewControl = createChangesReviewControl({
+  async requestSnapshot(action) {
+    const result = await requestSnapshot(action);
+    if (action.action === 'select' && result.ok) setGitChangesGutterVisible(true);
+    return result;
+  },
   uiLanguage: activeUiLanguage,
   onIntent(intent) {
     if (intent.type === 'viewHistory') {
@@ -439,6 +466,7 @@ const changesReviewControl = createChangesReviewControl({
     }
     if (intent.type === 'updateManualSnapshot') {
       vscode.postMessage({ type: 'updateFixedBaseline' });
+      setGitChangesGutterVisible(true);
     }
     if (intent.type === 'setBeforeContentVisible') setGitDiffDetailsVisibleState(intent.visible);
   }
@@ -3727,6 +3755,11 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
       postFindOptions();
     });
     const select = () => comparison?.selectSide(base.host === host ? 'base' : 'target');
+    const top = createDocumentScrollToTopController(activeUiLanguage, () => {
+      select();
+      return false;
+    });
+    host.append(top.button);
     findButton.addEventListener('click', select, true);
     elements.panel.addEventListener('focusin', select);
     elements.panel.addEventListener('pointerdown', select);
@@ -3739,6 +3772,7 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
       findButton.disabled = !searchSurface();
     }
     function unmount() {
+      top.setScrollElement(null);
       source?.destroy();
       source = undefined;
     }
@@ -3751,10 +3785,16 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
       key = next;
     }
     return {
-      host, badge, find, place, assign, unmount,
+      host, badge, find, top, place, assign, unmount,
       get key() { return key; },
       get source() { return source; },
-      mount(value: string) { return source ??= editor!.createHistoryReader(host, value); }
+      mount(value: string) {
+        if (!source) {
+          source = editor!.createHistoryReader(host, value);
+          top.setScrollElement(source.getScrollElement());
+        }
+        return source;
+      }
     };
   }
   let base = createPane();
@@ -3793,6 +3833,7 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
     for (const pane of [base, target]) {
       pane.badge.textContent = s.historyActivePane;
       pane.badge.dataset.tooltip = s.historyActivePaneHint;
+      pane.top.setUiLanguage(activeUiLanguage);
       pane.find.setUiLanguage(activeUiLanguage);
     }
     preview?.setUiLanguage(activeUiLanguage);
@@ -4857,6 +4898,10 @@ function receiveHostMessage(input: unknown): void {
   }
 
   const message = decodeHostToWebviewMessage(rawMessage);
+  if (message?.type === 'snapshotResult') {
+    snapshotRequests.accept(message.requestId, message.result);
+    return;
+  }
   if (message?.type === 'documentVersionsResult') { versionHistory.accept(message); return; }
   if (message?.type === 'gitHistoryResult') {
     if (versionHistory.isOpen()) versionHistory.accept(message);
@@ -5481,6 +5526,7 @@ const terminateWebviewSession = () => {
   cancelPendingLocalLinkStatusRefresh();
   documentSessionAdapter.dispose();
   documentSaveFlushAdapter.dispose();
+  snapshotRequests.cancelAll(activeUiStrings.historyUnavailable);
   documentCopyTransport.dispose();
   documentSaveAsTransport.dispose();
   previewAdapter.dispose();

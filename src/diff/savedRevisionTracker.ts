@@ -109,6 +109,12 @@ export class SavedRevisionTracker {
     return this.pinnedBaseline;
   }
 
+  pinSnapshot(text: string, updatedAt: number): SavedTextSnapshot {
+    this.pinnedBaseline = snapshot(text);
+    this.pinnedBaselineUpdatedAt = updatedAt;
+    return this.pinnedBaseline;
+  }
+
   releasePinnedBaseline(): boolean {
     if (!this.pinnedBaseline) {
       return false;

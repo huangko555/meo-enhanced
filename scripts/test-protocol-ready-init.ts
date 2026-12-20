@@ -936,6 +936,14 @@ assert.deepEqual(decodeWebviewToHostMessage(historyRequest), historyRequest);
 assert.equal(decodeWebviewToHostMessage({ ...historyRequest, offset: -1 }), null);
 assert.equal(decodeWebviewToHostMessage({ ...historyRequest, action: 'select', oid: 'HEAD:path' }), null);
 assert.equal(decodeWebviewToHostMessage({ type: 'pickGitCommit' }), null);
+const snapshotRead = { type: 'snapshotRequest', action: 'read', requestId: 'one', updatedAt: 123 };
+assert.deepEqual(decodeWebviewToHostMessage(snapshotRead), snapshotRead);
+assert.equal(decodeWebviewToHostMessage({ ...snapshotRead, updatedAt: '../draft' }), null);
+assert.equal(decodeWebviewToHostMessage({ ...snapshotRead, action: 'backup' }), null);
+const snapshotReply = { type: 'snapshotResult', requestId: 'one',
+  result: { ok: true, value: { text: '', snapshots: [{ kind: 'manual', updatedAt: 123 }] } } };
+assert.deepEqual(decodeHostToWebviewMessage(snapshotReply), snapshotReply);
+assert.equal(decodeHostToWebviewMessage({ ...snapshotReply, result: { ok: true, value: { snapshots: [null] } } }), null);
 const versions = { type: 'documentVersionsRequest', requestId: 'versions' };
 assert.deepEqual(decodeWebviewToHostMessage(versions), versions);
 assert.equal(decodeWebviewToHostMessage({ ...versions, requestId: '' }), null);

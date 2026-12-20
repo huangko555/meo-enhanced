@@ -1434,8 +1434,18 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   cursor: pointer;
 }
 
-.changes-controls.has-git-version { gap: 0; }
-.mode-toolbar .has-git-version > .changes-review-trigger { border-radius: 6px 0 0 6px; }
+.changes-controls.has-comparison-version { gap: 0; }
+:is(.has-comparison-version, .changes-review-split-row) {
+  --split-companion: color-mix(in srgb, var(--meo-ui-surface-hover) 70%, transparent);
+}
+:is(.has-comparison-version, .changes-review-split-row):has(> button:is([aria-expanded='true'], [aria-checked='true'])) {
+  --split-companion: color-mix(in srgb, var(--meo-ui-surface-selected) 60%, transparent);
+}
+.has-comparison-version:has(> button:is(:hover, :focus-visible, [aria-expanded='true'])) > button:not(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--split-companion);
+}
+.has-comparison-version > button:focus-visible:not([aria-expanded='true']) { background: var(--meo-ui-surface-hover); }
+.mode-toolbar .has-comparison-version > .changes-review-trigger { border-radius: 6px 0 0 6px; }
 .mode-toolbar .changes-review-version {
   position: relative;
   max-width: 120px;
@@ -1528,7 +1538,9 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   box-sizing: border-box;
   width: min(268px, calc(100vw - 24px));
   padding: 4px 0 8px;
+  max-height: calc(100vh - 55px);
   overflow: clip;
+  overscroll-behavior: contain;
   border: 1px solid var(--meo-ui-border-control);
   border-radius: 8px;
   color: var(--meo-ui-text);
@@ -1544,14 +1556,14 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   .changes-review-panel.has-git-status { width: 288px; }
 }
 
-.changes-review-git-row .changes-review-option[role='menuitemradio'] {
+:is(.changes-review-git-row, .changes-review-snapshot-row) .changes-review-option[role='menuitemradio'] {
   min-width: 0;
   margin: 0;
   border-radius: 0;
   padding-right: 4px;
 }
 
-.changes-review-split-row.changes-review-git-row {
+.changes-review-split-row:is(.changes-review-git-row, .changes-review-snapshot-row) {
   grid-template-columns: minmax(126px, 1fr) minmax(0, 1fr);
 }
 
@@ -1559,7 +1571,7 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.changes-review-git-row .changes-review-split-action {
+:is(.changes-review-git-row, .changes-review-snapshot-row) .changes-review-split-action {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1568,11 +1580,11 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   font-size: 12px;
 }
 
-.changes-review-git-row .changes-review-split-action svg { flex: none; }
+:is(.changes-review-git-row, .changes-review-snapshot-row) .changes-review-split-action svg { flex: none; }
 .changes-review-version[aria-expanded='true'] svg,
-.changes-review-git-row [aria-expanded='true'] svg { transform: rotate(180deg); }
+:is(.changes-review-git-row, .changes-review-snapshot-row) [aria-expanded='true'] svg { transform: rotate(180deg); }
 .changes-review-version span,
-.changes-review-git-row .changes-review-split-action span,
+:is(.changes-review-git-row, .changes-review-snapshot-row) .changes-review-split-action span,
 .changes-review-header-baseline.is-git-commit,
 .git-history-panel .preview-dropdown-option span {
   white-space: nowrap;
@@ -1594,7 +1606,20 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
 }
 
 .git-history-panel .preview-dropdown-option { font-size: 12px; min-height: 30px; }
-.git-history-panel .preview-dropdown-option span { flex: 1; }
+.git-history-panel .preview-dropdown-option > span { flex: 1; }
+.git-history-panel .version-history-lines, .snapshot-entries .version-history-lines { text-align: left; }
+.snapshot-panel { display: flex; flex-direction: column; width: min(340px, calc(100vw - 16px)); }
+.snapshot-panel > .preview-dropdown-option { flex: none; gap: 7px; font-size: 12px; }
+.snapshot-entries { position: relative; max-height: 264px; overflow: auto; overscroll-behavior: contain; }
+.snapshot-entries:not(:empty) { margin-top: 4px; border-top: 1px solid var(--meo-ui-separator); }
+.snapshot-entries .changes-review-snapshot-select {
+  grid-template-columns: minmax(0, 1fr) 14px;
+  padding-inline-start: 12px;
+  height: 44px;
+  line-height: 16px;
+}
+.snapshot-entries .version-history-lines { display: block; overflow: hidden; }
+.snapshot-entries .changes-review-split-action { height: 100%; }
 .git-history-panel time { flex: none; font-size: 11px; color: var(--meo-ui-text-muted); font-variant-numeric: tabular-nums; }
 .git-history-panel .preview-dropdown-option:first-child { margin-bottom: 5px; }
 .git-history-panel .preview-dropdown-option:nth-child(2),
@@ -1670,6 +1695,8 @@ dialog.version-history {
 .version-history-locked { margin-left: auto; padding-inline: 4px; color: var(--meo-ui-text-muted); }
 .version-history-locked svg { width: 13px; height: 13px; }
 .version-history-control { max-width: 220px; }
+.version-history :is(.history-save-as, .history-restore):disabled { opacity: 0.45; }
+.version-history .history-pane-toolbar .history-save-as { margin-inline-start: 0; }
 .version-history-control .version-history-select { min-width: 0; max-width: 100%; gap: 6px; }
 .version-history-select .preview-toolbar-dropdown-value { flex: 1; text-align: left; }
 .version-history-select[aria-expanded='false'] .preview-select-label { color: var(--meo-ui-text-placeholder); }
@@ -2045,31 +2072,17 @@ dialog.version-history {
   min-height: 28px;
 }
 
-.changes-review-split-row:not(.is-empty):is(:hover, :has(:focus-visible, [aria-checked='true'])) {
-  background: color-mix(in srgb, var(--meo-ui-surface-hover) 50%, var(--meo-ui-surface-raised));
+.changes-review-split-row:is(:hover, :has(:focus-visible, [aria-checked='true'], [aria-expanded='true'])) {
+  background: var(--split-companion);
 }
-
-.changes-review-split-row.is-empty {
-  grid-template-columns: minmax(0, 1fr);
+.changes-review-split-row .changes-review-split-action[aria-expanded='true'] {
+  background: var(--meo-ui-surface-selected);
+  color: var(--meo-ui-text-selected);
 }
 
 .changes-review-snapshot-select {
   min-width: 0;
   border-radius: 0;
-}
-
-.changes-review-snapshot-select.is-empty {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-}
-
-.changes-review-snapshot-select:disabled {
-  cursor: default;
-}
-
-.changes-review-snapshot-create-hint {
-  color: inherit;
-  font-size: 11px;
-  white-space: nowrap;
 }
 
 .changes-review-header::after {
@@ -10799,7 +10812,7 @@ html[data-meo-ui-contrast='normal'] :is(
 .more-tools-panel > .more-tools-width-row::before { left: 36px; }
 .changes-review-panel [role='menuitemradio'] { padding-inline: 8px; }
 .changes-review-panel :is(.changes-review-header, .changes-review-section-label) { padding-inline: 12px; }
-.changes-review-split-row:not(.is-empty) .changes-review-snapshot-select { padding-right: 4px; }
+.changes-review-split-row .changes-review-snapshot-select { padding-right: 4px; }
 /* Framed inputs and selectors share a single field surface. Inline search inside
    a menu and embedded document controls keep their own layout. */
 .settings-window, .meo-hex-color-adjustment, .meo-attachment-target { --meo-field-height: 30px; }

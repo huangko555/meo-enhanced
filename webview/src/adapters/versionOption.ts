@@ -1,0 +1,53 @@
+import { alignDropdown } from './toolbarDropdown';
+import { versionTime } from '../application/versionTime';
+import type { UiStrings } from '../application/uiLanguage';
+import type { SnapshotInfo } from '../../../src/protocol/documentVersions';
+
+export function snapshotLabel(item: SnapshotInfo, s: UiStrings) {
+  return item.kind === 'manual' ? s.manualSnapshot : s.recoverySnapshot;
+}
+
+export function snapshotDetail(item: SnapshotInfo, s: UiStrings) {
+  return item.kind === 'manual' ? s.historySnapshotInfo : s.recoverySnapshotInfo;
+}
+
+function menuText(text: string) {
+  const line = document.createElement('span');
+  line.textContent = line.dataset.tooltip = text;
+  line.dataset.tooltipKind = 'fulltext';
+  return line;
+}
+
+export function snapshotTime(item: SnapshotInfo, s: UiStrings) {
+  const { short, full } = versionTime(item.updatedAt, s.yesterday);
+  const clock = full.slice(-5) + ':' + String(new Date(item.updatedAt).getSeconds()).padStart(2, '0');
+  return (short === s.yesterday ? s.yesterday : full.slice(0, 10)) + ' ' + clock;
+}
+
+export function versionLines(title: string, description: string | undefined, date: string | number | undefined,
+  s: UiStrings, snapshot?: SnapshotInfo) {
+  const lines = document.createElement('span');
+  lines.className = 'version-history-lines';
+  const info = document.createElement('small');
+  if (description) info.append(menuText(description));
+  const timestamp = versionTime(date, s.yesterday);
+  if (timestamp.full) {
+    const time = document.createElement('time');
+    if (typeof date === 'string') time.dateTime = date;
+    else if (date !== undefined) time.dateTime = new Date(date).toISOString();
+    time.textContent = snapshot ? snapshotTime(snapshot, s)
+      : timestamp.short === s.yesterday ? s.yesterday + ' ' + timestamp.full.slice(-5) : timestamp.full;
+    info.append(time);
+  }
+  lines.append(menuText(title), info);
+  return lines;
+}
+
+export function positionVersionDropdown(panel: HTMLElement, bounds: DOMRectReadOnly) {
+  const below = window.innerHeight - bounds.bottom - 12;
+  const above = bounds.top - 12;
+  panel.style.maxHeight = Math.max(above, below, 0) + 'px';
+  alignDropdown(panel, bounds);
+  const up = panel.offsetHeight > below && above > below;
+  panel.style.top = (up ? bounds.top - panel.offsetHeight - 4 : bounds.bottom + 4) + 'px';
+}

@@ -1,7 +1,6 @@
 import type { GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../../../src/protocol/git';
 import type { UiStrings } from '../application/uiLanguage';
-import { versionTime } from '../application/versionTime';
-import { alignDropdown } from './toolbarDropdown';
+import { positionVersionDropdown, versionLines } from './versionOption';
 import { overlayScrollbar } from './overlayScrollbar';
 import { createRequestPrefix } from './requestIdentity';
 
@@ -36,12 +35,7 @@ export function createGitCommitDropdown(
     if (panel.hidden) return;
     const bounds = anchor.getBoundingClientRect();
     if (!bounds.width) return close();
-    const below = window.innerHeight - bounds.bottom - 12;
-    const above = bounds.top - 12;
-    panel.style.maxHeight = Math.max(above, below, 0) + 'px';
-    alignDropdown(panel, bounds);
-    const up = panel.offsetHeight > below && above > below;
-    panel.style.top = (up ? bounds.top - panel.offsetHeight - 4 : bounds.bottom + 4) + 'px';
+    positionVersionDropdown(panel, bounds);
   };
 
   function close(restore = false) {
@@ -95,17 +89,12 @@ export function createGitCommitDropdown(
     option.className = 'preview-dropdown-option';
     option.setAttribute('role', 'option');
     option.setAttribute('aria-selected', String(active));
-    const title = document.createElement('span');
-    title.textContent = entry ? entry.subject || strings().untitledCommit : strings().gitHead;
-    option.append(title);
     if (entry) {
-      const date = document.createElement('time');
-      date.dateTime = entry.date;
-      const timestamp = versionTime(entry.date, strings().yesterday);
-      date.textContent = timestamp.short;
-      option.append(date);
-      option.dataset.tooltip = [title.textContent, entry.author + ' · ' + timestamp.full].join('\n');
+      option.append(versionLines(entry.subject || strings().untitledCommit, entry.author, entry.date, strings()));
     } else {
+      const title = document.createElement('span');
+      title.textContent = strings().gitHead;
+      option.append(title);
       option.dataset.tooltip = strings().followGitHead;
     }
     option.addEventListener('click', () => {

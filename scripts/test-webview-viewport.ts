@@ -544,11 +544,11 @@ async function main() {
           .some((label) => label.scrollWidth > label.clientWidth),
         baselineIconCount: panel.querySelectorAll('[data-baseline] .changes-review-option-icon svg').length,
         selectedBaselineCheckCount: panel.querySelectorAll('[data-baseline] .changes-review-check svg').length,
-        snapshotIconCount: panel.querySelectorAll('.changes-review-snapshot-select .changes-review-option-icon svg').length,
+        snapshotIconCount: panel.querySelectorAll('[data-action="select-snapshot"] .changes-review-option-icon svg').length,
         snapshotCreateHint: panel.querySelector('.changes-review-snapshot-create-hint')?.textContent,
         snapshotActionCount: panel.querySelectorAll('.changes-review-snapshot-action').length,
-        snapshotSelectAction: panel.querySelector<HTMLElement>('.changes-review-snapshot-select')?.dataset.action,
-        snapshotSelectDisabled: panel.querySelector<HTMLButtonElement>('.changes-review-snapshot-select')?.disabled,
+        snapshotSelectAction: panel.querySelector<HTMLElement>('[data-action="select-snapshot"]')?.dataset.action,
+        snapshotSelectDisabled: panel.querySelector<HTMLButtonElement>('[data-action="select-snapshot"]')?.disabled,
         panelWidth: panel.getBoundingClientRect().width,
         panelClientWidth: panel.clientWidth,
         panelScrollWidth: panel.scrollWidth,
@@ -577,14 +577,14 @@ async function main() {
       headerText: '不比较',
       headerHeight: 36,
       headerPadding: ['2px', '3px'],
-      baselineLabels: ['关闭比较', '与最近保存版本比较', '与 本轮修改前版本比较', '与 Git 比较'],
+      baselineLabels: ['关闭比较', '与最近保存版本比较', '与 本轮修改前版本比较', '与快照比较', '与 Git 比较'],
       baselineLabelsClipped: false,
-      baselineIconCount: 4,
+      baselineIconCount: 5,
       selectedBaselineCheckCount: 1,
       snapshotIconCount: 1,
-      snapshotCreateHint: '创建',
+      snapshotCreateHint: undefined,
       snapshotActionCount: 0,
-      snapshotSelectAction: 'create-snapshot',
+      snapshotSelectAction: 'select-snapshot',
       snapshotSelectDisabled: false,
       panelWidth: 268,
       panelClientWidth: 268,
@@ -594,7 +594,7 @@ async function main() {
       triggerCenterOffsets: [0, 0, 0],
       chevronCount: 1,
       chevronSize: '12',
-      baselineGaps: [2, 2, 2],
+      baselineGaps: [2, 2, 2, 2],
       sourceOnlyDisabled: true,
       sourceOnlyOpacity: '1',
       sourceOnlyMatchesMarkerColor: false
@@ -630,13 +630,19 @@ async function main() {
       const messages = (window as typeof window & { __hostMessages?: Array<{ type?: string; enabled?: boolean }> })
         .__hostMessages ?? [];
       const before = messages.filter((message) => message.type === 'setFixedBaseline' && message.enabled === true).length;
-      document.querySelector<HTMLButtonElement>('.changes-review-snapshot-select')!.click();
+      document.querySelector<HTMLButtonElement>('[data-action="select-snapshot"]')!.click();
       const after = messages.filter((message) => message.type === 'setFixedBaseline' && message.enabled === true).length;
       return { before, after };
     });
-    if (createSnapshotMessageCount.after !== createSnapshotMessageCount.before + 1) {
-      throw new Error(`Clicking the empty snapshot row did not request creation: ${JSON.stringify(createSnapshotMessageCount)}`);
+    if (createSnapshotMessageCount.after !== createSnapshotMessageCount.before
+      || !await page.$('.changes-review-version[data-action="pick-snapshot"][aria-expanded=true]')
+      || !await page.$('.changes-review-panel[hidden]')) throw new Error('Snapshot mode must open the right picker without creating a snapshot');
+    await page.click('.snapshot-panel [data-action="create-snapshot"]');
+    if (!await page.evaluate(before => (window as any).__hostMessages.filter((m: any) =>
+      m.type === 'setFixedBaseline' && m.enabled).length === before + 1, createSnapshotMessageCount.before)) {
+      throw new Error('Only the explicit creation command should create a snapshot');
     }
+    await page.click('.changes-review-trigger');
     await page.evaluate(() => document.querySelector<HTMLButtonElement>('[data-ui-language="en"]')!.click());
     await waitForFrames(page, 2);
     const englishReviewMenu = await page.evaluate(() => {
@@ -660,8 +666,8 @@ async function main() {
         'Turn Off Comparison',
         'Last Saved Version',
         'Before Latest Edits',
+        'Compare with Snapshot',
         'Compare with Git',
-        'Manual Snapshot',
         'Show Original · Source Only'
       ],
       headerText: 'No Changes·vs. Last Saved Version',
@@ -868,7 +874,8 @@ async function main() {
       } }));
       const list = document.querySelector<HTMLElement>('.git-history-panel')!;
       const dates = list.querySelectorAll('time');
-      if (dates[0].textContent !== '12-09' || dates[0].dateTime !== year + '-12-09'
+      if (list.querySelector('.version-history-lines small span')?.textContent !== 'fixture'
+        || dates[0].textContent !== year + '-12-09' || dates[0].dateTime !== year + '-12-09'
         || dates[4].textContent !== (year - 1) + '-12-05') throw new Error('Ambiguous Git history dates');
       if (list.offsetWidth > 340 || list.offsetWidth < 300 || list.scrollWidth > list.clientWidth) throw new Error('Unbounded Git history');
     });
@@ -1300,209 +1307,41 @@ async function main() {
         type: 'fixedBaselineChanged', pinned: true, active: true, updatedAt
       }}));
     }, todaySnapshotTimestamp);
-    const activeSnapshot = await page.$eval('.changes-review-snapshot-row', (row) => {
-      const select = row.querySelector<HTMLElement>('.changes-review-snapshot-select')!;
-      const action = row.querySelector<HTMLElement>('.changes-review-snapshot-action')!;
-      const previous = row.previousElementSibling as HTMLElement | null;
-      const selectRect = select.getBoundingClientRect();
-      const actionRect = action.getBoundingClientRect();
-      const checkRect = select.querySelector<HTMLElement>('.changes-review-check')!.getBoundingClientRect();
-      const divider = getComputedStyle(action, '::before');
-      return {
-      sharedCorners: getComputedStyle(row).overflow === 'clip' && getComputedStyle(row).borderRadius === '5px' &&
-        getComputedStyle(select).borderRadius === '0px' && getComputedStyle(action).borderRadius === '0px',
-      hasDivider: divider.width === '1px' && divider.height === '14px' && divider.backgroundColor !== 'rgba(0, 0, 0, 0)',
-      selected: select.classList.contains('is-selected'),
-      actionSelected: action.classList.contains('is-selected'),
-      rowSelected: row.classList.contains('is-selected'),
-      label: row.querySelector('.changes-review-option-label')?.textContent,
-      action: action.textContent,
-      actionIconCount: action.querySelectorAll('svg').length,
-      actionAriaLabel: action.getAttribute('aria-label'),
-      actionTitle: action.title,
-      actionBackground: getComputedStyle(action).backgroundColor,
-      selectHeight: selectRect.height,
-      actionHeight: actionRect.height,
-      actionGap: actionRect.left - selectRect.right,
-      checkRightInset: selectRect.right - checkRect.right,
-      matchingSelectedBackground: getComputedStyle(select).backgroundColor === getComputedStyle(action).backgroundColor,
-      previousGap: previous ? selectRect.top - previous.getBoundingClientRect().bottom : null,
-      selectAction: select.dataset.action,
-      clipped: Array.from(row.querySelectorAll<HTMLElement>('.changes-review-option-label, .changes-review-snapshot-action'))
-        .some((element) => element.scrollWidth > element.clientWidth)
+    const modeSelector = '.changes-review-panel [data-action="select-snapshot"]';
+    const versionSelector = '.changes-review-version[data-action="pick-snapshot"]';
+    if (!await page.$(modeSelector + '[aria-checked=true]') || await page.$('.changes-review-panel [data-action="create-snapshot"]')
+      || await page.$eval(modeSelector, row => row.textContent) !== '与快照比较') {
+      throw new Error('The left menu should show only the snapshot mode');
+    }
+    const checkSnapshotVersion = async (date: Date, expected: string) => {
+      await page.evaluate(updatedAt => window.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'fixedBaselineChanged', pinned: true, active: true, updatedAt
+      } })), date.getTime());
+      const display = await page.$eval(versionSelector, button => ({
+        label: button.textContent, tooltip: (button as HTMLElement).dataset.tooltip, width: button.getBoundingClientRect().width
+      }));
+      if (display.label !== expected || !display.tooltip?.includes('07:05:00') || display.width > 120) {
+        throw new Error('Snapshot trigger must keep a compact timestamp and complete details: ' + JSON.stringify(display));
+      }
     };
-    });
-    await page.evaluate(() => {
-      window.dispatchEvent(new MessageEvent('message', { data: {
-        type: 'fixedBaselineChanged', pinned: true, active: false, updatedAt: 2_000
-      }}));
-    });
-    const standbySnapshot = await page.$eval('.changes-review-snapshot-row', (row) => ({
-      selected: row.querySelector('.changes-review-snapshot-select')?.classList.contains('is-selected'),
-      actionSelected: row.querySelector('.changes-review-snapshot-action')?.classList.contains('is-selected'),
-      rowSelected: row.classList.contains('is-selected'),
-      action: row.querySelector('.changes-review-snapshot-action')?.textContent,
-      actionBackground: getComputedStyle(row.querySelector<HTMLElement>('.changes-review-snapshot-action')!).backgroundColor
-    }));
-    await page.hover('.changes-review-snapshot-action');
-    const hoveredSnapshotActionBackground = await page.$eval(
-      '.changes-review-snapshot-action',
-      (action) => getComputedStyle(action).backgroundColor
-    );
-    await page.mouse.down();
-    const pressedSnapshotActionBackground = await page.$eval(
-      '.changes-review-snapshot-action',
-      (action) => getComputedStyle(action).backgroundColor
-    );
-    await page.mouse.move(0, 0);
-    await page.mouse.up();
-    if (
-      !activeSnapshot.selected ||
-      activeSnapshot.actionSelected ||
-      activeSnapshot.rowSelected ||
-      activeSnapshot.label !== '手动快照 · 07:05' ||
-      activeSnapshot.action !== '更新' ||
-      activeSnapshot.actionIconCount !== 0 ||
-      activeSnapshot.actionAriaLabel !== '更新手动快照' ||
-      activeSnapshot.actionTitle !== '' ||
-      activeSnapshot.selectHeight !== 28 ||
-      activeSnapshot.actionHeight !== 28 ||
-      !activeSnapshot.sharedCorners || !activeSnapshot.hasDivider ||
-      activeSnapshot.actionGap !== 0 ||
-      activeSnapshot.checkRightInset !== 4 ||
-      activeSnapshot.actionBackground !== 'rgba(0, 0, 0, 0)' ||
-      activeSnapshot.matchingSelectedBackground ||
-      hoveredSnapshotActionBackground === 'rgba(0, 0, 0, 0)' ||
-      pressedSnapshotActionBackground === 'rgba(0, 0, 0, 0)' ||
-      activeSnapshot.previousGap !== 2 ||
-      activeSnapshot.selectAction !== 'select-snapshot' ||
-      activeSnapshot.clipped ||
-      standbySnapshot.selected ||
-      standbySnapshot.actionSelected ||
-      standbySnapshot.rowSelected ||
-      standbySnapshot.action !== '更新' ||
-      standbySnapshot.actionBackground !== 'rgba(0, 0, 0, 0)'
-    ) {
-      throw new Error(`Manual snapshot states were not readable: ${JSON.stringify({ activeSnapshot, standbySnapshot })}`);
+    const today = new Date(todaySnapshotTimestamp);
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    const previousYear = new Date(today.getFullYear() - 1, 6, 9, 7, 5);
+    for (const language of ['zh-CN', 'en']) {
+      await page.evaluate(lang => document.querySelector<HTMLButtonElement>('[data-ui-language="' + lang + '"]')!.click(), language);
+      await checkSnapshotVersion(today, '07:05:00');
+      await checkSnapshotVersion(yesterday, (language === 'en' ? 'Yesterday' : '昨天') + ' 07:05:00');
+      await checkSnapshotVersion(previousYear, previousYear.getFullYear() + '-07-09 07:05:00');
     }
-    const snapshotStates = await page.evaluate(() => {
-      const read = () => {
-        const panel = document.querySelector<HTMLElement>('.changes-review-panel')!;
-        const row = panel.querySelector<HTMLElement>('.changes-review-snapshot-row')!;
-        const label = row.querySelector<HTMLElement>('.changes-review-option-label')!;
-        const action = row.querySelector<HTMLButtonElement>('.changes-review-snapshot-action');
-        const hint = row.querySelector<HTMLElement>('.changes-review-snapshot-create-hint');
-        const select = row.querySelector<HTMLElement>('.changes-review-snapshot-select')!;
-        const header = panel.querySelector<HTMLElement>('.changes-review-header')!;
-        const headerBaseline = panel.querySelector<HTMLElement>('.changes-review-header-baseline')!;
-        const overflow = {
-          label: label.scrollWidth > label.clientWidth,
-          action: action ? action.scrollWidth > action.clientWidth : false,
-          row: row.scrollWidth > row.clientWidth,
-          header: header.scrollWidth > header.clientWidth,
-          headerBaseline: headerBaseline.scrollWidth > headerBaseline.clientWidth,
-          panel: panel.scrollWidth > panel.clientWidth
-        };
-        return {
-          label: label.textContent ?? '',
-          hint: hint?.textContent ?? null,
-          hintColor: hint ? getComputedStyle(hint).color : null,
-          selectColor: getComputedStyle(select).color,
-          action: action?.textContent ?? null,
-          actionIconCount: action?.querySelectorAll('svg').length ?? 0,
-          actionAriaLabel: action?.getAttribute('aria-label') ?? null,
-          selectAction: row.querySelector<HTMLElement>('.changes-review-snapshot-select')!.dataset.action,
-          selectAriaLabel: row.querySelector<HTMLElement>('.changes-review-snapshot-select')!.getAttribute('aria-label'),
-          selectDisabled: row.querySelector<HTMLButtonElement>('.changes-review-snapshot-select')!.disabled,
-          labelWidth: { client: label.clientWidth, scroll: label.scrollWidth },
-          actionWidth: action ? { client: action.clientWidth, scroll: action.scrollWidth } : null,
-          overflow,
-          clipped: Object.values(overflow).some(Boolean)
-        };
-      };
-      const updateSnapshot = (date: Date) => {
-        window.dispatchEvent(new MessageEvent('message', { data: {
-          type: 'fixedBaselineChanged', pinned: true, active: true, updatedAt: date.getTime()
-        }}));
-        return read();
-      };
-      const run = (language: 'zh-CN' | 'en') => {
-        document.querySelector<HTMLButtonElement>(`[data-ui-language="${language}"]`)!.click();
-        window.dispatchEvent(new MessageEvent('message', { data: {
-          type: 'fixedBaselineChanged', pinned: false, active: false
-        }}));
-        window.dispatchEvent(new MessageEvent('message', { data: {
-          type: 'fixedBaselineChanged', pinned: true, active: true
-        }}));
-        const noTimestamp = read();
-        const today = new Date();
-        today.setHours(7, 5, 0, 0);
-        const yesterday = new Date();
-        yesterday.setDate(yesterday.getDate() - 1);
-        yesterday.setHours(23, 4, 0, 0);
-        const older = new Date();
-        older.setDate(older.getDate() - 2);
-        older.setHours(18, 37, 0, 0);
-        const previousYear = new Date();
-        previousYear.setFullYear(previousYear.getFullYear() - 1, 6, 9);
-        previousYear.setHours(12, 34, 0, 0);
-        return {
-          noTimestamp,
-          today: updateSnapshot(today),
-          yesterday: updateSnapshot(yesterday),
-          older: { ...updateSnapshot(older), stamp: (older.getFullYear() !== today.getFullYear() ? older.getFullYear() + '-' : '')
-            + String(older.getMonth() + 1).padStart(2, '0') + '-' + String(older.getDate()).padStart(2, '0') },
-          previousYear: { ...updateSnapshot(previousYear), stamp: previousYear.getFullYear() + '-07-09' }
-        };
-      };
-      const chinese = run('zh-CN');
-      const english = run('en');
-      window.dispatchEvent(new MessageEvent('message', { data: {
-        type: 'fixedBaselineChanged', pinned: false, active: false
-      }}));
-      const englishNone = read();
-      document.querySelector<HTMLButtonElement>('[data-ui-language="zh-CN"]')!.click();
-      const chineseNone = read();
-      return {
-        chinese: { ...chinese, none: chineseNone },
-        english: { ...english, none: englishNone }
-      };
-    });
-    if (
-      snapshotStates.chinese.today.label !== '手动快照 · 07:05' ||
-      snapshotStates.chinese.noTimestamp.label !== '与手动快照比较' ||
-      snapshotStates.chinese.yesterday.label !== '手动快照 · 昨天' ||
-      snapshotStates.english.today.label !== 'Snapshot · 07:05' ||
-      snapshotStates.english.noTimestamp.label !== 'Manual Snapshot' ||
-      snapshotStates.english.yesterday.label !== 'Snapshot · Yesterday' ||
-      snapshotStates.chinese.older.label !== '手动快照 · ' + snapshotStates.chinese.older.stamp ||
-      snapshotStates.english.older.label !== 'Snapshot · ' + snapshotStates.english.older.stamp ||
-      snapshotStates.chinese.previousYear.label !== '手动快照 · ' + snapshotStates.chinese.previousYear.stamp ||
-      snapshotStates.english.previousYear.label !== 'Snapshot · ' + snapshotStates.english.previousYear.stamp ||
-      snapshotStates.chinese.none.label !== '与手动快照比较' ||
-      snapshotStates.chinese.none.hint !== '创建' ||
-      snapshotStates.chinese.none.hintColor !== snapshotStates.chinese.none.selectColor ||
-      snapshotStates.chinese.none.action !== null ||
-      snapshotStates.chinese.none.actionIconCount !== 0 ||
-      snapshotStates.chinese.none.actionAriaLabel !== null ||
-      snapshotStates.chinese.none.selectAction !== 'create-snapshot' ||
-      snapshotStates.chinese.none.selectAriaLabel !== '创建手动快照' ||
-      snapshotStates.chinese.none.selectDisabled ||
-      snapshotStates.english.none.label !== 'Manual Snapshot' ||
-      snapshotStates.english.none.hint !== 'Create' ||
-      snapshotStates.english.none.hintColor !== snapshotStates.english.none.selectColor ||
-      snapshotStates.english.none.action !== null ||
-      snapshotStates.english.none.actionIconCount !== 0 ||
-      snapshotStates.english.none.actionAriaLabel !== null ||
-      snapshotStates.english.none.selectAction !== 'create-snapshot' ||
-      snapshotStates.english.none.selectAriaLabel !== 'Create Manual Snapshot' ||
-      snapshotStates.english.none.selectDisabled ||
-      Object.values(snapshotStates).some((languageStates) =>
-        Object.values(languageStates).some((entry) => entry.clipped)
-      )
-    ) {
-      throw new Error(`Manual snapshot states were not compact: ${JSON.stringify(snapshotStates)}`);
+    await page.evaluate(() => document.querySelector<HTMLButtonElement>('[data-ui-language="zh-CN"]')!.click());
+    await page.click(versionSelector);
+    await page.waitForSelector('.snapshot-panel', { visible: true });
+    await page.keyboard.press('Escape');
+    if (!await page.$(versionSelector + ':focus') || !await page.$('.snapshot-panel[hidden]')) {
+      throw new Error('Escape must return focus to the snapshot trigger');
     }
+    await page.click('.changes-review-trigger');
     await page.evaluate(() => {
       window.dispatchEvent(new MessageEvent('message', { data: {
         type: 'fixedBaselineChanged', pinned: false, active: false

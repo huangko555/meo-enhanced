@@ -1,9 +1,12 @@
-import { ArrowLeft, ArrowLeftRight, LockKeyhole, X, createElement } from 'lucide';
+import { ArrowLeft, ArrowLeftRight, LockKeyhole, RotateCcw, X, createElement } from 'lucide';
 import type { DocumentVersionsRequest, DocumentVersionsResult } from '../../../src/protocol/documentVersions';
 import type { GitBaselinePayload, GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../../../src/protocol/git';
 import type { ChangesReviewBaseline } from '../application/changesReview';
 import type { UiStrings } from '../application/uiLanguage';
-import { versionTime } from '../application/versionTime';
+import type { SnapshotAction, SnapshotInfo, SnapshotValue } from '../../../src/protocol/documentVersions';
+import type { RequestResult } from '../../../src/protocol/requestResult';
+import type { DocumentCopyResult } from '../../../src/protocol/documentCopy';
+import { snapshotDetail, snapshotLabel, snapshotTime, versionLines } from './versionOption';
 import { createRequestPrefix } from './requestIdentity';
 import { alignDropdown, createToolbarDropdownTrigger } from './toolbarDropdown';
 
@@ -13,12 +16,17 @@ type Version = {
   detail?: () => string;
   date?: number | string;
   text?: string;
+  snapshot?: SnapshotInfo;
 };
 type Request = DocumentVersionsRequest | GitHistoryRequest | { type: 'closeGitHistory' };
 
 export function createVersionHistory(options: {
   send(request: Request): void;
   strings(): UiStrings;
+  requestSnapshot(action: SnapshotAction): Promise<RequestResult<SnapshotValue>>;
+  saveAsIcon(): SVGElement;
+  saveAs(text: string): Promise<DocumentCopyResult>;
+  restore(original: string, next: string, label: string, stillSelected: () => boolean): Promise<true | string | null>;
   createReader(dialog: HTMLDialogElement, toolbar: HTMLElement, surface: HTMLElement,
     diffBar: HTMLElement, bars: { base: HTMLElement; target: HTMLElement }, onSideChange: (side: 'base' | 'target') => void): {
     selectSide(side: 'base' | 'target'): void;
@@ -98,6 +106,41 @@ export function createVersionHistory(options: {
   compare.setAttribute('aria-haspopup', 'listbox');
   compare.setAttribute('aria-controls', 'version-history-options');
   compare.setAttribute('aria-expanded', 'false');
+  let busy = false;
+  async function act(side: 'base' | 'target', restore: boolean) {
+    const version = side === 'base' ? selected : target;
+    if (busy || version?.text === undefined) return;
+    const current = versions[0]!;
+    const stillSelected = () => dialog.open && versions[0] === current && (side === 'base' ? selected : target) === version;
+    busy = true;
+    actionError = '';
+    render();
+    try {
+      if (restore) {
+        const outcome = await options.restore(current.text!, version.text, displayName(version), stillSelected);
+        if (!stillSelected()) return;
+        if (outcome === true) return close(true);
+        actionError = outcome ?? '';
+      } else {
+        const result = await options.saveAs(version.text);
+        if (!result.ok && stillSelected()) actionError = result.error.message;
+      }
+    } catch {
+      if (stillSelected()) actionError = strings().historyUnavailable;
+    } finally {
+      if (versions[0] === current) { busy = false; render(); }
+    }
+  }
+  function actions(side: 'base' | 'target') {
+    const parent = bars[side];
+    const save = button(parent, 'format-button history-save-as', () => void act(side, false));
+    const restore = button(parent, 'format-button history-restore', () => void act(side, true));
+    return { save, restore };
+  }
+  const left = actions('base');
+  const right = actions('target');
+  toolbar.append(left.save, left.restore);
+  setBase.before(right.save, right.restore);
   const locked = document.createElement('span');
   locked.className = 'version-history-locked';
   toolbar.append(locked);
@@ -107,13 +150,17 @@ export function createVersionHistory(options: {
     for (const [item, shape, label, compact] of [
       [back, ArrowLeft, s.returnToEditor, window.innerWidth <= 820],
       [compare, ArrowLeftRight, s.historyCompare, window.innerWidth <= 480],
+      [left.save, null, s.historySaveAs, true],
+      [right.save, null, s.historySaveAs, true],
+      [left.restore, RotateCcw, s.historyRestore, true],
+      [right.restore, RotateCcw, s.historyRestore, true],
       [closeBase, X, s.historyCloseBase, true],
       [closeTarget, X, s.historyCloseTarget, true],
       [locked, LockKeyhole, s.historyReadOnly, window.innerWidth <= 660]
     ] as const) {
       if (item.getAttribute('aria-label') === label && item.hasAttribute('data-tooltip') === compact) continue;
       item.setAttribute('aria-label', label);
-      item.replaceChildren(icon(shape));
+      item.replaceChildren(shape ? icon(shape) : options.saveAsIcon());
       if (compact) item.dataset.tooltip = label;
       else {
         delete item.dataset.tooltip;
@@ -151,6 +198,10 @@ export function createVersionHistory(options: {
   let target: Version | undefined;
   let preferred: ChangesReviewBaseline | null;
   let initialGit = false;
+  let actionError = '';
+  let reading: Version | undefined;
+  const displayName = (v: Version) => v.snapshot
+    ? v.label() + ' · ' + snapshotTime(v.snapshot, strings()) : v.label();
   let localId: string | undefined;
   let gitRequest: GitHistoryRequest | undefined;
   let offset = 0;
@@ -192,13 +243,6 @@ export function createVersionHistory(options: {
     (list.querySelector<HTMLButtonElement>('[aria-selected=true]') ?? list.querySelector('button:not(:disabled)'))?.focus();
   }
 
-  function menuText(text: string) {
-    const line = document.createElement('span');
-    line.textContent = line.dataset.tooltip = text;
-    line.dataset.tooltipKind = 'fulltext';
-    return line;
-  }
-
   function render() {
     const s = strings();
     const focused = menu.contains(document.activeElement);
@@ -210,7 +254,10 @@ export function createVersionHistory(options: {
       [base, selected, target ? s.historyBase : s.historyViewing], [other, target, s.historyTarget]
     ] as const) {
       picker.caption.textContent = label;
-      picker.value.textContent = version?.label() ?? s.loading;
+      picker.value.textContent = version ? displayName(version) : s.loading;
+      const controls = picker === base ? left : right;
+      controls.save.disabled = busy || version?.text === undefined;
+      controls.restore.disabled = controls.save.disabled || version?.text === versions[0]?.text;
       picker.trigger.setAttribute('aria-label', label + ' · ' + picker.value.textContent);
       picker.value.dataset.tooltip = picker.value.textContent;
     }
@@ -219,7 +266,7 @@ export function createVersionHistory(options: {
     compare.disabled = !selected || selected.text === undefined || versions.length < 2;
     setBase.disabled = !selected || selected.text === undefined || target?.text === undefined;
     list.setAttribute('aria-label', choosingTarget ? s.historyTarget : target ? s.historyBase : s.versionHistory);
-    status.textContent = problem ? s[problem] : '';
+    status.textContent = actionError || (problem ? s[problem] : '');
     status.hidden = !status.textContent;
     status.dataset.tooltip = status.textContent;
     status.dataset.tooltipKind = 'fulltext';
@@ -228,7 +275,7 @@ export function createVersionHistory(options: {
     let previousGroup = '';
     for (const version of versions) {
       const group = version.key.startsWith('git:') ? s.historyCommits
-        : version.key === 'manual' ? s.historySnapshots : s.historyDocument;
+        : version.snapshot ? s.historySnapshots : s.historyDocument;
       if (group !== previousGroup) {
         previousGroup = group;
         const section = document.createElement('div');
@@ -255,19 +302,7 @@ export function createVersionHistory(options: {
       row.setAttribute('role', 'option');
       row.disabled = (choosingTarget ? selected : target) === version;
       row.setAttribute('aria-selected', String((choosingTarget ? target : selected) === version));
-      const lines = document.createElement('span');
-      lines.className = 'version-history-lines';
-      const info = document.createElement('small');
-      const description = version.detail?.();
-      if (description) info.append(menuText(description));
-      const timestamp = versionTime(version.date, s.yesterday);
-      if (timestamp.full) {
-        const time = document.createElement('time');
-        time.textContent = timestamp.short === s.yesterday ? s.yesterday + ' ' + timestamp.full.slice(-5) : timestamp.full;
-        info.append(time);
-      }
-      lines.append(menuText(version.label()), info);
-      row.append(lines);
+      row.append(versionLines(version.label(), version.detail?.(), version.date, s, version.snapshot));
       if (key === version.key) focus = row;
     }
     more.hidden = !hasMore && !retry && gitRequest?.action !== 'list';
@@ -285,16 +320,36 @@ export function createVersionHistory(options: {
   function present() {
     if (!selected) return;
     dialog.classList.toggle('is-comparing', !!target);
-    if (target && base.control.parentElement !== bars.base) bars.base.prepend(base.control);
+    actionError = '';
+    if (target && base.control.parentElement !== bars.base) bars.base.prepend(base.control, left.save, left.restore);
+    if (!target && left.save.parentElement !== toolbar) compare.after(left.save, left.restore);
     if (!target && base.control.parentElement !== toolbar) compare.before(base.control);
-    // Keep only the visible versions after paging through Git.
+    // Release offscreen bodies that can be fetched again from Git or local storage.
     for (const version of versions) {
-      if (version.key.startsWith('git:') && version !== selected && version !== target) version.text = undefined;
+      if ((version.key.startsWith('snapshot:') || version.key.startsWith('git:')) && version !== selected && version !== target) version.text = undefined;
     }
     const missing = [selected, target].find(version => version && version.text === undefined);
     if (missing) {
       view?.show(selected, target, activeSide === 'target');
       problem = 'loading';
+      if (missing.snapshot) {
+        if (reading !== missing) {
+          reading = missing;
+          void options.requestSnapshot({ action: 'read', updatedAt: missing.snapshot.updatedAt }).then(result => {
+            if (reading !== missing) return;
+            reading = undefined;
+            if (missing !== selected && missing !== target) return;
+            if (result.ok && result.value.text !== undefined) {
+              missing.text = result.value.text;
+              present();
+            } else {
+              problem = 'historyUnavailable';
+              render();
+            }
+          });
+        }
+        return render();
+      }
       const oid = missing.key.slice(4);
       if (gitRequest?.action === 'read' && gitRequest.oid === oid) return render();
       return requestGit({ type: 'gitHistoryRequest', requestId: createRequestPrefix(), action: 'read', oid });
@@ -342,7 +397,7 @@ export function createVersionHistory(options: {
     if (!choice && preferred === 'git-head' && gitRequest) return render();
     const alternative = choice ?? versions.find(v => v.text !== current.text);
     if (alternative) {
-      initialGit = !choice && alternative.text === undefined;
+      initialGit = !choice && alternative.key.startsWith('git:') && alternative.text === undefined;
       return select(alternative);
     }
     if (gitRequest) return render();
@@ -362,8 +417,17 @@ export function createVersionHistory(options: {
         text: message.saved.text, date: message.saved.modifiedAt, detail: () => strings().historySaved });
       if (message.beforeEdits !== null) local.push({ key: 'recent-save', label: () => strings().recentSave,
         text: message.beforeEdits.text, date: message.beforeEdits.modifiedAt, detail: () => strings().historyBefore });
-      if (message.snapshot) local.push({ key: 'manual', label: () => strings().manualSnapshot,
-        text: message.snapshot.text, date: message.snapshot.updatedAt, detail: () => strings().historySnapshotInfo });
+      const items = [...(message.snapshots ?? [])];
+      const pinned = message.snapshot;
+      if (pinned && !items.some(item => item.updatedAt === pinned.updatedAt)) {
+        items.unshift({ kind: 'manual', updatedAt: pinned.updatedAt });
+      }
+      for (const item of items) {
+        const active = pinned?.updatedAt === item.updatedAt;
+        local.push({ key: active ? 'manual' : 'snapshot:' + item.updatedAt, snapshot: item,
+          label: () => snapshotLabel(item, strings()), detail: () => snapshotDetail(item, strings()),
+          text: active ? pinned.text : undefined, date: item.updatedAt });
+      }
       versions.splice(1, 0, ...local);
       return chooseInitial();
     }
@@ -406,7 +470,10 @@ export function createVersionHistory(options: {
     view?.close();
     dialog.close();
     dialog.remove();
-    selected = target = localId = gitRequest = undefined;
+    selected = target = reading = localId = gitRequest = undefined;
+    busy = false;
+    actionError = '';
+    compare.after(left.save, left.restore);
     selector = base.trigger;
     compare.before(base.control);
     markSide('base');

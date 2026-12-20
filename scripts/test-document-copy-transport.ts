@@ -56,6 +56,17 @@ transport.accept({
 });
 assert.deepEqual(await emptyPending, { ok: true, value: { status: 'cancelled' } });
 
+steps.length = 0;
+currentText = 'unrelated unsaved draft';
+const historical = transport.save('historical version');
+await Promise.resolve();
+await Promise.resolve();
+assert.equal(posted[2]?.text, 'historical version');
+assert.ok(!steps.includes('read') && !steps.includes('commit'));
+transport.accept({ type: 'documentCopyResult', requestId: posted[2]!.requestId,
+  result: { ok: true, value: { status: 'saved' } } });
+assert.equal((await historical).ok, true);
+
 currentText = null;
 const countBeforeUnavailable = posted.length;
 assert.equal((await transport.save()).ok, false);

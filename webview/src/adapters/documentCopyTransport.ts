@@ -4,7 +4,7 @@ import { createRequestLifecycle, type RequestLifecycleOptions } from './requestL
 import type { UiLanguage } from '../application/uiLanguage';
 
 export type DocumentCopyTransport = {
-  save(): Promise<DocumentCopyResult>;
+  save(versionText?: string): Promise<DocumentCopyResult>;
   accept(response: DocumentCopyResponse): boolean;
   dispose(): void;
 };
@@ -28,16 +28,16 @@ export function createDocumentCopyTransport(
   );
 
   return {
-    async save() {
+    async save(versionText) {
       if (disposed) return {
         ok: false,
         error: { code: 'operation-failed', message: label('The editor is closed.', '编辑器已关闭。') }
       };
       try {
-        dependencies.commitTransientEdits();
+        if (versionText === undefined) dependencies.commitTransientEdits();
         await dependencies.whenDocumentIdle();
         if (disposed) throw new Error(label('The editor closed before its content could be copied.', '编辑器已关闭，无法取得当前内容。'));
-        const text = dependencies.getCurrentText();
+        const text = versionText ?? dependencies.getCurrentText();
         if (text === null) throw new Error(label('The current document content is unavailable.', '无法取得当前文档内容。'));
         // Reading the editor can commit an active table input. Drain its effects
         // before sending the captured snapshot to the Host.
