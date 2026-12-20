@@ -376,7 +376,7 @@ export function createVersionHistory(options: {
   });
   dialog.addEventListener('keydown', event => {
     const key = event.key;
-    if (event.isComposing) return;
+    if (event.isComposing || (event.target instanceof Element && event.target.closest('.meo-fullscreen-scrim'))) return;
     if (key === 'Escape') {
       if (!menu.hidden) { toggleMenu(false); selector.focus(); }
       else view?.shortcut(event);

@@ -293,11 +293,39 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     const request = (window as any).__sent.findLast((m: any) => m.type === 'requestPreviewRender' && m.layout === 'full');
     window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'previewRenderResult', requestId: request.requestId, result: { ok: true, value: {
-        html: '<h1 id="full-history">离线阅读</h1>', hasMermaid: false, styles: { dark: '', light: '' }
+        html: '<h1 id="full-history">离线阅读</h1><p><img alt="demo" width="320" height="170"'
+          + ' data-meo-preview-image-ready="true" data-meo-preview-image-source="local.svg"'
+          + ' src="data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="170"/>') + '"></p>',
+        hasMermaid: false, styles: { dark: '', light: '' }
       } }
     }}));
   });
   await page.waitForFunction(() => !!document.querySelector<HTMLIFrameElement>('.version-history .preview-frame')?.contentDocument?.getElementById('full-history'));
+  const frame = await (await page.waitForSelector('.version-history .preview-frame'))!.contentFrame();
+  assert.ok(frame);
+  const actions = '.meo-preview-image-actions';
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { async writeText(value: string) { (window as any).__historyCopy = value; } }
+  }));
+  await frame.hover('img');
+  await frame.click(actions + ' .meo-block-more');
+  await frame.click(actions + ' .meo-block-menu:popover-open .meo-copy-markdown-btn');
+  assert.equal(await page.evaluate(() => (window as any).__historyCopy), '![demo](local.svg)');
+  await frame.hover('img');
+  await frame.click(actions + ' > [role=button]:not([hidden],[aria-haspopup])');
+  await page.waitForSelector('.meo-md-image-fullscreen-img:not([hidden])');
+  assert.ok(await page.$eval('.meo-fullscreen-scrim', overlay =>
+    overlay.contains(document.activeElement) && overlay.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2))),
+    'Fullscreen must receive focus and pointer input above the history dialog');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('f');
+  await page.keyboard.up('Control');
+  assert.equal(await page.$('.version-history .find-panel.is-visible'), null);
+  await page.click('.meo-fullscreen-controls [data-action="zoom-in"]');
+  assert.match(await page.$eval('.meo-md-image-fullscreen-img', image => (image as HTMLElement).style.transform), /scale\(1.25\)/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.$('.meo-fullscreen-scrim'), null);
+  assert.ok(await page.$('.version-history[open]'));
   await assertOneRow();
   await page.click('.version-history [data-action="find"]');
   assert.equal(await page.$eval('.version-history .find-input', node => getComputedStyle(node).userSelect), 'text');

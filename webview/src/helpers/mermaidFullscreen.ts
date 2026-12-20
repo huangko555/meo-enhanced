@@ -11,13 +11,14 @@ export type MermaidFullscreenViewer = {
 
 /** Static SVG adapter; the modal and controls are shared with interactive graph renderers. */
 export function openMermaidFullscreen(options: {
+  previewDocument?: Document;
   svg: string; uiLanguage: UiLanguage; pointerDriven?: boolean;
   decorate?: (element: HTMLElement) => void;
   onClose: (cause: MermaidFullscreenExitCause, pointerDriven: boolean) => void;
 }): MermaidFullscreenViewer {
   let updateSvg: (svg: string) => void;
   const modal = openVisualFullscreen({
-    kind: 'graph',
+    kind: 'graph', previewDocument: options.previewDocument,
     language: options.uiLanguage, pointerDriven: options.pointerDriven,
     decorate: options.decorate, onClose: options.onClose,
     mount(container) {

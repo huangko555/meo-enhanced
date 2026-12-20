@@ -23,7 +23,8 @@ export function openImageFullscreen(options: {
 }): ImageFullscreenViewer {
   const strings = getUiStrings(options.uiLanguage);
   const modal = openVisualFullscreen({
-    kind: 'image', language: options.uiLanguage, pointerDriven: options.pointerDriven,
+    kind: 'image', previewDocument: options.previewDocument,
+    language: options.uiLanguage, pointerDriven: options.pointerDriven,
     decorate(element) {
       const owner = options.previewDocument;
       if (!owner?.defaultView || !element.classList.contains('meo-fullscreen')) return;

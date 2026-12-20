@@ -54,7 +54,7 @@ function openPreviewFullscreen(block: HTMLElement, trigger: HTMLElement, pointer
     return new XMLSerializer().serializeToString(clone);
   };
   const viewer = openMermaidFullscreen({
-    svg: markup(source), uiLanguage: language, pointerDriven,
+    previewDocument: ownerDocument, svg: markup(source), uiLanguage: language, pointerDriven,
     decorate: element => {
       if (element.classList.contains('meo-mermaid-fullscreen')) {
         const styles = ownerDocument.defaultView!.getComputedStyle(ownerDocument.documentElement);

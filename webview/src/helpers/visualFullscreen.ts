@@ -9,6 +9,7 @@ let activeViewer: Viewer | null = null;
 /** Shared modal lifetime and focus ownership. Camera/pointer handling stays with the renderer. */
 export function openVisualFullscreen(options: {
   kind: 'graph' | 'image';
+  previewDocument?: Document;
   language: UiLanguage; pointerDriven?: boolean;
   decorate?: (element: HTMLElement) => void;
   onClose(cause: VisualFullscreenExitCause, pointer: boolean): void;
@@ -28,7 +29,10 @@ export function openVisualFullscreen(options: {
     close: () => viewer.close('user-close')
   });
   controls.element.classList.add(prefix + '-controls');
-  container.append(canvas, controls.element); overlay.append(container); document.body.append(overlay);
+  container.append(canvas, controls.element); overlay.append(container);
+  // A modal dialog makes the rest of the page inert, including body-level overlays.
+  const frame = options.previewDocument?.defaultView?.frameElement;
+  (frame?.closest('dialog:modal') ?? document.body).append(overlay);
   const renderer = options.mount(canvas, controls.element, () => viewer.close('user-close'), events.signal);
   const viewer = {
     refresh(language: UiLanguage) {

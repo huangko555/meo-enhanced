@@ -215,7 +215,7 @@ export function createDocumentBlocks(host: Host) {
   }
   function openFullscreen(input: DocumentBlockInput, trigger: HTMLElement, paletteOwner: HTMLElement, pointerDriven: boolean) {
     const viewer = openVisualFullscreen({
-      kind: 'graph',
+      kind: 'graph', previewDocument: trigger.ownerDocument,
       language: host.getLanguage(), pointerDriven,
       mount(canvas) {
         const rendered = mount(canvas, input, 'fullscreen', paletteOwner);
