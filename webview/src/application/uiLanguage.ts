@@ -392,6 +392,8 @@ export type UiStrings = Readonly<{
   historySnapshotInfo: string;
   yesterday: string;
   historyViewing: string;
+  historyActivePane: string;
+  historyActivePaneHint: string;
   historyCompare: string;
   historySetBase: string;
   historySetBaseHint: string;
@@ -689,6 +691,8 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historySaved: 'Saved on disk', historyBefore: 'Saved before these edits', historySnapshotInfo: 'Pinned in this session',
     yesterday: 'Yesterday',
     historyViewing: 'Viewing',
+    historyActivePane: 'Active',
+    historyActivePaneHint: 'Outline, Find and Go to Line follow this pane',
     historyCompare: 'Add comparison version',
     historySetBase: 'Set as base',
     historySetBaseHint: 'Use the right version as the base and move it to the left',
@@ -1012,6 +1016,8 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historySaved: '磁盘上的已保存内容', historyBefore: '本轮修改前保存的内容', historySnapshotInfo: '本次打开期间固定的已保存内容',
     yesterday: '昨天',
     historyViewing: '正在查看',
+    historyActivePane: '已激活',
+    historyActivePaneHint: '目录、查找和跳行跟随此栏',
     historyCompare: '添加对比版本',
     historySetBase: '设为基准',
     historySetBaseHint: '以右侧版本为基准，移到左侧并重新计算增删',

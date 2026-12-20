@@ -3704,6 +3704,10 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
   function createPane() {
     const host = document.createElement('div');
     host.className = 'editor-host';
+    const badge = document.createElement('span');
+    badge.className = 'history-active-pane';
+    badge.dataset.tooltipPlacement = 'right';
+    host.append(badge);
     const findButton = actionButton(findToggleBtn);
     findButton.classList.remove('is-active');
     const elements = createFindPanel(findButton, activeUiLanguage, true);
@@ -3741,7 +3745,7 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
       key = next;
     }
     return {
-      host, find, place, assign, unmount,
+      host, badge, find, place, assign, unmount,
       get key() { return key; },
       get source() { return source; },
       mount(value: string) { return source ??= editor!.createHistoryReader(host, value); }
@@ -3780,8 +3784,11 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
     jump.lineJumpInput.placeholder = s.lineNumber;
     jump.lineJumpInput.setAttribute('aria-label', s.goToLine);
     outline.setUiLanguage(activeUiLanguage);
-    base.find.setUiLanguage(activeUiLanguage);
-    target.find.setUiLanguage(activeUiLanguage);
+    for (const pane of [base, target]) {
+      pane.badge.textContent = s.historyActivePane;
+      pane.badge.dataset.tooltip = s.historyActivePaneHint;
+      pane.find.setUiLanguage(activeUiLanguage);
+    }
     preview?.setUiLanguage(activeUiLanguage);
     comparison?.render();
     updateControls();
@@ -3873,6 +3880,8 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
         const right = target.mount(otherText);
         if (focusTarget) reader = right;
         if (base.source) {
+          const digits = String(Math.max(base.source.lines, right.lines)).length;
+          surface.style.setProperty('--history-line-digits', digits + 'ch');
           comparison = createVersionComparisonView(diffBar, base.source, right, () => activeUiStrings, focusTarget, side => {
             reader = side === 'base' ? base.source : target.source;
             onSideChange(side);

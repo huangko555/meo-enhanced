@@ -1636,6 +1636,7 @@ dialog.version-history {
 
 .version-history[open] { display: flex; flex-direction: column; }
 .version-history .version-history-toolbar { position: relative; gap: 4px; flex: none; }
+.version-history.is-comparing { --history-pane-height: calc(var(--meo-field-height) + 8px); }
 .version-history.is-comparing .version-history-toolbar {
   border-bottom: 1px solid var(--meo-ui-separator);
   padding-bottom: 6px;
@@ -1648,7 +1649,7 @@ dialog.version-history {
   font: 400 12px/16px var(--vscode-font-family, system-ui);
   white-space: nowrap;
 }
-.version-history-back, .version-history-compare, .version-history-set-base {
+.version-history-back, .version-history-set-base {
   background: transparent;
   color: inherit;
   height: var(--meo-field-height);
@@ -1660,18 +1661,12 @@ dialog.version-history {
 .version-history-back { margin-right: 4px; }
 .version-history-back:hover, .version-history-set-base:enabled:hover { background: var(--meo-ui-surface-hover); }
 .version-history-compare {
-  box-sizing: border-box;
+  height: var(--meo-field-height);
   padding-inline: 9px;
-  border: 1px solid var(--meo-ui-border-float);
-  border-radius: var(--meo-field-radius);
+  border-color: var(--meo-ui-border-float);
   background: var(--meo-ui-surface-field);
 }
-.version-history .version-history-compare:enabled:hover {
-  border-color: currentColor;
-  background: var(--meo-ui-surface-hover);
-}
-.version-history .version-history-compare:enabled:active { background: var(--meo-ui-surface-pressed); }
-.version-history :is(.version-history-back, .version-history-compare, .version-history-set-base):focus-visible { outline: 1px solid var(--meo-ui-focus); }
+.version-history :is(.version-history-back, .version-history-set-base):focus-visible { outline: 1px solid var(--meo-ui-focus); }
 .version-history-locked { margin-left: auto; padding-inline: 4px; color: var(--meo-ui-text-muted); }
 .version-history-locked svg { width: 13px; height: 13px; }
 .version-history-control { max-width: 220px; }
@@ -1722,7 +1717,7 @@ dialog.version-history {
   white-space: nowrap;
   font-size: 12px;
 }
-.version-history-compare:disabled, .version-history-menu button:disabled { opacity: .55; cursor: default; }
+.version-history-menu button:disabled { opacity: .55; cursor: default; }
 .version-history .line-jump-control { display: none; }
 .version-history .line-jump-control.is-requested {
   display: flex;
@@ -1745,7 +1740,7 @@ dialog.version-history {
 .version-history .history-pane-toolbar {
   position: relative;
   min-width: 0;
-  height: calc(var(--meo-field-height) + 8px);
+  height: var(--history-pane-height);
   min-height: 0;
   padding: 3px 8px 4px;
   column-gap: 3px;
@@ -1753,35 +1748,65 @@ dialog.version-history {
 }
 .history-pane-toolbar + .history-pane-toolbar { border-left: 1px solid var(--meo-ui-separator); }
 .history-pane-toolbar .version-history-control { margin-inline-end: auto; }
+.history-active-pane { display: none; }
+.has-comparison .editor-host.is-active > .history-active-pane {
+  display: block;
+  position: absolute;
+  z-index: 4;
+  top: 3px;
+  left: 4px;
+  width: 42px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+  background: var(--meo-ui-accent);
+  color: var(--meo-ui-on-accent);
+  user-select: none;
+  cursor: default;
+}
+/* Leave room beside the line numbers in both panes so switching sides never reflows text. */
+.version-history .has-comparison .cm-editor .cm-gutters {
+  --meo-number-width: calc(50px + var(--history-line-digits, 2ch) + var(--meo-number-inset));
+  max-width: none;
+}
 .history-pane-toolbar > .format-button { flex: none; }
 .history-pane-toolbar .find-panel { right: 4px; max-width: calc(100% - 8px); }
 .version-history-set-base:disabled { opacity: .55; cursor: default; }
 .version-history-set-base svg { flex: none; }
 .version-history .has-comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.version-history .has-comparison > .editor-host.is-active .cm-gutters {
-  background-color: color-mix(in srgb, var(--meo-ui-accent) 12%, var(--meo-background));
-  --meo-line-number-foreground: color-mix(in srgb, var(--meo-source-foreground) 55%, var(--meo-source-line-number));
-}
 .version-history .has-comparison > .editor-host + .editor-host {
   grid-column: 2;
   border-left: 1px solid var(--meo-ui-separator);
 }
+/* Only a docked outline moves the split. Keep both toolbar ends reachable in narrow windows. */
+.version-history.outline-visible:has(> .version-history-body[data-outline-mode='fixed'][data-outline-position='left']) .history-diff-bar {
+  --history-shift: calc(var(--meo-outline-width) / 2);
+}
+.version-history.outline-visible:has(> .version-history-body[data-outline-mode='fixed'][data-outline-position='right']) .history-diff-bar {
+  --history-shift: calc(var(--meo-outline-width) / -2);
+}
 .history-diff-bar {
-  display: flex;
-  flex: none;
+  --history-end-space: 150px;
+  --history-split: clamp(68px, 50% + var(--history-shift, 0px), 100% - 88px);
+  display: grid;
+  grid-template-columns: var(--history-split) minmax(0, max-content) max-content max-content;
   position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: calc(100% - 300px);
+  inset-inline: var(--history-end-space);
   align-items: center;
-  gap: 2px;
-  min-width: 0;
   white-space: nowrap;
   color: var(--meo-ui-text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.history-diff-bar:empty, .history-diff-position:empty { display: none; }
+.history-diff-bar:empty { display: none; }
+.history-diff-bar [role='status'] { justify-self: end; margin-inline-end: 8px; }
+.history-diff-bar:has(.history-diff-position[hidden]) [role='status'] {
+  width: max-content;
+  transform: translateX(50%);
+  margin: 0;
+}
 .history-counts {
   border: 0;
   border-radius: 5px;
@@ -1795,26 +1820,34 @@ dialog.version-history {
 }
 .history-counts:hover, .history-counts[aria-expanded='true'] { background: var(--meo-ui-surface-hover); }
 .history-diff-bar .history-change-list {
+  --edge: calc(min(168px, 50vw) - var(--history-end-space));
   position: absolute;
   top: calc(100% + 6px);
-  left: 50%;
+  left: clamp(var(--edge), var(--history-split), 100% - var(--edge));
   transform: translateX(-50%);
-  width: min(320px, calc(100vw - 16px));
+  width: min(320px, 100vw - 16px);
   max-height: min(320px, calc(100vh - 60px));
   overscroll-behavior: contain;
 }
 .history-change-list span { color: var(--meo-ui-text-muted-on-raised); overflow: hidden; text-overflow: ellipsis; }
 .history-change-list button[aria-current] { background: var(--meo-ui-surface-hover); }
-.history-diff-position { border-left: 1px solid var(--meo-ui-separator); padding-left: 8px; }
+.history-diff-position {
+  display: inline-grid;
+  border-left: 1px solid var(--meo-ui-separator);
+  padding-left: 8px;
+  margin-inline-end: 6px;
+  text-align: right;
+}
+.history-diff-position::before, .history-diff-position > span { grid-area: 1 / 1; }
+.history-diff-position::before { content: attr(data-size); visibility: hidden; }
 .history-diff-bar [role='status'], .history-diff-position {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-inline: 4px;
 }
 .history-diff-bar .history-added { color: var(--git-added); margin-right: 6px; }
 .history-diff-bar .history-deleted { color: var(--git-deleted); }
-.history-diff-bar .format-button { flex: none; }
+.history-diff-bar > .format-button + .format-button { margin-inline-start: 2px; }
 .version-history .cm-line.history-added { --history-change: var(--git-added); }
 .version-history .cm-line.history-deleted { --history-change: var(--git-deleted); }
 .version-history .cm-line:is(.history-added, .history-deleted) {
@@ -1831,7 +1864,7 @@ dialog.version-history {
 @media (max-width: 820px) {
   .version-history .version-history-toolbar { gap: 3px; padding-inline: 6px; }
   .version-history-back { margin-right: 0; }
-  .history-diff-bar { max-width: calc(100% - 190px); }
+  .history-diff-bar { --history-end-space: 95px; }
 }
 @container (max-width: 760px) {
   .version-history .history-pane-toolbar { padding-inline: 5px; column-gap: 2px; }
@@ -1858,7 +1891,7 @@ dialog.version-history {
   .version-history .version-history-toolbar { gap: 2px; }
   .version-history-back, .version-history-compare, .version-history-locked { padding-inline: 3px; }
   .version-history .version-history-toolbar > .format-button, .history-diff-bar .format-button { width: 22px; min-width: 22px; padding: 0; }
-  .history-diff-bar { max-width: calc(100% - 124px); gap: 0; }
+  .history-diff-bar { --history-end-space: 62px; }
   .version-history .version-history-status { margin-left: 0; }
   .version-history-toolbar .version-history-select { padding-inline: 5px; gap: 4px; }
   .version-history-toolbar .preview-select-label { display: none; }
@@ -6242,13 +6275,14 @@ html[data-editor-appearance='light'] .meo-visual-surface {
   left: 0;
 }
 
+.version-history.is-comparing .editor-wrapper[data-outline-mode='fixed'] .outline-sidebar::after,
 .editor-wrapper[data-outline-mode='fixed'] .outline-sidebar:hover::after {
   opacity: 1;
 }
 
 .editor-wrapper[data-outline-mode='floating'] .outline-sidebar {
   position: absolute;
-  top: 8px;
+  top: calc(8px + var(--history-pane-height, 0px));
   bottom: 16px;
   height: auto;
   max-height: calc(100% - 24px);
@@ -9765,6 +9799,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 /* #region Responsive toolbar and settings */
 /* Preserve the native toolbar band as the viewport changes. */
 .mode-toolbar .format-button, .mode-toolbar .preview-toolbar-action { border-radius: 6px; }
+.mode-toolbar .version-history-compare { border-radius: var(--meo-field-radius); }
 /* Match the rendered stroke across SVG grids. Fitted document-view icons
    have their own viewBox and non-scaling stroke. */
 .mode-toolbar { --meo-toolbar-icon-stroke: 1.75px; }

@@ -20,6 +20,8 @@ export function createVersionComparisonView(bar: HTMLElement, left: Pane, right:
   status.setAttribute('role', 'status');
   const position = document.createElement('span');
   position.className = 'history-diff-position';
+  const fraction = document.createElement('span');
+  position.append(fraction);
   let baseActive = !focusTarget;
   let result: ReturnType<typeof versionComparison> | null | undefined;
   let index = -1;
@@ -45,7 +47,7 @@ export function createVersionComparisonView(bar: HTMLElement, left: Pane, right:
     const stop = result.stops[index];
     left.scrollToLine(stop.left);
     right.scrollToLine(stop.right);
-    position.textContent = (index + 1) + '/' + result.stops.length;
+    fraction.textContent = (index + 1) + '/' + result.stops.length;
   }
   function showChanges(start: number) {
     if (!result) return;
@@ -122,11 +124,15 @@ export function createVersionComparisonView(bar: HTMLElement, left: Pane, right:
     hideList();
     previous.setAttribute('aria-label', previous.dataset.tooltip = s.historyPrevious);
     next.setAttribute('aria-label', next.dataset.tooltip = s.historyNext);
-    previous.hidden = next.hidden = !result?.stops.length;
+    position.hidden = previous.hidden = next.hidden = !result?.stops.length;
     if (!result || !result.stops.length) {
       status.textContent = result === undefined ? s.loading : result === null ? s.comparisonUnavailable : s.noChanges;
       return;
     }
+    // Reserve the widest fraction before the first jump, including across digit boundaries.
+    const total = result.stops.length;
+    position.dataset.size = total + '/' + total;
+    fraction.textContent = (index < 0 ? '–' : index + 1) + '/' + total;
     const added = document.createElement('span');
     added.className = 'history-added';
     added.textContent = '+' + result.added;

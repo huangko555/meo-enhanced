@@ -143,7 +143,8 @@ async function assertTypingPresentation(browser: Browser, mode: 'source' | 'live
       };
     });
     await page.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
-    const text = 'changed\nplain\n\n' + (large ? 'A formatted **paragraph**.\n\n'.repeat(4100) : 'Short paragraph.\n');
+    const text = 'changed\nplain\n\n' + (large ? 'A formatted **paragraph**.\n\n'.repeat(4100) : 'Short paragraph.\n')
+      + Array.from({ length: 12 }, (_, n) => 'anchor ' + n + '\nrevision ' + n + '\n').join('');
     await page.evaluate(({ text, mode }) => {
       window.dispatchEvent(new MessageEvent('message', { data: {
         type: 'init', documentId: 'file:///typing-changes.md', text, version: 1,
@@ -280,7 +281,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     ] });
     const read = out.at(-1);
     if (read?.action !== 'read') throw new Error('History must inspect Git without selecting a new baseline');
-    send({ type: 'gitHistoryResult', requestId: read.requestId, kind: 'text', text: '# 离线阅读\n\n下载后的文章可在离线时阅读，也可以添加批注。\n\n## 进度同步\n\n联网后自动同步阅读进度和批注。\n\n## 存储空间\n\n在设置中查看已下载的文章，清理本地缓存。\n\n- [ ] 检查更新 #AA4411\n\n| A | B |\n| --- | --- |\n| a | b |\n\n<div>只读内容</div>\n\n' + text + '\nLast marker' });
+    send({ type: 'gitHistoryResult', requestId: read.requestId, kind: 'text', text: '# 离线阅读\n\n下载后的文章可在离线时阅读，也可以添加批注。\n\n## 进度同步\n\n联网后自动同步阅读进度和批注。\n\n## 存储空间\n\n在设置中查看已下载的文章，清理本地缓存。\n\n- [ ] 检查更新 #AA4411\n\n| A | B |\n| --- | --- |\n| a | b |\n\n<div>只读内容</div>\n\n' + text.replaceAll('revision ', 'earlier ') + '\nLast marker' });
     return local.requestId;
   }, text);
   assert.ok(request);
@@ -423,6 +424,19 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   const normalGutter = await page.$eval('.version-history .editor-host', gutterStyle);
   assert.ok(await page.$('.version-history-toolbar .version-history-control + .version-history-compare'));
   const add = '.version-history-compare';
+  const capture = async (name: string) => {
+    const dir = process.env.MEO_TEST_SCREENSHOTS;
+    if (!dir || large) return;
+    fs.mkdirSync(dir, { recursive: true });
+    await page.screenshot({ path: path.join(dir, mode + '-history-' + name + '.png') });
+  };
+  const border = await page.$eval(add, el => getComputedStyle(el).borderColor);
+  await page.hover(add);
+  assert.equal(await page.$eval(add, el => getComputedStyle(el).borderColor), border, 'Hover keeps the neutral border');
+  const hover = await page.$eval(add, el => getComputedStyle(el).backgroundColor);
+  await capture('hover');
+  await page.hover('.version-history-toolbar [data-action="find"]');
+  assert.equal(await page.$eval('.version-history-toolbar [data-action="find"]', el => getComputedStyle(el).backgroundColor), hover);
   await page.click(add);
   assert.ok(await page.$('[data-version^="git:a"]:disabled'));
   await page.keyboard.press('Escape');
@@ -440,52 +454,139 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     const active = await page.$$eval('.version-history-select', controls => controls.map(trigger => ({
       side: trigger.getAttribute('data-side'), current: trigger.getAttribute('aria-current') === 'true',
       checked: !!trigger.querySelector('.version-history-check'),
+      weight: getComputedStyle(trigger.querySelector('.preview-toolbar-dropdown-value')!).fontWeight,
       background: getComputedStyle(trigger).backgroundColor
     })));
     assert.deepEqual(active.filter(row => row.current).map(row => row.side), [side]);
     assert.ok(active.every(row => !row.checked));
+    assert.ok(active.every(row => row.weight === '400'), 'Version names retain their ordinary weight');
     assert.equal(active[0]!.background, active[1]!.background, 'Both dropdowns should retain their ordinary field background');
     const left = await page.$eval(panes + ':first-child', gutterStyle);
     const right = await page.$eval(panes + ':last-child', gutterStyle);
-    const current = side === 'base' ? left : right;
-    assert.deepEqual(side === 'base' ? right : left, normalGutter, 'The other gutter keeps normal source colors');
-    assert.notEqual(current.background, normalGutter.background);
-    assert.notEqual(current.number, normalGutter.number);
+    assert.deepEqual(left, normalGutter);
+    assert.deepEqual(right, normalGutter);
+    const markers = await page.$$eval(panes, hosts => hosts.map(host => {
+      const badge = host.querySelector('.history-active-pane')!;
+      const style = getComputedStyle(badge);
+      const rect = badge.getBoundingClientRect();
+      const viewport = host.getBoundingClientRect();
+      const numbers = [...host.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].filter(el => el.textContent);
+      const range = document.createRange();
+      const clear = numbers.every(el => {
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect().left >= rect.right;
+      });
+      return rect.width > 0 && rect.top >= viewport.top && rect.top < viewport.top + 8 && rect.left >= viewport.left
+        && rect.left < viewport.left + 8 && clear && style.backgroundColor !== 'rgba(0, 0, 0, 0)'
+        ? badge.textContent : null;
+    }));
+    const label = zh ? '已激活' : 'Active';
+    assert.deepEqual(markers, side === 'base' ? [label, null] : [null, label], 'Only the current pane shows its badge');
     assert.ok(await page.$(panes + (side === 'base' ? ':first-child' : ':last-child') + '.is-active'));
   };
   const leftBar = '.history-pane-toolbar[data-side="base"]';
   const rightBar = '.history-pane-toolbar[data-side="target"]';
   const setBase = rightBar + ' .version-history-set-base';
   assert.equal(await page.$eval(setBase, e => e.textContent), zh ? '设为基准' : 'Set as base');
-  const assertSplit = async () => {
+  const assertSplit = async (waitForChanges = true) => {
+    if (waitForChanges) await page.waitForSelector('.history-diff-position', { visible: true });
     await assertOneRow();
     assert.ok(await page.evaluate(() => {
       const bars = [...document.querySelectorAll<HTMLElement>('.history-pane-toolbar')];
       const panes = [...document.querySelectorAll('.has-comparison .editor-host')];
-      const summary = document.querySelector('.history-diff-bar')!.getBoundingClientRect();
+      const position = document.querySelector<HTMLElement>('.history-diff-position')!;
+      const split = panes[1]!.getBoundingClientRect().left;
+      const status = document.querySelector('.history-diff-bar [role=status]')!;
+      const bounds = status.getBoundingClientRect();
+      const aligned = position.hidden
+        ? !!status.textContent && Math.abs(bounds.left + bounds.width / 2 - split) < 1
+          && !document.querySelector('.history-diff-bar > button:not([hidden])')
+        : getComputedStyle(position).borderLeftWidth === '1px'
+          && Math.abs(position.getBoundingClientRect().left - split) < 1
+          && document.querySelector('.history-counts')!.getBoundingClientRect().right <= split;
       const toolbar = document.querySelector('.version-history-toolbar')!;
       const divider = getComputedStyle(toolbar);
       return divider.borderBottomWidth === '1px' && divider.borderBottomStyle === 'solid'
         && divider.borderBottomColor === getComputedStyle(bars[1]!).borderLeftColor
-        && Math.abs(summary.left + summary.width / 2 - innerWidth / 2) < 1 && bars.length === 2 && bars.every((bar, i) => {
+        && aligned && bars.length === 2 && bars.every((bar, i) => {
         const box = bar.getBoundingClientRect(), pane = panes[i]!.getBoundingClientRect();
         return box.top === toolbar.getBoundingClientRect().bottom
           && Math.abs(box.left - pane.left) < 1 && Math.abs(box.right - pane.right) < 1
           && box.bottom === pane.top && box.height === 34 && bar.scrollWidth <= bar.clientWidth
           && bar.querySelector('.history-close') && bar.querySelector('[data-action="find"]');
       });
-    }), 'Each pane toolbar must track its source viewport and leave the global summary centered');
+    }), 'The divider between counts and navigation must align with both the pane toolbars and documents');
   };
   await assertSplit();
   await assertActiveSide('base');
+  await page.hover(panes + '.is-active .history-active-pane');
+  const badgeHint = '.version-history .meo-tooltip.is-visible[data-side=right]';
+  await page.waitForSelector(badgeHint, { visible: true, timeout: 3000 });
+  assert.equal(await page.$eval(badgeHint + ' .meo-tooltip-text', el => el.textContent),
+    zh ? '目录、查找和跳行跟随此栏' : 'Outline, Find and Go to Line follow this pane');
+  await capture('badge');
   assert.ok(await page.$eval(panes + ':last-child', pane => pane.textContent!.includes('plainxyz')));
   assert.ok(await page.$(panes + ':first-child .history-deleted'));
   await assertOneRow();
   await page.click('.history-diff-bar [role=status]', { count: 2 });
   assert.equal(await page.evaluate(() => window.getSelection()?.toString()), '', 'Double-clicking toolbar text must not select it');
   assert.equal(await page.$eval(panes + ':first-child .cm-content', node => getComputedStyle(node).userSelect), 'text');
-  await page.click('.history-diff-bar > button:last-of-type');
-  await page.waitForFunction(() => document.querySelector('.history-diff-bar')?.textContent?.includes('1/'));
+  const arrows = () => page.$$eval('.history-diff-bar > button', buttons => buttons.map(button => {
+    const rect = button.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  }));
+  await page.click('.version-history [data-action="outline"]');
+  await page.waitForSelector('.version-history .outline-item', { visible: true });
+  const sidebar = '.version-history .outline-sidebar';
+  await page.mouse.move(500, 20);
+  await page.waitForSelector('.history-diff-bar .history-added');
+  await assertSplit();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.version-history .outline-sidebar')!, '::after').opacity === '1');
+  await capture('right');
+  await page.click(sidebar + ' [data-action="toggle-position"]');
+  await assertSplit();
+  const drag = await page.$eval(sidebar + ' .outline-resizer', el => {
+    const r = el.getBoundingClientRect();
+    // The left sidebar clips the outer half of the handle at the document boundary.
+    return { x: r.left + r.width / 4, y: r.top + r.height / 2 };
+  });
+  const width = await page.$eval(sidebar, el => el.clientWidth);
+  await page.mouse.move(drag.x, drag.y);
+  await page.mouse.down();
+  await page.mouse.move(drag.x + 50, drag.y);
+  await page.mouse.up();
+  await page.mouse.move(500, 20);
+  assert.equal(await page.$eval(sidebar, el => el.clientWidth), width + 50);
+  await assertSplit();
+  const pickerBounds = () => page.$$eval('.history-pane-toolbar .version-history-select', items =>
+    items.map(el => el.getBoundingClientRect().toJSON()));
+  const beforeActivation = await pickerBounds();
+  await page.click(rightBar + ' .version-history-select');
+  await page.keyboard.press('Escape');
+  await assertActiveSide('target');
+  assert.deepEqual(await pickerBounds(), beforeActivation, 'Switching the active pane must not move either picker');
+  await capture('left');
+  await page.click(sidebar + ' [data-action="toggle-mode"]');
+  await assertSplit();
+  assert.ok(await page.$eval('.version-history-body[data-outline-mode="floating"] .outline-sidebar', el =>
+    el.getBoundingClientRect().top >= document.querySelector('.history-pane-toolbar')!.getBoundingClientRect().bottom),
+    'The floating outline controls must remain reachable below both toolbar rows');
+  await page.click(sidebar + ' [data-action="toggle-mode"]');
+  await page.click(sidebar + ' [data-action="toggle-position"]');
+  await page.click('.version-history [data-action="outline"]');
+  await assertSplit();
+  const [prev, next] = await arrows();
+  const fraction = () => page.$eval('.history-diff-position', e => e.textContent!);
+  const total = Number((await fraction()).split('/')[1]);
+  assert.ok(total >= 10, 'Exercise the change from single to double digits');
+  for (let n = 1; n <= 10; n++) {
+    await page.mouse.click(next!.x, next!.y);
+    assert.equal(await fraction(), n + '/' + total);
+    assert.deepEqual(await arrows(), [prev, next], 'Both navigation buttons stay under the pointer');
+  }
+  await page.mouse.click(prev!.x, prev!.y);
+  assert.equal(await fraction(), '9/' + total);
+  assert.deepEqual(await arrows(), [prev, next]);
   await page.click('.history-counts');
   await page.waitForSelector('.history-change-list button[aria-current]', { visible: true });
   await page.click('.history-change-list button:first-child');
@@ -567,8 +668,14 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.ok(await page.$eval(panes + ':first-child', pane => pane.textContent!.includes('离线阅读')));
   await page.click('.version-history [data-action="outline"]');
   await waitForFrames(page);
-  await assertSplit();
+  // The large deletion can exhaust the diff budget. The outline and pane geometry
+  // must work while the worker is pending and when no navigation is available.
+  await assertSplit(false);
   await page.waitForFunction(() => document.querySelector('.version-history .outline-item')?.textContent?.includes('Earlier heading'));
+  await page.waitForFunction(unavailable => document.querySelector('.history-counts')
+    || document.querySelector('.history-diff-bar [role=status]')?.textContent === unavailable,
+    {}, zh ? '无法比较' : 'Unable to Compare');
+  await assertSplit(!large);
   await page.click('.version-history [data-action="outline"]');
   await page.click(target);
   await page.click('[data-version="manual"]');
@@ -593,6 +700,12 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await waitForFrames(page);
   await assertSplit();
   await page.waitForSelector(outlineFirst, { visible: true });
+  await page.waitForSelector('.history-diff-bar .history-added');
+  const narrowArrows = await arrows();
+  await page.click('.history-diff-bar > button:first-of-type');
+  assert.equal(await fraction(), '1/1');
+  assert.deepEqual(await arrows(), narrowArrows);
+  await capture('narrow');
   await page.setViewport({ width: 320, height: 540 });
   await page.waitForSelector('.history-diff-bar .history-added');
   await assertActiveSide('target');
@@ -625,6 +738,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.setViewport({ width: 420, height: 540 });
   await page.waitForSelector('.version-history[data-mode="source"]');
   assert.equal(await page.$('.version-history-select[aria-current=true]'), null);
+  assert.ok(await page.$$eval('.history-active-pane', badges => badges.every(el => !el.getClientRects().length)));
   assert.deepEqual(await page.$eval('.version-history .editor-host', gutterStyle), normalGutter);
   assert.ok(await page.$eval(surface, e => e.textContent!.includes('离线阅读')));
   await page.click('.version-history-select');

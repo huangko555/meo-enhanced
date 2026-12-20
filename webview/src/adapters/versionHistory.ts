@@ -94,7 +94,7 @@ export function createVersionHistory(options: {
       else trigger.removeAttribute('aria-current');
     }
   }
-  const compare = button(toolbar, 'version-history-compare', () => toggleMenu(menu.hidden || selector !== compare, compare));
+  const compare = button(toolbar, 'preview-toolbar-action version-history-compare', () => toggleMenu(menu.hidden || selector !== compare, compare));
   compare.setAttribute('aria-haspopup', 'listbox');
   compare.setAttribute('aria-controls', 'version-history-options');
   compare.setAttribute('aria-expanded', 'false');
