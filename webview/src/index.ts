@@ -127,6 +127,7 @@ import {
 } from '../../src/foundation/editorFontSize';
 import type { UiLanguagePreference } from '../../src/foundation/uiLanguage';
 import { getUiStrings, type UiLanguage } from './application/uiLanguage';
+import { createVersionHistory } from './adapters/versionHistory';
 import { createChangesReviewControl } from './adapters/changesReviewControl';
 import type { ChangesReviewComparison, ChangesReviewDiffSummary } from './application/changesReview';
 import { setGitDiffDetailsVisible } from './helpers/gitDiffDetails';
@@ -393,9 +394,21 @@ restoreReadingPositionBtn.setAttribute('role', 'menuitemcheckbox');
 restoreReadingPositionBtn.setAttribute('aria-checked', 'true');
 appendMoreToolsOptionContent(restoreReadingPositionBtn, History, activeUiStrings.resumeReadingPositionLabel);
 
+const versionHistory = createVersionHistory({
+  send: request => vscode.postMessage(request),
+  strings: () => activeUiStrings,
+  createReader: (parent, text) => editor.createHistoryReader(parent, text),
+  returnToEditor: () => { readingLayout.refresh(); editor?.focus(); }
+});
 const changesReviewControl = createChangesReviewControl({
   uiLanguage: activeUiLanguage,
   onIntent(intent) {
+    if (intent.type === 'viewHistory' && editor) {
+      commitEditorTransientEdits();
+      versionHistory.open(getCurrentEditorText(), gitChangesGutterVisible
+        ? fixedBaselineActive ? 'manual' : diffBaselineMode : null, gitBaselineState);
+      return;
+    }
     if (intent.type === 'gitHistoryRequest' || intent.type === 'closeGitHistory') vscode.postMessage(intent);
     if (intent.type === 'selectBaseline') {
       if (intent.baseline === 'none') {
@@ -1384,6 +1397,7 @@ const applyUiLanguage = (language: UiLanguage): void => {
   longCodeBlockFoldingBtn.querySelector<HTMLElement>('.more-tools-option-label')!.textContent = strings.foldLongCodeBlocks;
   restoreReadingPositionBtn.querySelector<HTMLElement>('.more-tools-option-label')!.textContent = strings.resumeReadingPositionLabel;
   changesReviewControl.setUiLanguage(language);
+  versionHistory.refreshLanguage();
   updateGitChangesGutterUI();
   updateContentMaxWidthUI();
   updateRestoreReadingPositionUI();
@@ -4500,7 +4514,12 @@ function receiveHostMessage(input: unknown): void {
   }
 
   const message = decodeHostToWebviewMessage(rawMessage);
-  if (message?.type === 'gitHistoryResult') { changesReviewControl.acceptGitHistory(message); return; }
+  if (message?.type === 'documentVersionsResult') { versionHistory.accept(message); return; }
+  if (message?.type === 'gitHistoryResult') {
+    if (versionHistory.isOpen()) versionHistory.accept(message);
+    else changesReviewControl.acceptGitHistory(message);
+    return;
+  }
   // These notifications update independent surfaces, or carry no new
   // editor inputs. All other messages conservatively invalidate preparation.
   if (message && invalidateOpeningMount) {
@@ -4809,6 +4828,7 @@ function receiveHostMessage(input: unknown): void {
   }
 
   if (message.type === 'toggleMode') {
+    if (versionHistory.isOpen()) return;
     void editorModeRuntime.dispatch({ type: 'toggleMode', source: 'host-command' });
     return;
   }
@@ -4991,6 +5011,7 @@ function receiveHostMessage(input: unknown): void {
 }
 
 window.addEventListener('keydown', (event) => {
+  if (versionHistory.isOpen()) return;
   // Preview has already offered these forwarded keys to global MEO commands.
   // Replaying them here could reach the Source editor behind a side Preview.
   if (event.target instanceof HTMLIFrameElement && event.target.classList.contains('preview-frame')) return;
@@ -5123,6 +5144,7 @@ const terminateWebviewSession = () => {
   documentCheck.dispose();
   quickActions.dispose();
   editorFocusController.dispose();
+  versionHistory.destroy();
   changesReviewControl.destroy();
   if (pendingEditorSurfaceRecoveryRaf !== null) {
     window.cancelAnimationFrame(pendingEditorSurfaceRecoveryRaf);

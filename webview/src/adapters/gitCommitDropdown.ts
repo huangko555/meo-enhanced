@@ -1,5 +1,6 @@
 import type { GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../../../src/protocol/git';
 import type { UiStrings } from '../application/uiLanguage';
+import { versionTime } from '../application/versionTime';
 import { alignDropdown } from './toolbarDropdown';
 import { overlayScrollbar } from './overlayScrollbar';
 import { createRequestPrefix } from './requestIdentity';
@@ -100,9 +101,10 @@ export function createGitCommitDropdown(
     if (entry) {
       const date = document.createElement('time');
       date.dateTime = entry.date;
-      date.textContent = entry.date.startsWith(new Date().getFullYear() + '-') ? entry.date.slice(5) : entry.date;
+      const timestamp = versionTime(entry.date, strings().yesterday);
+      date.textContent = timestamp.short;
       option.append(date);
-      option.dataset.tooltip = [title.textContent, entry.author + ' · ' + entry.date].join('\n');
+      option.dataset.tooltip = [title.textContent, entry.author + ' · ' + timestamp.full].join('\n');
     } else {
       option.dataset.tooltip = strings().followGitHead;
     }
@@ -159,7 +161,7 @@ export function createGitCommitDropdown(
     panel, close, position, navigate,
     toggle() { if (panel.hidden) open(); else close(true); },
     accept(message: GitHistoryResult) {
-      if (message.requestId !== pending?.requestId) return;
+      if (message.requestId !== pending?.requestId || message.kind === 'text') return;
       window.clearTimeout(timer);
       pending = undefined;
       if (message.kind === 'selected') return close(true);

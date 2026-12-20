@@ -6,6 +6,17 @@ function assert(condition: unknown, message: string): asserts condition {
   }
 }
 
+const timed = new SavedRevisionTracker();
+timed.initialize('first');
+timed.noteDiskRevision('first', 1000, 300);
+timed.noteDiskRevision('second', 2000, 1500);
+timed.noteDiskRevision('third', 3000, 2400);
+assert(timed.getRecentSaveBaseline()?.modifiedAt === 300, 'A batch retains the pre-edit file time');
+assert(timed.getCurrentEditBaseline()?.modifiedAt === 2400, 'A disk version carries its own modification time');
+timed.noteExplicitSave('fourth', timed.getCurrentEditBaseline(), 3200);
+assert(timed.getRecentSaveBaseline()?.modifiedAt === 2400, 'Explicit saves keep the previous disk timestamp');
+assert(timed.getCurrentEditBaseline()?.modifiedAt === 3200, 'An explicit save can supply a new disk timestamp');
+
 const tracker = new SavedRevisionTracker({ mergeWindowMs: 10_000 });
 tracker.initialize('A');
 

@@ -55,10 +55,12 @@ export type GitHistoryEntry = { oid: string; subject: string; author: string; da
 export type GitHistoryRequest = { type: 'gitHistoryRequest'; requestId: string } & (
   | { action: 'list'; offset: number }
   | { action: 'select'; oid: string | null }
+  | { action: 'read'; oid: string }
 );
 export type GitHistoryResult = { type: 'gitHistoryResult'; requestId: string } & (
   | { kind: 'page'; entries: GitHistoryEntry[]; more: boolean }
   | { kind: 'selected' }
+  | { kind: 'text'; text: string }
   | { kind: 'error'; reason: 'error' | 'too-large' | 'binary' | 'not-repo' | 'git-unavailable' }
 );
 
@@ -69,12 +71,14 @@ function isCommitId(value: unknown): value is string {
 export function decodeGitHistoryRequest(value: unknown): GitHistoryRequest | null {
   if (!isRecord(value) || value.type !== 'gitHistoryRequest' || typeof value.requestId !== 'string' || !value.requestId) return null;
   if (value.action === 'list' && isNonNegativeInteger(value.offset)) return value as GitHistoryRequest;
+  if (value.action === 'read' && isCommitId(value.oid)) return value as GitHistoryRequest;
   if (value.action === 'select' && (value.oid === null || isCommitId(value.oid))) return value as GitHistoryRequest;
   return null;
 }
 
 export function decodeGitHistoryResult(value: unknown): GitHistoryResult | null {
   if (!isRecord(value) || value.type !== 'gitHistoryResult' || typeof value.requestId !== 'string' || !value.requestId) return null;
+  if (value.kind === 'text' && typeof value.text === 'string') return value as GitHistoryResult;
   if (value.kind === 'selected') return value as GitHistoryResult;
   if (value.kind === 'error' && ['error', 'too-large', 'binary', 'not-repo', 'git-unavailable'].includes(value.reason as string)) {
     return value as GitHistoryResult;

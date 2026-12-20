@@ -111,15 +111,15 @@ See additions, modifications, and deletions beside the document, with change cou
 | Comparison baseline | When to use it |
 | --- | --- |
 | **Last Saved Version** | Checking unsaved changes while editing manually |
-| **Before Agent Edits** | Reviewing changes from consecutive agent writes to disk |
+| **Before Latest Edits** | Reviewing a manual save or a series of writes by an agent or another tool |
 | **Compare with Git** | Follows the latest commit by default. Choose a revision by title next to the change counts in the toolbar. In narrow windows, use the dropdown in the comparison menu. **Show more** lists earlier commits. Reopening the document resets the selection to **Latest commit**. |
-| **Manual Snapshot** | Capturing the current state to review subsequent edits |
+| **Manual Snapshot** | Pinning the last saved content for the current document session |
 
-> **How is “Before Agent Edits” determined?**
->
-> Agents typically write directly to disk, so this baseline compares against an earlier saved version.
->
-> Consecutive disk writes within 10 seconds are treated as one editing round, using the version from before its first write. If no earlier saved version is available, it falls back to the most recently saved version.
+Choose **View Version History…** from the change counts menu to browse, search, and copy read-only Markdown source. Versions are grouped by document, snapshots, and Git commits. **Current document** includes any unsaved edits at the time you opened history. **Back to editor** returns to your draft with the same comparison settings.
+
+**Before Latest Edits** uses the disk contents before a manual save. External writes up to 10 seconds apart form one group, with the version before the first write as the baseline. If that version is unavailable, the editor compares against the last saved version and omits the missing entry from history.
+
+Times are local. Saved versions show the file modification time, snapshots show when they were pinned, and Git entries show the commit time. Unknown times are left blank.
 
 ## Install and get started
 

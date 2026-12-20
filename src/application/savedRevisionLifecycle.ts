@@ -1,7 +1,7 @@
 export type SavedRevisionUnavailableReason = 'not-file' | 'too-large' | 'binary' | 'error';
 
 export type SavedRevisionFileReadResult =
-  | { readonly ok: true; readonly text: string }
+  | { readonly ok: true; readonly text: string; readonly modifiedAt?: number }
   | { readonly ok: false; readonly reason: SavedRevisionUnavailableReason };
 
 export type SavedRevisionFileAdapter = {
@@ -30,7 +30,7 @@ export type SavedRevisionExpectedDocument = {
 
 export type SavedRevisionReadBackResult =
   // A null baseline means the native save exceeded the comparison budget.
-  | { readonly ok: true; readonly text: string | null; readonly cleanedRevision?: SavedRevisionExpectedDocument }
+  | { readonly ok: true; readonly text: string | null; readonly modifiedAt?: number; readonly cleanedRevision?: SavedRevisionExpectedDocument }
   | { readonly ok: false; readonly reason: 'save-rejected' | 'read-failed' | 'text-mismatch' };
 
 export type SavedRevisionLifecycle = {
@@ -200,7 +200,8 @@ export function createSavedRevisionLifecycle(
       if (result.ok && normalizeLineEndings(result.text) !== (cleanedRevision ?? expected).text) {
         return { ok: false, reason: 'text-mismatch' };
       }
-      return { ok: true, text: result.ok ? result.text : null, ...(cleanedRevision && { cleanedRevision }) };
+      return { ok: true, text: result.ok ? result.text : null,
+        ...(result.ok && result.modifiedAt && { modifiedAt: result.modifiedAt }), ...(cleanedRevision && { cleanedRevision }) };
     },
     async markUnavailable(reason) {
       if (disposed) return;

@@ -132,11 +132,16 @@ try {
   assert.ok(recent?.kind === 'page' && recent.more);
   assert.equal(recent.entries.length, 5);
   assert.equal(recent.entries[0]?.subject, 'revision 3');
+  assert.match(recent.entries[0]!.date, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/);
   assert.ok(!('path' in recent.entries[0]!));
   assert.equal((await select(capturedCommit))?.kind, 'error', 'only listed revisions may be read');
   const earlier = await list(5);
   assert.ok(earlier?.kind === 'page' && !earlier.more);
   assert.deepEqual(earlier.entries.map(entry => entry.subject), ['rename', 'fixture']);
+  assert.equal((await picker.handle({ ...request, action: 'read', oid: 'a'.repeat(40) }))?.kind, 'error');
+  const preview = await picker.handle({ ...request, action: 'read', oid: capturedCommit });
+  assert.equal(preview?.kind === 'text' && preview.text, '# Committed\n\nbody\n');
+  assert.deepEqual(applied, [], 'Reading a revision must not switch the comparison baseline');
   assert.equal((await select(capturedCommit))?.kind, 'selected');
   assert.equal((await select(null))?.kind, 'selected');
   const cancelled = select(capturedCommit);

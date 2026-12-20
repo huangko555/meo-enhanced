@@ -55,6 +55,7 @@ export function createGitCommitPicker(
           const reason = choice.reason;
           return { ...failed, reason: reason === 'too-large' || reason === 'binary' ? reason : 'error' };
         }
+        if (request.action === 'read') return { ...reply, kind: 'text', text: choice.baseText };
       }
       await apply(choice, current);
       if (current()) return { ...reply, kind: 'selected' };

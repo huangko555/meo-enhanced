@@ -6,8 +6,16 @@ import {
   resolveUiLanguage
 } from '../src/foundation/uiLanguage';
 import { getReadingUiStrings } from '../src/export/readingUiLanguage';
+import { versionTime } from '../webview/src/application/versionTime';
 import { getUiStrings } from '../webview/src/application/uiLanguage';
 
+const now = new Date(2026, 0, 1, 0, 15);
+assert.deepEqual(versionTime(new Date(2025, 11, 31, 23, 45).getTime(), '昨天', now),
+  { short: '昨天', full: '2025-12-31 23:45' });
+assert.deepEqual(versionTime(new Date(2026, 0, 1, 0, 5).toISOString(), 'Yesterday', now),
+  { short: '00:05', full: '2026-01-01 00:05' });
+assert.equal(versionTime('2025-12-30', 'Yesterday', now).short, '2025-12-30');
+assert.equal(versionTime(undefined, '昨天', now).short, '');
 assert.equal(normalizeUiLanguagePreference('en'), 'en');
 assert.equal(normalizeUiLanguagePreference('zh-CN'), 'zh-CN');
 assert.equal(normalizeUiLanguagePreference('zh-cn'), 'auto');
@@ -104,11 +112,11 @@ assert.deepEqual(
 );
 assert.deepEqual(
   [chinese.recentSave, chinese.beforeLastSaveVersionOption],
-  ['Agent 编辑前版本', '与 Agent 编辑前版本比较']
+  ['本轮修改前版本', '与 本轮修改前版本比较']
 );
 assert.deepEqual(
   [english.recentSave, english.beforeLastSaveVersionOption],
-  ['Before Agent Edits', 'Before Agent Edits']
+  ['Before Latest Edits', 'Before Latest Edits']
 );
 assert.deepEqual(
   [english.currentDiskVersionOption, english.showBeforeChangeContent],

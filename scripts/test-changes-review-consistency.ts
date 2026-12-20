@@ -120,7 +120,15 @@ async function assertTypingPresentation(browser: Browser, mode: 'source' | 'live
     await page.setContent('<body class="vscode-dark"><div id="app" class="editor-root"></div></body>');
     await page.addStyleTag({ content: 'html,body,#app{height:100%;margin:0}' });
     await page.addStyleTag({ path: path.join(repoRoot, 'webview/src/styles.css') });
-    await page.addScriptTag({ content: 'window.acquireVsCodeApi=()=>({postMessage(){},getState(){},setState(){}})' });
+    await page.addScriptTag({ content: `window.__sent = [];
+      window.acquireVsCodeApi = () => ({
+        postMessage(m) {
+          window.__sent.push(m);
+          if (m.type === 'requestWebviewVisibility') window.postMessage({
+            type: 'webviewVisibilityResult', requestId: m.requestId, visible: true
+          }, '*');
+        }, getState() {}, setState() {}
+      });` });
     await installGitDiffWorker(page, 1100);
     await page.evaluate(() => {
       const scope = window as any, NativeWorker = window.Worker;
@@ -230,8 +238,106 @@ async function assertTypingPresentation(browser: Browser, mode: 'source' | 'live
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), observed.text,
       'opening Git history must preserve ordinary and optimized editor contents');
+    await assertVersionHistory(page, observed.text, large, mode);
     console.log(`Changes summary typing passed: ${mode}, ${large ? 'optimized/Worker' : 'ordinary/synchronous'}.`);
   } finally { await page.close(); }
+}
+
+async function assertVersionHistory(page: Page, text: string, large: boolean, mode: string) {
+  const selection = await page.evaluate(() => (window as any).__viewportTestView().state.selection.toJSON());
+  await page.click('.changes-review-trigger');
+  await page.click('[data-action="view-history"]');
+  await page.waitForSelector('.version-history[open]');
+  const request = await page.evaluate(text => {
+    const out = (window as any).__sent;
+    const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+    const local = out.findLast((m: any) => m.type === 'documentVersionsRequest');
+    const list = out.findLast((m: any) => m.type === 'gitHistoryRequest');
+    send({ type: 'documentVersionsResult', requestId: local.requestId, saved: { text: 'Saved on disk', modifiedAt: Date.now() }, beforeEdits: { text: 'Before edits' },
+      snapshot: { text: 'Captured snapshot', updatedAt: new Date().setDate(new Date().getDate() - 1) } });
+    send({ type: 'gitHistoryResult', requestId: list.requestId, kind: 'page', more: true, entries: [
+      { subject: '补充离线阅读说明和阅读进度同步规则', author: '示例作者', date: '2026-12-01T11:30:00+08:00', oid: 'a'.repeat(40) },
+      { subject: 'Earlier draft', author: 'fixture', date: '2026-11-29', oid: 'b'.repeat(40) }
+    ] });
+    const read = out.at(-1);
+    if (read?.action !== 'read') throw new Error('History must inspect Git without selecting a new baseline');
+    send({ type: 'gitHistoryResult', requestId: read.requestId, kind: 'text', text: '# 离线阅读\n\n下载后的文章可在离线时阅读，也可以添加批注。\n\n## 进度同步\n\n联网后自动同步阅读进度和批注。\n\n## 存储空间\n\n在设置中查看已下载的文章，清理本地缓存。\n\n' + text + '\nLast marker' });
+    return local.requestId;
+  }, text);
+  assert.ok(request);
+  const surface = '.version-history-body .cm-content';
+  await page.waitForSelector(surface + '[contenteditable=false]');
+  await waitForFrames(page);
+  assert.ok(await page.$eval(surface, e => e.textContent!.includes('离线阅读')));
+  if (large) assert.ok(await page.$$eval(surface + ' .cm-line', lines => lines.length < 1000), 'Long history must use a virtual viewport');
+  await page.click(surface + ' .cm-line');
+  await page.keyboard.type('discard');
+  await page.keyboard.down('Control');
+  for (const key of ['z', 's', 'f']) await page.keyboard.press(key);
+  await page.keyboard.up('Control');
+  await page.keyboard.type('Last marker');
+  await page.waitForFunction(() => document.querySelector('.version-history-body .cm-content')?.textContent?.includes('Last marker'));
+  await page.keyboard.press('Escape');
+  await page.setViewport({ width: 420, height: 540 });
+  await page.click('.version-history-select');
+  await waitForFrames(page);
+  assert.ok(await page.$eval('.version-history-menu', menu => menu.getBoundingClientRect().right <= innerWidth && menu.scrollWidth <= menu.clientWidth));
+  const menu = await page.$eval('.version-history-menu', list => ({
+    groups: Array.from(list.querySelectorAll('.changes-review-section-label'), e => e.textContent),
+    versions: Array.from(list.querySelectorAll<HTMLElement>('[data-version]'), e => e.dataset.version),
+    snapshotTime: list.querySelector('[data-version="manual"] small')?.textContent,
+    unknownTime: list.querySelector('[data-version="recent-save"] small')?.textContent
+  }));
+  assert.deepEqual(menu.groups, mode === 'live' ? ['文档', '快照', 'Git 提交'] : ['Document', 'Snapshots', 'Git commits']);
+  assert.deepEqual(menu.versions.slice(0, 4), ['current', 'current-edit', 'recent-save', 'manual']);
+  assert.equal(menu.snapshotTime, mode === 'live' ? '昨天' : 'Yesterday');
+  assert.equal(menu.unknownTime, undefined);
+  await page.click('.version-history-more');
+  await page.evaluate(() => {
+    const request = (window as any).__sent.at(-1);
+    if (request.action !== 'list' || request.offset !== 2) throw new Error('Missing next history page');
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'gitHistoryResult', requestId: request.requestId, kind: 'page', more: false,
+      entries: [{ subject: 'First commit', author: 'fixture', date: '2025-02-02', oid: 'c'.repeat(40) }]
+    }}));
+  });
+  assert.ok(await page.$('[data-version^="git:c"]'));
+  await page.click('[data-version^="git:b"]');
+  await page.click('.version-history-select');
+  await page.click('[data-version="manual"]');
+  await page.evaluate(() => {
+    const read = (window as any).__sent.findLast((m: any) => m.action === 'read');
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'gitHistoryResult', requestId: read.requestId, kind: 'text', text: 'Late response'
+    }}));
+  });
+  assert.equal(await page.$eval(surface, e => e.textContent), 'Captured snapshot');
+  for (const [key, expected] of [['recent-save', 'Before edits'], ['current-edit', 'Saved on disk'], ['current', 'plainxyz']]) {
+    await page.click('.version-history-select');
+    await page.click('[data-version="' + key + '"]');
+    assert.ok(await page.$eval(surface, (e, expected) => e.textContent!.includes(expected), expected));
+  }
+  await page.click('.version-history-back');
+  assert.equal(await page.$('.version-history'), null);
+  assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), text);
+  assert.deepEqual(await page.evaluate(() => (window as any).__viewportTestView().state.selection.toJSON()), selection);
+  await page.waitForFunction(() => document.querySelector('.changes-review-trigger')!.getBoundingClientRect().right <= innerWidth);
+  await page.click('.changes-review-trigger');
+  await page.click('[data-action="view-history"]');
+  await page.evaluate(() => {
+    const out = (window as any).__sent;
+    const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+    send({ type: 'gitHistoryResult', requestId: out.findLast((m: any) => m.type === 'gitHistoryRequest').requestId,
+      kind: 'error', reason: 'not-repo' });
+    send({ type: 'documentVersionsResult', requestId: out.findLast((m: any) => m.type === 'documentVersionsRequest').requestId,
+      saved: null, beforeEdits: null, snapshot: null });
+  });
+  assert.equal(await page.$eval('.version-history-status', e => e.textContent),
+    mode === 'live' ? '暂无更早的版本' : 'No earlier versions available');
+  assert.ok(await page.$eval(surface, e => e.textContent!.includes('plainxyz')));
+  await page.click('.version-history-back');
+  assert.ok(await page.evaluate(() => !(window as any).__sent.some((m: any) =>
+    m.type === 'setDiffBaselineMode' || m.type === 'saveDocumentRevision' || m.action === 'select')));
 }
 
 async function main(): Promise<void> {

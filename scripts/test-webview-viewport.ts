@@ -577,7 +577,7 @@ async function main() {
       headerText: '不比较',
       headerHeight: 36,
       headerPadding: ['2px', '3px'],
-      baselineLabels: ['关闭比较', '与最近保存版本比较', '与 Agent 编辑前版本比较', '与 Git 比较'],
+      baselineLabels: ['关闭比较', '与最近保存版本比较', '与 本轮修改前版本比较', '与 Git 比较'],
       baselineLabelsClipped: false,
       baselineIconCount: 4,
       selectedBaselineCheckCount: 1,
@@ -659,7 +659,7 @@ async function main() {
       labels: [
         'Turn Off Comparison',
         'Last Saved Version',
-        'Before Agent Edits',
+        'Before Latest Edits',
         'Compare with Git',
         'Manual Snapshot',
         'Show Original · Source Only'
@@ -757,8 +757,8 @@ async function main() {
       type: 'diffBaselineModeChanged', mode: 'current-edit'
     }})));
     if (JSON.stringify(recentSaveHeaders) !== JSON.stringify({
-      english: { text: 'No Changes·vs. Before Agent Edits', clipped: false },
-      chinese: { text: '无更改·与Agent 编辑前版本对比', clipped: false }
+      english: { text: 'No Changes·vs. Before Latest Edits', clipped: false },
+      chinese: { text: '无更改·与本轮修改前版本对比', clipped: false }
     })) {
       throw new Error(`Recent-save headers did not fit both languages: ${JSON.stringify(recentSaveHeaders)}`);
     }
@@ -1360,7 +1360,7 @@ async function main() {
       !activeSnapshot.selected ||
       activeSnapshot.actionSelected ||
       activeSnapshot.rowSelected ||
-      activeSnapshot.label !== '与手动快照比较（07:05）' ||
+      activeSnapshot.label !== '手动快照 · 07:05' ||
       activeSnapshot.action !== '更新' ||
       activeSnapshot.actionIconCount !== 0 ||
       activeSnapshot.actionAriaLabel !== '更新手动快照' ||
@@ -1450,8 +1450,9 @@ async function main() {
           noTimestamp,
           today: updateSnapshot(today),
           yesterday: updateSnapshot(yesterday),
-          older: updateSnapshot(older),
-          previousYear: updateSnapshot(previousYear)
+          older: { ...updateSnapshot(older), stamp: (older.getFullYear() !== today.getFullYear() ? older.getFullYear() + '-' : '')
+            + String(older.getMonth() + 1).padStart(2, '0') + '-' + String(older.getDate()).padStart(2, '0') },
+          previousYear: { ...updateSnapshot(previousYear), stamp: previousYear.getFullYear() + '-07-09' }
         };
       };
       const chinese = run('zh-CN');
@@ -1468,16 +1469,16 @@ async function main() {
       };
     });
     if (
-      snapshotStates.chinese.today.label !== '与手动快照比较（07:05）' ||
+      snapshotStates.chinese.today.label !== '手动快照 · 07:05' ||
       snapshotStates.chinese.noTimestamp.label !== '与手动快照比较' ||
-      snapshotStates.chinese.yesterday.label !== '与手动快照比较（昨天）' ||
-      snapshotStates.english.today.label !== 'Manual Snapshot' ||
+      snapshotStates.chinese.yesterday.label !== '手动快照 · 昨天' ||
+      snapshotStates.english.today.label !== 'Snapshot · 07:05' ||
       snapshotStates.english.noTimestamp.label !== 'Manual Snapshot' ||
-      snapshotStates.english.yesterday.label !== 'Manual Snapshot' ||
-      snapshotStates.chinese.older.label !== '与手动快照比较（较早）' ||
-      snapshotStates.english.older.label !== 'Manual Snapshot' ||
-      snapshotStates.chinese.previousYear.label !== '与手动快照比较（较早）' ||
-      snapshotStates.english.previousYear.label !== 'Manual Snapshot' ||
+      snapshotStates.english.yesterday.label !== 'Snapshot · Yesterday' ||
+      snapshotStates.chinese.older.label !== '手动快照 · ' + snapshotStates.chinese.older.stamp ||
+      snapshotStates.english.older.label !== 'Snapshot · ' + snapshotStates.english.older.stamp ||
+      snapshotStates.chinese.previousYear.label !== '手动快照 · ' + snapshotStates.chinese.previousYear.stamp ||
+      snapshotStates.english.previousYear.label !== 'Snapshot · ' + snapshotStates.english.previousYear.stamp ||
       snapshotStates.chinese.none.label !== '与手动快照比较' ||
       snapshotStates.chinese.none.hint !== '创建' ||
       snapshotStates.chinese.none.hintColor !== snapshotStates.chinese.none.selectColor ||

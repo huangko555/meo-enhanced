@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 export type SavedTextSnapshot = {
   text: string;
   contentHash: string;
+  modifiedAt?: number;
 };
 
 export type SavedRevisionTrackerOptions = {
@@ -11,9 +12,10 @@ export type SavedRevisionTrackerOptions = {
 
 export type SavedRevisionDiffMode = 'current-edit' | 'recent-save';
 
-function snapshot(text: string): SavedTextSnapshot {
+function snapshot(text: string, modifiedAt?: number): SavedTextSnapshot {
   return {
     text,
+    ...(modifiedAt && { modifiedAt }),
     contentHash: createHash('sha1').update(text).digest('hex')
   };
 }
@@ -31,8 +33,8 @@ export class SavedRevisionTracker {
     this.mergeWindowMs = Math.max(0, options.mergeWindowMs ?? 10_000);
   }
 
-  initialize(text: string): boolean {
-    const next = snapshot(text);
+  initialize(text: string, modifiedAt?: number): boolean {
+    const next = snapshot(text, modifiedAt);
     if (next.contentHash === this.latestDisk?.contentHash) {
       return false;
     }
@@ -43,13 +45,15 @@ export class SavedRevisionTracker {
     return true;
   }
 
-  noteDiskRevision(text: string, observedAt = Date.now()): boolean {
-    const next = snapshot(text);
+  noteDiskRevision(text: string, observedAt = Date.now(), modifiedAt?: number): boolean {
+    const next = snapshot(text, modifiedAt);
     if (next.contentHash === this.latestDisk?.contentHash) {
+      // A cold read may have supplied text only. Never change the time of an already pinned snapshot.
+      if (modifiedAt) this.latestDisk = next;
       return false;
     }
     if (!this.latestDisk) {
-      return this.initialize(text);
+      return this.initialize(text, modifiedAt);
     }
 
     if (
@@ -64,8 +68,8 @@ export class SavedRevisionTracker {
     return true;
   }
 
-  noteExplicitSave(text: string, previousDisk: SavedTextSnapshot | null): boolean {
-    const next = snapshot(text);
+  noteExplicitSave(text: string, previousDisk: SavedTextSnapshot | null, modifiedAt?: number): boolean {
+    const next = snapshot(text, modifiedAt);
     if (!previousDisk) {
       const changed = next.contentHash !== this.latestDisk?.contentHash || this.recentSaveBaseline !== null;
       this.latestDisk = next;

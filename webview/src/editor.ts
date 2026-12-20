@@ -39,6 +39,7 @@ import type { DocumentText, DocumentTextEdit } from '../../src/foundation/docume
 import { EditorView, keymap, highlightActiveLine, lineNumbers, highlightActiveLineGutter, scrollPastEnd, type Command, type ViewUpdate } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
 import { cursorDocStart, cursorPageDown, cursorPageUp, standardKeymap, simplifySelection, history, indentMore, indentLess, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
+import { findNext, findPrevious, SearchQuery, search, setSearchQuery } from '@codemirror/search';
 import { markdownKeymap } from '@codemirror/lang-markdown';
 import { boundedMarkdownInputPrefix, editorMarkdownLanguage, getEditorMarkdownLanguage } from './liveMode';
 import { indentUnit, syntaxTree, forceParsing, type Language } from '@codemirror/language';
@@ -5293,6 +5294,21 @@ function* createEditorSteps({
         refreshLiveSyntax(view, boundedEditorWork);
       }
       emitSelectionChange();
+    },
+    createHistoryReader(parent: HTMLElement, text: string) {
+      const reader = new EditorView({ parent, doc: text, extensions: [
+        EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.lineWrapping,
+        EditorView.contentAttributes.of({ tabindex: '0', 'aria-readonly': 'true' }),
+        getEditorMarkdownLanguage(latexDelimiters), viewportSyntaxHighlighting(sourceHighlightStyle), search()
+      ] });
+      return {
+        find(query: string, reverse: boolean) {
+          reader.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: query, literal: true })) });
+          return !!query && (reverse ? findPrevious : findNext)(reader);
+        },
+        focus: () => reader.focus(),
+        destroy: () => reader.destroy()
+      };
     },
     setGitBaseline(snapshot: GitBaselinePayload) {
       const apply = () => {

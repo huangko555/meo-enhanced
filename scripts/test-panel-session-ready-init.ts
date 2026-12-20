@@ -122,7 +122,7 @@ const controller = createPanelSessionController(createPanelSessionControllerPara
     savedRevisionFile: {
       read: async () => {
         await diskRead;
-        return { ok: true, text: document.text };
+        return { ok: true, text: document.text, modifiedAt: 1700000000000 };
       }
     }
   }
@@ -228,6 +228,11 @@ assert.deepEqual(colors, requestedColors, 'failed persistence does not change th
 failColors = false; concurrentColors = { light: {}, dark: { accent: '#5588CC' } };
 await controller.handleMessage({ type: 'updateUiColors', requestId: 'color-concurrent', colors: requestedColors });
 assert.deepEqual(messages.at(-2), { type: 'uiColorsChanged', colors: concurrentColors }, 'delivery reads the latest owner snapshot instead of an earlier save result');
+await controller.handleMessage({ type: 'documentVersionsRequest', requestId: 'history-initial' });
+assert.deepEqual(messages.find(m => m.type === 'documentVersionsResult'), {
+  type: 'documentVersionsResult', requestId: 'history-initial',
+  saved: { text: document.text.replaceAll('\r\n', '\n'), modifiedAt: 1700000000000 }, beforeEdits: null, snapshot: null
+}, 'History reads the actual disk snapshot without inventing a previous version');
 controller.dispose();
 assert.equal(imageHeadersDisposed, true, 'disposing the panel must retire pending header reads');
 

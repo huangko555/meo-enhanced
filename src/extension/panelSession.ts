@@ -122,6 +122,7 @@ import type { createImageStorageHost } from '../host/imageStorage';
 import { readVscodeImageStorage } from '../host/vscodeImageStorage';
 import { saveClipboardImageFile } from '../host/clipboardImageSave';
 import type { DocumentRevisionDto, DocumentRevisionResolution } from '../protocol/documentSession';
+import type { DocumentVersionsResult } from '../protocol/documentVersions';
 import type { HostEditorEvent } from '../protocol/hostEditorEvents';
 import type { DiagnosticsChangedEvent, SerializedDiagnostic } from '../protocol/diagnostics';
 import { decodeWebviewToHostMessage, type WebviewToHostMessage } from '../protocol/messages';
@@ -527,8 +528,8 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       }
       const hadDiskRevision = savedRevisionTracker.getCurrentEditBaseline() !== null;
       const changed = hadDiskRevision
-        ? savedRevisionTracker.noteDiskRevision(result.text)
-        : savedRevisionTracker.initialize(result.text);
+        ? savedRevisionTracker.noteDiskRevision(result.text, Date.now(), result.modifiedAt)
+        : savedRevisionTracker.initialize(result.text, result.modifiedAt);
       if (!document.isDirty || normalizeDocumentText(result.text) === normalizeDocumentText(currentDocumentText())) {
         publishExternalFileStatus('current');
       } else if ((hadDiskRevision && changed) || recoveredFromUnavailable) {
@@ -859,8 +860,8 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     }
     if (readBack.text !== null) {
       savedRevisionTracker.getCurrentEditBaseline()
-        ? savedRevisionTracker.noteExplicitSave(readBack.text, previousDisk)
-        : savedRevisionTracker.initialize(readBack.text);
+        ? savedRevisionTracker.noteExplicitSave(readBack.text, previousDisk, readBack.modifiedAt)
+        : savedRevisionTracker.initialize(readBack.text, readBack.modifiedAt);
     }
     retryDiffComparison();
     const { cleanedRevision } = readBack;
@@ -1141,6 +1142,21 @@ export function createPanelSessionController(params: PanelSessionControllerParam
           .getConfiguration(EXTENSION_CONFIG_SECTION)
           .update(GIT_DIFF_DETAILS_VISIBLE_SETTING_KEY, raw.visible, vscode.ConfigurationTarget.Global);
         return;
+      case 'documentVersionsRequest': {
+        await refreshSavedRevisionNow();
+        if (disposed) return;
+        const saved = savedRevisionLifecycle.getUnavailableReason() ? null : savedRevisionTracker.getCurrentEditBaseline();
+        const before = savedRevisionTracker.getRecentSaveBaseline();
+        const pinned = savedRevisionTracker.getPinnedBaseline();
+        const updatedAt = savedRevisionTracker.getPinnedBaselineUpdatedAt();
+        await postToWebview({
+          type: 'documentVersionsResult', requestId: raw.requestId,
+          saved: saved && { text: normalizeDocumentText(saved.text), modifiedAt: saved.modifiedAt },
+          beforeEdits: before && { text: normalizeDocumentText(before.text), modifiedAt: before.modifiedAt },
+          snapshot: pinned && updatedAt !== null ? { text: normalizeDocumentText(pinned.text), updatedAt } : null
+        } satisfies DocumentVersionsResult);
+        return;
+      }
       case 'closeGitHistory':
         commitPicker.close();
         return;

@@ -1,5 +1,5 @@
 import {
-  Bot,
+  FileClock,
   Camera,
   Check,
   ChevronDown,
@@ -10,6 +10,7 @@ import {
   Plus,
   SquareSplitVertical,
   GitCommitHorizontal,
+  History,
   Save,
   createElement
 } from 'lucide';
@@ -25,6 +26,7 @@ import {
   type GitHeadDisplayStatus,
   type UiLanguage
 } from '../application/uiLanguage';
+import { versionTime } from '../application/versionTime';
 import { createGitCommitDropdown, type GitHistoryIntent } from './gitCommitDropdown';
 import { createMenuSwitch } from './menuSwitch';
 
@@ -54,6 +56,7 @@ export type ChangesReviewState = {
 
 export type ChangesReviewIntent =
   | { readonly type: 'selectBaseline'; readonly baseline: Exclude<ChangesReviewBaseline, 'manual'> | 'none' }
+  | { readonly type: 'viewHistory' }
   | GitHistoryIntent
   | { readonly type: 'selectManualSnapshot' }
   | { readonly type: 'createManualSnapshot' }
@@ -166,26 +169,11 @@ export function createChangesReviewControl(options: {
     return value.manualSnapshot;
   };
 
-  const formatSnapshotTime = (updatedAt: number): string => {
-    const date = new Date(updatedAt);
-    if (!Number.isFinite(date.getTime())) return '';
-    const now = new Date();
-    const dateDay = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
-    const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-    const daysAgo = Math.round((today - dateDay) / 86_400_000);
-    const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-    if (daysAgo === 0) return time;
-    if (daysAgo === 1) return language === 'zh-CN' ? '昨天' : 'Yesterday';
-    return language === 'zh-CN' ? '较早' : 'Earlier';
-  };
-
   const formatManualSnapshotLabel = (): string => {
     const value = strings();
-    if (!state.manualSnapshot.exists) return value.manualSnapshotOption;
-    if (language !== 'zh-CN') return value.manualSnapshotOption;
-    const time = state.manualSnapshot.updatedAt === null ? '' : formatSnapshotTime(state.manualSnapshot.updatedAt);
-    if (!time) return value.manualSnapshotOption;
-    return `${value.manualSnapshotOption}（${time}）`;
+    const time = versionTime(state.manualSnapshot.updatedAt ?? undefined, value.yesterday).short;
+    if (!state.manualSnapshot.exists || !time) return value.manualSnapshotOption;
+    return (language === 'zh-CN' ? value.manualSnapshot : 'Snapshot') + ' · ' + time;
   };
 
   const appendCounts = (target: HTMLElement, counts: Pick<ChangesReviewDiffSummary, 'added' | 'deleted'>): string => {
@@ -336,7 +324,7 @@ export function createChangesReviewControl(options: {
       const title = gitTitle();
       if (gitLabel.textContent !== title) gitLabel.textContent = title;
       gitAction.disabled = !!status && !['binary', 'too-large', 'error'].includes(status);
-      if (commit) gitAction.dataset.tooltip = [title, commit.author + ' · ' + commit.date].join('\n');
+      if (commit) gitAction.dataset.tooltip = [title, commit.author + ' · ' + versionTime(commit.date, value.yesterday).full].join('\n');
       else delete gitAction.dataset.tooltip;
     } else if (gitAction.parentElement) {
       history.close();
@@ -407,7 +395,7 @@ export function createChangesReviewControl(options: {
       baselineHeading,
       createRadioOption('none', value.disableComparison, EyeOff),
       createRadioOption('current-edit', value.currentDiskVersionOption, Save),
-      createRadioOption('recent-save', value.beforeLastSaveVersionOption, Bot),
+      createRadioOption('recent-save', value.beforeLastSaveVersionOption, FileClock),
       gitRow
     );
 
@@ -428,6 +416,9 @@ export function createChangesReviewControl(options: {
     const snapshotLabel = document.createElement('span');
     snapshotLabel.className = 'changes-review-option-label';
     snapshotLabel.textContent = formatManualSnapshotLabel();
+    if (state.manualSnapshot.exists && state.manualSnapshot.updatedAt !== null) {
+      snapshotSelect.dataset.tooltip = value.manualSnapshot + ' · ' + versionTime(state.manualSnapshot.updatedAt, value.yesterday).full;
+    }
     const snapshotCheck = document.createElement('span');
     snapshotCheck.className = 'changes-review-check';
     if (!state.manualSnapshot.exists) {
@@ -454,6 +445,14 @@ export function createChangesReviewControl(options: {
     snapshotRow.append(snapshotSelect);
     if (state.manualSnapshot.exists) snapshotRow.append(snapshotAction);
     baselineSection.appendChild(snapshotRow);
+    const browse = document.createElement('button');
+    browse.type = 'button';
+    browse.className = 'changes-review-option changes-review-browse';
+    browse.dataset.action = 'view-history';
+    browse.setAttribute('role', 'menuitem');
+    appendIcon(browse, History);
+    browse.append(value.viewHistory);
+    baselineSection.append(browse);
 
     displayHeading.textContent = value.displaySettings;
     beforeContent.querySelector('.changes-review-option-label')!.textContent = value.showBeforeChangeContent;
@@ -489,6 +488,11 @@ export function createChangesReviewControl(options: {
       return;
     }
     const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
+    if (action === 'view-history') {
+      setOpen(false);
+      options.onIntent({ type: 'viewHistory' });
+      return;
+    }
     if (action === 'pick-git-commit') {
       if (!compact.matches && open) setOpen(false);
       history.toggle();

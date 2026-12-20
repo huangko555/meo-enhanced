@@ -19,7 +19,7 @@ export async function readFileHistory(metadata: GitBaselinePayload, offset: numb
   // including the new name on a rename. NUL boundaries preserve whitespace in paths.
   const { stdout } = await runGit([
     '--literal-pathspecs', 'log', '--follow', '--no-show-signature', '--no-color',
-    '--diff-filter=ACMRT', '--name-only', '-z', '--format=%H%x00%an%x00%cs%x00%s',
+    '--diff-filter=ACMRT', '--name-only', '-z', '--format=%H%x00%an%x00%cI%x00%s',
     // --skip counts unrelated commits before --follow filters the log.
     '-n', String(offset + limit + 1), headOid, '--', gitPath
   ], { cwd: repoRoot });

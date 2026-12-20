@@ -44,15 +44,18 @@ export function createVscodeSavedRevisionFileAdapter(documentUri: vscode.Uri,
           if (result) return result;
         }
       }
+      let modifiedAt: number | undefined;
       try {
         const stat = await vscode.workspace.fs.stat(documentUri);
+        if (Number.isFinite(stat.mtime) && stat.mtime > 0) modifiedAt = stat.mtime;
         if (stat.size > SAVED_REVISION_MAX_BYTES) return { ok: false, reason: 'too-large' };
       } catch {
         // Stat is only a fast-path budget check. readFile remains authoritative
         // for providers that cannot stat a file but can still read it.
       }
       try {
-        return decode(await vscode.workspace.fs.readFile(documentUri));
+        const result = decode(await vscode.workspace.fs.readFile(documentUri));
+        return result.ok && modifiedAt ? { ...result, modifiedAt } : result;
       } catch {
         return { ok: false, reason: 'error' };
       }
