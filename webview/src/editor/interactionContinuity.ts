@@ -446,9 +446,11 @@ export function createEditorInteractionContinuity(input: {
       && view.state.selection.main.head === view.state.doc.length),
     observe(update) {
       if (disposed) return;
-      if (update.transactions.some(transaction => transaction.docChanged && transaction.isUserEvent('input.task'))) {
-        // A checkbox edits a control at the reading position. It never asks to
-        // reveal the previous text caret, including keyboard checkbox use.
+      if (update.transactions.some(transaction => transaction.docChanged && (
+        transaction.isUserEvent('input.task') || transaction.isUserEvent('input.table-command.align')
+      ))) {
+        // These controls edit at the reading position even when the editor
+        // still owns a text caret in an offscreen paragraph.
         cancel();
         return;
       }

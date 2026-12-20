@@ -398,6 +398,60 @@ async function exerciseTableEdges(page: Page) {
   await edge('row');
   await apply('insert-row-below');
   await checkInsertedCell(3, 0);
+  // Scrolling from a focused paragraph leaves the editor caret outside the table.
+  // The column menu must not trigger the normal typing reveal until typing resumes.
+  for (const large of [false, true]) for (const below of [false, true]) {
+    const intro = 'Before the table\n'.repeat(100) + '\n';
+    const sample = intro + table + '\n| tail | b | c |'.repeat(large ? 1200 : 0)
+      + '\n\n' + 'After the table\n'.repeat(100) + 'End';
+    assert.equal(await page.evaluate(value => {
+      (window as any).editor.destroy();
+      return (window as any).mount(value);
+    }, sample), large);
+    await settle(page);
+    await page.click('.cm-line');
+    if (below) {
+      await page.keyboard.down('Control');
+      await page.keyboard.press('End');
+      await page.keyboard.up('Control');
+    }
+    await settle(page);
+    const caret = await page.evaluate(offset => {
+      const view = (window as any).editor.view;
+      view.scrollDOM.scrollTop = view.lineBlockAt(offset).top - 120;
+      return view.state.selection.main.head as number;
+    }, intro.length);
+    assert.ok(below ? caret === sample.length : caret < intro.length);
+    await page.waitForSelector(body(1, 0), { visible: true });
+    await settle(page);
+    assert.equal(await page.$eval(selector, el => el.hasAttribute('data-meo-table-windowed')), large);
+    await page.hover(selector + ' th:nth-child(2)');
+    await edge('column');
+    const before = await page.evaluate(() => {
+      const view = (window as any).editor.view;
+      const block = view.lineBlockAt(view.state.selection.main.head);
+      const { scrollTop, clientHeight } = view.scrollDOM;
+      return { scrollTop, focused: view.hasFocus, outside: block.bottom < scrollTop || block.top > scrollTop + clientHeight };
+    });
+    assert.ok(before.focused && before.outside);
+    await apply('align-right');
+    await settle(page);
+    const aligned = sample.replace('| --- | --- | --- |', '| --- | ---: | --- |');
+    const mapped = below ? caret + 1 : caret;
+    assert.equal(await text(), aligned);
+    assert.deepEqual(await page.evaluate(() => {
+      const view = (window as any).editor.view;
+      return [view.scrollDOM.scrollTop, view.hasFocus, view.state.selection.main.head];
+    }), [before.scrollTop, true, mapped], 'Alignment must not scroll to the offscreen paragraph');
+    await page.keyboard.type('X');
+    await page.waitForFunction(() => {
+      const view = (window as any).editor.view;
+      const caret = view.coordsAtPos(view.state.selection.main.head);
+      const bounds = view.scrollDOM.getBoundingClientRect();
+      return caret && caret.top >= bounds.top && caret.bottom <= bounds.bottom;
+    }, { timeout: 3000 });
+    assert.equal(await text(), aligned.slice(0, mapped) + 'X' + aligned.slice(mapped));
+  }
   for (const large of [false, true]) for (const multi of [false, true]) {
     const sample = table.replace('| --- | --- | --- |', '|  ---- | ---  | ----- |')
       .replace('| a2 | b2 | c2 |', '| a2  | b2 | c2 |') + '\n| tail | b | c |'.repeat(large ? 1200 : 100);

@@ -5183,7 +5183,11 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     if (!changes.length) return { transaction: null, outcome: 'no-op' };
     // No focus restoration: a floating header is not a request to reveal the
     // source header, nor should formatting collapse a multi-cell selection.
-    return { transaction: { changes }, outcome: 'changed', historyFocusAfter: focus };
+    return {
+      transaction: { changes, userEvent: 'input.table-command.align' },
+      outcome: 'changed',
+      historyFocusAfter: focus
+    };
   }
 
   buildTableCommandTransaction(
