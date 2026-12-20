@@ -2874,6 +2874,10 @@ try {
     await page.locator(addStep).click();
     await checkShortcutPlaceholder(pickerSearch);
     assert.equal(await page.$eval(codeBlock + pickerRestriction, hint => hint.textContent), '仅在表格外执行');
+    const restrictionEdges = await page.$$eval(form + pickerRestriction, hints =>
+      hints.map(hint => hint.getBoundingClientRect().right));
+    assert.ok(restrictionEdges.length > 1 && Math.max(...restrictionEdges) - Math.min(...restrictionEdges) < 1,
+      'Step restrictions share a right edge across different action names');
     await page.$eval(codeBlock, option => option.scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: screenshots + '/shortcut-action-menu.png' });
     await page.keyboard.press('Escape');

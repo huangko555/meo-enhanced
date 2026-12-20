@@ -8576,7 +8576,8 @@ textarea.settings-shortcut-field-input { resize: vertical; font-family: var(--me
 .settings-shortcut-picker .preview-dropdown-option { gap: 10px; }
 .settings-shortcut-picker .settings-shortcut-picker-name,
 .settings-shortcut-picker .settings-shortcut-picker-restriction { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-shortcut-picker-restriction { margin-inline-start: auto; color: var(--meo-ui-text-muted); font-size: 11px; text-align: end; }
+.settings-shortcut-picker-name { flex: 1; }
+.settings-shortcut-picker-restriction { max-width: 45%; color: var(--meo-ui-text-muted); font-size: 11px; text-align: end; }
 .settings-shortcut-picker [aria-disabled='true'] > .settings-shortcut-picker-restriction { color: inherit; }
 .settings-shortcut-picker .preview-dropdown-option[aria-disabled='true'] { color: var(--meo-ui-text-disabled); cursor: default; }
 .settings-shortcut-picker .preview-dropdown-option[aria-disabled='true']:is(:hover, :focus-visible) {
