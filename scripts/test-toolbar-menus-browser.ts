@@ -99,6 +99,24 @@ try {
   }))), ['正文字体', '代码字体', '正文宽度', '代码着色', 'HTML 注释'].map(label => ({ visible: true, label })));
   assert.equal(await page.$eval('.preview-width-dropdown', button => (button as HTMLButtonElement).disabled), false);
   await page.click('.preview-width-dropdown');
+  const wrappedWidths = await page.$eval('.preview-width-dropdown-panel', element => {
+    const panel = element as HTMLElement;
+    // Fractional scaling can round the two row margins differently from their sum.
+    const failures: string[] = [];
+    const range = document.createRange();
+    for (const zoom of ['1', '1.1', '1.44']) {
+      panel.style.zoom = zoom;
+      for (const option of panel.querySelectorAll('[role="option"]')) {
+        range.selectNodeContents(option);
+        if (range.getClientRects().length !== 1 || option.scrollWidth > option.clientWidth) {
+          failures.push(`${option.textContent} at ${zoom}`);
+        }
+      }
+    }
+    panel.style.removeProperty('zoom');
+    return failures;
+  });
+  assert.deepEqual(wrappedWidths, [], 'Width choices fit on one line alongside the checkmark');
   await page.click('.preview-width-dropdown-panel [data-value="a4"]');
   await page.waitForFunction(() => {
     const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument;
@@ -171,15 +189,19 @@ try {
       const menu = document.querySelector<HTMLElement>('.preview-export-menu')!.getBoundingClientRect();
       const menuStyle = getComputedStyle(document.querySelector<HTMLElement>('.preview-export-menu')!);
       const tableStyle = getComputedStyle(document.querySelector<HTMLElement>('.table-dropdown')!);
+      const settingsStyle = getComputedStyle(document.querySelector<HTMLElement>('.more-tools-panel')!);
       return {
         below: menu.top >= button.bottom,
         leftAligned: Math.abs(menu.left - button.left) <= 0.5,
         inViewport: menu.left >= 0 && menu.right <= innerWidth,
-        sameSurface: menuStyle.backgroundColor === tableStyle.backgroundColor
-          && menuStyle.borderTopColor === tableStyle.borderTopColor
+        sameSurface: menuStyle.backgroundColor === tableStyle.backgroundColor,
+        menuBorder: menuStyle.borderWidth,
+        panelBorder: tableStyle.borderWidth === '1px' && tableStyle.borderColor === settingsStyle.borderColor
       };
     });
-    assert.deepEqual(geometry, { below: true, leftAligned: true, inViewport: true, sameSurface: true });
+    assert.deepEqual(geometry, {
+      below: true, leftAligned: true, inViewport: true, sameSurface: true, menuBorder: '0px', panelBorder: true
+    });
     const option = `.preview-export-menu-action[data-format="${format}"][data-include-table-of-contents="${includeTableOfContents}"]`;
     const hint = await page.$eval(option, el => (el as HTMLElement).dataset.tooltip!);
     assert.equal(hint, explanations[index]);

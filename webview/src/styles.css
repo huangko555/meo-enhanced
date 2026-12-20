@@ -1029,7 +1029,10 @@ html[data-editor-appearance='light'] .segmented-control-button:not(.is-active):i
 .changes-review-option[role='menuitemradio'],
 .changes-review-snapshot-row {
   box-sizing: border-box;
-  width: calc(100% - 8px);
+  /* Let layout subtract the actual margins. At fractional zoom, subtracting
+     their sum separately can leave the longest label a fraction too narrow. */
+  width: -webkit-fill-available;
+  width: stretch;
   margin-inline: 4px;
   border-radius: 5px;
 }
@@ -1196,8 +1199,8 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
 .preview-font-message { flex: 0 0 auto; padding: 4px 8px; font-size: 12px; color: var(--meo-ui-text-muted); }
 .preview-font-message[hidden] { display: none; }
 
-.preview-preset-dropdown-panel {
-  width: min(216px, calc(100vw - 16px));
+.preview-preset-dropdown-panel > [role='listbox'] {
+  min-width: min(216px, calc(100vw - 16px));
 }
 
 .preview-preset-dropdown-panel .preview-dropdown-option {
