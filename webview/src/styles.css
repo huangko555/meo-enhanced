@@ -10431,13 +10431,14 @@ dialog.meo-table-layout {
 /* #region Shared popup surfaces
    A transparent border would still leave a strip beside full-width menu rows. */
 html[data-meo-ui-contrast='normal'] :is(
-  .changes-review-panel, .heading-dropdown, .toolbar-overflow-panel, .preview-dropdown-panel,
+  .changes-review-panel, .heading-dropdown, .table-dropdown, .toolbar-overflow-panel, .preview-dropdown-panel,
   .meo-layout-actions, .meo-check-options, .meo-rule-menu, .meo-input-suggestions, .meo-paste-options-menu
 ) {
   border-width: 0;
   border-radius: 12px;
   box-shadow: var(--meo-ui-shadow);
 }
+html[data-meo-ui-contrast='normal'] .table-dropdown { padding: 12px; }
 .preview-dropdown-panel:not([role='menu']) {
   padding-block: 4px;
   &.preview-font-picker, &.settings-shortcut-picker { padding-top: 8px; }
@@ -10452,12 +10453,12 @@ html[data-meo-ui-contrast='normal'] .preview-dropdown-panel:not([role='menu']) {
   border-radius: 0;
 }
 html[data-meo-ui-contrast='normal'] :is(
-  .more-tools-panel, .preview-options-panel, .table-dropdown, .settings-reset-popover, .settings-confirm-popover,
+  .more-tools-panel, .preview-options-panel, .settings-reset-popover, .settings-confirm-popover,
   .feedback-version-information, .meo-quick-actions, .cm-tooltip.meo-hex-color-adjustment,
   :where([data-outline-mode='floating']) .outline-sidebar
 ) { border-radius: 12px; }
 html[data-meo-ui-contrast='normal'] :is(
-  .settings-window, .meo-table-layout, .more-tools-panel, .preview-options-panel, .table-dropdown,
+  .settings-window, .meo-table-layout, .more-tools-panel, .preview-options-panel,
   .settings-reset-popover, .settings-confirm-popover, .feedback-version-information, .meo-quick-actions,
   .cm-tooltip.meo-hex-color-adjustment, .selection-inline-menu, .meo-paste-options-trigger,
   .meo-fullscreen-controls, .meo-image-locate, .meo-long-code-floating-action,

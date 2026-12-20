@@ -189,18 +189,21 @@ try {
       const menu = document.querySelector<HTMLElement>('.preview-export-menu')!.getBoundingClientRect();
       const menuStyle = getComputedStyle(document.querySelector<HTMLElement>('.preview-export-menu')!);
       const tableStyle = getComputedStyle(document.querySelector<HTMLElement>('.table-dropdown')!);
+      const optionsStyle = getComputedStyle(document.querySelector<HTMLElement>('.preview-options-panel')!);
       const settingsStyle = getComputedStyle(document.querySelector<HTMLElement>('.more-tools-panel')!);
       return {
         below: menu.top >= button.bottom,
         leftAligned: Math.abs(menu.left - button.left) <= 0.5,
         inViewport: menu.left >= 0 && menu.right <= innerWidth,
-        sameSurface: menuStyle.backgroundColor === tableStyle.backgroundColor,
+        sameSurface: menuStyle.backgroundColor === tableStyle.backgroundColor
+          && menuStyle.borderRadius === tableStyle.borderRadius && menuStyle.boxShadow === tableStyle.boxShadow,
         menuBorder: menuStyle.borderWidth,
-        panelBorder: tableStyle.borderWidth === '1px' && tableStyle.borderColor === settingsStyle.borderColor
+        tableBorder: tableStyle.borderWidth,
+        panelBorder: optionsStyle.borderWidth === '1px' && optionsStyle.borderColor === settingsStyle.borderColor
       };
     });
     assert.deepEqual(geometry, {
-      below: true, leftAligned: true, inViewport: true, sameSurface: true, menuBorder: '0px', panelBorder: true
+      below: true, leftAligned: true, inViewport: true, sameSurface: true, menuBorder: '0px', tableBorder: '0px', panelBorder: true
     });
     const option = `.preview-export-menu-action[data-format="${format}"][data-include-table-of-contents="${includeTableOfContents}"]`;
     const hint = await page.$eval(option, el => (el as HTMLElement).dataset.tooltip!);
