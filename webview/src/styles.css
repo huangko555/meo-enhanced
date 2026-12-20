@@ -10306,6 +10306,8 @@ dialog.meo-table-layout {
 .mode-toolbar:has([aria-expanded='true'], .is-open) { z-index: var(--meo-layer-window-popover); }
 .meo-edge-row {
   width: 10px; height: 26px;
+  transform: translate(-100%, -50%);
+  border-radius: 5px 0 0 5px;
   &::before { inset: 0 0 0 -8px; }
   &.is-header-row::before { left: -2px; }
   &::after { inset: 4px 0; background-size: 100% 6px; }

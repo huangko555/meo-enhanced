@@ -236,10 +236,14 @@ async function exerciseTableEdges(page: Page) {
     await move(row.x - 54, y);
     assert.equal(await page.$('.meo-table-edge'), null);
     await move(row.x - 43, y);
-    assert.ok(await page.$eval('.meo-edge-row', (button, y) => {
+    assert.ok(await page.$eval('.meo-edge-row', (button, y, left) => {
       const rect = button.getBoundingClientRect();
-      return Math.abs(rect.top + rect.height / 2 - y) < 1;
-    }, y));
+      const style = getComputedStyle(button);
+      return Math.abs(rect.top + rect.height / 2 - y) < 1 && Math.abs(rect.right - left) < 1
+        && rect.width === 10 && rect.height === 26
+        && style.borderTopLeftRadius === '5px' && style.borderBottomLeftRadius === '5px'
+        && style.borderTopRightRadius === '0px' && style.borderBottomRightRadius === '0px';
+    }, y, row.x), 'Only the outer corners are rounded and the straight side meets the first cell');
     const handle = (await page.$('.meo-edge-row'))!;
     for (const offset of [47, 38, 23, 16, 7, 3]) {
       await move(row.x - offset, y);
