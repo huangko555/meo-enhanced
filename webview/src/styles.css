@@ -2055,9 +2055,8 @@ button:focus-visible > .menu-switch {
 .heading-dropdown-wrapper {
   position: absolute;
   top: 100%;
-  left: calc(50% + 1px);
-  transform: translateX(-50%);
-  padding: 5px 25px;
+  left: 0;
+  padding: 5px 0;
   z-index: var(--meo-layer-toolbar-popover);
   opacity: 0;
   pointer-events: none;
@@ -2067,7 +2066,11 @@ button:focus-visible > .menu-switch {
 .heading-dropdown {
   display: flex;
   flex-direction: column;
-  overflow: clip;
+  box-sizing: border-box;
+  width: 142px;
+  max-height: calc(100dvh - var(--meo-editor-toolbar-height) - 10px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   gap: 0;
   padding: 8px 0;
   background-color: var(--meo-ui-surface);
@@ -2140,7 +2143,6 @@ button:focus-visible > .menu-switch {
 }
 
 .format-button,
-.heading-dropdown-option,
 .meo-mermaid-zoom-btn {
   display: flex;
   align-items: center;
@@ -2272,9 +2274,8 @@ html[data-meo-ui-contrast='high'] :is(.format-button, .preview-toolbar-action, .
 }
 
 .heading-dropdown-option {
-  width: 32px;
-  height: 28px;
-  border-radius: 0;
+  flex: none;
+  cursor: pointer;
   transition: background-color 0.12s ease;
 }
 
@@ -9448,7 +9449,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .mode-toolbar { --meo-toolbar-icon-stroke: 1.75px; }
 .mode-toolbar .format-button > svg[viewBox="0 0 24 24"],
 .mode-toolbar .changes-review-trigger svg,
-.is-insert-menu .heading-dropdown-option svg { stroke-width: var(--meo-toolbar-icon-stroke); }
+.heading-dropdown-option svg { stroke-width: var(--meo-toolbar-icon-stroke); }
 .mode-toolbar .format-button > svg[viewBox="0 0 16 16"] {
   stroke-width: calc(var(--meo-toolbar-icon-stroke) * 16 / 24);
 }
@@ -9526,7 +9527,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 /* #endregion */
 
 /* #region Insert menu */
-.format-button > svg.insert-branch-icon, .heading-dropdown-option > span, .is-insert-menu .format-separator { display: none; }
+.format-button > svg.insert-branch-icon, .is-insert-menu .format-separator { display: none; }
 .toolbar-overflow-panel.is-insert-menu:not([hidden]) {
   display: flex;
   flex-flow: column nowrap;
@@ -9538,7 +9539,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   gap: 0;
   padding: 8px 0;
 }
-.is-insert-menu .heading-dropdown-option, .is-insert-menu .format-button {
+.heading-dropdown-option, .is-insert-menu .format-button {
   display: flex;
   box-sizing: border-box;
   align-items: center;
@@ -9559,7 +9560,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.is-insert-menu :is(.format-button, .heading-dropdown-option) svg {
+.heading-dropdown-option svg, .is-insert-menu .format-button svg {
   width: 16px; height: 16px; flex: none;
 }
 .is-insert-menu .format-button .insert-branch-icon {
@@ -9592,16 +9593,16 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   clip-path: polygon(0 var(--submenu-tip, 0px), 100% 0, 100% 100%);
 }
 .is-insert-menu .heading-dropdown, .is-insert-menu .table-dropdown {
-  box-sizing: border-box;
-  width: 142px;
   max-height: calc(100dvh - 12px);
+}
+.is-insert-menu .table-dropdown {
+  box-sizing: border-box;
+  width: auto;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px 0;
-  gap: 0;
+  padding: 9px;
+  gap: 7px;
 }
-.is-insert-menu .heading-dropdown-option > span { display: inline; }
-.is-insert-menu .table-dropdown { width: auto; padding: 9px; gap: 7px; }
 .is-insert-menu .table-grid { gap: 3px; }
 .is-insert-menu .table-grid-cell { width: 21px; height: 21px; border-radius: 3px; }
 .is-insert-menu .table-size-label { font-size: 12px; color: var(--meo-ui-text-muted); }
