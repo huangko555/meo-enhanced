@@ -801,6 +801,11 @@ try {
   await readingPage.click(first);
   assert.equal(await counter(), '1 / 3');
   assert.ok(await readingPage.$eval(viewer + ' div', imageViewerIcons));
+  const toolbarColor = await readingPage.$eval(viewer + ' div', el => getComputedStyle(el).backgroundColor);
+  assert.match(toolbarColor, /^rgb\(/, 'The exported toolbar has an opaque surface');
+  assert.ok(await readingPage.$$eval(viewer + ' button:not(.locate)', buttons =>
+    buttons.every(button => getComputedStyle(button).backgroundColor === 'rgba(0, 0, 0, 0)')),
+    'Idle and disabled icons must not paint a second background over the toolbar');
   assert.equal(await readingPage.$eval(viewer + ' .locate', el => (el as HTMLElement).hidden), true);
   const imageRect = () => readingPage.$eval('dialog.meo-viewer img', el => el.getBoundingClientRect().toJSON());
   const fitted = await imageRect();
@@ -824,6 +829,15 @@ try {
   await readingPage.keyboard.press('ArrowRight');
   assert.equal(await counter(), '2 / 3');
   assert.equal(await readingPage.$eval(viewer + ' img', el => el.getAttribute('alt')), 'Linked');
+  await readingPage.mouse.move(0, 0);
+  const buttonColor = (selector: string) => readingPage.$eval(viewer + ' ' + selector, el => getComputedStyle(el).backgroundColor);
+  assert.equal(await buttonColor('.locate'), toolbarColor);
+  await readingPage.hover(viewer + ' button[aria-label="Zoom in"]');
+  const hoverColor = await buttonColor('button[aria-label="Zoom in"]');
+  assert.notEqual(hoverColor, toolbarColor);
+  assert.notEqual(hoverColor, 'rgba(0, 0, 0, 0)');
+  await readingPage.hover(viewer + ' .locate');
+  assert.equal(await buttonColor('.locate'), hoverColor, 'Show in document shares the icon hover background');
   assert.ok(await readingPage.$eval(viewer + ' .locate', button => {
     const toolbar = getComputedStyle(button.parentElement!);
     return toolbar.boxShadow !== 'none' && getComputedStyle(button).boxShadow === toolbar.boxShadow;

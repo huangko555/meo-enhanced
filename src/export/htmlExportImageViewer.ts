@@ -10,11 +10,12 @@ export const imageViewerCss = `
 .meo-viewer::backdrop{background:none}
 .meo-viewer img{position:absolute;margin:0 0 48px;max-width:none;max-height:none;cursor:grab}
 .meo-viewer img:active{cursor:grabbing}
-.meo-viewer div,.meo-viewer button,.meo-img-open{display:flex;align-items:center;justify-content:center;color:white;border:0;background:#292929f5;border-radius:6px;font:13px system-ui}
+.meo-viewer div,.meo-viewer button,.meo-img-open{display:flex;align-items:center;justify-content:center;color:white;border:0;background:transparent;border-radius:6px;font:13px system-ui}
+.meo-viewer div,.meo-viewer .locate{background:#303030}
 .meo-viewer div{position:absolute;bottom:12px;gap:2px;padding:4px;max-width:94vw;box-shadow:0 1px 8px #0005}
 .meo-viewer div>span{padding:0 4px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .meo-viewer button,.meo-img-open{padding:0;width:32px;height:32px;cursor:pointer}
-.meo-img-open{position:fixed;z-index:42;box-shadow:0 1px 4px #0004}
+.meo-img-open{position:fixed;z-index:42;background:#292929f5;box-shadow:0 1px 4px #0004}
 .meo-viewer .locate{position:absolute;left:calc(100% + 8px);width:max-content;padding:0 12px;height:40px;box-shadow:inherit}
 .meo-viewer button:disabled{opacity:.35;cursor:default}
 .meo-viewer button:enabled:hover,.meo-img-open:hover{background:#505050}
