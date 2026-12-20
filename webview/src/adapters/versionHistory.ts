@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowLeftRight, LockKeyhole, createElement } from 'lucide';
+import { ArrowLeft, ArrowLeftRight, Check, Columns2, LockKeyhole, X, createElement } from 'lucide';
 import type { DocumentVersionsRequest, DocumentVersionsResult } from '../../../src/protocol/documentVersions';
 import type { GitBaselinePayload, GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../../../src/protocol/git';
 import type { ChangesReviewBaseline } from '../application/changesReview';
@@ -19,7 +19,9 @@ type Request = DocumentVersionsRequest | GitHistoryRequest | { type: 'closeGitHi
 export function createVersionHistory(options: {
   send(request: Request): void;
   strings(): UiStrings;
-  createReader(dialog: HTMLDialogElement, toolbar: HTMLElement, surface: HTMLElement): {
+  createReader(dialog: HTMLDialogElement, toolbar: HTMLElement, surface: HTMLElement,
+    diffBar: HTMLElement, onSideChange: (side: 'base' | 'target') => void): {
+    selectSide(side: 'base' | 'target'): void;
     open(): void;
     show(text: string, other?: string, focusTarget?: boolean): void;
     clear(): void;
@@ -49,6 +51,9 @@ export function createVersionHistory(options: {
     control.className = 'preview-select-control version-history-control';
     const { trigger, value } = createToolbarDropdownTrigger('version-history-select');
     trigger.dataset.side = side;
+    const check = icon(Check);
+    check.classList.add('version-history-check');
+    trigger.prepend(check);
     trigger.setAttribute('aria-controls', 'version-history-options');
     trigger.addEventListener('click', () => toggleMenu(menu.hidden || selector !== trigger, trigger));
     control.append(trigger);
@@ -59,11 +64,20 @@ export function createVersionHistory(options: {
   const swap = button(toolbar, 'format-button version-history-swap', () => {
     if (!target || !selected) return;
     [selected, target] = [target, selected];
+    markSide(activeSide === 'base' ? 'target' : 'base');
     present();
   });
   swap.append(icon(ArrowLeftRight));
   const other = picker('target');
   let selector = base.trigger;
+  let activeSide: 'base' | 'target' = 'base';
+  function markSide(side: 'base' | 'target') {
+    activeSide = side;
+    for (const trigger of [base.trigger, other.trigger]) {
+      if (target && trigger.dataset.side === side) trigger.setAttribute('aria-current', 'true');
+      else trigger.removeAttribute('aria-current');
+    }
+  }
   const compare = button(toolbar, 'version-history-compare', () => {
     if (previous) {
       selected = previous;
@@ -75,11 +89,14 @@ export function createVersionHistory(options: {
       target = versions[0];
     }
     selector = base.trigger;
+    markSide('base');
     present();
   });
   const locked = document.createElement('span');
   locked.className = 'version-history-locked';
   toolbar.append(locked);
+  // These labels collapse to their icons on narrow toolbars.
+  for (const item of [back, compare, locked]) item.dataset.tooltipKind = 'description';
 
   const menu = document.createElement('div');
   menu.className = 'preview-dropdown-panel version-history-menu';
@@ -94,7 +111,10 @@ export function createVersionHistory(options: {
   status.setAttribute('role', 'status');
   const surface = document.createElement('div');
   surface.className = 'version-history-body editor-wrapper';
-  dialog.append(toolbar, menu, status, surface);
+  const diffBar = document.createElement('div');
+  diffBar.className = 'history-diff-bar';
+  locked.before(status, diffBar);
+  dialog.append(toolbar, menu, surface);
 
   let view: ReturnType<typeof options.createReader> | undefined;
   let versions: Version[] = [];
@@ -129,6 +149,11 @@ export function createVersionHistory(options: {
     menu.hidden = !open;
     selector.setAttribute('aria-expanded', String(open));
     if (!open) return;
+    if (target) {
+      const side = selector === other.trigger ? 'target' : 'base';
+      markSide(side);
+      view?.selectSide(side);
+    }
     position();
     menu.scrollTop = 0;
     (list.querySelector<HTMLButtonElement>('[aria-selected=true]') ?? list.querySelector('button'))?.focus();
@@ -140,6 +165,7 @@ export function createVersionHistory(options: {
     const key = focused && document.activeElement instanceof HTMLElement ? document.activeElement.dataset.version : null;
     dialog.setAttribute('aria-label', s.versionHistory);
     back.replaceChildren(icon(ArrowLeft), s.returnToEditor);
+    back.dataset.tooltip = s.returnToEditor;
     locked.replaceChildren(icon(LockKeyhole), s.historyReadOnly);
     const detail = (version?: Version) => [version?.detail?.(), versionTime(version?.date, s.yesterday).full].filter(Boolean).join(' · ');
     const choosingTarget = selector === other.trigger;
@@ -148,16 +174,23 @@ export function createVersionHistory(options: {
     ] as const) {
       picker.value.textContent = version?.label() ?? s.loading;
       picker.trigger.setAttribute('aria-label', label + ' · ' + picker.value.textContent);
-      picker.trigger.dataset.tooltip = [picker.value.textContent, detail(version)].filter(Boolean).join('\n');
+      picker.trigger.dataset.tooltip = [target ? label : '', picker.value.textContent, versionTime(version?.date, s.yesterday).full]
+        .filter(Boolean).join(' · ');
     }
     other.control.hidden = swap.hidden = !target;
-    compare.textContent = target ? s.historyEndCompare : s.historyCompare;
+    const action = target ? s.historyEndCompare : s.historyCompare;
+    compare.replaceChildren(icon(target ? X : Columns2), action);
+    compare.dataset.tooltip = action;
+    locked.dataset.tooltip = s.historyReadOnly;
     compare.disabled = !target && (!selected || selected.text === undefined || versions.length < 2);
     swap.setAttribute('aria-label', s.historySwap);
     swap.dataset.tooltip = s.historySwap;
     list.setAttribute('aria-label', choosingTarget ? s.historyTarget : target ? s.historyBase : s.versionHistory);
     status.textContent = problem ? s[problem] : target ? '' : detail(selected);
     status.hidden = !status.textContent;
+    status.classList.toggle('is-message', !!problem);
+    status.dataset.tooltip = status.textContent;
+    status.dataset.tooltipKind = 'fulltext';
     list.replaceChildren();
     let focus: HTMLButtonElement | undefined;
     let previousGroup = '';
@@ -229,7 +262,7 @@ export function createVersionHistory(options: {
       gitRequest = undefined;
     }
     problem = undefined;
-    view?.show(selected.text!, target?.text, selector === other.trigger);
+    view?.show(selected.text!, target?.text, activeSide === 'target');
     render();
   }
 
@@ -333,6 +366,7 @@ export function createVersionHistory(options: {
     dialog.remove();
     selected = previous = target = localId = gitRequest = undefined;
     selector = base.trigger;
+    markSide('base');
     dialog.classList.remove('is-comparing');
     versions = [];
     list.replaceChildren();
@@ -378,7 +412,7 @@ export function createVersionHistory(options: {
       toggleMenu(false);
       problem = 'loading';
       document.body.append(dialog);
-      view ??= options.createReader(dialog, toolbar, surface);
+      view ??= options.createReader(dialog, toolbar, surface, diffBar, markSide);
       dialog.showModal();
       view.open();
       window.addEventListener('resize', position);

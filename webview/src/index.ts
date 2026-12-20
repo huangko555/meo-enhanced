@@ -3649,7 +3649,8 @@ let invalidateOpeningMount: (() => void) | undefined;
 
 // History owns transient readers. The document behind the modal keeps its editor and undo stack.
 let historyReading: ReturnType<typeof createHistoryReadingSurface> | undefined;
-function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLElement, wrapper: HTMLElement) {
+function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLElement, wrapper: HTMLElement,
+  diffBar: HTMLElement, onSideChange: (side: 'base' | 'target') => void) {
   const surface = document.createElement('div');
   surface.className = 'editor-surface';
   const host = document.createElement('div');
@@ -3826,9 +3827,10 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
         other.hidden = false;
         right = editor!.createHistoryReader(other, target);
         if (focusTarget) reader = right;
-        comparison = createVersionComparisonView(wrapper, left, right, () => activeUiStrings, focusTarget, side => {
+        comparison = createVersionComparisonView(diffBar, left, right, () => activeUiStrings, focusTarget, side => {
           reader?.setSearchQuery('');
           reader = side === 'base' ? left : right;
+          onSideChange(side);
           refreshTarget();
         });
         diff.request(text, target);
@@ -3886,6 +3888,7 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
       window.addEventListener('resize', find.updateAnchor);
     },
     clear, show, refreshLanguage, action, shortcut,
+    selectSide: (side: 'base' | 'target') => comparison?.selectSide(side),
     get preview() { return preview; },
     refreshPreview: () => adapter?.refreshVisible(text, { preserveViewport: true }),
     accept: (message: Parameters<typeof previewAdapter.accept>[0]) => adapter?.accept(message),

@@ -12,16 +12,12 @@ interface Pane {
   scrollToLine(line: number): void;
 }
 
-export function createVersionComparisonView(wrapper: HTMLElement, left: Pane, right: Pane,
+export function createVersionComparisonView(bar: HTMLElement, left: Pane, right: Pane,
   strings: () => UiStrings, focusTarget: boolean, activate: (side: 'base' | 'target') => void) {
-  const bar = document.createElement('div');
-  bar.className = 'history-diff-bar';
   const status = document.createElement('span');
   status.setAttribute('role', 'status');
   const position = document.createElement('span');
-  const baseLabel = document.createElement('span');
-  const targetLabel = document.createElement('span');
-  baseLabel.className = targetLabel.className = 'history-diff-side';
+  position.className = 'history-diff-position';
   let baseActive = !focusTarget;
   let result: ReturnType<typeof versionComparison> | null | undefined;
   let index = -1;
@@ -47,13 +43,10 @@ export function createVersionComparisonView(wrapper: HTMLElement, left: Pane, ri
 
   const previous = navigation(-1);
   const next = navigation(1);
-  bar.append(baseLabel, status, position, previous, next, targetLabel);
-  wrapper.before(bar);
+  bar.append(status, position, previous, next);
 
   function render() {
     const s = strings();
-    baseLabel.textContent = s.historyBase;
-    targetLabel.textContent = s.historyTarget;
     previous.setAttribute('aria-label', previous.dataset.tooltip = s.historyPrevious);
     next.setAttribute('aria-label', next.dataset.tooltip = s.historyNext);
     previous.hidden = next.hidden = !result?.stops.length;
@@ -68,17 +61,22 @@ export function createVersionComparisonView(wrapper: HTMLElement, left: Pane, ri
     removed.className = 'history-deleted';
     removed.textContent = '−' + result.removed;
     status.replaceChildren(added, removed);
-    status.setAttribute('aria-label', s.addedCount(result.added) + ', ' + s.deletedCount(result.removed));
+    const summary = s.addedCount(result.added) + ', ' + s.deletedCount(result.removed);
+    status.setAttribute('aria-label', summary);
+    status.dataset.tooltip = summary;
+    previous.dataset.tooltip = s.historyPrevious + ' · ' + summary;
+    next.dataset.tooltip = s.historyNext + ' · ' + summary;
   }
 
   // Only a pane the user is interacting with drives the other scroll position.
+  function selectSide(side: 'base' | 'target') {
+    if (baseActive === (side === 'base')) return;
+    baseActive = side === 'base';
+    activate(side);
+  }
   function link(pane: Pane, other: Pane, base: boolean) {
     const scroll = pane.getScrollElement();
-    const select = () => {
-      if (baseActive === base) return;
-      baseActive = base;
-      activate(base ? 'base' : 'target');
-    };
+    const select = () => selectSide(base ? 'base' : 'target');
     for (const event of ['pointerdown', 'focusin', 'wheel']) {
       scroll.addEventListener(event, select, { capture: true, passive: true, signal });
     }
@@ -92,7 +90,7 @@ export function createVersionComparisonView(wrapper: HTMLElement, left: Pane, ri
   link(right, left, false);
   render();
   return {
-    render,
+    render, selectSide,
     publish(diff: DocumentDiff | null) {
       result = !diff || diff.failed || diff.hitTimeout ? null : versionComparison(diff, left.lines, right.lines);
       if (result) {
@@ -103,7 +101,7 @@ export function createVersionComparisonView(wrapper: HTMLElement, left: Pane, ri
     },
     dispose() {
       lifetime.abort();
-      bar.remove();
+      bar.replaceChildren();
     }
   };
 }

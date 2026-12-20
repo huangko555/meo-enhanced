@@ -264,6 +264,18 @@ export function createChangesReviewControl(options: {
     return button;
   };
 
+  const historySection = document.createElement('div');
+  historySection.className = 'changes-review-section';
+  const browse = document.createElement('button');
+  browse.type = 'button';
+  browse.className = 'changes-review-option changes-review-browse';
+  browse.dataset.action = 'view-history';
+  browse.setAttribute('role', 'menuitem');
+  appendIcon(browse, History);
+  const browseLabel = document.createElement('span');
+  browse.append(browseLabel);
+  historySection.append(browse);
+
   const displaySection = document.createElement('div');
   displaySection.className = 'changes-review-section';
   const displayHeading = document.createElement('div');
@@ -445,14 +457,7 @@ export function createChangesReviewControl(options: {
     snapshotRow.append(snapshotSelect);
     if (state.manualSnapshot.exists) snapshotRow.append(snapshotAction);
     baselineSection.appendChild(snapshotRow);
-    const browse = document.createElement('button');
-    browse.type = 'button';
-    browse.className = 'changes-review-option changes-review-browse';
-    browse.dataset.action = 'view-history';
-    browse.setAttribute('role', 'menuitem');
-    appendIcon(browse, History);
-    browse.append(value.viewHistory);
-    baselineSection.append(browse);
+    browseLabel.textContent = value.viewHistory;
 
     displayHeading.textContent = value.displaySettings;
     beforeContent.querySelector('.changes-review-option-label')!.textContent = value.showBeforeChangeContent;
@@ -462,7 +467,7 @@ export function createChangesReviewControl(options: {
       panel.children[0].replaceWith(header);
       panel.children[1].replaceWith(baselineSection);
     } else {
-      panel.append(header, baselineSection, displaySection);
+      panel.append(header, baselineSection, historySection, displaySection);
     }
     if (restoreGitFocus && gitAction.isConnected) gitAction.focus({ preventScroll: true });
     positionMenus();
