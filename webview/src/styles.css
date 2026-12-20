@@ -10174,7 +10174,7 @@ dialog.meo-table-layout {
   & > header strong { color: var(--meo-ui-text); font-weight: 600; }
   & .meo-layout-priority-hint { white-space: nowrap; }
   & .meo-layout-priority-hint svg, & .meo-layout-header.is-priority > svg {
-    border-radius: 50%; background: var(--meo-ui-accent); color: var(--meo-ui-on-accent);
+    border-radius: 50%; background: var(--meo-table-resize-guide); color: white;
   }
   & .meo-layout-priority-hint svg { vertical-align: -3px; margin-right: 4px; width: 14px; height: 14px; }
   & > footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 13px var(--layout-inset); border-top: 1px solid var(--meo-ui-separator); }
@@ -10254,7 +10254,7 @@ dialog.meo-table-layout {
     & .meo-layout-image img { max-height: 20px; }
     & > svg { flex: none; opacity: 0; pointer-events: none; }
     &:is(:hover, :focus-visible, [aria-expanded=true]) > svg { opacity: .85; }
-    &.is-priority { background: var(--meo-ui-surface-selected); box-shadow: inset 0 2px var(--meo-ui-accent); }
+    &.is-priority { background: var(--meo-ui-surface-selected); box-shadow: inset 0 2px var(--meo-table-resize-guide); }
     &.is-priority > svg { opacity: 1; }
   }
   @media (max-width: 540px) {
