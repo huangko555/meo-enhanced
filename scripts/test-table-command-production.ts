@@ -632,17 +632,17 @@ async function main() {
       {
         name: 'align left', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
         expected: ['| A | B |', '| :--- | --- |', '| one! | two |', '| three | four |'].join('\n'),
-        focus: { row: 1, col: 0 }
+        focus: { row: 1, col: 0 }, caret: 0
       },
       {
         name: 'align center', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
         expected: ['| A | B |', '| :---: | --- |', '| one! | two |', '| three | four |'].join('\n'),
-        focus: { row: 1, col: 0 }
+        focus: { row: 1, col: 0 }, caret: 2
       },
       {
         name: 'align right', edit: { row: 1, col: 0 }, target: { row: 1, col: 0 },
         expected: ['| A | B |', '| ---: | --- |', '| one! | two |', '| three | four |'].join('\n'),
-        focus: { row: 1, col: 0 }
+        focus: { row: 1, col: 0 }, caret: 4
       },
       {
         name: 'sort ascending', edit: { row: 1, col: 0 }, target: { row: 1, col: 1 },
@@ -742,6 +742,9 @@ async function main() {
         end: matrixCase.caret ?? 0
       }, `${matrixCase.name}: focus/caret`);
       assert.equal(afterCommand.scrollTop, beforeCommand.scrollTop, `${matrixCase.name}: scroll continuity`);
+      if (matrixCase.name.startsWith('align ')) {
+        assert.equal(await page.$eval('textarea:focus', el => getComputedStyle(el).textAlign), matrixCase.name.slice(6));
+      }
 
       assert.equal(await page.evaluate(() => (window as any).__tableCommandMatrixEditor.undo()), true, `${matrixCase.name}: undo accepted`);
       await page.waitForFunction((expected) => (
@@ -754,6 +757,10 @@ async function main() {
       assert.equal(afterUndo.markdown, editedBaseline, `${matrixCase.name}: exact undo Markdown`);
       assert.deepEqual(afterUndo.history, { undo: 1, redo: 1 }, `${matrixCase.name}: undo history depth`);
       assert.equal(afterUndo.scrollTop, beforeCommand.scrollTop, `${matrixCase.name}: undo scroll continuity`);
+      if (matrixCase.name.startsWith('align ')) {
+        assert.equal(await page.$eval('thead th', el => getComputedStyle(el).textAlign), 'center');
+        assert.equal(await page.$eval('tbody td', el => getComputedStyle(el).textAlign), 'left');
+      }
 
       assert.equal(await page.evaluate(() => (window as any).__tableCommandMatrixEditor.redo()), true, `${matrixCase.name}: redo accepted`);
       await page.waitForFunction((expected) => (
@@ -766,6 +773,10 @@ async function main() {
       assert.equal(afterRedo.markdown, matrixCase.expected, `${matrixCase.name}: exact redo Markdown`);
       assert.deepEqual(afterRedo.history, { undo: 2, redo: 0 }, `${matrixCase.name}: redo history depth`);
       assert.equal(afterRedo.scrollTop, beforeCommand.scrollTop, `${matrixCase.name}: redo scroll continuity`);
+      if (matrixCase.name.startsWith('align ')) {
+        assert.equal(await page.$eval('thead th', el => getComputedStyle(el).textAlign), matrixCase.name.slice(6));
+        assert.equal(await page.$eval('tbody td', el => getComputedStyle(el).textAlign), matrixCase.name.slice(6));
+      }
       assert.equal(await page.evaluate(() => (window as any).__tableCommandMatrixEditor.undo()), true);
       await page.waitForFunction(expected => (window as any).__tableCommandMatrixEditor.getText() === expected, {}, editedBaseline);
       assert.equal(await page.evaluate(() => (window as any).__tableCommandMatrixEditor.undo()), true);
@@ -794,9 +805,12 @@ async function main() {
       input.setRangeText('!', input.selectionStart, input.selectionEnd, 'end');
       input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: '!'}));
       const before = editor.getHistoryDepth();
+      input.setSelectionRange(1, 3, 'backward');
       editor.executeCommand('alignCenter');
-      return {before, after: editor.getHistoryDepth(), text: editor.getText()};
+      return {before, after: editor.getHistoryDepth(), text: editor.getText(),
+        selection: [document.activeElement === input, input.selectionStart, input.selectionEnd, input.selectionDirection]};
     });
+    assert.deepEqual(pendingCommand.selection, [true, 1, 3, 'backward']);
     assert.deepEqual(pendingCommand.before, {undo: 0, redo: 0});
     assert.deepEqual(pendingCommand.after, {undo: 1, redo: 0}, 'pending text and command form one atomic history entry');
     assert.equal(pendingCommand.text, matrixCases.find(candidate => candidate.name === 'align center')!.expected);

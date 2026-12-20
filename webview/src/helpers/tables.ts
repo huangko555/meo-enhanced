@@ -20,7 +20,7 @@ import { wireNativeSymbolInput, nativeSymbolInput } from '../editor/nativeTyping
 import { automaticSymbolPairs, symbolOriginEpoch, replaceAutomaticSymbolPairArea, inputAssistanceFacet, type AutomaticSymbolPair } from '../editor/typingAssistance';
 import { markdownTableFromCells, serializeDelimitedTable } from '../application/delimitedTable';
 import { defaultInputAssistance, type EditorCommandId } from '../../../src/foundation/editingPreferences';
-import { countColumn, findClusterBreak, ChangeSet, EditorState, Facet, RangeSet, RangeValue, StateEffect, StateField, Transaction, Text as CodeMirrorText, type ChangeDesc, type ChangeSpec, type Range } from '@codemirror/state';
+import { countColumn, findClusterBreak, ChangeSet, EditorState, Facet, StateEffect, StateField, Transaction, Text as CodeMirrorText, type ChangeDesc, type ChangeSpec, type Range } from '@codemirror/state';
 import { indentUnit, syntaxTree } from '@codemirror/language';
 import { ensureMarkdownStructureAt } from '../editor/backgroundMarkdownStructure';
 import { deleteMarkupBackward, markdownLanguage } from '@codemirror/lang-markdown';
@@ -748,49 +748,6 @@ export function focusHistoryChange(
   });
 
 }
-
-class TableHeaderAlignmentOverrideValue extends RangeValue {
-  constructor(readonly columns: ReadonlySet<number>) {
-    super();
-  }
-
-  eq(other: RangeValue): boolean {
-    if (!(other instanceof TableHeaderAlignmentOverrideValue) || other.columns.size !== this.columns.size) return false;
-    return [...this.columns].every((column) => other.columns.has(column));
-  }
-}
-
-const setTableHeaderAlignmentOverrideEffect = StateEffect.define<{
-  from: number;
-  to: number;
-  column: number;
-}>();
-
-export const tableHeaderAlignmentOverrideField = StateField.define<RangeSet<TableHeaderAlignmentOverrideValue>>({
-  create() {
-    return RangeSet.empty;
-  },
-  update(value, transaction) {
-    const mapped = value.map(transaction.changes);
-    const overrideEffects = transaction.effects.filter((effect) => effect.is(setTableHeaderAlignmentOverrideEffect));
-    if (!overrideEffects.length) return mapped;
-
-    const entries: Array<{ from: number; to: number; value: TableHeaderAlignmentOverrideValue }> = [];
-    mapped.between(0, transaction.state.doc.length, (from, to, rangeValue) => {
-      entries.push({ from, to, value: rangeValue });
-    });
-    for (const effect of overrideEffects) {
-      const existing = entries.find((entry) => entry.from === effect.value.from && entry.to === effect.value.to);
-      const columns = new Set(existing?.value.columns ?? []);
-      columns.add(effect.value.column);
-      const nextValue = new TableHeaderAlignmentOverrideValue(columns);
-      if (existing) existing.value = nextValue;
-      else entries.push({ from: effect.value.from, to: effect.value.to, value: nextValue });
-    }
-    entries.sort((left, right) => left.from - right.from || left.to - right.to);
-    return RangeSet.of(entries.map((entry) => entry.value.range(entry.from, entry.to)), true);
-  }
-});
 
 function isTableControlTarget(target: EventTarget | null): boolean {
   return Boolean(target instanceof Element && target.closest(tableControlSelector));
@@ -2817,11 +2774,11 @@ function parseDelimiterAlignments(lineText: string): TableAlignment[] {
   return alignments;
 }
 
-function delimiterCellForAlignment(alignment: string | null | undefined): string {
-  if (alignment === 'left') return ':---';
-  if (alignment === 'right') return '---:';
-  if (alignment === 'center') return ':---:';
-  return '---';
+function delimiterCellForAlignment(alignment: string | null | undefined, dashes = '---'): string {
+  if (alignment === 'left') return ':' + dashes;
+  if (alignment === 'right') return dashes + ':';
+  if (alignment === 'center') return ':' + dashes + ':';
+  return dashes;
 }
 
 function serializeTableMarkdown(indent: string, headerCells: string[], alignments: TableAlignment[], rows: string[][]): string {
@@ -2829,7 +2786,7 @@ function serializeTableMarkdown(indent: string, headerCells: string[], alignment
   const normalizedAlignments = normalizeRow(alignments, colCount, '').map((value) => value ?? null);
   const normalizedRows = rows.map((row) => normalizeRow(row, colCount, ''));
   const header = `| ${headerCells.join(' | ')} |`;
-  const delimiter = `| ${normalizedAlignments.map(delimiterCellForAlignment).join(' | ')} |`;
+  const delimiter = `| ${normalizedAlignments.map(value => delimiterCellForAlignment(value)).join(' | ')} |`;
   const dataRows = normalizedRows.map((row) => `| ${row.join(' | ')} |`);
   return [header, delimiter, ...dataRows].map((line) => `${indent}${line}`).join('\n');
 }
@@ -3213,7 +3170,7 @@ export function mountedTableEntryInput(wrap: HTMLElement, direction: 'up' | 'dow
 function cellPreviewSignature(data: WidgetTableData): string {
   let signature = cellPreviewSignatures.get(data);
   if (signature === undefined) {
-    const { diffFlagsByLine: _diff, ...presentation } = JSON.parse(data.signature);
+    const { diffFlagsByLine: _diff, normalizedAlignments: _alignment, ...presentation } = JSON.parse(data.signature);
     signature = JSON.stringify(presentation);
     cellPreviewSignatures.set(data, signature);
   }
@@ -3336,14 +3293,13 @@ function sameTableShape(left: WidgetTableData, right: WidgetTableData): boolean 
     && liveBlockIndentKey(left.visualIndent) === liveBlockIndentKey(right.visualIndent)
     && left.colCount === right.colCount && left.headerCells.length === right.headerCells.length
     && left.rows.length === right.rows.length
-    && left.rows.every((row, index) => row.length === right.rows[index]?.length)
-    && left.alignments.every((alignment, index) => alignment === right.alignments[index]);
+    && left.rows.every((row, index) => row.length === right.rows[index]?.length);
 }
 
 function tablePreviewHeight(data: WidgetTableData): RenderedBlockPreviewHeight {
   return new RenderedBlockPreviewHeight(JSON.stringify([
     'table', data.reserveHeaderSpace, data.indent, liveBlockIndentKey(data.visualIndent), data.colCount,
-    data.headerCells.length, data.rows.map(row => row.length), data.alignments
+    data.headerCells.length, data.rows.map(row => row.length)
   ]));
 }
 
@@ -3603,6 +3559,19 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     setSourceData(table, 'tableFrom', String(tableData.from));
     setSourceData(table, 'tableTo', String(tableData.to));
     setSourceData(table, 'tableSignature', tableWidthIdentity(tableData));
+    // Alignment changes preserve the row window, native inputs and selection.
+    // Rows outside the window read the current alignment when mounted.
+    for (let col = 0; col < tableData.colCount; col++) {
+      const alignment = tableData.alignments[col];
+      if (alignment === previousData.alignments[col]) continue;
+      for (const { row } of rowEntries) {
+        const cell = row.cells[col];
+        cell.style.textAlign = alignment ?? (cell.tagName === 'TH' ? 'center' : 'left');
+      }
+      if (this.linePresentation?.input.dataset.tableCol === String(col)) {
+        this.layoutCellSourceLine(this.linePresentation);
+      }
+    }
     if (previousStartLine !== tableData.startLine) {
       for (const { row } of rowEntries) {
         const bodyIndex = row.dataset.tableBodyRow;
@@ -3982,18 +3951,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       target,
       enabled
     });
-  }
-
-  headerAlignmentOverrideColumns(view: EditorView): ReadonlySet<number> | null {
-    const from = this.tableData.from;
-    const to = this.tableData.to;
-    if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
-    const overrides = view.state.field(tableHeaderAlignmentOverrideField, false);
-    const matches: ReadonlySet<number>[] = [];
-    overrides?.between(from, to, (rangeFrom, rangeTo, value) => {
-      if (rangeFrom === from && rangeTo === to) matches.push(value.columns);
-    });
-    return matches[0] ?? null;
   }
 
   parseCellCoords(rowText: string | undefined, colText: string | undefined): CellCoords | null {
@@ -5203,21 +5160,30 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
   buildAlignmentTransaction(
     alignment: 'left' | 'center' | 'right',
-    target: TableCommandTarget
+    columns: readonly number[],
+    focus: TableHistoryFocusTarget,
+    includeDrafts: boolean
   ): TableCommandTransactionPlan {
-    const dom = this.domRefs?.wrap;
     const view = this.view;
-    const columns = this.selectedColumns(target);
-    if (!dom || !view || !columns.length) return { transaction: null, outcome: 'no-op' };
-    if (!this.resolveCurrentTableRange(view, dom)) return { transaction: null, outcome: 'no-op' };
-    const matrix = this.readCellMatrix();
-    if (!matrix.headerCells.length) return { transaction: null, outcome: 'no-op' };
-    const alignments = normalizeRow(this.tableData.alignments, matrix.headerCells.length, '').map((value) => value ?? null);
-    for (const column of columns) alignments[column] = alignment;
-    matrix.alignments = alignments;
-    return this.buildMatrixTransaction(matrix, dom, { row: target.row ?? 0, col: columns[0] }, {
-      alignmentOverrideColumns: columns
-    });
+    if (!view || !columns.length) return { transaction: null, outcome: 'no-op' };
+    const start = view.state.doc.lineAt(focus.tableFrom).number;
+    if (start >= view.state.doc.lines) return { transaction: null, outcome: 'no-op' };
+    const line = view.state.doc.line(start + 1);
+    const delimiter = parseTableLine(line.number, line.from, line.to, line.text);
+    // Work from the accepted source, even if a previous projection is still pending.
+    // Keep the author's dashes, padding, optional pipes and container prefix.
+    const changes = includeDrafts ? this.collectPendingCellSourceChanges(view) : [];
+    for (const col of columns) {
+      const segment = delimiter.segments[col];
+      const dashes = delimiter.cells[col]?.match(/^:?(-+):?$/)?.[1];
+      if (!segment || !dashes) return { transaction: null, outcome: 'no-op' };
+      const insert = delimiterCellForAlignment(alignment, dashes);
+      if (insert !== delimiter.cells[col]) changes.push({ from: segment.from, to: segment.to, insert });
+    }
+    if (!changes.length) return { transaction: null, outcome: 'no-op' };
+    // No focus restoration: a floating header is not a request to reveal the
+    // source header, nor should formatting collapse a multi-cell selection.
+    return { transaction: { changes }, outcome: 'changed', historyFocusAfter: focus };
   }
 
   buildTableCommandTransaction(
@@ -5228,7 +5194,9 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     if (!view || !dom?.isConnected) return { transaction: null, outcome: 'no-op' };
     const range = this.resolveCurrentTableRange(view, dom);
     if (!range) return { transaction: null, outcome: 'no-op' };
-    const row = target.row ?? this.activeTarget.row, col = target.column ?? this.activeTarget.col;
+    const editing = command.startsWith('align-') ? this.cellInteraction.snapshot().editingTarget : null;
+    const row = editing?.row ?? target.row ?? this.activeTarget.row;
+    const col = editing?.col ?? target.column ?? this.activeTarget.col;
     const input = this.domRefs?.allRowInputs?.[row]?.[col];
     const beforeFocus: TableHistoryFocusTarget = { tableFrom: range.from, row, col,
       caret: input?.selectionStart ?? 0, selectionEnd: input?.selectionEnd ?? 0,
@@ -5239,7 +5207,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       : null;
     if (confirmation) this.cancelPendingCellAutoCommit();
     try {
-      let plan = this.buildTableCommandTransactionPlan(command, target);
+      let plan = this.buildTableCommandTransactionPlan(command, target, beforeFocus, !!commit);
       if (plan.transaction?.changes) {
         const changes = view.state.changes(plan.transaction.changes);
         if (!changes.empty) {
@@ -5269,7 +5237,9 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
   buildTableCommandTransactionPlan(
     command: TableCommand,
-    target: TableCommandTarget
+    target: TableCommandTarget,
+    beforeFocus: TableHistoryFocusTarget,
+    includeDrafts: boolean
   ): TableCommandTransactionPlan {
     const dom = this.domRefs?.wrap;
     if (!dom) return { transaction: null, outcome: 'no-op' };
@@ -5316,11 +5286,11 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       case 'delete-table':
         return this.buildDeleteTableTransaction(dom);
       case 'align-left':
-        return this.buildAlignmentTransaction('left', target);
+        return this.buildAlignmentTransaction('left', selectedColumns, beforeFocus, includeDrafts);
       case 'align-center':
-        return this.buildAlignmentTransaction('center', target);
+        return this.buildAlignmentTransaction('center', selectedColumns, beforeFocus, includeDrafts);
       case 'align-right':
-        return this.buildAlignmentTransaction('right', target);
+        return this.buildAlignmentTransaction('right', selectedColumns, beforeFocus, includeDrafts);
       case 'sort-ascending':
       case 'sort-descending':
         return column === null
@@ -5706,15 +5676,13 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       sourceRowOrder = null,
       focusTableTop,
       extraEffects = [],
-      columnOrder,
-      alignmentOverrideColumns = []
+      columnOrder
     }: {
       preserveScrollPosition?: boolean;
       sourceRowOrder?: number[] | null;
       focusTableTop?: number;
       extraEffects?: readonly StateEffect<unknown>[];
       columnOrder?: readonly number[];
-      alignmentOverrideColumns?: readonly number[];
     } = {}
   ): TableCommandTransactionPlan {
     const view = this.getEditorView(dom);
@@ -5728,21 +5696,11 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const replacedShell = this.domRefs?.shell ?? null;
     const expectsReplacement = (
       headerCells.length !== this.tableData.headerCells.length ||
-      rows.length !== this.tableData.rows.length ||
-      alignments.some((alignment, index) => alignment !== this.tableData.alignments[index])
+      rows.length !== this.tableData.rows.length
     );
     const markdown = serializeTableMarkdown(this.tableData.indent, headerCells, alignments, rows);
     const current = view.state.doc.sliceString(range.from, range.to);
-    const commandEffects = alignmentOverrideColumns.length === 0
-      ? [...extraEffects]
-      : [
-          ...extraEffects,
-          ...alignmentOverrideColumns.map((column) => setTableHeaderAlignmentOverrideEffect.of({
-              from: range.from,
-              to: range.from + markdown.length,
-              column
-            }))
-        ];
+    const commandEffects = [...extraEffects];
     if (columnOrder) commandEffects.push(tableColumnOrder.of({
       from: range.from, previousCount: this.tableData.colCount, order: columnOrder
     }));
@@ -7317,14 +7275,11 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     return input;
   }
 
-  createCellEditor(value: string, rowEl: HTMLTableRowElement, rowInputs: HTMLTextAreaElement[], container: HTMLElement, rowIndex: number, colIndex: number, alignment: Exclude<TableAlignment, null> = 'left') {
+  createCellEditor(value: string, rowEl: HTMLTableRowElement, rowInputs: HTMLTextAreaElement[], container: HTMLElement, rowIndex: number, colIndex: number) {
     const content = document.createElement('div');
     content.className = 'meo-md-html-table-cell-content';
     const preview = this.createCellPreview(value, this.cellDiagnostics(rowIndex, colIndex), this.cellSourceRange(rowIndex, colIndex));
     const input = this.createCellInput(value, rowIndex, colIndex);
-    content.style.textAlign = alignment;
-    preview.style.textAlign = alignment;
-    input.style.textAlign = alignment;
     this.wireInput(input, rowEl, rowInputs, container, rowIndex, colIndex);
     content.append(preview, input);
     return { content, input };
@@ -7406,11 +7361,9 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     headerRow.dataset.sourceLineNumber = String(this.tableData.startLine ?? '');
     rowEntries.push({ row: headerRow, inputs: headerInputs });
     const headerCells: HTMLTableCellElement[] = [];
-    const headerAlignmentOverrides = this.headerAlignmentOverrideColumns(view);
     for (let col = 0; col < this.tableData.colCount; col++) {
       const th = document.createElement('th');
-      const headerAlignment = this.tableData.alignments[col]
-        ?? (headerAlignmentOverrides?.has(col) ? 'left' : 'center');
+      const headerAlignment = this.tableData.alignments[col] ?? 'center';
       th.dataset.tableRow = '0';
       th.dataset.tableCol = String(col);
       th.style.textAlign = headerAlignment;
@@ -7420,8 +7373,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         headerInputs,
         wrap,
         0,
-        col,
-        headerAlignment
+        col
       );
       headerInputs.push(input);
       headerCells.push(th);
@@ -7462,8 +7414,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
           inputs,
           wrap,
           tableRowIndex,
-          col,
-          columnAlignment
+          col
         );
         inputs.push(input);
         bodyCells.push(td);

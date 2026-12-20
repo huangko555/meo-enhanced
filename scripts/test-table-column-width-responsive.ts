@@ -398,6 +398,56 @@ async function exerciseTableEdges(page: Page) {
   await edge('row');
   await apply('insert-row-below');
   await checkInsertedCell(3, 0);
+  for (const large of [false, true]) for (const multi of [false, true]) {
+    const sample = table.replace('| --- | --- | --- |', '|  ---- | ---  | ----- |')
+      .replace('| a2 | b2 | c2 |', '| a2  | b2 | c2 |') + '\n| tail | b | c |'.repeat(large ? 1200 : 100);
+    assert.equal(await page.evaluate(value => {
+      (window as any).editor.destroy();
+      return (window as any).mount(value);
+    }, sample), large);
+    await settle(page);
+    assert.equal(await page.$eval(selector, el => el.hasAttribute('data-meo-table-windowed')), large);
+    if (multi) await select();
+    await page.$eval('.cm-scroller', el => { el.scrollTop = 480; });
+    const sticky = '.meo-md-html-table-sticky-chrome.is-visible th:nth-child(2)';
+    await page.waitForSelector(sticky, { visible: true });
+    await settle(page);
+    const original = await page.$(selector);
+    const top = await page.$eval('.cm-scroller', el => el.scrollTop);
+    for (const alignment of ['center', 'center', 'right', 'left']) {
+      await page.hover(sticky);
+      await edge('column');
+      assert.equal(!!await page.$(cmd('sort-ascending')), !multi);
+      const before = await page.evaluate(() => {
+        const app = window as any;
+        const scroller = app.editor.view.scrollDOM;
+        const chrome = document.querySelector('.meo-md-html-table-sticky-chrome')!;
+        const frames: number[] = [];
+        let id = 0;
+        const read = () => {
+          frames.push(chrome.isConnected && chrome.classList.contains('is-visible') ? scroller.scrollTop : -1);
+          id = requestAnimationFrame(read);
+        };
+        read();
+        app.finishAlignment = () => { cancelAnimationFrame(id); return frames; };
+        return { text: app.editor.getText(), depth: app.editor.getHistoryDepth().undo };
+      });
+      await apply('align-' + alignment);
+      const mark = (dashes: string) => (alignment === 'right' ? '' : ':') + dashes + (alignment === 'left' ? '' : ':');
+      const expected = sample.replace('|  ---- | ---  |', '|  ' + (multi ? mark('----') : '----') + ' | ' + mark('---') + '  |');
+      await settle(page);
+      const frames: number[] = await page.evaluate(() => (window as any).finishAlignment());
+      assert.ok(frames.every(y => y === top), 'No hidden sticky header or scroll jump: ' + frames.join(','));
+      assert.equal(await text(), expected, 'Only the chosen delimiter markers change');
+      assert.ok(await original!.evaluate(el => el.isConnected), 'Alignment reuses the mounted table');
+      assert.equal(await page.$eval(sticky, el => getComputedStyle(el).textAlign), alignment);
+      assert.equal(await page.$eval(body(25, 1) + ' .meo-md-html-table-cell-preview', el => getComputedStyle(el).textAlign), alignment);
+      assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), multi ? 4 : 0);
+      assert.equal(await page.$('textarea:focus'), null, 'Formatting must not start editing a cell');
+      assert.equal(await page.evaluate(() => (window as any).editor.getHistoryDepth().undo),
+        before.depth + Number(before.text !== expected));
+    }
+  }
   for (const large of [false, true]) {
     const sample = table + '\n| tail | b | c |'.repeat(large ? 1200 : 100);
     assert.equal(await page.evaluate(value => {
