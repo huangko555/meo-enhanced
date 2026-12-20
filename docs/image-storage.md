@@ -54,7 +54,7 @@ mode 可为 default、perDocument、advanced。前两种使用 folder，高级�
 
 ## 全屏看图
 
-在实时模式或预览模式下，将鼠标移到图片上，点击 **全屏查看图片**。实时模式也可以双击图片。小图会等比放大到适合窗口的尺寸。
+在实时模式或预览模式下，将鼠标移到图片上，点击 **全屏查看图片**。小图会等比放大到适合窗口的尺寸。
 
 - **看细节**　把鼠标放在想看的位置滚动滚轮，按住左键拖动图片。底部的 **重置缩放** 可重新显示完整图片。
 - **连续看图**　文档有多张图片时，用底部左右箭头或键盘 ← / → 切换。序号按图片在文档中的出现顺序计算。
@@ -86,7 +86,7 @@ Mermaid 流程图也可以全屏缩放和拖动。每次只查看当前图，关
 
 ## English
 
-In Live or Preview, hover over an image and select **Fullscreen image**. In Live, you can also double-click the image. Scroll over a detail to zoom, drag to pan, or select **Reset zoom** to fit the whole image. Use the left and right arrows to browse multiple images in document order. Press Esc, click the background, or use × to return to your reading position. After switching images, **Show in document** takes you to the current image instead. Mermaid diagrams use the same viewing controls for one diagram at a time. Fullscreen changes leave the embedded view and Markdown untouched.
+In Live or Preview, hover over an image and select **Fullscreen image**. Scroll over a detail to zoom, drag to pan, or select **Reset zoom** to fit the whole image. Use the left and right arrows to browse multiple images in document order. Press Esc, click the background, or use × to return to your reading position. After switching images, **Show in document** takes you to the current image instead. Mermaid diagrams use the same viewing controls for one diagram at a time. Fullscreen changes leave the embedded view and Markdown untouched.
 
 In Live or Source, open a locally saved Markdown file and press **Alt+/** → **Organize attachments**. Alternatively, select **Settings → Images & files → Organize attachments in this document…**. The initial folder follows your image settings. Keep it, type a path relative to the document or an absolute path on the same drive, or click **Browse…**. Missing folders are created on confirmation. Check individual paths under **External files** to include files outside the workspace (or the document folder when no workspace is open). Expand **Missing or over limit** to see which links stay unchanged. After a successful update, the number of changed links appears briefly at the bottom of the editor. If a file fails to copy, the dialog stays open with details.
 

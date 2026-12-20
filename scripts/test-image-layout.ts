@@ -356,18 +356,19 @@ async function main() {
     const openViewer = '.meo-md-image button[data-tooltip="Fullscreen image"]';
     await page.waitForSelector(openViewer);
     await page.evaluate(() => (window as any).TableStabilityHarness.initializeImageHandling({ postMessage() {} }));
-    const doubleClickPoint = await page.$eval('.meo-md-image-img', image => {
-      const rect = image.getBoundingClientRect();
-      return { x: rect.left + 20, y: rect.top + 20 };
-    });
-    await page.mouse.click(doubleClickPoint.x, doubleClickPoint.y);
-    await page.mouse.click(doubleClickPoint.x, doubleClickPoint.y);
-    await page.waitForSelector('.meo-md-image-fullscreen-img', { timeout: 4000 });
-    await page.keyboard.press('Escape');
-    await page.evaluate(() => {
-      const editor = (window as any).__imageLayoutEditor;
-      editor.view.dispatch({ selection: { anchor: 0 } });
-    });
+    const assertImageEditing = async (source: string) => {
+      await page.click('.meo-md-image-img', { count: 2 });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+      assert.equal(await page.$('.meo-md-image-fullscreen-scrim'), null, 'Double-clicking a Live image must not open the viewer');
+      const state = await page.evaluate(() => {
+        const { view } = (window as any).__imageLayoutEditor;
+        return { text: view.state.doc.toString(), line: view.state.doc.lineAt(view.state.selection.main.head).number };
+      });
+      assert.equal(state.line, 2, 'The image source stays active for editing');
+      assert.equal(state.text, source);
+      await page.evaluate(() => (window as any).__imageLayoutEditor.view.dispatch({ selection: { anchor: 0 } }));
+    };
+    await assertImageEditing(beforeViewer);
     await page.waitForSelector(openViewer);
     const expectedSrc = await page.$eval(openViewer, button =>
       button.closest('.meo-md-image')!.querySelector<HTMLImageElement>('img')!.src);
@@ -502,6 +503,7 @@ async function main() {
     }, largeSource.slice(beforeViewer.length));
     await page.waitForFunction(() => (window as any).TableStabilityHarness.usesLargeDocumentDerivedWorkBudget(
       (window as any).__imageLayoutEditor.view.state));
+    await assertImageEditing(largeSource);
     await page.hover('.meo-md-image-img');
     await page.click(openViewer);
     await page.waitForSelector('.meo-md-image-fullscreen-img');

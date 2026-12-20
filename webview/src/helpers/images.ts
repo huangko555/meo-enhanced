@@ -66,12 +66,9 @@ let clipboardImageSaveTransport: ClipboardImageSaveTransport = {
   accept: () => false
 };
 
-const IMAGE_DOUBLE_CLICK_WINDOW_MS = 400;
-const IMAGE_DOUBLE_CLICK_MAX_DISTANCE_PX = 8;
 const IMAGE_PRESENTATION_DISPOSE_EVENT = 'meo-dispose-image-presentation';
 type ImageMount = {
   disposed: boolean;
-  url: string;
   sourceFrom: () => number | null;
   presentationHandle: ImagePresentationHandle | null;
   wikiPresentation?: WikiImagePresentation;
@@ -79,14 +76,6 @@ type ImageMount = {
   disposeToolbar?: () => void;
 };
 type ImageElement = HTMLElement & { __meoImageMount?: ImageMount };
-type ImageDoubleClickCandidate = {
-  x: number;
-  y: number;
-  openFullscreen: () => void;
-  timeout: number;
-};
-let pendingImageDoubleClick: ImageDoubleClickCandidate | null = null;
-let imageDoubleClickListenerInitialized = false;
 
 const imageExtensionByMime: Record<string, string> = {
   'image/avif': 'avif',
@@ -110,39 +99,6 @@ export function initializeImageHandling(vscode: any): void {
   clipboardImageSaveTransport = createClipboardImageSaveTransport((message) => {
     vscodeApi?.postMessage(message);
   });
-  if (imageDoubleClickListenerInitialized) return;
-  imageDoubleClickListenerInitialized = true;
-  window.addEventListener('click', (event) => {
-    const pending = pendingImageDoubleClick;
-    if (!pending) return;
-    clearPendingImageDoubleClick();
-    if (
-      event.ctrlKey ||
-      event.metaKey ||
-      Math.abs(event.clientX - pending.x) > IMAGE_DOUBLE_CLICK_MAX_DISTANCE_PX ||
-      Math.abs(event.clientY - pending.y) > IMAGE_DOUBLE_CLICK_MAX_DISTANCE_PX
-    ) return;
-    event.preventDefault();
-    event.stopPropagation();
-    pending.openFullscreen();
-  }, true);
-}
-
-function clearPendingImageDoubleClick(): void {
-  if (!pendingImageDoubleClick) return;
-  window.clearTimeout(pendingImageDoubleClick.timeout);
-  pendingImageDoubleClick = null;
-}
-
-function registerImageDoubleClickCandidate(event: MouseEvent, openFullscreen: () => void): void {
-  clearPendingImageDoubleClick();
-  const pending = {
-    x: event.clientX,
-    y: event.clientY,
-    openFullscreen,
-    timeout: window.setTimeout(clearPendingImageDoubleClick, IMAGE_DOUBLE_CLICK_WINDOW_MS)
-  };
-  pendingImageDoubleClick = pending;
 }
 
 const openImageExternally = (url: string): void => {
@@ -506,7 +462,7 @@ export class ImageWidget extends WidgetType {
   toDOM(view?: EditorView): HTMLElement {
     const container: ImageElement = document.createElement('div');
     const mount: ImageMount = {
-      disposed: false, url: this.url, sourceFrom: () => this.sourceFrom, presentationHandle: null,
+      disposed: false, sourceFrom: () => this.sourceFrom, presentationHandle: null,
       fullscreenViewer: null
     };
     container.__meoImageMount = mount;
@@ -524,7 +480,7 @@ export class ImageWidget extends WidgetType {
       return container;
     }
     if (this.pointerInteractionOwner === 'widget') {
-      this.attachImagePointerInteractions(container, mount, view);
+      this.attachImagePointerInteractions(container);
     }
 
     const presentationHandle = this.presentationFactory.create({
@@ -609,7 +565,7 @@ export class ImageWidget extends WidgetType {
     if (this.displayImageStyle) img.style.cssText += `; ${this.displayImageStyle}`;
   }
 
-  private attachImagePointerInteractions(container: HTMLElement, mount: ImageMount, view?: EditorView): void {
+  private attachImagePointerInteractions(container: HTMLElement): void {
     const isControlTarget = (target: EventTarget | null) => (
       target instanceof Element && target.closest('.meo-md-image-controls') !== null
     );
@@ -644,20 +600,7 @@ export class ImageWidget extends WidgetType {
       }
       event.preventDefault();
       event.stopPropagation();
-      const img = container.querySelector<HTMLImageElement>('.meo-md-image-img');
-      const sourceFrom = this.sourceFrom;
-      const openFullscreen = () => {
-        // The first click can reveal source and replace this DOM. Complete the
-        // existing double-click intent through the current mount of that image.
-        const current = !mount.disposed ? mount : Array.from(
-          view?.dom.querySelectorAll<ImageElement>('.meo-md-image') ?? []
-        ).map(element => element.__meoImageMount).find(candidate =>
-          candidate && !candidate.disposed && candidate.url === this.url && candidate.sourceFrom() === sourceFrom
-        );
-        if (current) this.openFullscreen(img?.currentSrc || img?.src || this.url, current, view);
-      };
       activateSource();
-      registerImageDoubleClickCandidate(event, openFullscreen);
     });
   }
 
@@ -872,17 +815,16 @@ export class ImageWidget extends WidgetType {
     return controls;
   }
 
-  private openFullscreen(src: string, mount: ImageMount, view?: EditorView, trigger?: HTMLElement): void {
+  private openFullscreen(src: string, mount: ImageMount, view: EditorView | undefined, trigger: HTMLElement): void {
     if (!src || mount.disposed || mount.fullscreenViewer) return;
-    clearPendingImageDoubleClick();
     const origin: GalleryImage = { source: () => src, alt: this.altText, locate() {} };
     const images = view ? liveGallery(view, mount, origin) : [origin];
     mount.fullscreenViewer = openImageFullscreen({
       images, initial: images.indexOf(origin), uiLanguage: this.uiLanguage,
-      pointerDriven: !trigger?.matches(':focus-visible'),
+      pointerDriven: !trigger.matches(':focus-visible'),
       onClose: (userClosed, pointer) => {
         mount.fullscreenViewer = null;
-        if (userClosed && !pointer && trigger?.isConnected) trigger.focus({ preventScroll: true });
+        if (userClosed && !pointer && trigger.isConnected) trigger.focus({ preventScroll: true });
       }
     });
   }
