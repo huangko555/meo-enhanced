@@ -49,13 +49,17 @@ export function createVersionHistory(options: {
   function picker(side: 'base' | 'target') {
     const control = document.createElement('div');
     control.className = 'preview-select-control version-history-control';
+    const caption = document.createElement('span');
+    caption.className = 'preview-select-label';
     const { trigger, value } = createToolbarDropdownTrigger('version-history-select');
     trigger.dataset.side = side;
     trigger.setAttribute('aria-controls', 'version-history-options');
     trigger.addEventListener('click', () => toggleMenu(menu.hidden || selector !== trigger, trigger));
+    value.dataset.tooltipKind = 'fulltext';
+    trigger.prepend(caption);
     control.append(trigger);
     toolbar.append(control);
-    return { control, trigger, value };
+    return { control, caption, trigger, value };
   }
   const base = picker('base');
   const swap = button(toolbar, 'format-button version-history-swap', () => {
@@ -92,8 +96,26 @@ export function createVersionHistory(options: {
   const locked = document.createElement('span');
   locked.className = 'version-history-locked';
   toolbar.append(locked);
-  // These labels collapse to their icons on narrow toolbars.
-  for (const item of [back, compare, locked]) item.dataset.tooltipKind = 'description';
+
+  function updateLabels() {
+    const s = strings();
+    const action = target ? s.historyEndCompare
+      : selected && selected === versions[0] ? s.historyCompareOther : s.historyCompare;
+    for (const [item, shape, label, compact] of [
+      [back, ArrowLeft, s.returnToEditor, window.innerWidth <= 820],
+      [compare, target ? X : Columns2, action, window.innerWidth <= 660],
+      [locked, LockKeyhole, s.historyReadOnly, window.innerWidth <= 660]
+    ] as const) {
+      if (item.getAttribute('aria-label') === label && item.hasAttribute('data-tooltip') === compact) continue;
+      item.setAttribute('aria-label', label);
+      item.replaceChildren(icon(shape));
+      if (compact) item.dataset.tooltip = label;
+      else {
+        delete item.dataset.tooltip;
+        item.append(label);
+      }
+    }
+  }
 
   const menu = document.createElement('div');
   menu.className = 'preview-dropdown-panel version-history-menu';
@@ -137,6 +159,11 @@ export function createVersionHistory(options: {
     menu.style.maxHeight = Math.max(0, window.innerHeight - bounds.bottom - 12) + 'px';
   };
 
+  function resize() {
+    updateLabels();
+    position();
+  }
+
   function toggleMenu(open: boolean, trigger = selector) {
     if (selector !== trigger) {
       selector.setAttribute('aria-expanded', 'false');
@@ -161,31 +188,23 @@ export function createVersionHistory(options: {
     const focused = menu.contains(document.activeElement);
     const key = focused && document.activeElement instanceof HTMLElement ? document.activeElement.dataset.version : null;
     dialog.setAttribute('aria-label', s.versionHistory);
-    back.replaceChildren(icon(ArrowLeft), s.returnToEditor);
-    back.dataset.tooltip = s.returnToEditor;
-    locked.replaceChildren(icon(LockKeyhole), s.historyReadOnly);
-    const detail = (version?: Version) => [version?.detail?.(), versionTime(version?.date, s.yesterday).full].filter(Boolean).join(' · ');
+    updateLabels();
     const choosingTarget = selector === other.trigger;
     for (const [picker, version, label] of [
-      [base, selected, target ? s.historyBase : s.versionHistory], [other, target, s.historyTarget]
+      [base, selected, target ? s.historyBase : s.historyViewing], [other, target, s.historyTarget]
     ] as const) {
+      picker.caption.textContent = label;
       picker.value.textContent = version?.label() ?? s.loading;
       picker.trigger.setAttribute('aria-label', label + ' · ' + picker.value.textContent);
-      picker.trigger.dataset.tooltip = [target ? label : '', picker.value.textContent, versionTime(version?.date, s.yesterday).full]
-        .filter(Boolean).join(' · ');
+      picker.value.dataset.tooltip = picker.value.textContent;
     }
     other.control.hidden = swap.hidden = !target;
-    const action = target ? s.historyEndCompare : s.historyCompare;
-    compare.replaceChildren(icon(target ? X : Columns2), action);
-    compare.dataset.tooltip = action;
-    locked.dataset.tooltip = s.historyReadOnly;
     compare.disabled = !target && (!selected || selected.text === undefined || versions.length < 2);
     swap.setAttribute('aria-label', s.historySwap);
     swap.dataset.tooltip = s.historySwap;
     list.setAttribute('aria-label', choosingTarget ? s.historyTarget : target ? s.historyBase : s.versionHistory);
-    status.textContent = problem ? s[problem] : target ? '' : detail(selected);
+    status.textContent = problem ? s[problem] : '';
     status.hidden = !status.textContent;
-    status.classList.toggle('is-message', !!problem);
     status.dataset.tooltip = status.textContent;
     status.dataset.tooltipKind = 'fulltext';
     list.replaceChildren();
@@ -214,17 +233,20 @@ export function createVersionHistory(options: {
       row.dataset.version = version.key;
       row.setAttribute('role', 'option');
       row.disabled = !!target && (choosingTarget ? selected : target) === version;
-      row.setAttribute('aria-selected', String((choosingTarget ? target : selected) === version));
+      const chosen = (choosingTarget ? target : selected) === version;
+      row.setAttribute('aria-selected', String(chosen));
       const label = document.createElement('span');
       label.textContent = version.label();
       row.append(label);
       const timestamp = versionTime(version.date, s.yesterday);
-      if (timestamp.short) {
-        const time = document.createElement('small');
-        time.textContent = timestamp.short;
-        row.append(time);
+      const detail = [version.detail?.(), timestamp.full].filter(Boolean);
+      row.dataset.tooltip = [label.textContent, ...detail].join('\n');
+      const description = chosen ? detail.join(' · ') : timestamp.short;
+      if (description) {
+        const info = document.createElement('small');
+        info.textContent = description;
+        (chosen ? label : row).append(info);
       }
-      row.dataset.tooltip = [label.textContent, version.detail?.(), timestamp.full].filter(Boolean).join('\n');
       if (key === version.key) focus = row;
     }
     more.hidden = !hasMore && !retry && gitRequest?.action !== 'list';
@@ -356,7 +378,7 @@ export function createVersionHistory(options: {
     toggleMenu(false);
     window.clearTimeout(localTimer);
     window.clearTimeout(gitTimer);
-    window.removeEventListener('resize', position);
+    window.removeEventListener('resize', resize);
     options.send({ type: 'closeGitHistory' });
     view?.close();
     dialog.close();
@@ -412,7 +434,7 @@ export function createVersionHistory(options: {
       view ??= options.createReader(dialog, toolbar, surface, diffBar, markSide);
       dialog.showModal();
       view.open();
-      window.addEventListener('resize', position);
+      window.addEventListener('resize', resize);
       localId = createRequestPrefix();
       localTimer = window.setTimeout(() => {
         localId = undefined;

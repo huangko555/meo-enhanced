@@ -301,6 +301,23 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     }}));
   });
   await page.waitForFunction(() => !!document.querySelector<HTMLIFrameElement>('.version-history .preview-frame')?.contentDocument?.getElementById('full-history'));
+  const zh = mode === 'live';
+  const pickerLabels = () => page.$$eval('.version-history-control:not([hidden]) .version-history-select .preview-select-label', nodes => nodes.map(label => {
+    const value = label.nextElementSibling!;
+    const title = getComputedStyle(label);
+    const name = getComputedStyle(value);
+    return label.getBoundingClientRect().width && value.getBoundingClientRect().width
+      && parseFloat(title.fontSize) < parseFloat(name.fontSize) && title.color !== name.color ? label.textContent : null;
+  }));
+  assert.deepEqual(await pickerLabels(), [zh ? '正在查看' : 'Viewing']);
+  assert.equal(await page.$eval('.version-history-compare', e => e.textContent), zh ? '与当前文档并排比较' : 'Compare with current document');
+  assert.ok(await page.$eval('.version-history-compare', button => {
+    const style = getComputedStyle(button);
+    const picker = getComputedStyle(document.querySelector('.version-history-select')!);
+    return style.borderStyle === 'solid' && style.backgroundColor !== 'rgba(0, 0, 0, 0)'
+      && style.height === picker.height && style.borderRadius === picker.borderRadius;
+  }), 'The comparison action must look like a button and align with the version field');
+  assert.equal(await page.$('.version-history-locked[data-tooltip], .version-history-status:not([hidden])'), null);
   const frame = await (await page.waitForSelector('.version-history .preview-frame'))!.contentFrame();
   assert.ok(frame);
   const actions = '.meo-preview-image-actions';
@@ -403,6 +420,8 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.waitForSelector(outlineFirst, { visible: true });
   assert.equal(await page.$$eval(surface + '[contenteditable=false]', nodes => nodes.length), 2);
   assert.equal(await page.$('.version-history .mode-group:not([hidden])'), null);
+  assert.deepEqual(await pickerLabels(),
+    zh ? ['基准版本', '对比版本'] : ['Base', 'Target']);
   const panes = '.version-history .has-comparison .editor-host';
   const assertActiveSide = async (side: 'base' | 'target') => {
     const active = await page.$$eval('.version-history-select', controls => controls.map(trigger => ({
@@ -521,6 +540,8 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.deepEqual(menu.versions.slice(0, 4), ['current', 'current-edit', 'recent-save', 'manual']);
   assert.equal(menu.snapshotTime, mode === 'live' ? '昨天' : 'Yesterday');
   assert.equal(menu.unknownTime, undefined);
+  assert.match(await page.$eval('.version-history-menu [aria-selected=true] small', e => e.textContent!), /示例作者 · 2026-\d{2}-\d{2} \d{2}:\d{2}/);
+  assert.equal(await page.$eval('.version-history-locked', e => e.getAttribute('data-tooltip')), zh ? '只读' : 'Read-only');
   await page.click('.version-history-more');
   await page.evaluate(() => {
     const request = (window as any).__sent.at(-1);
@@ -546,6 +567,8 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     await page.click('[data-version="' + key + '"]');
     assert.ok(await page.$eval(surface, (e, expected) => e.textContent!.includes(expected), expected));
   }
+  assert.equal(await page.$eval('.version-history-compare', e => e.getAttribute('aria-label')),
+    zh ? '与其他版本并排比较' : 'Compare with another version');
   await page.click('.version-history-back');
   assert.equal(await page.$('.version-history'), null);
   assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), text);

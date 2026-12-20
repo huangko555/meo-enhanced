@@ -1654,15 +1654,33 @@ dialog.version-history {
   cursor: pointer;
 }
 .version-history-back { margin-right: 4px; }
-.version-history-back:hover, .version-history-compare:enabled:hover { background: var(--meo-ui-surface-hover); }
+.version-history-back:hover { background: var(--meo-ui-surface-hover); }
+.version-history-compare {
+  box-sizing: border-box;
+  padding-inline: 9px;
+  border: 1px solid var(--meo-ui-border-float);
+  border-radius: var(--meo-field-radius);
+  background: var(--meo-ui-surface-field);
+}
+.version-history:not(.is-comparing) .version-history-compare:enabled {
+  color: var(--meo-ui-accent-text);
+  border-color: color-mix(in srgb, currentColor 40%, var(--meo-ui-border-float));
+  background: color-mix(in srgb, currentColor 8%, var(--meo-ui-surface));
+}
+.version-history .version-history-compare:enabled:hover {
+  border-color: currentColor;
+  background: var(--meo-ui-surface-hover);
+}
+.version-history .version-history-compare:enabled:active { background: var(--meo-ui-surface-pressed); }
 .version-history :is(.version-history-back, .version-history-compare):focus-visible { outline: 1px solid var(--meo-ui-focus); }
 .version-history-locked { margin-left: auto; padding-inline: 4px; color: var(--meo-ui-text-muted); }
 .version-history-locked svg { width: 13px; height: 13px; }
-.version-history-control { min-width: 0; max-width: 220px; }
-.version-history-control .version-history-select { min-width: 0; max-width: 100%; }
-.version-history.is-comparing .version-history-select { gap: 5px; }
+.version-history-control { max-width: 220px; }
+.version-history-control .version-history-select { min-width: 0; max-width: 100%; gap: 6px; }
+.version-history-select .preview-toolbar-dropdown-value { flex: 1; text-align: left; }
+.version-history-select[aria-expanded='false'] .preview-select-label { color: var(--meo-ui-text-placeholder); }
 .version-history-menu .changes-review-section-label:first-child { border: 0; margin-top: 0; padding-top: 0; }
-.version-history-menu small { flex: none; }
+.version-history-menu small { flex: none; color: var(--meo-ui-text-muted); }
 .version-history-menu .preview-dropdown-option span {
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1676,7 +1694,7 @@ dialog.version-history {
   padding: 6px 16px 2px;
   border-top: 1px solid var(--meo-ui-separator);
 }
-.version-history-menu small { color: var(--meo-ui-text-muted); }
+.version-history-menu span > small { display: block; white-space: normal; }
 .version-history-more { justify-content: center; }
 .version-history-more[hidden] { display: none; }
 .version-history .version-history-body { position: relative; inset: auto; flex: 1; }
@@ -1720,6 +1738,8 @@ dialog.version-history {
 }
 .history-diff-bar {
   display: flex;
+  flex: none;
+  max-width: 26vw;
   align-items: center;
   gap: 2px;
   margin-left: auto;
@@ -1755,27 +1775,26 @@ dialog.version-history {
 }
 @media (max-width: 820px) {
   .version-history .version-history-toolbar { gap: 3px; padding-inline: 6px; }
-  .version-history-back { font-size: 0; gap: 0; margin-right: 0; }
-  .version-history-status:not(.is-message) { display: none; }
+  .version-history-back { margin-right: 0; }
+  .version-history.is-comparing .preview-select-label { display: none; }
   .version-history.is-comparing .version-history-control { flex: 1 1 0; }
-  .history-diff-bar { flex: 0 0 auto; max-width: 32vw; }
+  .history-diff-bar { max-width: 32vw; }
 }
 @media (max-width: 660px) {
-  .version-history-locked, .version-history.is-comparing .version-history-compare { font-size: 0; gap: 0; }
   .version-history .version-history-select { padding-inline: 6px; gap: 4px; }
   .history-diff-bar:not(:empty) + .version-history-locked { margin-left: 0; }
 }
 @media (max-width: 520px) {
   .version-history .version-history-toolbar { gap: 2px; }
-  .version-history .version-history-compare { font-size: 0; gap: 0; }
   .version-history-back, .version-history-compare, .version-history-locked { padding-inline: 3px; }
   .version-history .version-history-toolbar .format-button { width: 22px; min-width: 22px; padding: 0; }
   .history-diff-bar { max-width: max(108px, 26vw); }
   .history-diff-position { display: none; }
-  .version-history .version-history-status.is-message { margin-left: 0; }
+  .version-history .version-history-status { margin-left: 0; }
   .version-history:not(.is-comparing) .version-history-control { flex: 1 1 80px; }
 }
 @media (max-width: 400px) {
+  .version-history-control .preview-select-label { display: none; }
   .history-diff-bar [role='status']:has(.history-added) {
     position: absolute;
     width: 1px;

@@ -390,7 +390,9 @@ export type UiStrings = Readonly<{
   historyBefore: string;
   historySnapshotInfo: string;
   yesterday: string;
+  historyViewing: string;
   historyCompare: string;
+  historyCompareOther: string;
   historyEndCompare: string;
   historySwap: string;
   historyBase: string;
@@ -681,11 +683,13 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historyAtOpen: 'Content when history opened, including unsaved edits',
     historyBefore: 'Saved content before the latest edit session', historySnapshotInfo: 'Saved content pinned in this session',
     yesterday: 'Yesterday',
-    historyCompare: 'Compare',
+    historyViewing: 'Viewing',
+    historyCompare: 'Compare with current document',
+    historyCompareOther: 'Compare with another version',
     historyEndCompare: 'End comparison',
     historySwap: 'Swap versions',
-    historyBase: 'Base version',
-    historyTarget: 'Compared version',
+    historyBase: 'Base',
+    historyTarget: 'Target',
     historyPrevious: 'Previous change',
     historyNext: 'Next change',
     historyCurrent: 'Current document', historyReadOnly: 'Read-only', historyEmpty: 'No earlier versions available',
@@ -998,7 +1002,9 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historyAtOpen: '进入历史版本时的正文，包含未保存的修改',
     historyBefore: '本轮写入前的已保存内容', historySnapshotInfo: '本次打开文档期间固定的已保存内容',
     yesterday: '昨天',
-    historyCompare: '比较',
+    historyViewing: '正在查看',
+    historyCompare: '与当前文档并排比较',
+    historyCompareOther: '与其他版本并排比较',
     historyEndCompare: '结束比较',
     historySwap: '交换两侧版本',
     historyBase: '基准版本',
