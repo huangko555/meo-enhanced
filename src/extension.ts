@@ -1282,7 +1282,7 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
         ${openingTextId ? `<link rel="preload" as="fetch" crossorigin="anonymous" href="${markdownWorkerUri}" />` : ''}
         <script type="module" nonce="${nonce}" src="${bootstrapUri}"></script>
         ${prepareFlowchart ? `<link rel="preload" as="script" crossorigin="anonymous" data-meo-elk-preload href="${webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'webview', 'dist', 'mermaid', 'elk-worker-source.js'))}" />` : ''}
-        <style>${getWebviewPreloadShellCss()}</style>
+        <style>${getWebviewPreloadShellCss(this.appearanceSettings.getEditorAppearance(), this.appearanceSettings.getUiColors())}</style>
         <link href="${katexStyleUri}" rel="stylesheet" />
         <link href="${styleUri}" rel="stylesheet" />
         ${modulePreloads.map(uri => `<link rel="modulepreload" href="${uri}" />`).join('\n')}

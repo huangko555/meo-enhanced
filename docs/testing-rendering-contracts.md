@@ -785,14 +785,15 @@ delayed Preview rendering. Ordinary and production-large Live/Source/Preview
 cases with opaque and alpha Host backgrounds retain the original loading element and spinner, cover the document and
 outline at one stationary width, and expose an interactive surface in the first
 uncovered sampled frame. Preview remains covered past the former initial-paint
-fallback. These cases cover Chinese/dark and English/light, keep the final
+fallback. These cases cover both languages in light and dark editors, keep the final
 outline width, verify that the first Live/Source keystroke retains the complete
 document and reaches the Host, and bound pre-init canvas color sampling to zero:
-actual Host settings own the first document palette. Custom document colors must
-not recolor the startup background, label or spinner in any sampled loading frame;
-loading screenshots must retain the initial composited background pixel even
-when the native Host background is translucent;
-the accepted document must already use its configured background. Screenshots
+actual Host settings own the first document palette. The first loading pixel must
+match the accepted editor background, including custom colors and both directions
+of a Host/editor appearance mismatch. The label and spinner must use readable
+editor colors. All three stay stable through initialization. Static shell checks
+also cover automatic appearance, translucent Host backgrounds, matching
+high-contrast themes and overrides with insufficient contrast. Screenshots
 and frame evidence are written to
 `.local/test-artifacts/startup-presentation/`. Native installed timing remains a
 separate boundary; held-resource timings are not startup performance claims.

@@ -2,6 +2,7 @@ import { installEditorScrollbars, scrollbarColors } from '../scrollbarStyles';
 import { darkCssVariableOverrides } from '../themes/editorDarkTheme';
 import { lightCssVariableOverrides } from '../themes/editorLightTheme';
 import { defaultDangerButtonFill, defaultUiColors } from '../themes/defaultUiColors';
+import { contrast, linear, luminance, type Rgb } from '../themes/colorContrast';
 import type { UiColorOverrides } from '../../../src/foundation/uiColors';
 
 export const contentVariable = (name: string): string => name.replace('--vscode-', '--meo-content-');
@@ -11,7 +12,6 @@ export function contentColor(value: string): string {
   return value.replace(/--vscode-[\w-]+/g, name => name !== '--vscode-editor-background' && name in darkCssVariableOverrides ? contentVariable(name) : name);
 }
 
-type Rgb = readonly [number, number, number];
 const black: Rgb = [0, 0, 0];
 const white: Rgb = [255, 255, 255];
 const panelShadow = {
@@ -19,12 +19,6 @@ const panelShadow = {
   dark: '0 0 8px rgb(0 0 0 / 32%), 0 0 24px -3px rgb(0 0 0 / 23%), 0 6px 14px -5px rgb(0 0 0 / 36%)'
 };
 const rgb = (value: Rgb): string => `rgb(${value.join(' ')})`;
-const linear = (channel: number): number => {
-  const value = channel / 255;
-  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-};
-const luminance = (value: Rgb): number => 0.2126 * linear(value[0]) + 0.7152 * linear(value[1]) + 0.0722 * linear(value[2]);
-const contrast = (first: Rgb, second: Rgb): number => (Math.max(luminance(first), luminance(second)) + 0.05) / (Math.min(luminance(first), luminance(second)) + 0.05);
 const neutral = (value: Rgb): Rgb => {
   const light = luminance(value);
   const channel = Math.round(255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055));

@@ -11,8 +11,35 @@ import { assessLargeDocument } from '../src/application/largeDocumentPolicy';
 import { createLargeDocumentFixtures } from './large-document-fixtures';
 import { installModeLoadingReadiness } from './mode-loading-readiness';
 
+async function checkNativeStartupColors(browser: Browser): Promise<void> {
+  const page = await browser.newPage();
+  try {
+    for (const light of [true, false]) {
+      const host = light ? 'light' : 'dark';
+      const contrast = light ? 'high-contrast-light' : 'high-contrast';
+      const custom = { documentBackground: '#777777', text: '#777777', accent: '#777777' };
+      for (const theme of [host, contrast]) {
+        const css = getWebviewPreloadShellCss('auto', theme === host ? undefined : { light: custom, dark: custom });
+        await page.setContent(`<!doctype html><style>${css}body{--vscode-editor-background:rgba(80,100,120,.5)}</style>`
+          + `<body class="vscode-${theme}"><div id="app">${getWebviewPreloadShellMarkup()}</div>`);
+        const pixel = await sharp(await page.screenshot()).extract({ left: 8, top: 300, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+        const expected = light ? [167, 177, 187] : [40, 50, 60];
+        assert.ok(expected.every((value, i) => Math.abs(pixel[i]! - value) <= 1),
+          `${theme}: composite native alpha over a stable editor base, ignoring overrides in high contrast: ${[...pixel]}`);
+      }
+      await page.setContent(`<!doctype html><style>${getWebviewPreloadShellCss('auto', { light: custom, dark: custom })}</style>`
+        + `<body class="vscode-${host}"><div id="app">${getWebviewPreloadShellMarkup()}</div>`);
+      assert.deepEqual(await page.evaluate(() => [
+        getComputedStyle(document.querySelector('.meo-startup-loading')!).color,
+        getComputedStyle(document.querySelector('.surface-loading-spinner')!).borderTopColor
+      ]), ['rgb(0, 0, 0)', 'rgb(0, 0, 0)'], 'Custom colors must not conceal the loading label or spinner');
+    }
+  } finally { await page.close(); }
+}
+
 /** Exercise the actual HTML shell, emitted modules and final-width outline together. */
 export async function checkStartupPresentation(browser: Browser): Promise<void> {
+  await checkNativeStartupColors(browser);
   const dist = path.resolve('webview/dist');
   const shared: string[] = JSON.parse(fs.readFileSync(path.join(dist, 'preload.json'), 'utf8'));
   const directory = '.local/test-artifacts/startup-presentation';
@@ -21,9 +48,11 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
   assert.equal(assessLargeDocument(large).preferSource, true, 'The large case must cross the production opening policy');
   let shellGate: Promise<void> = Promise.resolve();
   let editorGate: Promise<void> = Promise.resolve();
+  let shellCss: string;
+  let shellMarkup: string;
   const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
     const relative = decodeURIComponent(new URL(request.url).pathname).slice(1);
-    if (!relative) return new Response(`<!doctype html><style>${getWebviewPreloadShellCss()}</style>`
+    if (!relative) return new Response(`<!doctype html><style>${shellCss}</style>`
       + (new URL(request.url).searchParams.get('appearance') === 'light'
         ? `<style>:root{--vscode-editor-background:${new URL(request.url).searchParams.has('alpha') ? 'rgba(241,243,245,.5)' : '#f1f3f5'};--vscode-editor-foreground:#24292f;--vscode-focusBorder:#0069cc}</style>`
         : `<style>:root{--vscode-editor-background:${new URL(request.url).searchParams.has('alpha') ? 'rgba(32,38,46,.5)' : '#20262e'};--vscode-editor-foreground:#e5e5e5;--vscode-focusBorder:#55aaff}</style>`)
@@ -31,7 +60,7 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
       + [...shared, ...webviewPreloadModules(false)].map(module => `<link rel="modulepreload" href="/${module}">`).join('')
       + `<body class="vscode-${new URL(request.url).searchParams.get('appearance')}" data-meo-statistics-worker-src="/document-statistics-worker.js" data-meo-katex-src="/katex/katex-embedded.css" `
       + 'data-meo-shiki-worker-src="/shiki-highlight-worker.js" data-meo-markdown-worker-src="/markdown-parse-worker.js">'
-      + `<div id="app">${getWebviewPreloadShellMarkup()}</div><script type="module" src="/index.js"></script>`,
+      + `<div id="app">${shellMarkup}</div><script type="module" src="/index.js"></script>`,
     { headers: { 'Content-Type': 'text/html' } });
     if (relative === 'index.js') await shellGate;
     if (relative === 'editor.js') await editorGate;
@@ -40,16 +69,28 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
   } });
   const reports: unknown[] = [];
   try {
-    for (const alpha of [true, false]) for (const size of ['small', 'large'] as const) for (const mode of ['live', 'source', 'preview'] as const) {
+    for (const palette of ['opposite', 'opposite-custom', 'alpha', 'matching'] as const)
+    for (const size of ['small', 'large'] as const) for (const mode of ['live', 'source', 'preview'] as const) {
       const context = await browser.createBrowserContext();
       const documents = new Map<string, ReturnType<typeof createPreviewDocument>>();
       let releaseShell!: () => void, releaseEditor!: () => void, releasePreview!: () => void;
       shellGate = new Promise(resolve => { releaseShell = resolve; });
       editorGate = new Promise(resolve => { releaseEditor = resolve; });
       const previewGate = new Promise<void>(resolve => { releasePreview = resolve; });
-      const appearance = size === 'small' ? 'dark' : 'light';
+      const alpha = palette === 'alpha';
+      const host = size === 'small' ? 'dark' : 'light';
+      const appearance = palette.startsWith('opposite') ? (host === 'dark' ? 'light' : 'dark') : host;
       const language = size === 'small' ? 'zh-CN' : 'en';
-      const name = `${size}-${mode}${alpha ? '-alpha' : ''}`;
+      const name = `${size}-${mode}${palette === 'matching' ? '' : '-' + palette}`;
+      const uiColors = palette === 'opposite' ? { light: {}, dark: {} } : {
+        light: { documentBackground: '#F5EDDF', text: '#172431', accent: '#7C3AED' },
+        dark: { documentBackground: '#18232F', text: '#F1E4D3', accent: '#B66A20' }
+      };
+      const expected = palette === 'opposite'
+        ? (appearance === 'dark' ? [18, 19, 20] : [255, 255, 255])
+        : (appearance === 'dark' ? [24, 35, 47] : [245, 237, 223]);
+      shellCss = getWebviewPreloadShellCss(appearance, uiColors);
+      shellMarkup = getWebviewPreloadShellMarkup(language);
       const text = size === 'small'
         ? '# Startup content\n\n' + Array.from({ length: 12 }, (_, i) => `Plain text line ${i + 1}.`).join('\n')
         : '# Startup content\n\n' + large;
@@ -67,8 +108,7 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
             type: 'init', pageId: message.pageId, documentId: 'file:///startup-presentation.md', text, version: 1,
             savedRevision: { version: 1, text }, diagnostics: [], mode, uiLanguage: language,
             sourceLineNumbers: 'on', editorAppearance: appearance, editorFontSizeMode: 'auto', editorFontSize: 14,
-            uiColors: { light: { documentBackground: '#F5EDDF', text: '#172431', accent: '#7C3AED' },
-              dark: { documentBackground: '#18232F', text: '#F1E4D3', accent: '#B66A20' } },
+            uiColors,
             previewAppearance: appearance, previewFontFamily: '', previewSourceColoring: false,
             gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false,
             diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
@@ -113,7 +153,7 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
             });
           } });
         });
-        const navigation = page.goto(`${server.url.href}?appearance=${appearance}${alpha ? '&alpha' : ''}`, { waitUntil: 'domcontentloaded' });
+        const navigation = page.goto(`${server.url.href}?appearance=${host}${alpha ? '&alpha' : ''}`, { waitUntil: 'domcontentloaded' });
         void navigation.catch(() => {});
         await page.waitForSelector('.meo-startup-loading');
         await page.evaluate(() => {
@@ -123,7 +163,8 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
           probe.animation = probe.spinner.getAnimations()[0];
           probe.readColors = () => {
             const cover = getComputedStyle(probe.cover), spinner = getComputedStyle(probe.spinner);
-            return JSON.stringify([cover.backgroundColor, cover.backgroundImage, cover.color, spinner.borderTopColor, spinner.borderRightColor]);
+            return JSON.stringify([cover.backgroundColor, getComputedStyle(probe.cover, '::before').backgroundColor,
+              cover.color, spinner.borderTopColor, spinner.borderRightColor]);
           };
           probe.initialColors = probe.readColors();
           const observe = () => {
@@ -140,7 +181,15 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
           };
           requestAnimationFrame(observe);
         });
-        const initialPixel = await sharp(await page.screenshot()).extract({ left: 8, top: 360, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+        const readBackground = (image: Uint8Array) => sharp(image).extract({ left: 8, top: 360, width: 64, height: 64 }).removeAlpha().raw().toBuffer();
+        const initialPixels = await readBackground(await page.screenshot());
+        assert.ok(initialPixels.every((channel, i) => channel === expected[i % 3]),
+          `${name}: the first frame must uniformly paint the editor document background before scripts run`);
+        if (appearance !== host) {
+          assert.equal(await page.$eval('.meo-preload-toolbar', el => getComputedStyle(el).backgroundColor),
+            appearance === 'light' ? 'rgb(250, 250, 253)' : 'rgb(32, 33, 34)',
+            'The placeholder above the cover must also follow the editor appearance');
+        }
         releaseShell();
         await page.waitForFunction(mode => document.getElementById('app')?.dataset.mode === mode
           && document.querySelector('.mode-toolbar')?.classList.contains('meo-preload-toolbar') === false, {}, mode);
@@ -151,8 +200,8 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
           await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 700)));
         }
         const pendingImage = await page.screenshot({ path: `${directory}/${name}-pending.png` });
-        const pendingPixel = await sharp(pendingImage).extract({ left: 8, top: 360, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-        assert.deepEqual([...pendingPixel], [...initialPixel], `${name}: an opaque startup presentation must not expose document palette changes`);
+        assert.ok((await readBackground(pendingImage)).equals(initialPixels),
+          `${name}: an opaque startup presentation must not expose document palette changes`);
         const pending = await page.evaluate(() => {
           const scope = window as any, probe = scope.__startupPresentation;
           const cover = document.querySelector('.meo-startup-loading');
@@ -162,6 +211,12 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
         });
         assert.equal(pending.same && pending.spinner && pending.animation, true, `${size}/${mode}: retain the original loading element and animation through module and document preparation`);
         assert.equal(pending.beforeInitReads, 0, 'Do not derive a default color palette before the actual Host settings arrive');
+        const [,, label, spinner] = JSON.parse(pending.initialColors);
+        const dark = appearance === 'dark';
+        assert.deepEqual([label, spinner], palette === 'opposite'
+          ? (dark ? ['rgb(191, 191, 191)', 'rgb(41, 122, 160)'] : ['rgb(32, 32, 32)', 'rgb(0, 105, 204)'])
+          : (dark ? ['rgb(241, 228, 211)', 'rgb(182, 106, 32)'] : ['rgb(23, 36, 49)', 'rgb(124, 58, 237)']),
+        `${name}: the loading label and spinner must use the editor palette`);
         assert.ok(pending.frames.every((frame: any) => frame.colors === pending.initialColors),
           `${size}/${mode}: startup background, label and spinner must retain their first-frame colors while document settings initialize: ${JSON.stringify(pending.frames)}`);
         assert.ok(pending.frames.length > 0 && pending.frames.every((frame: any) => frame.cover && frame.same
@@ -178,14 +233,14 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
         assert.ok(report.frames.every((frame: any) => frame.cover || frame.ready), 'The first uncovered frame must already be interactive');
         assert.ok(report.frames.every((frame: any) => !frame.cover || frame.colors === report.initialColors),
           'Document and Preview palette preparation must never recolor the startup feedback');
-        assert.equal(report.documentBackground, appearance === 'dark' ? 'rgb(24, 35, 47)' : 'rgb(245, 237, 223)',
-          'The accepted document must use the actual custom background after the stable startup cover retires');
+        assert.equal(report.documentBackground, `rgb(${expected.join(', ')})`,
+          'The accepted document must use the editor background after the stable startup cover retires');
         assert.equal(await page.$eval('.outline-sidebar', e => e.getBoundingClientRect().width), 280,
           'The accepted outline must already occupy its final width');
         assert.deepEqual(errors, []);
         const readyImage = await page.screenshot({ path: `${directory}/${name}-ready.png` });
         const pixel = await sharp(readyImage).extract({ left: 8, top: 360, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-        assert.deepEqual([...pixel], appearance === 'dark' ? [24, 35, 47] : [245, 237, 223],
+        assert.deepEqual([...pixel], expected,
           'The first accepted reading surface must actually paint its configured background');
         if (mode !== 'preview') {
           assert.equal(await page.$eval('.editor-host .cm-content', e => e === document.activeElement), true,
@@ -209,7 +264,7 @@ export async function checkStartupPresentation(browser: Browser): Promise<void> 
           } finally { clearTimeout(inputTimer); }
           assert.equal(hostText, edited, 'First input must reach the Host without losing document text');
         }
-        reports.push({ size, mode, alpha, ...report });
+        reports.push({ size, mode, alpha, palette, ...report });
         console.log(`Unified startup presentation passed: ${name}; pre-init color samples ${report.beforeInitReads}`);
       } finally {
         releaseShell(); releaseEditor(); releasePreview();
