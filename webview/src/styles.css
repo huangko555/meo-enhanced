@@ -10282,21 +10282,26 @@ dialog.meo-table-layout {
   color: var(--meo-ui-text-muted-on-raised);
   font-size: 12px;
 }
-.meo-column-marker, .meo-table-edge {
-  position: fixed; z-index: var(--meo-layer-document-popover);
-  transform: translate(-50%, -50%); width: 26px; height: 10px;
-  border: 0; border-radius: 4px; padding: 0; cursor: pointer;
+.meo-column-marker, .meo-table-edge, .meo-layout-marker-sample {
+  width: 26px; height: 10px; border-radius: 4px;
   background: var(--meo-semantic-tableBorder, var(--meo-ui-separator)); color: var(--meo-ui-text);
   /* The document can have the opposite appearance to the toolbar. In high
      contrast the grid itself uses the host's strong foreground border. */
   :where(html[data-meo-document-contrast='low']) & { color: var(--meo-document-action-hover-text); }
   :where(html[data-meo-ui-contrast='high']) & { color: var(--meo-ui-surface); }
-  &.is-priority { box-shadow: inset 0 0 0 1.5px var(--meo-table-resize-guide); }
-  &::before { content: ''; position: absolute; inset: -4px 0; }
+  &.is-priority, &.meo-layout-marker-sample { box-shadow: inset 0 0 0 1.5px var(--meo-table-resize-guide); }
   &::after {
     content: ''; position: absolute; inset: 0 4px;
     background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) center / 6px 100%;
   }
+}
+.meo-layout-marker-sample {
+  display: inline-block; position: relative; vertical-align: middle; margin-inline: 4px;
+}
+.meo-column-marker, .meo-table-edge {
+  position: fixed; z-index: var(--meo-layer-document-popover);
+  transform: translate(-50%, -50%); border: 0; padding: 0; cursor: pointer;
+  &::before { content: ''; position: absolute; inset: -4px 0; }
   &:is(:hover, :focus-visible, [aria-expanded='true']) {
     box-shadow: none;
     background: var(--meo-table-resize-guide); color: white;
