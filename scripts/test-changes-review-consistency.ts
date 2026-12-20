@@ -31,7 +31,8 @@ async function assertCountsMatchMarkers(page: Page, label: string): Promise<void
 
 async function assertPendingPresentation(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const control = (window as any).__viewportTestChangesReviewControl({ uiLanguage: 'zh-CN', onIntent() {} });
+    const control = (window as any).__viewportTestChangesReviewControl({ uiLanguage: 'zh-CN', onIntent() {},
+      requestSnapshot: async () => ({ ok: true, value: { snapshots: [] } }) });
     control.element.id = 'pending-probe';
     control.element.style.cssText = 'position:fixed;top:20px;right:20px;z-index:9999';
     document.body.append(control.element);
@@ -49,7 +50,7 @@ async function assertPendingPresentation(page: Page): Promise<void> {
     const trigger = root.querySelector<HTMLElement>('.changes-review-trigger')!;
     return { counts: trigger.querySelector('.changes-review-counts')!.textContent,
       label: trigger.getAttribute('aria-label'),
-      headerCounts: root.querySelector('.changes-review-header .changes-review-counts')?.textContent ?? null,
+      headerCounts: document.querySelector('.comparison-versions:not([hidden]) .changes-review-header .changes-review-counts')?.textContent ?? null,
       width: trigger.getBoundingClientRect().width,
       processHints: root.querySelectorAll('.changes-review-updating, .changes-review-header-status, [aria-busy]').length };
   });
@@ -63,7 +64,7 @@ async function assertPendingPresentation(page: Page): Promise<void> {
   assert.equal((await read()).label, accepted.label, 'pending must retain the accessible summary too');
   assert.equal((await read()).width, accepted.width, 'pending must retain trigger geometry');
   await page.click('#pending-probe .changes-review-trigger');
-  const baselineOption = await page.$('#pending-probe [data-action="view-history"]');
+  const baselineOption = await page.$('.comparison-versions:not([hidden]) [data-action="view-history"]');
   const pendingHtml = await page.$eval('#pending-probe', element => element.innerHTML);
   await new Promise(resolve => setTimeout(resolve, 650));
   assert.equal(await page.$eval('#pending-probe', element => element.innerHTML), pendingHtml,
@@ -240,16 +241,10 @@ async function assertDocumentPresentation(browser: Browser, mode: 'source' | 'li
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'diffBaselineModeChanged', mode: 'git-head'
     }})));
-    for (const [hover, sibling] of [['.changes-review-version', '.changes-review-trigger'], ['.changes-review-trigger', '.changes-review-version']] as const) {
-      await page.hover(hover);
-      assert.notEqual(await page.$eval(sibling, el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
-    }
-    await page.click('.changes-review-version');
-    await page.mouse.move(10, 170);
-    assert.ok(await page.$eval('.changes-controls.split-button', el => {
-      const [left, right] = [...el.querySelectorAll(':scope > button')].map(b => getComputedStyle(b).backgroundColor);
-      return left === 'rgba(0, 0, 0, 0)' && right !== left;
-    }), 'Only the open half stays highlighted when the pointer leaves the split button');
+    if (await page.$('.comparison-versions:not([hidden])')) await page.keyboard.press('Escape');
+    assert.equal(await page.$$eval('.changes-controls > button', nodes => nodes.length), 1);
+    await page.click('.changes-review-trigger .changes-review-counts');
+    assert.equal(await page.$eval('.changes-review-trigger', el => el.getAttribute('aria-expanded')), 'true');
     assert.ok(await page.$('.comparison-versions:not([hidden]) .git-history-panel'), 'Git history opens beside the counts');
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), observed.text,
@@ -1029,8 +1024,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.keyboard.up('Control');
   await page.waitForFunction(original => (window as any).__viewportTestText() === original, {}, text);
   await page.click('.changes-review-trigger');
-  assert.equal(await page.$('.changes-review-panel .snapshot-entries, .changes-review-panel [data-action="create-snapshot"]'), null);
-  await page.click('.changes-review-version');
+  assert.ok(await page.$('.changes-review-panel .snapshot-entries'));
   await page.waitForSelector('.comparison-versions:not([hidden])');
   assert.deepEqual(await page.$$eval('.comparison-versions .changes-review-section-label', nodes => nodes.map(n => n.textContent)), menu.groups);
   await page.evaluate(() => {
@@ -1054,6 +1048,32 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   });
   await page.waitForSelector('.snapshot-entries time');
   await capture('versions');
+  const columns = await page.$eval('.comparison-versions', panel => {
+    const left = panel.getBoundingClientRect().left;
+    const positions = (selector: string) => Array.from(panel.querySelectorAll(selector),
+      node => Math.round(node.getBoundingClientRect().left - left));
+    const create = panel.querySelector('[data-action="create-snapshot"]')!;
+    const label = document.createRange();
+    label.selectNodeContents(create.lastChild!);
+    return {
+      icons: positions('.changes-review-option > svg, .changes-review-option-icon, [data-action="create-snapshot"] svg'),
+      titles: [...positions('.changes-review-browse span, .changes-review-option-label, .version-history-lines > span'),
+        Math.round(label.getBoundingClientRect().left - left)],
+      details: positions('.version-history-lines small'),
+      headings: Array.from(panel.querySelectorAll('.changes-review-section-label'), heading => {
+        const text = document.createRange();
+        text.selectNodeContents(heading);
+        return Math.round(text.getBoundingClientRect().left - left);
+      }),
+      heights: Array.from(panel.querySelectorAll('.changes-review-option, [data-action="create-snapshot"]'),
+        node => node.getBoundingClientRect().height)
+    };
+  });
+  assert.deepEqual(columns.icons, Array(6).fill(16));
+  assert.deepEqual(columns.titles, Array(12).fill(38));
+  assert.deepEqual(columns.details, Array(6).fill(38));
+  assert.deepEqual(columns.headings, [16, 16, 16]);
+  assert.deepEqual(columns.heights, Array(6).fill(30));
   assert.equal(await page.$$eval('.snapshot-entries time', rows => rows.length), 3);
   await page.click('.snapshot-panel .preview-dropdown-footer');
   const stamps = await page.$$eval('.snapshot-entries time', rows => rows.map(el => el.textContent));
@@ -1069,7 +1089,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     send({ type: 'fixedBaselineChanged', active: true, pinned: true, updatedAt: req.updatedAt });
     send({ type: 'snapshotResult', requestId: req.requestId, result: { ok: true, value: { snapshots: [] } } });
   });
-  await page.click('.changes-review-version');
+  await page.click('.changes-review-trigger');
   await page.evaluate(() => {
     const req = (window as any).__sent.findLast((m: any) => m.type === 'snapshotRequest');
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
@@ -1095,7 +1115,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.equal(await page.evaluate(() => (window as any).__sent.findLast((m: any) => m.action === 'delete')?.updatedAt), 1797784995000);
   await page.keyboard.press('Escape');
   await page.setViewport({ width: 640, height: 550 });
-  await page.click('.changes-review-version');
+  await page.click('.changes-review-trigger');
   await page.waitForSelector('.snapshot-panel', { visible: true });
   const originalState = await page.evaluateHandle(() => (window as any).__viewportTestView().state.doc);
   const dirty = await page.$eval('#app [data-action="save"]', el => el.classList.contains('has-unsaved-changes'));
@@ -1263,50 +1283,31 @@ async function main(): Promise<void> {
     const changesMenuGeometry = await page.evaluate(() => {
       const panel = document.querySelector<HTMLElement>('.changes-review-panel')!;
       const header = panel.querySelector<HTMLElement>('.changes-review-header')!;
-      const displaySection = panel.querySelector<HTMLElement>('.changes-review-toggle')!.closest('.changes-review-section')!;
       const browse = panel.querySelector<HTMLElement>('[data-action="view-history"]')!;
-      const group = browse.closest('.changes-review-section')!;
-      const browseRect = browse.getBoundingClientRect();
+      const row = browse.getBoundingClientRect();
+      const bounds = panel.getBoundingClientRect();
+      const heading = header.getBoundingClientRect();
       const separator = getComputedStyle(header, '::after');
-      const above = browseRect.top - group.getBoundingClientRect().top;
-      const below = displaySection.getBoundingClientRect().top - browseRect.bottom;
-      if (separator.height !== '1px' || getComputedStyle(browse).borderTopWidth !== '0px' ||
-        above !== 4 || below !== above || getComputedStyle(browse).userSelect !== 'none') {
-        throw Error('History command must have equal clear space between group separators');
-      }
-      const panelRect = panel.getBoundingClientRect();
-      const headerRect = header.getBoundingClientRect();
-      const sectionRect = displaySection.getBoundingClientRect();
-      const lastOptionRect = displaySection.querySelector('.changes-review-toggle')!.getBoundingClientRect();
-      const noDuplicateVersions = !panel.querySelector('[role=menuitemradio], .changes-review-version, .snapshot-entries');
-      const headerDivider = getComputedStyle(header, '::after');
-      const sectionDivider = getComputedStyle(displaySection, '::before');
-      const children = Array.from(header.children, (child) => child.getBoundingClientRect());
-      const contentTop = Math.min(...children.map((rect) => rect.top));
-      const contentBottom = Math.max(...children.map((rect) => rect.bottom));
+      const off = panel.querySelector<HTMLElement>('[data-baseline="none"]')!.getBoundingClientRect();
       return {
-        panelLeft: panelRect.left,
-        panelRight: panelRect.right,
-        noDuplicateVersions,
-        clipsCorners: getComputedStyle(panel).overflow === 'clip' && getComputedStyle(panel).borderRadius === '12px',
-        lastOptionLeftInset: lastOptionRect.left - panelRect.left,
-        lastOptionRightInset: panelRect.right - lastOptionRect.right,
-        lastOptionBottomInset: panelRect.bottom - lastOptionRect.bottom,
-        headerDividerLeft: headerRect.left + (Number.parseFloat(headerDivider.left) || 0),
-        headerDividerRight: headerRect.right - (Number.parseFloat(headerDivider.right) || 0),
-        sectionDividerLeft: sectionRect.left + (Number.parseFloat(sectionDivider.left) || 0),
-        sectionDividerRight: sectionRect.right - (Number.parseFloat(sectionDivider.right) || 0),
-        headerContentCenterOffset: (contentTop + contentBottom) / 2
-          - (panelRect.top + Number.parseFloat(getComputedStyle(panel).borderTopWidth)
-            + headerRect.bottom - Number.parseFloat(headerDivider.height)) / 2,
-        headerDividerHeight: headerDivider.height,
-        headerDividerOpacity: headerDivider.opacity,
-        sectionDividerHeight: sectionDivider.height,
-        sectionDividerOpacity: sectionDivider.opacity,
-        headerFont: getComputedStyle(header).fontSize,
-        optionFont: getComputedStyle(panel.querySelector('.changes-review-option')!).fontSize
+        firstCommand: panel.querySelector('button') === browse,
+        noToggle: !panel.querySelector('[role=menuitemcheckbox]'),
+        inset: row.top - heading.bottom,
+        height: separator.height,
+        ordered: row.bottom <= off.top && off.bottom <= bounds.bottom,
+        fullWidth: row.width === panel.clientWidth && heading.width === panel.clientWidth,
+        centered: Math.abs((heading.top + heading.bottom - 1) / 2
+          - [...header.children].reduce((total, child) => {
+            const rect = child.getBoundingClientRect();
+            return total + (rect.top + rect.bottom) / 2;
+          }, 0) / header.children.length) < 1,
+        selectable: getComputedStyle(browse).userSelect,
+        font: getComputedStyle(header).fontSize === getComputedStyle(browse).fontSize,
+        bounded: bounds.left >= 8 && bounds.right <= innerWidth - 8 && panel.scrollWidth <= panel.clientWidth
       };
     });
+    assert.deepEqual(changesMenuGeometry, { firstCommand: true, noToggle: true, inset: 4, height: '1px',
+      ordered: true, fullWidth: true, centered: true, selectable: 'none', font: true, bounded: true });
     await page.click('.changes-review-trigger');
     await page.click('.more-tools-wrapper > button');
     const settingsMenuGeometry = await page.evaluate(() => {
@@ -1324,35 +1325,13 @@ async function main(): Promise<void> {
       };
     });
     // Both dividers reach the content edges. Only the settings panel has a frame.
-    const expectedLeft = changesMenuGeometry.panelLeft;
-    const expectedRight = changesMenuGeometry.panelRight;
-    if (
-      !changesMenuGeometry.noDuplicateVersions || !changesMenuGeometry.clipsCorners ||
-      changesMenuGeometry.lastOptionBottomInset !== 8 ||
-      changesMenuGeometry.lastOptionLeftInset !== 0 || changesMenuGeometry.lastOptionRightInset !== 0 ||
-      settingsMenuGeometry.leftInset !== 1 || settingsMenuGeometry.rightInset !== 1 ||
-      Math.abs(changesMenuGeometry.headerDividerLeft - expectedLeft) > 0.5 ||
-      Math.abs(changesMenuGeometry.headerDividerRight - expectedRight) > 0.5 ||
-      Math.abs(changesMenuGeometry.sectionDividerLeft - expectedLeft) > 0.5 ||
-      Math.abs(changesMenuGeometry.sectionDividerRight - expectedRight) > 0.5 ||
-      Math.abs(changesMenuGeometry.headerContentCenterOffset) > 0.25 ||
-      changesMenuGeometry.headerDividerHeight !== changesMenuGeometry.sectionDividerHeight ||
-      changesMenuGeometry.headerDividerOpacity !== changesMenuGeometry.sectionDividerOpacity ||
-      changesMenuGeometry.headerFont !== changesMenuGeometry.optionFont
-    ) {
-      throw new Error(`Changes menu alignment did not match Settings: ${JSON.stringify({
-        changesMenuGeometry,
-        settingsMenuGeometry
-      })}`);
-    }
-
-    await page.click('.more-tools-wrapper > button');
-    await page.click('.changes-review-trigger');
+    assert.deepEqual(settingsMenuGeometry, { leftInset: 1, rightInset: 1 });
+    await page.waitForSelector('.more-tools-panel:not([hidden]) [data-toggle="before-content"]');
     await page.click('[data-toggle="before-content"]');
     await waitForFrames(page, 4);
-    await page.click('.changes-review-version');
+    await page.click('.changes-review-trigger');
     await page.click('[data-baseline="none"]');
-    await page.click('.changes-review-version');
+    await page.click('.changes-review-trigger');
     await waitForFrames(page, 4);
     const assertComparisonOff = async () => {
       const projection = await page.evaluate(() => ({
@@ -1479,12 +1458,13 @@ async function main(): Promise<void> {
           outline: style.outline, outlineOffset: style.outlineOffset, height: style.height
         };
       });
+      await page.click('.more-tools-wrapper > button');
       assert.equal((await readMenuState('[data-toggle="before-content"]')).background, 'rgba(0, 0, 0, 0)', appearance + ': switch has no persistent background');
       await page.hover('[data-toggle="before-content"]');
       const toggleHover = await readMenuState('[data-toggle="before-content"]');
       const hoverStates = [];
       await page.setViewport({ width: 680, height: 520, deviceScaleFactor: 1 });
-      await page.click('.changes-review-version');
+      await page.click('.changes-review-trigger');
       await showSnapshot();
       await page.waitForSelector('.snapshot-entries [aria-checked=true]');
       await page.mouse.move(10, 170);
@@ -1525,7 +1505,7 @@ async function main(): Promise<void> {
       }
       const headings = await page.$$eval('.comparison-versions .changes-review-section-label, .changes-review-panel .changes-review-section-label',
         elements => elements.map(element => getComputedStyle(element).color));
-      assert.equal(headings.length, 4, 'Three version groups and one settings heading');
+      assert.equal(headings.length, 3, 'Only the three version groups need headings');
       assert.equal(await page.$$eval('.more-tools-panel [role=separator]', items => items.length), 2,
         'Settings groups use two separators without repeated headings');
       assert.equal(new Set(headings).size, 1, 'All comparison headings use the same weaker color');

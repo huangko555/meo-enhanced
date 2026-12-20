@@ -48,7 +48,7 @@ import { createAttachmentOrganizer } from './adapters/organizeAttachments';
 import { createEditorToast } from './adapters/editorToast';
 import { CODE_COPY_FAILED_EVENT } from './helpers/codeBlockControls';
 import { defaultInputAssistance, isEditorCommandId, isViewCommand, type EditorCommandId, type EditingPreferences, type EditingPreferencesChange, type ViewCommandId } from '../../src/foundation/editingPreferences';
-import { createElement, Command, FileWarning, Heading, Code, Minus, Plus, Sigma, RotateCcw, Settings, Settings2, Check, ChevronRight, ChevronDown, Ellipsis, Sun, Moon, SunMoon, Languages, Type, CircleQuestionMark, Heart, History, Info } from 'lucide';
+import { createElement, Command, FileWarning, Heading, Code, Minus, Plus, SquareSplitVertical, Sigma, RotateCcw, Settings, Settings2, Check, ChevronRight, ChevronDown, Ellipsis, Sun, Moon, SunMoon, Languages, Type, CircleQuestionMark, Heart, History, Info } from 'lucide';
 import { createCodicon } from './helpers/codicons';
 import { DocumentWidth } from './helpers/documentWidthIcon';
 import { TableWidthIcon } from './helpers/tableWidthIcon';
@@ -144,6 +144,7 @@ let settingsWindow: ReturnType<typeof createSettingsWindow> | null = null;
 let feedbackVersionPopover: ReturnType<typeof createFeedbackVersionPopover> | null = null;
 let uiColors: UiColors = { light: {}, dark: {} };
 let uiColorsPreview: UiColors | null = null;
+const toolbarLayout = () => editingPreferences.toolbarLayout ?? 'compact';
 let editingPreferences: EditingPreferences = { input: { ...defaultInputAssistance }, shortcuts: {} };
 let editingPreferencesRevision = -1;
 let shortcutHints = effectiveShortcuts(editingPreferences.shortcuts, webviewShortcutPlatform, editingPreferences.customShortcuts);
@@ -383,6 +384,29 @@ sourceLineNumbersBtn.dataset.action = 'sourceLineNumbers';
 sourceLineNumbersBtn.setAttribute('role', 'menuitemcheckbox');
 appendMoreToolsOptionContent(sourceLineNumbersBtn, commandIcons.lineNumbers, activeUiStrings.showLineNumbers);
 
+const beforeContentIcon: typeof SquareSplitVertical = [
+  // Balance the visible gaps: the plus extends above its center, unlike the minus.
+  ...SquareSplitVertical.filter(([tag]) => tag === 'line').map(([tag, attrs]): (typeof SquareSplitVertical)[number] => [tag, {
+    ...attrs, y1: 11.125, y2: 11.125
+  }]),
+  ...Minus.map(([tag, attrs]): (typeof SquareSplitVertical)[number] => [tag, {
+    ...attrs, transform: 'translate(6 -1) scale(0.5)', 'stroke-width': 4
+  }]),
+  ...Plus.map(([tag, attrs]): (typeof SquareSplitVertical)[number] => [tag, {
+    ...attrs, transform: 'translate(6 13) scale(0.5)', 'stroke-width': 4
+  }])
+];
+
+const beforeContent = document.createElement('button');
+beforeContent.type = 'button';
+beforeContent.className = 'more-tools-option more-tools-toggle-option';
+beforeContent.dataset.toggle = 'before-content';
+beforeContent.setAttribute('role', 'menuitemcheckbox');
+beforeContent.setAttribute('aria-checked', String(gitDiffDetailsVisible));
+beforeContent.disabled = !gitChangesGutterVisible;
+appendMoreToolsOptionContent(beforeContent, beforeContentIcon, activeUiStrings.showBeforeChangeContent);
+beforeContent.addEventListener('click', () => setGitDiffDetailsVisibleState(!gitDiffDetailsVisible));
+
 const longCodeBlockFoldingBtn = document.createElement('button');
 longCodeBlockFoldingBtn.type = 'button';
 longCodeBlockFoldingBtn.className = 'more-tools-option more-tools-toggle-option is-active';
@@ -468,7 +492,6 @@ const changesReviewControl = createChangesReviewControl({
         if (result.ok && fixedBaselineActive) setGitChangesGutterVisible(true);
       });
     }
-    if (intent.type === 'setBeforeContentVisible') setGitDiffDetailsVisibleState(intent.visible);
   }
 });
 const changesControls = changesReviewControl.element;
@@ -481,7 +504,6 @@ const presentChangesReview = () => {
     summary: gitDiffSummary,
     comparison: gitDiffComparison,
     markersVisible: gitChangesGutterVisible,
-    beforeContentVisible: gitDiffDetailsVisible,
     gitBaseline: gitBaselineState,
     snapshotUpdatedAt: fixedBaselineUpdatedAt
   });
@@ -544,9 +566,10 @@ const setGitDiffDetailsVisibleState = (
   { post = true }: PostUpdateOptions = {}
 ) => {
   gitDiffDetailsVisible = visible === true;
+  beforeContent.setAttribute('aria-checked', String(gitDiffDetailsVisible));
+  beforeContent.classList.toggle('is-active', gitDiffDetailsVisible);
   syncGitDiffDetails();
   syncGitDiffLineHighlights();
-  presentChangesReview();
   if (post) vscode.postMessage({ type: 'setGitDiffDetailsVisible', visible: gitDiffDetailsVisible });
 };
 
@@ -575,6 +598,7 @@ type PersistedPostUpdateOptions = PostUpdateOptions & { persist?: boolean };
 
 const setGitChangesGutterVisible = (visible: boolean, { post = true }: PostUpdateOptions = {}) => {
   const nextVisible = visible !== false;
+  beforeContent.disabled = !nextVisible;
   const changed = nextVisible !== gitChangesGutterVisible;
   if (changed) {
     gitChangesGutterVisible = nextVisible;
@@ -1442,6 +1466,7 @@ const applyUiLanguage = (language: UiLanguage): void => {
   sourceLineNumbersBtn.querySelector<HTMLElement>('.more-tools-option-label')!.textContent = strings.showLineNumbers;
   latexDelimitersBtn.querySelector<HTMLElement>('.more-tools-option-label')!.textContent = strings.latexMathDelimitersShort;
   latexDelimitersTooltip?.setContent({ text: strings.latexMathDelimitersDescription, kind: 'description' });
+  beforeContent.querySelector<HTMLElement>('.more-tools-option-label')!.textContent = strings.showBeforeChangeContent;
   longCodeBlockFoldingBtn.querySelector<HTMLElement>('.more-tools-option-label')!.textContent = strings.foldLongCodeBlocks;
   restoreReadingPositionBtn.querySelector<HTMLElement>('.more-tools-option-label')!.textContent = strings.resumeReadingPositionLabel;
   changesReviewControl.setUiLanguage(language);
@@ -1564,6 +1589,7 @@ sponsorProjectAction.append(sponsorActionLabel, createSupportLinkIcon());
 sponsorProjectButton.append(createMoreToolsControlHeading(Heart, sponsorProjectLabel), sponsorProjectAction);
 moreToolsPanel.append(
   sourceLineNumbersBtn,
+  beforeContent,
   longCodeBlockFoldingBtn,
   contentMaxWidthBtn,
   contentMaxWidthRow,
@@ -1608,6 +1634,12 @@ const setMoreToolsVisible = (visible: boolean) => {
 
 moreToolsButton.addEventListener('click', () => {
   setMoreToolsVisible(moreToolsPanel.hidden);
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || moreToolsPanel.hidden) return;
+  event.preventDefault();
+  setMoreToolsVisible(false);
+  moreToolsButton.focus({ preventScroll: true });
 });
 
 reportIssueButton.addEventListener('click', () => {
@@ -1876,7 +1908,7 @@ const syncToolbarOverflow = () => {
     if (buttons.some(button => button.getClientRects().length > 0)) { hasLeadingAction = true; break; }
   }
   rightToolsSeparator.hidden = !hasLeadingAction;
-  const compact = editingPreferences.toolbarLayout === 'compact' && root.dataset.mode !== 'preview';
+  const compact = toolbarLayout() === 'compact' && root.dataset.mode !== 'preview';
   const nextLayoutKey = String(compact) + `${toolbar.clientWidth}:${rightGroup.offsetWidth}:${root.dataset.mode ?? ''}:${activeUiLanguage}:${previewController.getPresetState().preset}`;
   if (nextLayoutKey === toolbarOverflowLayoutKey) return;
   toolbarOverflowLayoutKey = nextLayoutKey;
@@ -3543,7 +3575,7 @@ function viewAction(id: ViewCommandId, outline?: ReturnType<typeof chapterContex
     case 'organizeAttachments': return canOrganizeAttachments() ? attachmentOrganizer.action.run : undefined;
     case 'outline': return () => setOutlineVisible(!outlineController.isVisible());
     case 'goToLine': return editing ? () => lineJumpInput.focus() : undefined;
-    case 'toggleToolbar': return () => changeDisplayPreference({ type: 'toolbarLayout', value: editingPreferences.toolbarLayout === 'compact' ? 'full' : 'compact' });
+    case 'toggleToolbar': return () => changeDisplayPreference({ type: 'toolbarLayout', value: toolbarLayout() === 'compact' ? 'full' : 'compact' });
     case 'settings': return () => moreSettingsButton.click();
     case 'shortcutSettings': return () => getSettingsWindow().open('shortcuts');
     case 'presetSettings': return () => getSettingsWindow().open('presets');
@@ -3619,7 +3651,7 @@ const quickActions = createQuickActions({
   presentation() {
     const context = chapterContext();
     const titles: Partial<Record<EditorCommandId, QuickAction['titles']>> = {
-      toggleToolbar: editingPreferences.toolbarLayout === 'compact' ? fullToolbarTitles : ['显示精简工具栏', 'Use compact toolbar'],
+      toggleToolbar: toolbarLayout() === 'compact' ? fullToolbarTitles : ['显示精简工具栏', 'Use compact toolbar'],
       sidePreview: isSidePreviewVisible() ? ['关闭侧边预览', 'Hide side preview'] : ['显示侧边预览', 'Show side preview'],
       scrollSync: sourcePreviewScrollSyncEnabled ? ['关闭同步滚动', 'Disable synchronized scrolling'] : ['启用同步滚动', 'Enable synchronized scrolling']
     };
@@ -4628,7 +4660,7 @@ applyCodeThemeForPreview = (appearance) => {
 const acceptEditingPreferences = (preferences: EditingPreferences, revision: number) => {
   if (revision < editingPreferencesRevision) return;
   editingPreferencesRevision = revision; editingPreferences = preferences;
-  root.dataset.toolbarLayout = preferences.toolbarLayout ?? 'full';
+  root.dataset.toolbarLayout = toolbarLayout();
   requestToolbarOverflow();
   editor?.setInputAssistance(preferences.input);
   if (!preferences.input.selectionToolbar) selectionMenuController.hide();
@@ -4843,7 +4875,7 @@ function getSettingsWindow(): ReturnType<typeof createSettingsWindow> {
       return [
         { id: 'language', section: 'interface', title: strings.interfaceLanguage, control: { kind: 'choice', get: () => activeUiLanguagePreference, set: value => { activeUiLanguagePreference = value as UiLanguagePreference; uiLanguageControl.setActive(activeUiLanguagePreference); applyUiLanguage(value === 'auto' ? automaticUiLanguage : value as UiLanguage); vscode.postMessage({ type: 'setUiLanguagePreference', language: activeUiLanguagePreference }); }, options: [{ value: 'auto', label: strings.auto }, { value: 'zh-CN', label: '简体中文' }, { value: 'en', label: 'English' }] } },
         { id: 'toolbarLayout', section: 'interface', title: settingsText(language, '工具栏布局', 'Toolbar layout'),
-          control: { kind: 'choice', get: () => editingPreferences.toolbarLayout ?? 'full',
+          control: { kind: 'choice', get: toolbarLayout,
             set: value => void changeDisplayPreference({ type: 'toolbarLayout', value: value === 'compact' ? 'compact' : 'full' }),
             options: [{ value: 'full', label: settingsText(language, '完整', 'Full') }, { value: 'compact', label: settingsText(language, '精简', 'Compact') }] } },
         switchItem('lineNumbers', 'display', strings.showLineNumbers, () => pendingSourceLineNumbers !== 'off', () => sourceLineNumbersBtn.click(),

@@ -1,9 +1,14 @@
-import { createElement, Plus, Trash2, Check } from 'lucide';
+import { createElement, Camera, Trash2, Check } from 'lucide';
 import type { SnapshotAction, SnapshotInfo, SnapshotValue } from '../../../src/protocol/documentVersions';
 import type { RequestResult } from '../../../src/protocol/requestResult';
 import type { UiStrings } from '../application/uiLanguage';
 import { createSplitButton } from './splitButton';
 import { snapshotDetail, snapshotLabel, recentVersionLimit, versionLines } from './versionOption';
+
+const cameraPlus: typeof Camera = [
+  ...Camera.filter(([shape]) => shape !== 'circle'),
+  ['path', { d: 'M8.5 13h7M12 9.5v7' }]
+];
 
 export function createSnapshotSection(options: {
   strings(): UiStrings;
@@ -35,7 +40,7 @@ export function createSnapshotSection(options: {
   panel.append(create, list, more);
   let items: SnapshotInfo[] = [];
   let generation = 0;
-  const icon = (shape: typeof Plus) => createElement(shape, { width: 15, height: 15, 'aria-hidden': 'true' });
+  const icon = (shape: typeof Camera) => createElement(shape, { width: 16, height: 16, 'aria-hidden': 'true' });
   function render() {
     const s = options.strings();
     list.replaceChildren();
@@ -84,7 +89,7 @@ export function createSnapshotSection(options: {
     more.hidden = true;
     const s = options.strings();
     panel.setAttribute('aria-label', s.historySnapshots);
-    create.replaceChildren(icon(Plus), s.captureSnapshot);
+    create.replaceChildren(icon(cameraPlus), s.captureSnapshot);
     list.textContent = s.loading;
     void load({ action: 'list' });
   }

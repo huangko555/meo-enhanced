@@ -641,6 +641,13 @@ const content = [heading, '', 'Current paragraph', '', '## Child', '', 'Current 
 const baseline = content.replace('Alpha', 'Earlier').replace('Current paragraph', 'Previous paragraph')
   .replace('Current child', 'Previous child').replace('Outside', 'Previous outside');
 
+async function toggleOriginalContent(page: import('puppeteer-core').Page) {
+  await page.click('.more-tools-wrapper > button');
+  await page.click('.more-tools-panel [data-toggle="before-content"]');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.more-tools-panel[hidden]');
+}
+
 async function exerciseGutters(mode: 'source' | 'live' | 'preview') {
   const page = await browser.newPage();
   const host = await open(page, content, false, mode);
@@ -677,13 +684,6 @@ async function exerciseGutters(mode: 'source' | 'live' | 'preview') {
           - (document.querySelector('.cm-scroller') ?? document.documentElement).clientWidth
       };
     }, control);
-    const toggleBeforeContent = async () => {
-      await page.evaluate(() => {
-        document.querySelector<HTMLButtonElement>('.changes-review-trigger')!.click();
-        document.querySelector<HTMLButtonElement>('[data-toggle="before-content"]')!.click();
-      });
-      await page.keyboard.press('Escape');
-    };
     for (const width of [1440, 360]) {
       await page.setViewport({ width, height: 860 });
       for (const numbers of preview ? [false] : [true, false]) {
@@ -701,7 +701,7 @@ async function exerciseGutters(mode: 'source' | 'live' | 'preview') {
           for (const details of mode === 'source' && markers ? [false, true] : [false]) {
             const label = JSON.stringify({ mode, width, numbers, markers, details });
             if (details) {
-              await toggleBeforeContent();
+              await toggleOriginalContent(page);
               await page.waitForSelector('.meo-git-diff-original-content');
             }
             await page.mouse.move(0, 0);
@@ -746,7 +746,7 @@ async function exerciseGutters(mode: 'source' | 'live' | 'preview') {
             assert.equal(restored.visibleText, before.visibleText, label);
             assert.deepEqual(restored.original, before.original, label);
             if (details) {
-              await toggleBeforeContent();
+              await toggleOriginalContent(page);
             }
           }
         }
@@ -774,11 +774,7 @@ async function exerciseLongLineNumbers(count: number) {
       ]) window.dispatchEvent(new MessageEvent('message', { data }));
     }, { baseText: text.replace('Alpha', 'Earlier'), anchor: prefix.length });
     await page.waitForSelector('.meo-git-gutter-marker.is-modified');
-    await page.evaluate(() => {
-      document.querySelector<HTMLButtonElement>('.changes-review-trigger')!.click();
-      document.querySelector<HTMLButtonElement>('[data-toggle="before-content"]')!.click();
-    });
-    await page.keyboard.press('Escape');
+    await toggleOriginalContent(page);
     await page.waitForSelector('.meo-git-diff-original-content');
     await page.waitForSelector('.meo-section-arrow');
     await frames(page, 6);

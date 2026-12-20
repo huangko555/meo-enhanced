@@ -5,9 +5,6 @@ import {
   CircleAlert,
   EyeOff,
   Diff,
-  Minus,
-  Plus,
-  SquareSplitVertical,
   GitCommitHorizontal,
   Save,
   createElement
@@ -31,30 +28,13 @@ import { positionVersionDropdown, snapshotLabel, snapshotTime } from './versionO
 import { versionTime } from '../application/versionTime';
 import { overlayScrollbar } from './overlayScrollbar';
 import { createGitCommitSection, type GitHistoryIntent } from './gitCommitDropdown';
-import { createSplitButton } from './splitButton';
 import { createSnapshotSection } from './snapshotDropdown';
-import { createMenuSwitch } from './menuSwitch';
-
-const beforeContentIcon: typeof SquareSplitVertical = [
-  // Balance the visible gaps: the plus extends above its center, unlike the minus.
-  ...SquareSplitVertical.filter(([tag]) => tag === 'line').map(([tag, attrs]): (typeof SquareSplitVertical)[number] => [tag, {
-    ...attrs, y1: 11.125, y2: 11.125
-  }]),
-  ...Minus.map(([tag, attrs]): (typeof SquareSplitVertical)[number] => [tag, {
-    ...attrs, transform: 'translate(6 -1) scale(0.5)', 'stroke-width': 4
-  }]),
-  ...Plus.map(([tag, attrs]): (typeof SquareSplitVertical)[number] => [tag, {
-    ...attrs, transform: 'translate(6 13) scale(0.5)', 'stroke-width': 4
-  }])
-];
-
 export type ChangesReviewState = {
   readonly mode: 'live' | 'source' | 'preview';
   readonly baseline: ChangesReviewBaseline;
   readonly summary: ChangesReviewDiffSummary;
   readonly comparison: ChangesReviewComparison;
   readonly markersVisible: boolean;
-  readonly beforeContentVisible: boolean;
   readonly gitBaseline: Pick<GitBaselinePayload, 'available' | 'tracked' | 'headOid' | 'commit' | 'reason'> | null;
   readonly snapshotUpdatedAt: number | null;
 };
@@ -63,8 +43,7 @@ export type ChangesReviewIntent =
   | { readonly type: 'selectBaseline'; readonly baseline: Exclude<ChangesReviewBaseline, 'manual'> | 'none' }
   | { readonly type: 'viewHistory' }
   | GitHistoryIntent
-  | { readonly type: 'createManualSnapshot' }
-  | { readonly type: 'setBeforeContentVisible'; readonly visible: boolean };
+  | { readonly type: 'createManualSnapshot' };
 
 export type ChangesReviewControl = {
   readonly element: HTMLElement;
@@ -89,6 +68,7 @@ export function createChangesReviewControl(options: {
   trigger.type = 'button';
   trigger.className = 'changes-review-trigger';
   trigger.setAttribute('aria-haspopup', 'menu');
+  trigger.setAttribute('aria-expanded', 'false');
   const triggerIcon = document.createElement('span');
   triggerIcon.className = 'changes-review-trigger-icon';
   appendIcon(triggerIcon, Diff, 16);
@@ -97,12 +77,12 @@ export function createChangesReviewControl(options: {
   const triggerChevron = document.createElement('span');
   triggerChevron.className = 'changes-review-chevron';
   appendIcon(triggerChevron, ChevronDown, 12);
-  trigger.append(triggerIcon, triggerSummary, triggerChevron);
-
-  const panel = document.createElement('div');
-  panel.className = 'changes-review-panel';
-  panel.setAttribute('role', 'menu');
-  panel.hidden = true;
+  const name = document.createElement('span');
+  name.className = 'comparison-name';
+  trigger.append(triggerIcon, triggerSummary, name, triggerChevron);
+  const element = document.createElement('div');
+  element.className = 'changes-review-control';
+  element.append(trigger);
   let language = options.uiLanguage;
   let state: ChangesReviewState = {
     mode: 'source',
@@ -110,11 +90,9 @@ export function createChangesReviewControl(options: {
     summary: { status: 'pending', added: 0, deleted: 0 },
     comparison: { baseline: 'current-edit', generation: -1 },
     markersVisible: false,
-    beforeContentVisible: false,
     gitBaseline: null,
     snapshotUpdatedAt: null
   };
-  let open = false;
   // Presentation only: never feed these previous counts back to diff actions.
   let lastReady: Extract<ChangesReviewDiffSummary, { status: 'ready' }> | null = null;
   let awaitingComparison = false;
@@ -140,22 +118,8 @@ export function createChangesReviewControl(options: {
     return null;
   };
 
-  const version = document.createElement('button');
-  version.type = 'button';
-  version.className = 'changes-review-version';
-  version.setAttribute('aria-haspopup', 'menu');
-  version.setAttribute('aria-expanded', 'false');
-  const prefix = document.createElement('span');
-  prefix.className = 'comparison-prefix';
-  const name = document.createElement('span');
-  name.className = 'comparison-name';
-  version.append(prefix, name);
-  appendIcon(version, ChevronDown, 12);
-  const element = createSplitButton(trigger, version, 'toolbar');
-  element.classList.add('changes-review-control');
-  element.append(panel);
   const picker = document.createElement('div');
-  picker.className = 'preview-dropdown-panel comparison-versions';
+  picker.className = 'preview-dropdown-panel comparison-versions changes-review-panel';
   picker.hidden = true;
   picker.setAttribute('role', 'menu');
   overlayScrollbar(picker);
@@ -170,7 +134,7 @@ export function createChangesReviewControl(options: {
   const latest = document.createElement('div');
   function positionPicker() {
     if (picker.hidden) return;
-    const bounds = version.getBoundingClientRect();
+    const bounds = trigger.getBoundingClientRect();
     if (!bounds.width) closePicker();
     else positionVersionDropdown(picker, bounds);
   }
@@ -203,22 +167,32 @@ export function createChangesReviewControl(options: {
     close: () => closePicker(true),
     changed: () => render()
   });
-  picker.append(documents, snapshotHeading, snapshots.panel, gitHeading, latest, history.panel);
+  const header = document.createElement('div');
+  header.className = 'changes-review-header';
+  const browse = document.createElement('button');
+  browse.type = 'button';
+  browse.className = 'changes-review-option changes-review-browse';
+  browse.dataset.action = 'view-history';
+  browse.setAttribute('role', 'menuitem');
+  appendIcon(browse, commandIcons.viewHistory);
+  const browseLabel = document.createElement('span');
+  browse.append(browseLabel);
+  picker.append(header, browse, documents, snapshotHeading, snapshots.panel, gitHeading, latest, history.panel);
 
   function closePicker(focus = false) {
     if (picker.hidden) return;
     picker.hidden = true;
-    version.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-expanded', 'false');
     snapshots.close();
     history.close();
-    if (focus) version.focus({ preventScroll: true });
+    if (focus) trigger.focus({ preventScroll: true });
   }
 
   function openPicker() {
     if (!picker.hidden) return;
-    setOpen(false);
     picker.hidden = false;
-    version.setAttribute('aria-expanded', 'true');
+    render();
+    trigger.setAttribute('aria-expanded', 'true');
     renderPicker();
     snapshots.open();
     history.open();
@@ -238,7 +212,7 @@ export function createChangesReviewControl(options: {
     const next = index < 0 ? checked ?? buttons[0] : buttons[(index + delta + buttons.length) % buttons.length];
     next?.focus();
   }
-  version.addEventListener('keydown', navigate);
+  trigger.addEventListener('keydown', navigate);
   picker.addEventListener('keydown', navigate);
 
   const appendCounts = (target: HTMLElement, counts: Pick<ChangesReviewDiffSummary, 'added' | 'deleted'>): string => {
@@ -329,54 +303,6 @@ export function createChangesReviewControl(options: {
     if (focus) picker.querySelector<HTMLButtonElement>('[data-baseline="' + focus + '"]')?.focus({ preventScroll: true });
   }
 
-  const createToggleOption = (
-    kind: 'before-content',
-    label: string,
-    checked: boolean
-  ): HTMLButtonElement => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'changes-review-option changes-review-toggle';
-    button.dataset.toggle = kind;
-    button.setAttribute('role', 'menuitemcheckbox');
-    button.setAttribute('aria-checked', checked ? 'true' : 'false');
-    const icon = document.createElement('span');
-    icon.className = 'changes-review-option-icon';
-    appendIcon(icon, beforeContentIcon);
-    const text = document.createElement('span');
-    text.className = 'changes-review-option-label';
-    text.textContent = label;
-    const toggle = createMenuSwitch();
-    button.append(icon, text, toggle);
-    return button;
-  };
-
-  const historySection = document.createElement('div');
-  historySection.className = 'changes-review-section';
-  const browse = document.createElement('button');
-  browse.type = 'button';
-  browse.className = 'changes-review-option changes-review-browse';
-  browse.dataset.action = 'view-history';
-  browse.setAttribute('role', 'menuitem');
-  appendIcon(browse, commandIcons.viewHistory);
-  const browseLabel = document.createElement('span');
-  browse.append(browseLabel);
-  historySection.append(browse);
-
-  const displaySection = document.createElement('div');
-  displaySection.className = 'changes-review-section';
-  const displayHeading = document.createElement('div');
-  displayHeading.className = 'changes-review-section-label';
-  const beforeContent = createToggleOption('before-content', '', false);
-  displaySection.append(displayHeading, beforeContent);
-
-  const positionMenus = (): void => {
-    if (open) {
-      panel.style.right = Math.min(0, element.getBoundingClientRect().right - panel.offsetWidth - 12) + 'px';
-    }
-    positionPicker();
-  };
-
   const render = (): void => {
     const value = strings();
     const pending = comparisonPending();
@@ -406,10 +332,6 @@ export function createChangesReviewControl(options: {
     } else {
       accessibleSummary = appendCounts(triggerSummary, counts);
     }
-    trigger.setAttribute('aria-label', accessibleSummary);
-    trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
-    trigger.classList.toggle('is-open', open);
-    panel.hidden = !open;
     const commit = state.baseline === 'git-head' ? state.gitBaseline?.commit : undefined;
     let title = state.markersVisible ? shortBaselineLabel(state.baseline) : value.noComparison;
     let hint = title;
@@ -421,21 +343,14 @@ export function createChangesReviewControl(options: {
     } else if (commit && state.markersVisible) {
       hint = [title, commit.author + ' · ' + versionTime(commit.date, value.yesterday).full].join('\n');
     }
-    if (prefix.textContent !== value.comparisonPrefix) prefix.textContent = value.comparisonPrefix;
     if (name.textContent !== title) name.textContent = title;
-    version.dataset.tooltip = hint;
-    prefix.hidden = !state.markersVisible;
-    version.setAttribute('aria-label', state.markersVisible ? value.comparisonPrefix + ' · ' + hint : hint);
+    const label = state.markersVisible ? value.changesComparedWith(accessibleSummary, hint) : value.noComparison;
+    trigger.setAttribute('aria-label', label);
+    trigger.dataset.tooltip = label;
     trigger.toggleAttribute('data-comparison-off', !state.markersVisible);
-    beforeContent.disabled = !state.markersVisible;
     if (state.mode === 'preview') closePicker();
-    if (!open) {
-      positionMenus();
-      return;
-    }
+    if (picker.hidden) return;
 
-    const header = document.createElement('div');
-    header.className = 'changes-review-header';
     const headerCounts = document.createElement('span');
     headerCounts.className = 'changes-review-counts';
     let headerSummary: string;
@@ -462,7 +377,7 @@ export function createChangesReviewControl(options: {
         ? `${headerSummary}: ${value.comparisonUnavailableReason(unavailableReason)}`
         : value.changesComparedWith(headerSummary, shortBaselineLabel(state.baseline))
     );
-    header.append(headerCounts, separator, comparison);
+    header.replaceChildren(headerCounts, separator, comparison);
     if (!state.markersVisible) {
       header.replaceChildren(headerCounts);
       header.setAttribute('aria-label', value.noComparison);
@@ -472,31 +387,14 @@ export function createChangesReviewControl(options: {
       comparison.classList.add('is-git-commit');
       comparison.dataset.tooltip = hint;
     }
-    panel.classList.toggle('has-git-status', unavailableGitBaseline);
     browseLabel.textContent = value.viewHistory;
-
-    displayHeading.textContent = value.displaySettings;
-    beforeContent.querySelector('.changes-review-option-label')!.textContent = value.showBeforeChangeContent;
-    beforeContent.setAttribute('aria-checked', state.beforeContentVisible ? 'true' : 'false');
-    if (panel.firstElementChild) panel.children[0].replaceWith(header);
-    else panel.append(header, historySection, displaySection);
-    positionMenus();
-  };
-
-  const setOpen = (nextOpen: boolean): void => {
-    if (nextOpen) closePicker();
-    open = nextOpen;
-    render();
+    positionPicker();
   };
 
   const onClick = (event: MouseEvent): void => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target || target.closest('button')?.disabled) return;
     if (target.closest('.changes-review-trigger')) {
-      setOpen(!open);
-      return;
-    }
-    if (target.closest('.changes-review-version')) {
       if (picker.hidden) openPicker();
       else closePicker(true);
       return;
@@ -510,28 +408,17 @@ export function createChangesReviewControl(options: {
     }
     const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
     if (action === 'view-history') {
-      setOpen(false);
+      closePicker();
       options.onIntent({ type: 'viewHistory' });
-      return;
-    }
-    const toggle = target.closest<HTMLElement>('[data-toggle]')?.dataset.toggle;
-    if (toggle === 'before-content') {
-      options.onIntent({ type: 'setBeforeContentVisible', visible: !state.beforeContentVisible });
     }
   };
 
   const onDocumentPointerDown = (event: PointerEvent): void => {
     if (!(event.target instanceof Node) || picker.contains(event.target)) return;
-    if (!version.contains(event.target)) closePicker();
-    if (open && !element.contains(event.target)) setOpen(false);
+    if (!trigger.contains(event.target)) closePicker();
   };
   const onDocumentKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape') return;
-    if (!picker.hidden) return closePicker(true);
-    if (open) {
-      setOpen(false);
-      trigger.focus();
-    }
+    if (event.key === 'Escape') closePicker(true);
   };
   picker.addEventListener('click', onClick);
   element.addEventListener('click', onClick);
@@ -541,11 +428,8 @@ export function createChangesReviewControl(options: {
 
   return {
     element,
-    positionMenus,
-    closeMenus() {
-      closePicker();
-      if (open) setOpen(false);
-    },
+    positionMenus: positionPicker,
+    closeMenus: closePicker,
     acceptGitHistory: history.accept,
     present(nextState) {
       const comparisonChanged = state.comparison.baseline !== nextState.comparison.baseline
@@ -574,7 +458,7 @@ export function createChangesReviewControl(options: {
     destroy() {
       closePicker();
       picker.remove();
-      version.remove();
+      trigger.removeEventListener('keydown', navigate);
       element.removeEventListener('click', onClick);
       document.removeEventListener('pointerdown', onDocumentPointerDown, true);
       document.removeEventListener('keydown', onDocumentKeyDown);

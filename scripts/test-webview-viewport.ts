@@ -494,6 +494,7 @@ async function main() {
       };
       return {
         left: Array.from(document.querySelectorAll<HTMLElement>('.mode-toolbar > :first-child, .format-group > *')).map(label),
+        compact: !!document.querySelector('[data-toolbar-layout=compact] .toolbar-overflow-panel [data-action=heading]'),
         checkVisible: !!document.querySelector('[data-action=checkDocument]')?.getClientRects().length,
         right: Array.from(document.querySelector<HTMLElement>('.right-group')!.children)
           .flatMap(element => (element as HTMLElement).style.display === 'contents' ? Array.from(element.children) : [element]).map(label),
@@ -502,9 +503,9 @@ async function main() {
     });
     if (
       toolbarLayout.checkVisible ||
-      JSON.stringify(toolbarLayout.left.slice(0, 8)) !== JSON.stringify(['outline', 'line-jump', 'save', 'saveAs', 'undo', 'redo', 'discard', 'separator']) ||
+      !toolbarLayout.compact || JSON.stringify(toolbarLayout.left) !== JSON.stringify(['outline', 'line-jump', 'save', 'saveAs', 'undo', 'redo', 'discard']) ||
       JSON.stringify(toolbarLayout.right) !== JSON.stringify(['split-preview', 'changes', 'checkDocument', 'separator', 'quickActions', 'find', 'more']) ||
-      JSON.stringify(toolbarLayout.changes) !== JSON.stringify(['changes-review-trigger', 'changes-review-version', 'changes-review-panel'])
+      JSON.stringify(toolbarLayout.changes) !== JSON.stringify(['changes-review-trigger'])
     ) {
       throw new Error(`Unexpected toolbar layout: ${JSON.stringify(toolbarLayout)}`);
     }
@@ -514,12 +515,12 @@ async function main() {
     await waitForFrames(page, 2);
     await page.click('.changes-review-trigger');
     const changesHoverHints = await page.$$eval(
-      '.changes-review-control [title]',
+      '.changes-review-control [title], .changes-review-panel [title]',
       elements => elements.map(element => element.getAttribute('title'))
     );
     if (changesHoverHints.length) throw new Error(`Changes menu should not show native hover hints: ${JSON.stringify(changesHoverHints)}`);
     const inactiveMarkerSetting = await page.evaluate(() => {
-      const button = document.querySelector<HTMLElement>('.changes-review-version')!;
+      const button = document.querySelector<HTMLElement>('.changes-review-trigger')!;
       const sourceOnlyButton = document.querySelector<HTMLButtonElement>('[data-toggle="before-content"]')!;
       const panel = document.querySelector<HTMLElement>('.changes-review-panel')!;
       const trigger = document.querySelector<HTMLElement>('.changes-review-trigger')!;
@@ -557,27 +558,26 @@ async function main() {
       };
     });
     if (JSON.stringify(inactiveMarkerSetting) !== JSON.stringify({
-      checked: 'false',
+      checked: 'true',
       label: '不比较',
       headerText: '不比较',
       headerHeight: 36,
       headerPadding: ['2px', '3px'],
-      versionOptions: 0,
-      panelWidth: 268,
-      panelClientWidth: 268,
-      panelScrollWidth: 268,
+      versionOptions: 6,
+      panelWidth: 340,
+      panelClientWidth: 340,
+      panelScrollWidth: 340,
       triggerHeight: 24,
       triggerIconSize: '16',
       triggerCenterOffsets: [0, 'hidden', 0],
       chevronCount: 1,
       chevronSize: '12',
       sourceOnlyDisabled: true,
-      sourceOnlyOpacity: '1',
+      sourceOnlyOpacity: '0.55',
       sourceOnlyMatchesMarkerColor: false
     })) {
       throw new Error(`Change marker setting did not reflect host state: ${JSON.stringify(inactiveMarkerSetting)}`);
     }
-    await page.click('.changes-review-version');
     const documentChoices = await page.$$eval('.comparison-versions [data-baseline]', buttons => buttons.map(el => ({
       label: el.textContent, checked: el.getAttribute('aria-checked'), icon: !!el.querySelector('.changes-review-option-icon svg'),
       clipped: el.scrollWidth > el.clientWidth
@@ -597,7 +597,7 @@ async function main() {
     }})));
     await waitForFrames(page, 2);
     const unavailableSavedBaseline = await page.evaluate(() => ({
-      trigger: document.querySelector('.changes-review-trigger')?.textContent,
+      trigger: document.querySelector('.changes-review-trigger .changes-review-counts')?.textContent,
       header: document.querySelector('.changes-review-header')?.textContent
     }));
     if (JSON.stringify(unavailableSavedBaseline) !== JSON.stringify({
@@ -613,17 +613,18 @@ async function main() {
       }
     }})), initialText);
     await waitForFrames(page, 2);
+    await page.keyboard.press('Escape');
     const createSnapshotMessageCount = await page.evaluate(() => {
       const messages = (window as typeof window & { __hostMessages?: Array<{ type?: string; action?: string }> })
         .__hostMessages ?? [];
       const before = messages.filter((message) => message.type === 'snapshotRequest' && message.action === 'create').length;
-      document.querySelector<HTMLButtonElement>('.changes-review-version')!.click();
+      document.querySelector<HTMLButtonElement>('.changes-review-trigger')!.click();
       const after = messages.filter((message) => message.type === 'snapshotRequest' && message.action === 'create').length;
       return { before, after };
     });
     if (createSnapshotMessageCount.after !== createSnapshotMessageCount.before
-      || !await page.$('.changes-review-version[aria-expanded=true]')
-      || !await page.$('.changes-review-panel[hidden]')) throw new Error('Opening the version picker must not create a snapshot');
+      || !await page.$('.changes-review-trigger[aria-expanded=true]')
+      || !await page.$('.changes-review-panel:not([hidden])')) throw new Error('Opening the version picker must not create a snapshot');
     await page.click('.snapshot-panel [data-action="create-snapshot"]');
     if (!await page.evaluate(({ before, expected }) => {
       const created = (window as any).__hostMessages.filter((m: any) => m.type === 'snapshotRequest' && m.action === 'create');
@@ -634,6 +635,7 @@ async function main() {
     await page.click('.changes-review-trigger');
     await page.evaluate(() => document.querySelector<HTMLButtonElement>('[data-ui-language="en"]')!.click());
     await waitForFrames(page, 2);
+    await page.click('.changes-review-trigger');
     const englishReviewMenu = await page.evaluate(() => {
       const labels = Array.from(document.querySelectorAll<HTMLElement>('.changes-review-panel .changes-review-option-label'));
       const header = document.querySelector<HTMLElement>('.changes-review-header')!;
@@ -652,7 +654,7 @@ async function main() {
     });
     if (JSON.stringify(englishReviewMenu) !== JSON.stringify({
       labels: [
-        'Show Original · Source Only'
+        'Turn Off Comparison', 'Last Saved Version', 'Before Latest Edits', 'Latest commit'
       ],
       headerText: 'No Changes·vs. Last Saved Version',
       settingsHeading: 'Quick settings',
@@ -753,13 +755,14 @@ async function main() {
       throw new Error(`Recent-save headers did not fit both languages: ${JSON.stringify(recentSaveHeaders)}`);
     }
     await waitForFrames(page, 2);
+    await page.keyboard.press('Escape');
     await page.setViewport({ width: 600, height: 520, deviceScaleFactor: 1 });
-    await page.click('.changes-review-version');
+    await page.click('.changes-review-trigger');
     const respondHistory = (start: number) => page.evaluate(offset => {
       const request = (window as any).__hostMessages.at(-1);
       const panel = document.querySelector<HTMLElement>('.comparison-versions')!;
       if (request.type !== 'gitHistoryRequest' || request.action !== 'list' || request.offset !== offset
-        || panel.hidden || !document.querySelector<HTMLElement>('.changes-review-panel')!.hidden) {
+        || panel.hidden || !document.querySelector<HTMLElement>('.more-tools-panel')!.hidden) {
         throw new Error('Version picker must replace the settings menu and request the correct Git page');
       }
       const subjects = ['更新文档目录', '补充示例和使用说明', '修复表格中的链接', '整理快捷键说明', '更新安装步骤',
@@ -780,10 +783,10 @@ async function main() {
     await respondHistory(0);
     if (!await page.$('[data-baseline="current-edit"][aria-checked="true"]')) throw new Error('Opening history changed the baseline');
     await page.keyboard.press('Escape');
-    if (!await page.$('.comparison-versions[hidden]') || !await page.$('.changes-review-version:focus')) {
+    if (!await page.$('.comparison-versions[hidden]') || !await page.$('.changes-review-trigger:focus')) {
       throw new Error('Escape should close the version picker and restore focus');
     }
-    await page.click('.changes-review-version');
+    await page.click('.changes-review-trigger');
     await respondHistory(0);
     await page.click('.git-history-panel .preview-dropdown-footer');
     if (await page.$$eval('.git-history-panel [role=option]', rows => rows.length) !== 5) throw Error('Show the rest of the loaded page first');
@@ -802,17 +805,16 @@ async function main() {
       } });
     }, initialText);
     await waitForFrames(page, 2);
-    const historyRow = await page.$eval('.changes-review-version', el => {
+    const historyRow = await page.$eval('.changes-review-trigger', el => {
       const button = el as HTMLElement;
-      return button.dataset.tooltip?.includes('Example revision') && button.textContent === '对比Example revision'
-        && !button.textContent.includes('a123bcde') && button.getAttribute('aria-expanded') === 'false';
+      return button.dataset.tooltip?.includes('Example revision') && button.querySelector('.comparison-name')?.textContent === 'Example revision'
+        && !button.textContent?.includes('a123bcde') && button.getAttribute('aria-expanded') === 'false';
     });
     if (!historyRow) throw new Error('Pinned Git revision, tooltip or split action was not displayed correctly');
     await page.setViewport({ width: 900, height: 520, deviceScaleFactor: 1 });
-    await page.waitForSelector('.changes-controls > .changes-review-version', { visible: true });
-    if (await page.$('.changes-review-panel [data-baseline="git-head"]')) throw new Error('Duplicate Git version selector');
-    await page.click('.changes-review-version');
-    if (!await page.$('.changes-review-panel[hidden]')) throw new Error('The toolbar dropdown must replace the comparison menu');
+    await page.waitForSelector('.changes-controls > .changes-review-trigger', { visible: true });
+    await page.click('.changes-review-trigger .comparison-name');
+    if (await page.$$eval('.changes-review-panel [data-baseline="git-head"]', rows => rows.length) !== 1) throw new Error('Duplicate Git version selector');
     await page.evaluate(() => {
       const request = (window as any).__hostMessages.at(-1);
       window.dispatchEvent(new MessageEvent('message', { data: {
@@ -835,13 +837,13 @@ async function main() {
         available: true, tracked: true, mode: 'git-head', generation: 0, baseText, headOid: 'b'.repeat(40)
       } });
       send({ type: 'gitHistoryResult', kind: 'page', requestId: requests[0].requestId, entries: [], more: false });
-      if (document.querySelector('.changes-review-version .comparison-name')?.textContent !== '最新提交'
+      if (document.querySelector('.changes-review-trigger .comparison-name')?.textContent !== '最新提交'
         || !document.querySelector('.comparison-versions[hidden]')) throw new Error('A late page overwrote the latest commit');
     }, initialText);
-    await page.click('.changes-review-version');
+    await page.click('.changes-review-trigger');
     await page.click('[data-baseline="current-edit"]');
-    if (!await page.$('.changes-review-version')) throw new Error('Saved versions must keep the shared selector');
-    await page.click('.changes-review-version');
+    if (!await page.$('.changes-review-trigger')) throw new Error('Saved versions must keep the shared selector');
+    await page.click('.changes-review-trigger');
     await page.evaluate(() => {
       const request = (window as any).__hostMessages.at(-1);
       const subjects = ['修复长文档滚动时的位置偏移并保留光标所在段落', '补充安装说明', '调整表格列宽', '优化图片加载速度', '更新快捷键列表'];
@@ -876,26 +878,25 @@ async function main() {
       await waitForFrames(page, 4);
 
       const geometry = await page.evaluate(() => {
-        const actions = document.querySelectorAll<HTMLElement>('.changes-review-version');
+        const actions = document.querySelectorAll<HTMLElement>('.changes-review-trigger');
         const action = actions[0]!;
-        const trigger = document.querySelector<HTMLElement>('.changes-review-trigger')!;
         const text = action.querySelector<HTMLElement>('.comparison-name')!;
         const rect = action.getBoundingClientRect();
         const menu = action.closest('.changes-review-panel')?.getBoundingClientRect();
-        return { count: actions.length, toolbar: action.classList.contains('changes-review-version'),
-          width: rect.width, height: rect.height, gap: rect.left - trigger.getBoundingClientRect().right,
+        return { count: actions.length, toolbar: action.classList.contains('changes-review-trigger'),
+          width: rect.width, height: rect.height, single: action.parentElement!.querySelectorAll('button').length === 1,
           title: action.dataset.tooltip, ellipsis: text.scrollWidth > text.clientWidth && getComputedStyle(text).textOverflow === 'ellipsis',
           visible: rect.left >= 0 && rect.right <= innerWidth && (!menu || (menu.left >= 8 && menu.right <= innerWidth - 8)) };
       });
-      if (geometry.count !== 1 || !geometry.toolbar || !geometry.visible || !geometry.ellipsis
-        || !geometry.title?.includes('保留光标所在段落') || (geometry.width > 154 || geometry.height !== 24 || geometry.gap !== 0)) {
+      if (geometry.count !== 1 || !geometry.toolbar || !geometry.visible || (width > 600 ? !geometry.ellipsis : geometry.width > 24)
+        || !geometry.title?.includes('保留光标所在段落') || (geometry.width > 190 || geometry.height !== 24 || !geometry.single)) {
         throw new Error('Invalid Git placement at ' + width + ': ' + JSON.stringify(geometry));
       }
       if (width === 420) await page.keyboard.press('Escape');
     }
-    await page.click('.changes-review-version');
+    await page.click('.changes-review-trigger');
     await page.keyboard.press('Escape');
-    if (!await page.$('.changes-review-version:focus') || !await page.$('.comparison-versions[hidden]')) throw new Error('Escape lost the version button');
+    if (!await page.$('.changes-review-trigger:focus') || !await page.$('.comparison-versions[hidden]')) throw new Error('Escape lost the version button');
     await page.click('.changes-review-trigger');
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'gitBaselineChanged',
@@ -908,7 +909,6 @@ async function main() {
         reason: 'not-repo'
       }
     }})));
-    await page.click('.changes-review-version');
     const unavailableGitBaseline = await page.evaluate(() => {
       const button = document.querySelector<HTMLButtonElement>('[data-baseline="git-head"]')!;
       return {
@@ -922,7 +922,7 @@ async function main() {
         circleWarningIconCount: button.querySelectorAll('.changes-review-check.is-warning svg circle').length,
         warningColor: getComputedStyle(button.querySelector<HTMLElement>('.changes-review-check')!).color,
         headerText: document.querySelector('.changes-review-header')?.textContent,
-        triggerText: document.querySelector('.changes-review-trigger')?.textContent
+        triggerText: document.querySelector('.changes-review-trigger .changes-review-counts')?.textContent
       };
     });
     const warningForeground = await page.evaluate(() => {
@@ -959,7 +959,7 @@ async function main() {
       ];
       const run = (language: 'zh-CN' | 'en') => {
         document.querySelector<HTMLButtonElement>(`[data-ui-language="${language}"]`)!.click();
-        if (document.querySelector('.comparison-versions[hidden]')) document.querySelector<HTMLButtonElement>('.changes-review-version')!.click();
+        if (document.querySelector('.comparison-versions[hidden]')) document.querySelector<HTMLButtonElement>('.changes-review-trigger')!.click();
         return cases.map((payload) => {
           window.dispatchEvent(new MessageEvent('message', { data: {
             type: 'gitBaselineChanged', version: 1,
@@ -1010,12 +1010,12 @@ async function main() {
         throw new Error(`Git review states did not fit the shared menu in ${language}: ${JSON.stringify(states)}`);
       }
     }
-    await page.click('.changes-review-version');
+    await page.click('.changes-review-trigger');
     await page.click('[data-baseline="current-edit"]');
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'diffBaselineModeChanged', mode: 'current-edit'
     }})));
-    await page.click('.changes-review-version');
+    await page.click('.changes-review-trigger');
     const unselectedGitWarning = await page.$eval('[data-baseline="git-head"]', (button) => ({
       checked: button.getAttribute('aria-checked'),
       warningIconCount: button.querySelectorAll('.changes-review-check.is-warning svg').length,
@@ -1026,7 +1026,7 @@ async function main() {
     })) {
       throw new Error(`Unselected Git baseline should not show a warning: ${JSON.stringify(unselectedGitWarning)}`);
     }
-    await page.click('.changes-review-trigger');
+    await page.click('.more-tools-wrapper > button');
     await page.click('[data-toggle="before-content"]');
     const liveBeforeContentSetting = await page.evaluate(() => ({
       checked: document.querySelector<HTMLElement>('[data-toggle="before-content"]')?.getAttribute('aria-checked'),
@@ -1041,7 +1041,6 @@ async function main() {
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
       data: { type: 'gitChangesGutterChanged', enabled: true }
     })));
-    await page.click('.more-tools-wrapper > button');
     const moreToolsLayout = await page.evaluate(() => {
       const panel = document.querySelector<HTMLElement>('.more-tools-panel')!;
       const options = Array.from(panel.querySelectorAll<HTMLElement>(':scope > .more-tools-option'));
@@ -1065,7 +1064,7 @@ async function main() {
     });
     if (
       JSON.stringify(moreToolsLayout.labels) !== JSON.stringify([
-        '显示行号', '折叠长代码块', '限制文档宽度', 'LaTeX 风格公式',
+        '显示行号', '源码中显示修改前内容', '折叠长代码块', '限制文档宽度', 'LaTeX 风格公式',
         '全部设置…', '遇到问题或有建议？', '支持项目'
       ]) ||
       moreToolsLayout.topHeading !== '快速设置' ||
@@ -1292,9 +1291,9 @@ async function main() {
         type: 'fixedBaselineChanged', pinned: true, active: true, updatedAt
       }}));
     }, todaySnapshotTimestamp);
-    const versionSelector = '.changes-review-version';
-    if (await page.$('.changes-review-panel [data-baseline], .changes-review-panel [data-action="create-snapshot"]')) {
-      throw new Error('The left menu must not duplicate the version picker');
+    const versionSelector = '.changes-review-trigger';
+    if (!await page.$('.changes-review-panel [data-action="create-snapshot"] svg path[d="M8.5 13h7M12 9.5v7"]')) {
+      throw new Error('The snapshot command needs the camera with a plus in the lens');
     }
     const checkSnapshotVersion = async (date: Date, expected: string) => {
       await page.evaluate(updatedAt => window.dispatchEvent(new MessageEvent('message', { data: {
@@ -1303,7 +1302,7 @@ async function main() {
       const display = await page.$eval(versionSelector, button => ({
         label: button.querySelector('.comparison-name')?.textContent, tooltip: (button as HTMLElement).dataset.tooltip, width: button.getBoundingClientRect().width
       }));
-      if (display.label !== expected || !display.tooltip?.includes('07:05:00') || display.width > 154) {
+      if (display.label !== expected || !display.tooltip?.includes('07:05:00') || display.width > 190) {
         throw new Error('Snapshot trigger must keep a compact timestamp and complete details: ' + JSON.stringify(display));
       }
     };
@@ -1417,13 +1416,10 @@ async function main() {
       }}));
     }, initialText.indexOf('stable line 40'));
     await waitForFrames(page, 4);
-    const changesMenuExpanded = await page.$eval(
-      '.changes-review-trigger',
-      (button) => button.getAttribute('aria-expanded') === 'true'
-    );
-    if (!changesMenuExpanded) await page.click('.changes-review-trigger');
+    await page.click('.more-tools-wrapper > button');
     await page.click('[data-toggle="before-content"]');
     await waitForFrames(page, 4);
+    await page.click('.changes-review-trigger');
     const sourceDiffDetails = await page.evaluate(() => {
       const rows = Array.from(document.querySelectorAll<HTMLElement>('.meo-git-diff-original-line'));
       const numbers = Array.from(document.querySelectorAll<HTMLElement>(
@@ -1466,6 +1462,7 @@ async function main() {
     ) {
       throw new Error(`Source diff detail rendering regressed: ${JSON.stringify(sourceDiffDetails)}`);
     }
+    await page.click('.more-tools-wrapper > button');
     await page.click('[data-toggle="before-content"]');
     await selectEditableMode(page, 'live');
     await waitForFrames(page, 4);

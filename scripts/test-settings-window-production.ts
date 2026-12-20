@@ -853,7 +853,8 @@ try {
       assert.equal(await page.$('.line-jump-hint'), null);
     };
     await assertQuietLineInput();
-    await action('精简工具栏');
+    assert.equal(await page.evaluate(() => (window as any).__preferences.toolbarLayout), undefined);
+    await page.waitForSelector('[data-toolbar-layout=compact]');
     await page.waitForSelector('.toolbar-overflow-indicator.is-insert:not([hidden])');
     assert.ok(await page.$eval('.line-jump-control', el => el.getBoundingClientRect().width <= 60));
     assert.ok(await page.evaluate(() => {
@@ -942,8 +943,8 @@ try {
     await page.keyboard.press('Escape');
     await page.setViewport({ width: 380, height: 600 });
     await page.waitForSelector('.is-insert-menu [data-action=table]', { hidden: true });
-    await page.click('.toolbar-overflow-indicator');
-    await page.click('.is-insert-menu [data-action=table]');
+    await page.locator('.toolbar-overflow-indicator').click();
+    await page.locator('.is-insert-menu [data-action=table]').click();
     await page.waitForSelector('.table-dropdown-back', { visible: true });
     assert.ok(await page.$eval('.table-dropdown', el => {
       const rect = el.getBoundingClientRect();
@@ -2126,8 +2127,7 @@ try {
       const h = (window as any).EditingSettingsHarness;
       return h.usesLargeDocumentDerivedWorkBudget(h.EditorView.findFromDOM(document.querySelector('.cm-editor')).state);
     }));
-    await action('精简工具栏');
-    await page.waitForSelector('.toolbar-overflow-indicator.is-insert:not([hidden])');
+    await page.waitForSelector('[data-toolbar-layout=compact] .toolbar-overflow-indicator.is-insert:not([hidden])');
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
       data: { type: 'uiLanguageChanged', uiLanguagePreference: 'en', uiLanguage: 'en', automaticUiLanguage: 'en' }
     })));

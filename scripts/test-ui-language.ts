@@ -116,7 +116,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   [english.recentSave, english.comparisonPrefix, english.historyExitComparison, english.showBeforeChangeContent],
-  ['Before Latest Edits', 'Compare', 'Exit comparison', 'Show Original · Source Only']
+  ['Before Latest Edits', 'Compare', 'Exit comparison', 'Show original in Source']
 );
 assert.deepEqual(
   [english.currentEdits, english.gitHeadStatus('not-repo'), english.gitHeadStatus('no-commits'), english.gitHeadStatus('error'), english.captureSnapshot],
