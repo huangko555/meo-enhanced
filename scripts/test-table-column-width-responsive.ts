@@ -215,6 +215,11 @@ async function exerciseTableEdges(page: Page) {
       await page.mouse.move(x, y);
       await settle(page);
     };
+    await move(x, y);
+    const readingRow = (await page.$('.meo-edge-row'))!;
+    await move(head.x + head.width, y);
+    assert.ok(await readingRow.evaluate(button => button.isConnected), 'Crossing a body divider keeps the row handle');
+    assert.equal(await page.$('.meo-edge-column'), null);
     await move(x, head.y - 25);
     assert.equal(await page.$('.meo-table-edge'), null);
     await move(x, head.y - 17);
@@ -1334,14 +1339,19 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.keyboard.press('Escape');
     await page.waitForSelector('dialog.meo-table-layout', { hidden: true });
     const edge = await divider();
+    await page.mouse.move(edge.x - 10, edge.y);
+    const previewColumn = (await page.waitForSelector(marker, { visible: true, timeout: 1500 }))!;
     await page.mouse.move(edge.x, edge.y);
     await frame!.waitForSelector('.meo-table-divider-guide', { visible: true, timeout: 1500 });
     for (const offset of [-3, 5]) {
       await page.mouse.move(edge.x + offset, edge.y);
       assert.ok(await frame!.$('.meo-table-divider-guide'), 'Preview keeps the guide across both sides of the same divider');
+      assert.ok(await previewColumn.evaluate(button => button.isConnected), 'Preview keeps the originating column on the guide');
     }
     await page.mouse.move(edge.x + 8, edge.y);
     assert.equal(await frame!.$('.meo-table-divider-guide'), null, 'Preview clears the guide beyond the holding range');
+    assert.ok(!await previewColumn.evaluate(button => button.isConnected), 'Preview switches columns beyond the guide');
+    assert.ok(await page.$(marker));
     await page.mouse.move(edge.x - 4, edge.y);
     assert.equal(await frame!.$('.meo-table-divider-guide'), null, 'Text next to the divider remains outside the hit zone');
     await page.mouse.down();
@@ -1904,13 +1914,25 @@ try {
       await settle(page);
       const box = (await first.boundingBox())!;
       const x = box.x + box.width / 2;
+      const positions = () => page.evaluate(() => ['.meo-edge-row', '.meo-edge-column'].map(selector => {
+        const rect = document.querySelector(selector)!.getBoundingClientRect();
+        return [rect.x, rect.y];
+      }));
+      const pinned = await positions();
+      await page.mouse.move(x + 12, box.y + box.height - 10);
+      const hovered = await positions();
+      assert.notEqual(hovered[0][1], pinned[0][1]);
+      assert.notEqual(hovered[1][0], pinned[1][0]);
       await page.mouse.move(x, box.y + box.height - 10);
+      assert.deepEqual(await positions(), hovered, 'Entering the divider from the right must not restore the edited cell');
       await new Promise(resolve => setTimeout(resolve, 320));
+      assert.deepEqual(await positions(), hovered, 'The blue guide keeps both handles in place');
       assert.equal(await page.$('.meo-column-menu'), null, 'The old bottom position remains drag-only');
       const cell = await first.evaluate(el => el.closest('th')!.getBoundingClientRect().toJSON());
       assert.ok(cell.height > 35, 'Exercise a real multiline header');
       await page.mouse.move(10, 10);
       await settle(page);
+      assert.deepEqual(await positions(), pinned, 'Leaving the table restores the edited cell');
       assert.equal(await page.$$('.meo-edge-column').then(items => items.length), 1);
       assert.ok(await page.$('.meo-edge-row'), 'Editing pins both edge controls without hover');
       await page.click('.meo-column-marker');

@@ -222,8 +222,14 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
         if (menu || marker.contains(e.target as Node)) return;
         if (root === doc && e.clientY >= rect.top - headerApproach && e.clientY < rect.top
           && e.clientX >= rect.left && e.clientX < rect.right) return;
-        if (!cell.contains(e.target as Node) || cell.style.cursor === 'col-resize'
-          || (e.target as Element).closest('[data-table-resize-column]')) close();
+        const target = e.target as Element;
+        if (cell.contains(target)) return;
+        // Preview hits the neighbouring header on the far half of a divider.
+        // Its resize cursor is set by the divider handler before this listener.
+        const header = target.closest<HTMLTableCellElement>('thead th');
+        if (header?.style.cursor === 'col-resize' && header.parentElement === cell.parentElement
+          && Math.abs(header.cellIndex - index) === 1) return;
+        close();
       }, options);
       root.addEventListener('pointerdown', e => {
         if (menu && shown?.marker.contains(e.target as Node)) return;

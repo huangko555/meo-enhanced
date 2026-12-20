@@ -592,8 +592,13 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   shell.addEventListener('pointermove', event => {
     if (event.buttons || event.pointerType === 'touch') return;
     const target = event.target as Element;
-    const cell = target.closest('[data-table-resize-column]') ? null
-      : target.closest<HTMLTableCellElement>('th[data-table-col], td[data-table-row]');
+    let cell = target.closest<HTMLTableCellElement>('th[data-table-col], td[data-table-row]');
+    if (cell && target.closest('[data-table-resize-column]')) {
+      // The left cell owns both halves of the grip. Keep the approach side
+      // while following the pointer's row, without starting hover on a grip.
+      if (!hovered) return;
+      if (hovered.cellIndex === cell.cellIndex + 1) cell = cell.nextElementSibling as HTMLTableCellElement | null;
+    }
     // At the document start the shell itself owns the gap above the header.
     if (target === shell && hovered?.tagName === 'TH' && event.clientY < wrap.getBoundingClientRect().top
       && event.clientX < table.getBoundingClientRect().right) return;
