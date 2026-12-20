@@ -314,7 +314,21 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     getComputedStyle(el).borderTopStyle === 'solid' && el.clientWidth <= 220 && !!el.querySelector('.preview-toolbar-dropdown-chevron')));
   assert.equal(await page.$('.version-history-body [contenteditable=true], .version-history .preview-frame'), null);
   await assertOneRow();
-  await page.click(surface + ' .cm-line');
+  async function assertStableSourceClick(content: string) {
+    const geometry = () => page.$eval(content, element => {
+      const line = element.querySelector('.cm-line')!;
+      const { x, y, width, height } = line.getBoundingClientRect();
+      const style = getComputedStyle(line);
+      return { x, y, width, height, font: style.font, color: style.color };
+    });
+    const before = await geometry();
+    // Locator clicks scroll partially clipped lines into view before dispatching the pointer event.
+    await page.mouse.click(before.x + 12, before.y + before.height / 2);
+    await page.waitForSelector(content + ':focus');
+    await waitForFrames(page, 2);
+    assert.deepEqual(await geometry(), before, 'Focusing read-only Source must preserve line position, wrapping width and typography');
+  }
+  await assertStableSourceClick(surface);
   assert.equal(await page.$eval(surface + ' .cm-line', node => getComputedStyle(node).caretColor), 'rgba(0, 0, 0, 0)');
   await page.mouse.move(480, 450);
   const fields = await page.evaluate(() => {
@@ -388,7 +402,8 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.equal(await page.$eval(panes + ':first-child .cm-content', node => getComputedStyle(node).userSelect), 'text');
   await page.click('.history-diff-bar button:last-of-type');
   await page.waitForFunction(() => document.querySelector('.history-diff-bar')?.textContent?.includes('1/'));
-  await page.click(panes + ':last-child .cm-line');
+  await waitForFrames(page);
+  await assertStableSourceClick(panes + ':last-child .cm-content');
   await assertActiveSide('target');
   await page.hover(panes + ':first-child .cm-scroller');
   await page.mouse.wheel({ deltaY: -60 });
