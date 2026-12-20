@@ -396,6 +396,7 @@ appendMoreToolsOptionContent(restoreReadingPositionBtn, History, activeUiStrings
 const changesReviewControl = createChangesReviewControl({
   uiLanguage: activeUiLanguage,
   onIntent(intent) {
+    if (intent.type === 'pickGitCommit') vscode.postMessage({ type: 'pickGitCommit' });
     if (intent.type === 'selectBaseline') {
       if (intent.baseline === 'none') {
         setGitChangesGutterVisible(false);
@@ -4897,10 +4898,10 @@ function receiveHostMessage(input: unknown): void {
   }
 
   if (message.type === 'gitBaselineChanged') {
-    if (message.payload.mode === 'git-head') {
+    gitClient.handleMessage(message, { editor: gitChangesGutterVisible ? editor : undefined });
+    if (message.payload.mode === 'git-head' && gitClient.baseline === message.payload) {
       gitBaselineState = message.payload;
     }
-    gitClient.handleMessage(message, { editor: gitChangesGutterVisible ? editor : undefined });
     presentChangesReview();
     return;
   }

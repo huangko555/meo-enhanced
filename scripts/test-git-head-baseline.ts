@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { mock } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readFileHistory, readCommitBaseline } from '../src/git/fileHistory';
 import { getGitBaselineMetadataForFile, getGitBaselinePayloadForFile, gitBaselineMaxBytes, hydrateGitBaselineText } from '../src/git/baseline';
 import { compareDocuments } from '../src/shared/gitDiffCore';
 
@@ -93,6 +95,61 @@ try {
   } finally {
     git('update-ref', 'HEAD', capturedCommit);
   }
+
+  const commit = (subject: string) => git('update-ref', 'HEAD',
+    git('commit-tree', '-p', 'HEAD', '-m', subject, git('write-tree')));
+  commit('rename');
+  write('unrelated.md', 'unrelated');
+  git('add', 'unrelated.md');
+  commit('other file');
+  write('renamed.md', 'new content');
+  git('add', 'renamed.md');
+  commit('edit');
+  const metadata = await getGitBaselineMetadataForFile(path.join(repo, 'renamed.md'), repo);
+  const first = await readFileHistory(metadata, 0, 2);
+  assert.deepEqual(first.entries.map(entry => entry.subject), ['edit', 'rename']);
+  assert.equal(first.more, true);
+  const last = await readFileHistory(metadata, 2, 2);
+  assert.deepEqual(last.entries.map(entry => entry.subject), ['fixture']);
+  assert.equal(last.more, false);
+  assert.equal(last.entries[0]!.path, 'committed.md');
+  assert.equal((await readCommitBaseline(metadata, last.entries[0]!)).baseText, '# Committed\n\nbody\n');
+  assert.equal((await readCommitBaseline(metadata, first.entries[0]!)).baseText, 'new content');
+  const literal = await getGitBaselineMetadataForFile(path.join(repo, '[c]ommitted.md'), repo);
+  assert.deepEqual((await readFileHistory(literal, 0)).entries.map(entry => entry.subject), ['rename']);
+  let accept!: () => void;
+  let hide!: () => void;
+  let disposed = 0;
+  const picker = {
+    items: [] as Array<{ label: string; detail?: string }>,
+    selectedItems: [] as Array<{ label: string }>,
+    busy: false,
+    onDidAccept(fn: () => void) { accept = fn; },
+    onDidHide(fn: () => void) { hide = fn; },
+    show() {}, hide() { hide(); }, dispose() { disposed++; }
+  };
+  mock.module('vscode', () => ({ window: { createQuickPick: () => picker } }));
+  const { pickGitCommit } = await import('../src/git/commitPicker');
+  const controller = new AbortController();
+  const open = () => pickGitCommit(async () => metadata, undefined, true, controller.signal);
+  const choose = async (index: number) => {
+    const result = open();
+    const deadline = Date.now() + 5000;
+    while (picker.busy && Date.now() < deadline) await Bun.sleep(10);
+    assert.equal(picker.busy, false);
+    assert.equal(picker.items[0]?.label, 'Git HEAD · 最新提交');
+    assert.equal(picker.items[3]?.detail, capturedCommit);
+    picker.selectedItems = [picker.items[index]!];
+    accept();
+    return result;
+  };
+  assert.equal((await choose(3))?.baseText, '# Committed\n\nbody\n');
+  assert.equal(await choose(0), null, 'HEAD is distinct from cancelling the picker');
+  const cancelled = open();
+  controller.abort();
+  assert.equal(await cancelled, undefined);
+  assert.equal(disposed, 3);
+  git('update-ref', 'HEAD', capturedCommit);
 
   removeObject(git('rev-parse', 'HEAD:unreadable.md'));
   const unreadableBaseline = await read(unreadable);

@@ -4,6 +4,7 @@ export type GitBaselinePayload = {
   readonly generation?: number;
   readonly repoRoot?: string;
   readonly headOid?: string | null;
+  readonly commit?: { readonly author: string; readonly date: string; readonly subject: string };
   readonly tracked: boolean;
   readonly gitPath?: string;
   readonly baseText?: string | null;
@@ -33,6 +34,10 @@ export function decodeGitBaselineChangedEvent(value: unknown): GitBaselineChange
     || typeof value.payload.available !== 'boolean'
     || typeof value.payload.tracked !== 'boolean') return null;
   const payload = value.payload;
+  const commit = payload.commit;
+  if (commit !== undefined && (!isRecord(commit) || payload.mode !== 'git-head'
+    || typeof payload.headOid !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(payload.headOid)
+    || typeof commit.author !== 'string' || typeof commit.date !== 'string' || typeof commit.subject !== 'string')) return null;
   const modes = ['current-edit', 'recent-save', 'git-head', 'fixed'];
   const reasons = ['not-file', 'git-unavailable', 'not-repo', 'ignored', 'too-large', 'binary', 'error', 'no-baseline'];
   if ((payload.mode !== undefined && !modes.includes(payload.mode as string))

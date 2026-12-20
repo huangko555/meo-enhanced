@@ -76,6 +76,7 @@ import {
   resolveWebviewImageSrc,
   resolveWikiLinkTargets
 } from '../shared/documentLinks';
+import { pickGitCommit } from '../git/commitPicker';
 import { GitDocumentState } from '../git/documentState';
 import type { GitBaselinePayload } from '../git/types';
 import { SavedRevisionTracker } from '../diff/savedRevisionTracker';
@@ -1017,9 +1018,19 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   };
   const localLinkWatcher = createVscodeLocalLinkWatcher(documentUri, refreshLocalLinks);
 
+  let commitPicker: AbortController | undefined;
+  const setComparisonVisible = async (visible: boolean) => {
+    await vscode.workspace.getConfiguration(EXTENSION_CONFIG_SECTION)
+      .update(GIT_CHANGES_GUTTER_SETTING_KEY, visible, vscode.ConfigurationTarget.Global);
+  };
+
   const handleMessage = async (raw: WebviewToHostMessage): Promise<void> => {
     if (disposed) {
       return;
+    }
+    if (raw.type === 'setDiffBaselineMode' || raw.type === 'setFixedBaseline'
+      || raw.type === 'setGitChangesGutter' || raw.type === 'pickGitCommit' || raw.type === 'ready') {
+      commitPicker?.abort();
     }
     switch (raw.type) {
       case 'sourceSelectionResult':
@@ -1109,9 +1120,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
           return;
         }
         await enqueue(async () => {
-          await vscode.workspace
-            .getConfiguration(EXTENSION_CONFIG_SECTION)
-            .update(GIT_CHANGES_GUTTER_SETTING_KEY, visible, vscode.ConfigurationTarget.Global);
+          await setComparisonVisible(visible);
           requestDiffBaselineRefresh({ forcePost: true, delayMs: 0 });
         });
         return;
@@ -1121,6 +1130,30 @@ export function createPanelSessionController(params: PanelSessionControllerParam
           .getConfiguration(EXTENSION_CONFIG_SECTION)
           .update(GIT_DIFF_DETAILS_VISIBLE_SETTING_KEY, raw.visible, vscode.ConfigurationTarget.Global);
         return;
+      case 'pickGitCommit': {
+        if (!panel.active) return;
+        const controller = new AbortController();
+        commitPicker = controller;
+        try {
+          const choice = await pickGitCommit(
+            () => gitDocumentState.resolveBaseline({ force: true }),
+            diffBaselineSelection.getGitCommit()?.headOid ?? undefined,
+            getUiLanguage() === 'zh-CN', controller.signal
+          );
+          if (choice === undefined || controller.signal.aborted) return;
+          await enqueue(async () => {
+            if (disposed || controller.signal.aborted) return;
+            if (!getGitChangesGutterEnabled(context)) await setComparisonVisible(true);
+            if (disposed || controller.signal.aborted) return;
+            await postToWebview({ type: 'diffBaselineModeChanged', mode: 'git-head' } satisfies HostEditorEvent);
+            await postToWebview({ type: 'gitChangesGutterChanged', enabled: true } satisfies HostEditorEvent);
+            await diffBaselineSelection.selectGitCommit(choice);
+          });
+        } finally {
+          if (commitPicker === controller) commitPicker = undefined;
+        }
+        return;
+      }
       case 'setDiffBaselineMode':
         await enqueue(() => diffBaselineSelection.setMode(raw.mode));
         return;
@@ -1760,6 +1793,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     localLinkWatcher.dispose();
     wikiResourcesSubscription.dispose();
     viewNavigation.dispose();
+    commitPicker?.abort();
     diffBaselineSelection.dispose();
     gitBaselineRefresh.dispose();
     savedRevisionLifecycle.dispose();

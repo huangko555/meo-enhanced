@@ -57,6 +57,7 @@ export function createDiffBaselineProtocolAdapter(
         mode: payload.mode ?? 'git-head',
         repoRoot: payload.repoRoot ?? null,
         headOid: payload.headOid ?? null,
+        commit: payload.commit,
         tracked: payload.tracked,
         gitPath: payload.gitPath ?? null,
         reason: payload.reason ?? null,

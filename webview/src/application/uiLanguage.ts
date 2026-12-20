@@ -391,6 +391,8 @@ export type UiStrings = Readonly<{
   currentDiskVersionOption: string;
   beforeLastSaveVersionOption: string;
   gitHeadOption: string;
+    pickGitCommit: string;
+    gitCommitOption: (hash: string) => string;
   gitHeadStatus: (status: GitHeadDisplayStatus) => string;
   gitHeadWithStatus: (status: string) => string;
   gitHeadOptionWithStatus: (status: string) => string;
@@ -658,6 +660,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     documentSettings: 'Document settings', openingDocumentsSettings: 'When opening documents', interfaceSettings: 'Interface settings',
     currentDiskVersionOption: 'Last Saved Version',
     beforeLastSaveVersionOption: 'Before Agent Edits',
+    pickGitCommit: 'Select commit…', gitCommitOption: (hash: string) => 'Git ' + hash,
     gitHeadOption: 'Git HEAD', manualSnapshot: 'Manual Snapshot',
     manualSnapshotOption: 'Manual Snapshot', disableComparison: 'Turn Off Comparison',
     gitHeadStatus: (status: GitHeadDisplayStatus) => ({
@@ -961,6 +964,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     documentSettings: '文档设置', openingDocumentsSettings: '打开文档时', interfaceSettings: '界面设置',
     currentDiskVersionOption: '与最近保存版本比较',
     beforeLastSaveVersionOption: '与 Agent 编辑前版本比较',
+    pickGitCommit: '选择提交…', gitCommitOption: (hash: string) => '与 Git ' + hash + ' 比较',
     gitHeadOption: '与 Git HEAD 比较', manualSnapshot: '手动快照',
     manualSnapshotOption: '与手动快照比较', disableComparison: '关闭比较',
     gitHeadStatus: (status: GitHeadDisplayStatus) => ({

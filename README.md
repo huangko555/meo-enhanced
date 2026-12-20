@@ -112,7 +112,7 @@ See additions, modifications, and deletions beside the document, with change cou
 | --- | --- |
 | **Last Saved Version** | Checking unsaved changes while editing manually |
 | **Before Agent Edits** | Reviewing changes from consecutive agent writes to disk |
-| **Git HEAD** | Comparing with the latest Git commit |
+| **Git HEAD** | Compare with the latest commit. Use **Select commit…** to pin a revision from this file’s history, or choose **Git HEAD** to follow the latest commit again. The pin lasts until you close the document. |
 | **Manual Snapshot** | Capturing the current state to review subsequent edits |
 
 > **How is “Before Agent Edits” determined?**

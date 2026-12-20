@@ -60,7 +60,7 @@ async function resolveHeadOid(repoRoot: string): Promise<string | null> {
 
 async function isTracked(repoRoot: string, gitPath: string): Promise<boolean> {
   try {
-    await runGit(['ls-files', '--error-unmatch', '--', gitPath], { cwd: repoRoot, maxBytes: 64 * 1024 });
+    await runGit(['--literal-pathspecs', 'ls-files', '--error-unmatch', '--', gitPath], { cwd: repoRoot, maxBytes: 64 * 1024 });
     return true;
   } catch (error) {
     if (error instanceof GitCliFailure) {
@@ -73,7 +73,7 @@ async function isTracked(repoRoot: string, gitPath: string): Promise<boolean> {
 async function isAbsentFromCommit(repoRoot: string, headOid: string, gitPath: string): Promise<boolean> {
   try {
     // An empty result means the path was absent from this exact baseline.
-    const result = await runGit(['ls-tree', '--name-only', headOid, '--', gitPath], { cwd: repoRoot });
+    const result = await runGit(['--literal-pathspecs', 'ls-tree', '--name-only', headOid, '--', gitPath], { cwd: repoRoot });
     return result.stdout.length === 0;
   } catch (error) {
     if (error instanceof GitCliFailure) {
@@ -185,7 +185,7 @@ export async function hydrateGitBaselineText(payload: GitBaselinePayload): Promi
         };
       }
       // A staged new or renamed file is tracked by the index but has no HEAD content.
-      if (await isAbsentFromCommit(payload.repoRoot, payload.headOid, payload.gitPath)) {
+      if (!payload.commit && await isAbsentFromCommit(payload.repoRoot, payload.headOid, payload.gitPath)) {
         return {
           ...payload,
           baseText: ''

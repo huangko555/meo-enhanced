@@ -3,6 +3,7 @@ export type GitBaselinePayload = {
   readonly available: boolean;
   readonly repoRoot?: string;
   readonly headOid?: string | null;
+  readonly commit?: { readonly author: string; readonly date: string; readonly subject: string };
   readonly tracked: boolean;
   readonly gitPath?: string;
   readonly baseText?: string | null;

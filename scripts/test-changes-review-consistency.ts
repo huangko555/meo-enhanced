@@ -350,7 +350,7 @@ async function main(): Promise<void> {
       const lastOptionRect = displaySection.querySelector('.changes-review-toggle')!.getBoundingClientRect();
       const modes = Array.from(panel.querySelectorAll<HTMLElement>('[role=menuitemradio]'));
       const insetModes = modes.length === 5 && modes.every(mode => {
-        const row = mode.closest('.changes-review-snapshot-row') ?? mode;
+        const row = mode.closest('.changes-review-split-row') ?? mode;
         const rect = row.getBoundingClientRect();
         return getComputedStyle(row).borderRadius === '5px' &&
           Math.abs(rect.left - panelRect.left - 4) < 0.5 && Math.abs(panelRect.right - rect.right - 4) < 0.5;
@@ -544,7 +544,8 @@ async function main(): Promise<void> {
       const selectedState = await readMenuState('.changes-review-snapshot-select.is-selected');
       assert.equal((await readMenuState('[data-toggle="before-content"]')).background, 'rgba(0, 0, 0, 0)', `${appearance}: enabled Changes switch has no persistent row background`);
       const hoverStates = [];
-      for (const selector of ['[data-baseline="git-head"]', '.changes-review-snapshot-select', '.changes-review-snapshot-action', '[data-toggle="before-content"]']) {
+      for (const selector of ['[data-baseline="recent-save"]', '[data-baseline="git-head"]', '[data-action="pick-git-commit"]',
+        '.changes-review-snapshot-select', '.changes-review-snapshot-action', '[data-toggle="before-content"]']) {
         await page.hover(selector);
         const radio = await page.$eval(selector, element =>
           element.getAttribute('role') === 'menuitemradio' ? element.getAttribute('aria-checked') : null);
@@ -564,7 +565,7 @@ async function main(): Promise<void> {
       assert.ok(contrast(selectedState.background, idle.backgrounds[1]!) > contrast(settingsHover.background, idle.backgrounds[1]!), `${appearance}: selected radio background is stronger than hover`);
       for (const { selector, state, radio } of hoverStates) {
         const expected = radio === 'true' ? selectedState : settingsHover;
-        const radius = radio !== null && selector !== '.changes-review-snapshot-select' ? '5px' : '0px';
+        const radius = selector === '[data-baseline="recent-save"]' ? '5px' : '0px';
         assert.deepEqual(state, { ...expected, radius }, `${appearance}: ${selector} preserves its radio-selection/hover state`);
       }
       const headings = await page.$$eval('.changes-review-panel .changes-review-section-label', elements => elements.map(element => getComputedStyle(element).color));

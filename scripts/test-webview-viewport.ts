@@ -763,6 +763,35 @@ async function main() {
       throw new Error(`Recent-save headers did not fit both languages: ${JSON.stringify(recentSaveHeaders)}`);
     }
     await waitForFrames(page, 2);
+    await page.click('[data-action="pick-git-commit"]');
+    const picked = await page.evaluate(() => ({
+      last: (window as typeof window & { __hostMessages?: unknown[] }).__hostMessages?.at(-1),
+      closed: document.querySelector<HTMLElement>('.changes-review-panel')!.hidden
+    }));
+    if (!picked.closed || JSON.stringify(picked.last) !== JSON.stringify({ type: 'pickGitCommit' })) {
+      throw new Error('The Git action must request the picker independently of selecting HEAD');
+    }
+    await page.click('.changes-review-trigger');
+    if (!await page.$('[data-baseline="current-edit"][aria-checked="true"]')) throw new Error('Opening the picker changed the baseline');
+    await page.evaluate(baseText => {
+      const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+      send({ type: 'diffBaselineModeChanged', mode: 'git-head' });
+      send({ type: 'gitBaselineChanged', version: 1, payload: {
+        available: true, tracked: true, mode: 'git-head', generation: 0, baseText, headOid: 'a123bcde'.repeat(5),
+        commit: { author: 'fixture', date: '2026-12-01', subject: 'Example revision' }
+      } });
+    }, initialText);
+    await waitForFrames(page, 2);
+    const historyRow = await page.$eval('.changes-review-git-row', row => {
+      const left = row.querySelector<HTMLElement>('[data-baseline="git-head"]')!;
+      const right = row.querySelector<HTMLElement>('[data-action="pick-git-commit"]')!;
+      return left.getAttribute('aria-checked') === 'true' && left.textContent === '与 Git a123bcde 比较'
+        && left.dataset.tooltip?.includes('Example revision') && right.textContent === '选择提交…'
+        && left.scrollWidth <= left.clientWidth && left.offsetHeight === right.offsetHeight
+        && document.querySelector('.changes-review-header')?.textContent?.includes('Git a123bcde');
+    });
+    if (!historyRow) throw new Error('Pinned Git revision, tooltip or split action was not displayed correctly');
+    await page.click('[data-baseline="current-edit"]');
     await page.click('[data-baseline="git-head"]');
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'gitBaselineChanged',

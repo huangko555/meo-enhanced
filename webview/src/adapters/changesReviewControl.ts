@@ -47,12 +47,13 @@ export type ChangesReviewState = {
   readonly comparison: ChangesReviewComparison;
   readonly markersVisible: boolean;
   readonly beforeContentVisible: boolean;
-  readonly gitBaseline: Pick<GitBaselinePayload, 'available' | 'tracked' | 'headOid' | 'reason'> | null;
+  readonly gitBaseline: Pick<GitBaselinePayload, 'available' | 'tracked' | 'headOid' | 'commit' | 'reason'> | null;
   readonly manualSnapshot: { readonly exists: boolean; readonly updatedAt: number | null };
 };
 
 export type ChangesReviewIntent =
   | { readonly type: 'selectBaseline'; readonly baseline: Exclude<ChangesReviewBaseline, 'manual'> | 'none' }
+  | { readonly type: 'pickGitCommit' }
   | { readonly type: 'selectManualSnapshot' }
   | { readonly type: 'createManualSnapshot' }
   | { readonly type: 'updateManualSnapshot' }
@@ -133,7 +134,11 @@ export function createChangesReviewControl(options: {
     return null;
   };
 
+  const commitHash = () => state.gitBaseline?.commit ? state.gitBaseline.headOid?.slice(0, 8) : undefined;
+
   const gitHeadLabel = (option: boolean): string => {
+    const hash = commitHash();
+    if (hash) return option ? strings().gitCommitOption(hash) : 'Git ' + hash;
     const value = strings();
     const status = gitHeadDisplayStatus();
     if (!status) return option ? value.gitHeadOption : value.gitHead;
@@ -150,7 +155,7 @@ export function createChangesReviewControl(options: {
     const value = strings();
     if (baseline === 'current-edit') return value.currentEdits;
     if (baseline === 'recent-save') return value.recentSave;
-    if (baseline === 'git-head') return 'Git HEAD';
+    if (baseline === 'git-head') return 'Git ' + (commitHash() ?? 'HEAD');
     return value.manualSnapshot;
   };
 
@@ -351,16 +356,33 @@ export function createChangesReviewControl(options: {
       GitCommitHorizontal,
       state.markersVisible && state.baseline === 'git-head' && gitHeadUnavailable()
     );
+    const gitRow = document.createElement('div');
+    gitRow.className = 'changes-review-split-row changes-review-git-row';
+    const gitAction = document.createElement('button');
+    gitAction.type = 'button';
+    gitAction.className = 'changes-review-split-action';
+    gitAction.dataset.action = 'pick-git-commit';
+    gitAction.textContent = value.pickGitCommit;
+    const commit = state.gitBaseline?.commit;
+    if (commit) {
+      const description = [commit.subject, commit.author + ' · ' + commit.date, state.gitBaseline?.headOid].join('\n');
+      gitHeadOption.dataset.tooltip = description;
+      if (state.baseline === 'git-head') comparison.dataset.tooltip = description;
+    }
+    const status = gitHeadDisplayStatus();
+    gitAction.disabled = !!status && !['binary', 'too-large', 'error'].includes(status);
+    panel.classList.toggle('has-git-status', !!status);
+    gitRow.append(gitHeadOption, gitAction);
     baselineSection.append(
       baselineHeading,
       createRadioOption('none', value.disableComparison, EyeOff),
       createRadioOption('current-edit', value.currentDiskVersionOption, Save),
       createRadioOption('recent-save', value.beforeLastSaveVersionOption, Bot),
-      gitHeadOption
+      gitRow
     );
 
     const snapshotRow = document.createElement('div');
-    snapshotRow.className = 'changes-review-snapshot-row';
+    snapshotRow.className = 'changes-review-snapshot-row changes-review-split-row';
     snapshotRow.classList.toggle('is-empty', !state.manualSnapshot.exists);
     const snapshotSelect = document.createElement('button');
     snapshotSelect.type = 'button';
@@ -391,7 +413,7 @@ export function createChangesReviewControl(options: {
     snapshotSelect.append(snapshotIcon, snapshotLabel, snapshotCheck);
     const snapshotAction = document.createElement('button');
     snapshotAction.type = 'button';
-    snapshotAction.className = 'changes-review-snapshot-action';
+    snapshotAction.className = 'changes-review-snapshot-action changes-review-split-action';
     snapshotAction.dataset.action = state.manualSnapshot.exists ? 'update-snapshot' : 'create-snapshot';
     const snapshotActionText = state.manualSnapshot.exists ? value.updateSnapshot : value.createSnapshot;
     const snapshotActionDescription = language === 'zh-CN'
@@ -433,6 +455,11 @@ export function createChangesReviewControl(options: {
       return;
     }
     const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
+    if (action === 'pick-git-commit') {
+      setOpen(false);
+      trigger.focus();
+      options.onIntent({ type: 'pickGitCommit' });
+    }
     if (action === 'select-snapshot') options.onIntent({ type: 'selectManualSnapshot' });
     if (action === 'create-snapshot') options.onIntent({ type: 'createManualSnapshot' });
     if (action === 'update-snapshot') options.onIntent({ type: 'updateManualSnapshot' });

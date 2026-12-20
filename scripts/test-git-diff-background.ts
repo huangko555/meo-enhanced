@@ -114,7 +114,9 @@ try {
   await page.evaluate(() => {
     const scope = window as any, editor = scope.__editor;
     scope.__buildsBeforeBaseline = scope.__fullLiveBuilds;
-    editor.setGitBaseline({ available: true, tracked: true, baseText: editor.getText().replace('distant-item', 'old-item') });
+    editor.setGitBaseline({ available: true, tracked: true, mode: 'git-head', headOid: 'a'.repeat(40),
+      commit: { subject: 'older', date: '2026-12-01', author: 'fixture' },
+      baseText: editor.getText().replace('distant-item', 'old-item') });
     scope.__buildsBeforeResult = scope.__fullLiveBuilds;
   });
   assert.equal(await page.evaluate(() => (window as any).__buildsBeforeResult - (window as any).__buildsBeforeBaseline), 0,
@@ -180,7 +182,12 @@ try {
         clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, bubbles: true, cancelable: true }));
       table.dispatchEvent(new PointerEvent('pointerup', { button: 0, pointerId: 41,
         clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, bubbles: true, cancelable: true }));
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!.click();
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'ContextMenu', bubbles: true, cancelable: true
+      }));
+      const remove = document.querySelector<HTMLButtonElement>('.meo-edge-menu [data-table-action="delete-row"]');
+      if (!remove || remove.disabled) throw new Error('Delete row must be available in the active row menu');
+      remove.click();
     };
     const text = '| Name |\n| --- |\n| one |\n| two |\n| three |\n\n' + 'Distant paragraph.\n\n'.repeat(5_000);
     scope.__editor = scope.__liveHistory.create({ parent: document.getElementById('editor'), text,

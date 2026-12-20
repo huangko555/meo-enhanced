@@ -23,6 +23,7 @@ export type EditorCommand =
   | { readonly type: 'setMode'; readonly mode: EditorMode }
   | { readonly type: 'setGitChangesGutter'; readonly visible?: boolean; readonly enabled?: boolean }
   | { readonly type: 'setGitDiffDetailsVisible'; readonly visible: boolean }
+  | { readonly type: 'pickGitCommit' }
   | { readonly type: 'setDiffBaselineMode'; readonly mode: DiffBaselineMode }
   | { readonly type: 'setFixedBaseline'; readonly enabled: boolean }
   | { readonly type: 'updateFixedBaseline' }
@@ -87,6 +88,7 @@ export function decodeEditorCommand(value: unknown): EditorCommand | null {
   switch (value.type) {
     case 'managePreviewPresets':
     case 'openFileTree':
+    case 'pickGitCommit':
     case 'resetWindowZoom':
       return { type: value.type };
     case 'setMode':

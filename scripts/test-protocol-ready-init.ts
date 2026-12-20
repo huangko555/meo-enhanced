@@ -931,10 +931,17 @@ assert.deepEqual(decodeGitBaselineChangedEvent({
 assert.equal(decodeGitBaselineChangedEvent({
   type: 'gitBaselineChanged', version: 4, payload: { available: true, tracked: true, mode: 'unknown' }
 }), null);
+const commitPayload = { available: true, tracked: true, mode: 'git-head', headOid: 'a'.repeat(40),
+  commit: { author: 'fixture', date: '2026-12-01', subject: 'edit' } };
+for (const payload of [commitPayload, { ...commitPayload, headOid: 'HEAD' },
+  { ...commitPayload, commit: { ...commitPayload.commit, author: 42 } }, { ...commitPayload, mode: 'fixed' }]) {
+  assert.equal(!!decodeGitBaselineChangedEvent({ type: 'gitBaselineChanged', version: 4, payload }), payload === commitPayload);
+}
 for (const command of [
   { type: 'setMode', mode: 'preview' },
   { type: 'setGitChangesGutter', enabled: false },
   { type: 'setGitDiffDetailsVisible', visible: true },
+  { type: 'pickGitCommit' },
   { type: 'setDiffBaselineMode', mode: 'git-head' },
   { type: 'setFixedBaseline', enabled: true },
   { type: 'updateFixedBaseline' },

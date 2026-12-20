@@ -44,6 +44,8 @@ export type DiffBaselineSelectionModule<TGitProjection> = {
   requestRefresh(options?: DiffBaselineRefreshRequest): void;
   savedRevisionChanged(): void;
   setMode(mode: DiffBaselineMode): Promise<void>;
+  selectGitCommit(commit: TGitProjection | null): Promise<void>;
+  getGitCommit(): TGitProjection | null;
   setFixed(enabled: boolean): Promise<void>;
   updateFixed(): Promise<void>;
   releaseFixed(): Promise<void>;
@@ -87,6 +89,7 @@ export function createDiffBaselineSelection<TGitProjection>(
 ): DiffBaselineSelectionModule<TGitProjection> {
   let mode = dependencies.initialMode;
   let fixedSelected = false;
+  let gitCommit: TGitProjection | null = null;
   let lastPublishedHash = '';
   let outputGeneration = 0;
   let selectionGeneration = 0;
@@ -118,24 +121,32 @@ export function createDiffBaselineSelection<TGitProjection>(
     lastPublishedHash = '';
   };
 
+  const setMode = async (nextMode: DiffBaselineMode): Promise<void> => {
+    if (disposed) return;
+    const transition = ++transitionGeneration;
+    mode = nextMode;
+    fixedSelected = false;
+    invalidateSelection();
+    await dependencies.output.publishFixedState(fixedState());
+    if (disposed || transition !== transitionGeneration) return;
+    await dependencies.persistMode(nextMode);
+    if (disposed || transition !== transitionGeneration) return;
+    requestRefresh({ forcePost: true, forceReload: nextMode === 'git-head' });
+  };
+
   return {
     getState,
     requestRefresh,
     savedRevisionChanged() {
       if (!disposed && mode !== 'git-head') requestRefresh({ forcePost: true });
     },
-    async setMode(nextMode) {
+    getGitCommit: () => gitCommit,
+    async selectGitCommit(commit) {
       if (disposed) return;
-      const transition = ++transitionGeneration;
-      mode = nextMode;
-      fixedSelected = false;
-      invalidateSelection();
-      await dependencies.output.publishFixedState(fixedState());
-      if (disposed || transition !== transitionGeneration) return;
-      await dependencies.persistMode(nextMode);
-      if (disposed || transition !== transitionGeneration) return;
-      requestRefresh({ forcePost: true, forceReload: nextMode === 'git-head' });
+      gitCommit = commit;
+      await setMode('git-head');
     },
+    setMode,
     async setFixed(enabled) {
       if (disposed) return;
       const transition = ++transitionGeneration;
@@ -202,7 +213,7 @@ export function createDiffBaselineSelection<TGitProjection>(
         if (fixedSelected && pinned) {
           selected = { kind: 'fixed', text: pinned.text };
         } else if (mode === 'git-head') {
-          selected = { kind: 'git-head', value: await dependencies.git.resolve(options.forceReload === true) };
+          selected = { kind: 'git-head', value: gitCommit ?? await dependencies.git.resolve(options.forceReload === true) };
         } else {
           const saved = await dependencies.saved.resolve(mode);
           selected = saved.ok
