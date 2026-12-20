@@ -62,7 +62,7 @@ async function main() {
           </div>
         </div>
         <div id="portal-menu" class="preview-dropdown-panel">Portalled window menu</div>
-        <div id="modal" class="meo-md-image-fullscreen-scrim" hidden></div>
+        <div id="modal" class="meo-fullscreen-scrim meo-md-image-fullscreen-scrim" hidden></div>
         </body>
       </html>`);
     await page.addStyleTag({ path: path.join(repoRoot, 'webview', 'src', 'styles.css') });
