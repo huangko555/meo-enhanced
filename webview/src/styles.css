@@ -2142,17 +2142,7 @@ button:focus-visible > .menu-switch {
 }
 
 .table-grid-header {
-  display: grid;
-  place-items: center;
   background-color: color-mix(in srgb, var(--meo-ui-text) 11%, transparent);
-}
-
-.table-grid-header::after {
-  content: '';
-  width: 11px;
-  height: 3px;
-  border-radius: 1px;
-  background: var(--meo-ui-text-muted);
 }
 
 /* Span existing tracks without adding cells or intercepting pointer input. */
