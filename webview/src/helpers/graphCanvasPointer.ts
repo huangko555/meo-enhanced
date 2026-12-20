@@ -5,19 +5,20 @@ export function mountGraphCanvasPointer(container: HTMLElement, options: {
 } = {}) {
   const doc = container.ownerDocument, win = doc.defaultView!;
   const root = container.getRootNode();
+  const interactive = options.interactive !== false;
   const sheet = doc.createElement('style');
   sheet.textContent = `
-    [data-meo-graph-canvas]{cursor:var(--meo-graph-drag-cursor,default)}
-    [data-meo-graph-canvas] svg,[data-meo-graph-canvas] svg *{
-      cursor:var(--meo-graph-drag-cursor,var(--meo-graph-node-cursor,default))!important
+    [data-meo-graph-canvas="pan"]:has(svg,canvas){--meo-graph-cursor:grab}
+    [data-meo-graph-canvas="pan"] [data-meo-graph-action]{--meo-graph-cursor:pointer}
+    [data-meo-graph-canvas],[data-meo-graph-canvas] svg,[data-meo-graph-canvas] svg *{
+      cursor:var(--meo-graph-drag-cursor,var(--meo-graph-cursor,default))!important
     }
-    [data-meo-graph-canvas] [data-meo-graph-action]{--meo-graph-node-cursor:pointer}
     [data-meo-graph-canvas] button svg,[data-meo-graph-canvas] button svg *{cursor:inherit!important}
   `;
   // Detached Live widgets will join their owner document; contributed blocks
   // already have a shadow root, which must own its own copy of the rules.
   (root.nodeType === 11 ? root : doc.head).appendChild(sheet);
-  container.setAttribute('data-meo-graph-canvas', '');
+  container.setAttribute('data-meo-graph-canvas', interactive ? 'pan' : 'static');
   const events = new AbortController(), signal = events.signal;
   let start: { id: number; x: number; y: number } | undefined;
   let dragging = false;
@@ -28,7 +29,7 @@ export function mountGraphCanvasPointer(container: HTMLElement, options: {
     container.classList.remove('meo-mermaid-dragging');
     if (active) options.onEnd?.();
   };
-  if (options.interactive !== false) {
+  if (interactive) {
     container.addEventListener('pointerdown', event => {
       if (event.button !== 0 || event.ctrlKey || event.composedPath().some(target =>
         target instanceof win.Element && target.matches('button, .meo-mermaid-zoom-controls'))) return;

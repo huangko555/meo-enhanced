@@ -4,7 +4,8 @@ import { writeFileSync } from 'node:fs';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
 
 export async function checkDocumentBlocks(page: Page, out: string) {
-  const checkWheel = async (fullscreen = false) => {
+  const checkWheel = async (mode: 'live' | 'preview' | 'fullscreen') => {
+    const fullscreen = mode === 'fullscreen';
     const snapshot = () => page.evaluate(fullscreen => {
       const preview = document.querySelector('#app')?.getAttribute('data-mode') === 'preview';
       const frame = document.querySelector<HTMLIFrameElement>('.preview-frame');
@@ -20,7 +21,7 @@ export async function checkDocumentBlocks(page: Page, out: string) {
         x: rect.left + offset.left + rect.width / 2, y: (visibleTop + visibleBottom) / 2 };
     }, fullscreen);
     const before = await snapshot();
-    assert.equal(before.cursor, 'default', 'Inline and fullscreen idle canvas use an arrow');
+    assert.equal(before.cursor, mode === 'preview' ? 'default' : 'grab', mode + ': only pannable maps show an open hand');
     await page.mouse.move(before.x, before.y); await page.mouse.wheel({ deltaY: 120 });
     await new Promise(resolve => setTimeout(resolve, 250));
     const after = await snapshot();
@@ -86,8 +87,8 @@ export async function checkDocumentBlocks(page: Page, out: string) {
         circle: getComputedStyle(root.querySelector('circle')!).cursor, count: root.querySelectorAll('g.markmap-node').length, buttons: root.querySelectorAll('circle[role=button]').length };
     }, fullscreen);
     assert.equal(result.outline, 'none', 'Block labels do not highlight on hover');
-    assert.equal(result.cursor, 'default', 'Labels keep the arrow in both presentations');
-    assert.equal(result.circle, fullscreen ? 'pointer' : 'default', 'Only fullscreen folding circles advertise clicks');
+    assert.equal(result.cursor, 'grab', 'Labels share the pan cursor in both presentations');
+    assert.equal(result.circle, fullscreen ? 'pointer' : 'grab', 'Only fullscreen folding circles advertise clicks');
     assert.equal(result.count, before.count, 'Content clicks do not change nodes');
     if (!fullscreen) assert.equal(result.buttons, 0, 'Inline nodes do not expose folding controls');
   };
@@ -108,15 +109,15 @@ export async function checkDocumentBlocks(page: Page, out: string) {
     const r = svg.getBoundingClientRect(); return { x: r.left + 20, y: r.top + 20, camera: JSON.stringify((svg as any).__zoom) };
   });
   const inlineCursor = () => page.evaluate(() => getComputedStyle(document.querySelector('.editor-host .meo-contributed-block')!.shadowRoot!.querySelector('svg')!).cursor);
-  assert.equal(await inlineCursor(), 'default');
+  assert.equal(await inlineCursor(), 'grab');
   await page.mouse.move(drag.x, drag.y); await page.mouse.down();
-  assert.equal(await inlineCursor(), 'default');
+  assert.equal(await inlineCursor(), 'grab');
   await page.mouse.move(drag.x + 2, drag.y + 1);
-  assert.equal(await inlineCursor(), 'default');
+  assert.equal(await inlineCursor(), 'grab');
   await page.mouse.move(drag.x + 35, drag.y + 25, { steps: 5 });
   assert.equal(await inlineCursor(), 'grabbing');
   await page.mouse.up();
-  assert.equal(await inlineCursor(), 'default');
+  assert.equal(await inlineCursor(), 'grab');
   assert.notEqual(await page.evaluate(() => JSON.stringify((document.querySelector('.editor-host .meo-contributed-block')!.shadowRoot!.querySelector('svg') as any).__zoom)), drag.camera, 'Inline mouse drag moves the canvas');
   assert.equal(await page.$('.meo-mermaid-editing-preview'), null, 'Dragging the canvas does not enter source editing');
   await page.mouse.click(drag.x, drag.y);
@@ -127,7 +128,7 @@ export async function checkDocumentBlocks(page: Page, out: string) {
   });
   await page.mouse.click(label.x, label.y);
   assert.equal(await page.$('.meo-mermaid-editing-preview'), null, 'Clicking a node does not enter source editing');
-  await checkWheel();
+  await checkWheel('live');
   await full(); await waitFull(); const initial = await nodeCount();
   await checkNodeInteraction(true);
   const fullQuote = await quoteStyle();
@@ -136,7 +137,7 @@ export async function checkDocumentBlocks(page: Page, out: string) {
     assert.equal(quote.whitespace, fullQuote[index]!.whitespace);
     assert(Math.abs(quote.gap - fullQuote[index]!.gap) < 0.1, 'Inline and fullscreen nested quotes have the same spacing');
   });
-  await checkWheel(true);
+  await checkWheel('fullscreen');
   await page.evaluate(() => {
     const root = document.querySelector('.meo-mermaid-fullscreen-scrim .meo-contributed-block')!.shadowRoot!;
     const travel = [...root.querySelectorAll('g.markmap-node')].find(node => node.textContent?.includes('Travel'))!;
@@ -173,7 +174,7 @@ export async function checkDocumentBlocks(page: Page, out: string) {
       && doc.defaultView!.getComputedStyle(canvas).backgroundColor === 'rgba(0, 0, 0, 0)';
     probe.remove(); return same;
   }), true, 'Default Preview graphs use the same background as Mermaid');
-  await checkWheel();
+  await checkWheel('preview');
   assert.equal(previewCount, initial, 'Preview uses authored folds, not fullscreen viewing folds');
   await full(); await waitFull(); assert.equal(await nodeCount(), folded, 'Live and Preview share local fullscreen folding');
   await page.keyboard.press('Escape');
@@ -257,7 +258,7 @@ export async function checkDocumentBlocks(page: Page, out: string) {
     if (large) await page.waitForFunction(() => (window as any).__viewportTestLargeBudget());
     await waitInline();
     assert.equal(await page.evaluate(() => (window as any).__viewportTestLargeBudget()), large);
-    await checkWheel();
+    await checkWheel('live');
     await page.click('.meo-mermaid-mode-btn');
     await page.waitForFunction(() => !!document.querySelector('.meo-mermaid-toolbar[data-meo-mermaid-mode=edit]'));
     await page.keyboard.press('End'); await page.keyboard.type(' revised');

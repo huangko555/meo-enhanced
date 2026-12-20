@@ -26,7 +26,8 @@ export async function checkPlantUmlBlocks(page: Page, out: string) {
     const root = doc.querySelector('.meo-contributed-block')!.shadowRoot!;
     const canvas = root.querySelector('.meo-contributed-canvas')!.getBoundingClientRect();
     const svg = root.querySelector('svg')!.getBoundingClientRect();
-    return { width: canvas.width, height: canvas.height, svgWidth: svg.width, svgHeight: svg.height,
+    return { cursor: doc.defaultView!.getComputedStyle(root.querySelector('svg')!).cursor,
+      width: canvas.width, height: canvas.height, svgWidth: svg.width, svgHeight: svg.height,
       centerX: svg.left + svg.width / 2 - canvas.left - canvas.width / 2 };
   });
   await replace(markdown()); await wait(); await settle();
@@ -40,9 +41,12 @@ export async function checkPlantUmlBlocks(page: Page, out: string) {
     return { x: r.left + 25, y: r.top + 25, scroll: view.scrollDOM.scrollTop,
       transform: (root.querySelector('.meo-mermaid-svg-wrapper') as HTMLElement).style.transform };
   });
+  const inlineCursor = () => page.evaluate(() => getComputedStyle(document.querySelector('.meo-contributed-block')!.shadowRoot!.querySelector('.meo-contributed-content')!).cursor);
+  assert.equal(await inlineCursor(), 'grab');
   await page.mouse.move(before.x, before.y); await page.mouse.down(); await page.mouse.move(before.x + 40, before.y + 25, { steps: 5 });
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.meo-contributed-block')!.shadowRoot!.querySelector('.meo-contributed-content')!).cursor), 'grabbing');
+  assert.equal(await inlineCursor(), 'grabbing');
   await page.mouse.up();
+  assert.equal(await inlineCursor(), 'grab');
   assert.equal(await page.$('.meo-mermaid-editing-preview'), null);
   const camera = () => page.evaluate(() => (document.querySelector('.meo-contributed-block')!.shadowRoot!.querySelector('.meo-mermaid-svg-wrapper') as HTMLElement).style.transform);
   const dragged = await camera(); assert.notEqual(dragged, before.transform);
@@ -108,6 +112,7 @@ export async function checkPlantUmlBlocks(page: Page, out: string) {
   for (const bad of ['@startuml\nnot valid ???\n@enduml', '@startuml\n!include https://example.invalid/private.puml\n@enduml']) {
     await replace(markdown(bad));
     await page.waitForFunction(() => !!document.querySelector('.meo-contributed-block')?.shadowRoot?.querySelector('.failure'));
+    assert.notEqual(await inlineCursor(), 'grab', 'A failed diagram has no canvas to pan');
     assert.equal(await page.evaluate(() => !!document.querySelector('.meo-contributed-block')!.shadowRoot!.querySelector('svg')), false);
     assert((await page.evaluate(() => document.querySelector('.meo-contributed-block')!.shadowRoot!.textContent))?.includes(bad));
     await replace(markdown()); await wait();
@@ -117,6 +122,7 @@ export async function checkPlantUmlBlocks(page: Page, out: string) {
   assert.equal(await page.evaluate(() => document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.querySelector('.meo-contributed-block')!.shadowRoot!.querySelector('.meo-contributed-content')!.hasAttribute('inert')), true);
   for (const mode of ['preview', 'live']) {
     await page.click(`button[data-mode="${mode}"]`); await wait(); await settle(); const wide = await measure();
+    assert.equal(wide.cursor, mode === 'preview' ? 'default' : 'grab');
     await page.setViewport({ width: 440, height: 800 }); await settle(); const narrow = await measure();
     assert(narrow.svgWidth <= narrow.width && narrow.height <= wide.height + 2);
     assert(Math.abs(narrow.centerX) < 3, JSON.stringify(narrow));

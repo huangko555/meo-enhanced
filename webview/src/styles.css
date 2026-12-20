@@ -5145,7 +5145,7 @@ html[data-editor-appearance='light'] .cm-tooltip.meo-hex-color-adjustment {
   text-align: center;
   color: var(--meo-foreground);
   background: var(--meo-code-background);
-  cursor: var(--meo-graph-drag-cursor, default);
+  cursor: default;
 }
 
 .cm-editor.meo-mode-live .cm-line.meo-md-code-block-start + .meo-mermaid-block {

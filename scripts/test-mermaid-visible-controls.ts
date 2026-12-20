@@ -164,12 +164,12 @@ try {
     const documentBefore = await page.evaluate(() => (window as any).controlsEditor.getText());
     for (const ending of ['release', 'cancel', 'capture', 'blur', 'buttons']) {
       await page.mouse.move(point.x, point.y);
-      assert.equal(await cursor(), 'default', context + ': idle arrow');
+      assert.equal(await cursor(), 'grab', context + ': idle canvas advertises panning');
       const initialTransform = await page.$eval(selector + ' .meo-mermaid-svg-wrapper', node => (node as HTMLElement).style.transform);
       await page.mouse.down();
-      assert.equal(await cursor(), 'default', context + ': press arrow');
-      await page.mouse.move(point.x + 2, point.y + 1);
-      assert.equal(await cursor(), 'default', context + ': jitter arrow');
+      assert.equal(await cursor(), 'grab', context + ': press keeps the open hand');
+      await page.mouse.move(point.x + 4, point.y);
+      assert.equal(await cursor(), 'grab', context + ': four pixels still count as a click');
       await page.mouse.move(point.x + 24, point.y + 14);
       assert.equal(await cursor(), 'grabbing', context + ': dragging hand');
       assert.notEqual(await page.$eval(selector + ' .meo-mermaid-svg-wrapper', node => (node as HTMLElement).style.transform), initialTransform, context + ': pan engine moves the graph');
@@ -180,14 +180,16 @@ try {
           { bubbles: true, pointerId: 1, buttons: 0 }));
       }, ending);
       else await page.mouse.up();
-      assert.equal(await cursor(), 'default', context + ': restored after ' + ending);
+      assert.equal(await cursor(), 'grab', context + ': restored after ' + ending);
       const transform = await page.$eval(selector + ' .meo-mermaid-svg-wrapper', node => (node as HTMLElement).style.transform);
       await page.mouse.move(point.x + 50, point.y + 35);
       assert.equal(await page.$eval(selector + ' .meo-mermaid-svg-wrapper', node => (node as HTMLElement).style.transform), transform,
         context + ': no stuck pan after ' + ending);
       if (ending !== 'release') await page.mouse.up();
     }
-    assert.equal(await page.$eval(selector + ' svg text', node => getComputedStyle(node).cursor), 'default');
+    assert.equal(await page.$eval(selector + ' svg text', node => getComputedStyle(node).cursor), 'grab');
+    assert.equal(await page.$eval('.meo-visual-control-btn[data-action="zoom-in"] svg', node => getComputedStyle(node).cursor),
+      'pointer', context + ': toolbar icons advertise clicks');
     assert.equal(await page.evaluate(() => (window as any).controlsEditor.getText()), documentBefore, context + ': pan never edits source');
   };
   await mount(false); await assertPosition('short');
