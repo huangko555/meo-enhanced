@@ -214,6 +214,7 @@ interface CellMatrix {
 
 interface WidgetTableData extends TableData {
   diffBaseline?: object;
+  reserveHeaderSpace: boolean;
   from: number;
   to: number;
   startLine: number;
@@ -3009,6 +3010,12 @@ function tableWidthIdentity(tableData: WidgetTableData): string {
   });
 }
 
+// Keep the column button's upper hit area off the preceding text, even when
+// the preceding line is outside CodeMirror's mounted viewport.
+function needsTableHeaderSpace(state: EditorState, startLine: number): boolean {
+  return startLine === 1 || /\S/.test(state.doc.line(startLine - 1).text);
+}
+
 function buildWidgetTableData(
   state: EditorState,
   data: BuiltTableData,
@@ -3057,6 +3064,7 @@ function buildWidgetTableData(
     }),
     startLine,
     endLine,
+    reserveHeaderSpace: needsTableHeaderSpace(state, startLine),
     diagnostics: tableDiagnostics,
     sourceRanges: collectTableSourceRanges(data),
     diffBaseline: comparison?.lines === diffLineFlags ? comparison.baseline : undefined,
@@ -3334,7 +3342,7 @@ function sameTableShape(left: WidgetTableData, right: WidgetTableData): boolean 
 
 function tablePreviewHeight(data: WidgetTableData): RenderedBlockPreviewHeight {
   return new RenderedBlockPreviewHeight(JSON.stringify([
-    'table', data.indent, liveBlockIndentKey(data.visualIndent), data.colCount,
+    'table', data.reserveHeaderSpace, data.indent, liveBlockIndentKey(data.visualIndent), data.colCount,
     data.headerCells.length, data.rows.map(row => row.length), data.alignments
   ]));
 }
@@ -3373,12 +3381,14 @@ class HtmlTableWidget extends UiLanguageSensitiveWidget {
     const signature = JSON.parse(previous.signature);
     signature.diffFlagsByLine = diffFlagsByLine;
     const nextSignature = JSON.stringify(signature);
-    if (from === previous.from && to === previous.to && startLine === previous.startLine && endLine === previous.endLine && nextSignature === previous.signature) return this;
-    const next = new HtmlTableWidget({ ...previous, from, to, startLine, endLine, diffFlagsByLine, signature: nextSignature,
+    const reserveHeaderSpace = needsTableHeaderSpace(state, startLine);
+    if (from === previous.from && to === previous.to && startLine === previous.startLine && endLine === previous.endLine
+      && reserveHeaderSpace === previous.reserveHeaderSpace && nextSignature === previous.signature) return this;
+    const next = new HtmlTableWidget({ ...previous, from, to, startLine, endLine, reserveHeaderSpace, diffFlagsByLine, signature: nextSignature,
       sourceRanges: previous.sourceRanges?.map(row => row.map(range => ({ ...range,
         from: changes.mapPos(range.from, 1), to: changes.mapPos(range.to, -1) })))
     }, this.stickyHeaderAdapterFactory, this.tableCommandEnvironment);
-    next.measuredHeightCache = this.measuredHeightCache;
+    if (reserveHeaderSpace === previous.reserveHeaderSpace) next.measuredHeightCache = this.measuredHeightCache;
     next.mountedController = this.mountedController;
     return next;
   }
@@ -3395,6 +3405,7 @@ class HtmlTableWidget extends UiLanguageSensitiveWidget {
       || this.tableCommandEnvironment !== other.tableCommandEnvironment
       || !sameTableShape(this.tableData, other.tableData)
       || this.tableData.signature !== other.tableData.signature
+      || this.tableData.reserveHeaderSpace !== other.tableData.reserveHeaderSpace
       || this.tableData.from !== other.tableData.from || this.tableData.to !== other.tableData.to
       || this.tableData.startLine !== other.tableData.startLine || this.tableData.endLine !== other.tableData.endLine
       || !sameTableSourceRanges(this.tableData.sourceRanges, other.tableData.sourceRanges)) return false;
@@ -3559,10 +3570,12 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const from = changes.mapPos(previous.from, 1);
     const to = changes.mapPos(previous.to, -1);
     const startLine = state.doc.lineAt(from).number;
-    if (from === previous.from && to === previous.to && startLine === previous.startLine) return;
+    const reserveHeaderSpace = needsTableHeaderSpace(state, startLine);
+    if (from === previous.from && to === previous.to && startLine === previous.startLine
+      && reserveHeaderSpace === previous.reserveHeaderSpace) return;
     const delta = startLine - previous.startLine;
     this.adoptEquivalentTableData({
-      ...previous, from, to, startLine, endLine: state.doc.lineAt(Math.max(from, to - 1)).number,
+      ...previous, from, to, startLine, reserveHeaderSpace, endLine: state.doc.lineAt(Math.max(from, to - 1)).number,
       sourceRanges: previous.sourceRanges?.map(row => row.map(range => ({ ...range, from: changes.mapPos(range.from, 1), to: changes.mapPos(range.to, -1) }))),
       diffFlagsByLine: previous.diffFlagsByLine && Object.fromEntries(Object.entries(previous.diffFlagsByLine).map(([line, flags]) => [Number(line) + delta, flags]))
     });
@@ -3586,6 +3599,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     };
     setSourceData(shell, 'meoRenderedBlockStartLine', String(tableData.startLine));
     setSourceData(shell, 'meoRenderedBlockEndLine', String(tableData.endLine));
+    shell.classList.toggle('has-header-space', tableData.reserveHeaderSpace);
     setSourceData(table, 'tableFrom', String(tableData.from));
     setSourceData(table, 'tableTo', String(tableData.to));
     setSourceData(table, 'tableSignature', tableWidthIdentity(tableData));
@@ -3784,11 +3798,13 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
                 from: range.from + delta,
                 to: range.to + delta
               })));
+            const startLine = view.state.doc.lineAt(node.from).number;
             this.adoptEquivalentTableData({
               ...this.tableData,
               from: node.from,
               to: node.to,
-              startLine: view.state.doc.lineAt(node.from).number,
+              startLine,
+              reserveHeaderSpace: needsTableHeaderSpace(view.state, startLine),
               endLine: view.state.doc.lineAt(Math.max(node.from, node.to - 1)).number,
               sourceRanges
             });
@@ -7335,6 +7351,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     }
     const shell = document.createElement('div');
     shell.className = 'meo-md-html-table-shell';
+    shell.classList.toggle('has-header-space', this.tableData.reserveHeaderSpace);
     // A remounted table sizes its native inputs in the next layout frame. Keep
     // the measured block height until then so virtualization cannot shrink it.
     if (this.measuredHeight > 0) shell.style.minHeight = `${this.measuredHeight}px`;

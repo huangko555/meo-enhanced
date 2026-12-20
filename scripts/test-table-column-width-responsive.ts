@@ -179,6 +179,35 @@ async function exerciseTableEdges(page: Page) {
       return (window as any).mount(value);
     }, sample), large);
     await settle(page);
+    assert.equal(await page.$eval(selector, el => el.hasAttribute('data-meo-table-windowed')), large);
+    const headerSpace = () => page.$eval(selector, el => {
+      const shell = el.closest('.meo-md-html-table-shell')!;
+      return el.getBoundingClientRect().top - shell.getBoundingClientRect().top;
+    });
+    assert.equal(await headerSpace(), 0, 'An existing blank line is enough clearance');
+    const changeGap = async (blank: boolean) => {
+      await page.evaluate(blank => {
+        const view = (window as any).editor.view;
+        const from = view.state.doc.line(2).from;
+        view.dispatch({ changes: { from, to: from + (blank ? 0 : 1), insert: blank ? '\n' : '' } });
+      }, blank);
+      await settle(page);
+    };
+    await changeGap(false);
+    assert.equal(await headerSpace(), 9, 'Reserve the column hit area before hover when prose touches the table');
+    await page.hover(selector + ' th:first-child');
+    await settle(page);
+    assert.ok(await page.$eval('.meo-edge-column', button => {
+      const r = button.getBoundingClientRect(), style = getComputedStyle(button);
+      const line = document.querySelector('.cm-line')!.getBoundingClientRect();
+      return r.top + parseFloat(getComputedStyle(button, '::before').top) >= line.bottom - .1
+        && document.elementFromPoint(r.left + r.width / 2, line.bottom - 1) !== button
+        && style.boxShadow === 'none' && style.borderRadius === '4px';
+    }), 'Leave the previous line selectable above the borderless column button');
+    assert.equal(await headerSpace(), 9, 'Hover must not move the table');
+    await page.mouse.move(5, 300);
+    await changeGap(true);
+    assert.equal(await headerSpace(), 0, 'Remove the extra clearance when the blank line returns');
     const head = (await (await page.$(selector + ' th:nth-child(2)'))!.boundingBox())!;
     const row = (await (await page.$(body(2, 0)))!.boundingBox())!;
     const x = head.x + head.width / 2, y = row.y + row.height / 2;
@@ -239,11 +268,14 @@ async function exerciseTableEdges(page: Page) {
     assert.ok(await page.$eval('.meo-edge-row', (button, y, left) => {
       const rect = button.getBoundingClientRect();
       const style = getComputedStyle(button);
-      return Math.abs(rect.top + rect.height / 2 - y) < 1 && Math.abs(rect.right - left) < 1
+      return Math.abs(rect.top + rect.height / 2 - y) < 1 && Math.abs(left - rect.right - 2) < 1
         && rect.width === 10 && rect.height === 26
-        && style.borderTopLeftRadius === '5px' && style.borderBottomLeftRadius === '5px'
-        && style.borderTopRightRadius === '0px' && style.borderBottomRightRadius === '0px';
-    }, y, row.x), 'Only the outer corners are rounded and the straight side meets the first cell');
+        && style.borderRadius === '4px' && style.boxShadow === 'none'
+        && getComputedStyle(button, '::after').boxShadow === 'none'
+        && document.elementFromPoint(left - 17, y) === button
+        && document.elementFromPoint(left - 1, y) === button
+        && document.elementFromPoint(left + 1, y)?.closest('td')?.dataset.tableCol === '0';
+    }, y, row.x), 'The 2px gap is clickable without taking space from the first cell');
     const handle = (await page.$('.meo-edge-row'))!;
     for (const offset of [47, 38, 23, 16, 7, 3]) {
       await move(row.x - offset, y);

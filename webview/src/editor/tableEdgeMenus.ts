@@ -572,8 +572,8 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     if (y2 <= y1) { remove('row'); return; }
     const count = scope.last - Math.max(1, scope.first) + 1;
     const name = count > 1 ? count + (zh ? ' 行' : ' rows') : zh ? '行操作' : 'Row actions';
-    // The row handle's flat right edge meets the visible table boundary.
-    at(scope, Math.max(10, left), (y1 + y2) / 2, name);
+    // The hit area ends at the grid, including the gap beside the visible button.
+    at(scope, left, (y1 + y2) / 2, name);
   }
   const unbindApproach = bindApproach(viewport, shell, cell => {
     if (held || hovered === cell) return;

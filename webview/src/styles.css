@@ -6678,8 +6678,8 @@ body:is(.outline-resizing, .check-width-resizing) .preview-frame {
   margin: 0 0 0 var(--meo-html-table-indent);
 }
 
-/* A document starting with a table must expose its editable header above the sticky threshold. */
-.cm-editor .meo-md-html-table-shell[data-meo-rendered-block-start-line='1'] {
+/* 5px of the column button and 4px of hit area above the grid. */
+.cm-editor .meo-md-html-table-shell.has-header-space {
   box-sizing: border-box;
   padding-top: 9px;
 }
@@ -10283,20 +10283,22 @@ dialog.meo-table-layout {
   font-size: 12px;
 }
 .meo-column-marker, .meo-table-edge {
-  --handle-stroke: inset 0 0 0 1px var(--meo-ui-border-float);
   position: fixed; z-index: var(--meo-layer-document-popover);
   transform: translate(-50%, -50%); width: 26px; height: 10px;
-  border: 0; border-radius: 5px; padding: 0; cursor: pointer;
-  background: var(--meo-ui-surface); color: var(--meo-ui-text);
-  box-shadow: var(--handle-stroke);
-  &.is-priority { --handle-stroke: inset 0 0 0 1.5px var(--meo-table-resize-guide); }
+  border: 0; border-radius: 4px; padding: 0; cursor: pointer;
+  background: var(--meo-semantic-tableBorder, var(--meo-ui-separator)); color: var(--meo-ui-text);
+  /* The document can have the opposite appearance to the toolbar. In high
+     contrast the grid itself uses the host's strong foreground border. */
+  :where(html[data-meo-document-contrast='low']) & { color: var(--meo-document-action-hover-text); }
+  :where(html[data-meo-ui-contrast='high']) & { color: var(--meo-ui-surface); }
+  &.is-priority { box-shadow: inset 0 0 0 1.5px var(--meo-table-resize-guide); }
   &::before { content: ''; position: absolute; inset: -4px 0; }
   &::after {
     content: ''; position: absolute; inset: 0 4px;
     background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) center / 6px 100%;
   }
   &:is(:hover, :focus-visible, [aria-expanded='true']) {
-    --handle-stroke: none;
+    box-shadow: none;
     background: var(--meo-table-resize-guide); color: white;
   }
 }
@@ -10308,19 +10310,11 @@ dialog.meo-table-layout {
 .mode-toolbar:has([aria-expanded='true'], .is-open) { z-index: var(--meo-layer-window-popover); }
 .meo-edge-row {
   width: 10px; height: 26px;
-  transform: translate(-100%, -50%);
-  border-radius: 5px 0 0 5px;
-  box-shadow: none;
-  &::before { inset: 0 0 0 -8px; }
-  &.is-header-row::before { left: -2px; }
-  /* Keep the column's fractional stroke. Clip only the side shared with the grid,
-     leaving the dots and the extended hit area in their original positions. */
-  &::after {
-    inset: 0 -2px 0 0; padding: 4px 2px 4px 0;
-    border-radius: inherit; box-shadow: var(--handle-stroke);
-    clip-path: inset(-2px 2px -2px -2px); pointer-events: none;
-    background-size: 100% 6px; background-origin: content-box; background-clip: content-box;
-  }
+  transform: translate(calc(-100% - 2px), -50%);
+  /* Include the gap in the original 18px (header: 12px) target, ending at the grid. */
+  &::before { inset: 0 -2px 0 -6px; }
+  &.is-header-row::before { left: 0; }
+  &::after { inset: 4px 0; background-size: 100% 6px; }
 }
 .meo-edge-menu.is-replaced { visibility: hidden; }
 .meo-edge-menu.is-replaced > .meo-table-submenu { visibility: visible; }
