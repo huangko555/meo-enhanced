@@ -161,6 +161,11 @@ try {
     await page.keyboard.press('ArrowLeft');
     await page.waitForSelector('.meo-md-image-fullscreen-img[alt="local"]:not([hidden])');
     assert.equal(await page.$eval('.meo-image-locate', button => getComputedStyle(button).userSelect), 'none');
+    const [toolbar, locate] = await page.$$eval('.meo-fullscreen-controls, .meo-image-locate', nodes => nodes.map(node => {
+      const style = getComputedStyle(node);
+      return [style.backgroundColor, style.color, style.borderRadius, style.boxShadow, node.getBoundingClientRect().height];
+    }));
+    assert.deepEqual(locate, toolbar, 'Show in document matches the fullscreen toolbar surface and height');
     assert.match(await page.$eval('.meo-md-image-fullscreen-img', node => (node as HTMLElement).style.transform), /scale\(1\)/);
     await page.screenshot({ path: `${output}/${large}-${layout}-${appearance}-fullscreen.png` });
     const center = await page.$eval('.meo-md-image-fullscreen-img', image => {

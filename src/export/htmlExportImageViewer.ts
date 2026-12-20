@@ -14,7 +14,7 @@ export const imageViewerCss = `
 .meo-viewer span{padding:0 4px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .meo-viewer button,.meo-img-open{padding:0;width:32px;height:32px;cursor:pointer}
 .meo-img-open{position:fixed;z-index:42;box-shadow:0 1px 4px #0004}
-.meo-viewer .locate{position:absolute;left:calc(100% + 8px);width:max-content;padding:0 12px;height:40px}
+.meo-viewer .locate{position:absolute;left:calc(100% + 8px);width:max-content;padding:0 12px;height:40px;box-shadow:inherit}
 .meo-viewer button:disabled{opacity:.35;cursor:default}
 .meo-viewer button:enabled:hover,.meo-img-open:hover{background:#505050}
 .meo-viewer svg,.meo-img-open svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}

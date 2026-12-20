@@ -822,6 +822,10 @@ try {
   await readingPage.keyboard.press('ArrowRight');
   assert.equal(await counter(), '2 / 3');
   assert.equal(await readingPage.$eval(viewer + ' img', el => el.getAttribute('alt')), 'Linked');
+  assert.ok(await readingPage.$eval(viewer + ' .locate', button => {
+    const toolbar = getComputedStyle(button.parentElement!);
+    return toolbar.boxShadow !== 'none' && getComputedStyle(button).boxShadow === toolbar.boxShadow;
+  }), 'Show in document shares the exported toolbar shadow');
   for (const control of ['button[aria-label="Zoom in"]', 'span']) {
     await readingPage.click(viewer + ' ' + control, { count: 3 });
     assert.equal(await readingPage.evaluate(() => window.getSelection()?.toString()), '',

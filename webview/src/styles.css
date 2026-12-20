@@ -10419,7 +10419,7 @@ html[data-meo-ui-contrast='normal'] :is(
   .settings-window, .meo-table-layout, .more-tools-panel, .preview-options-panel, .table-dropdown,
   .settings-reset-popover, .settings-confirm-popover, .feedback-version-information, .meo-quick-actions,
   .cm-tooltip.meo-hex-color-adjustment, .selection-inline-menu, .meo-paste-options-trigger,
-  .meo-fullscreen-controls, .meo-long-code-floating-action,
+  .meo-fullscreen-controls, .meo-image-locate, .meo-long-code-floating-action,
   :where([data-outline-mode='floating']) .outline-sidebar
 ) {
   border-color: color-mix(in srgb, var(--meo-panel-ink, var(--meo-ui-text)) 13%,
