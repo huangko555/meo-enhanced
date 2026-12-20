@@ -96,6 +96,11 @@ async function checkTableInsertionPaint(atEnd: boolean, fromSlash: boolean, insi
             firstCell: input instanceof HTMLTextAreaElement && input.dataset.tableRow === '0'
               && input.dataset.tableCol === '0' && input.selectionStart === 0 && input.selectionEnd === 0
           });
+          // A slash insertion can settle in one paint. Request another sample outside
+          // the measured line after the first edited frames, even on an idle surface.
+          if (scope.__presentationFrames.length === 2) {
+            document.getElementById('presentation-paint-witness')!.style.background = 'rgb(19,211,41)';
+          }
           scope.tableInsertionFrame = requestAnimationFrame(sample);
         }, 0);
         scope.tableInsertionFrame = requestAnimationFrame(sample);
@@ -315,6 +320,8 @@ async function insertAtScrollEnd(large: boolean, test = toolbarTable, nearViewpo
       await page.hover('.table-wrapper > .format-button');
       await page.waitForFunction(() => getComputedStyle(document.querySelector('.table-dropdown-wrapper')!).opacity === '1');
       await page.click('.table-wrapper > .format-button');
+      await page.hover('.table-grid-cell[data-row="3"][data-col="3"]');
+      assert.equal(await page.$eval('.table-size-label', el => el.textContent), '4 行 × 3 列');
       await page.click('.table-grid-cell[data-row="3"][data-col="3"]');
     }
     await frames(page, 16);

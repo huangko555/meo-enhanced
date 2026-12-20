@@ -689,42 +689,55 @@ tableDropdown.className = 'table-dropdown';
 const tableDropdownWrapper = document.createElement('div');
 tableDropdownWrapper.className = 'table-dropdown-wrapper';
 
+const tableBack = document.createElement('button');
+tableBack.type = 'button';
+tableBack.className = 'table-dropdown-back';
+const tableBackLabel = document.createTextNode('');
+tableBack.append(createElement(commandIcons.syntaxLeft, { width: 14, height: 14, 'aria-hidden': 'true' }), tableBackLabel);
+
 const tableGrid = document.createElement('div');
 tableGrid.className = 'table-grid';
 
 tableGrid.setAttribute('role', 'group');
-tableGrid.setAttribute('aria-label', activeUiStrings.table);
-const gridSize = 5;
-for (let row = 0; row < gridSize; row++) {
-  for (let col = 0; col < gridSize; col++) {
+// The first visual row is the header. The insertion command counts only data rows.
+const gridSize = 9;
+tableGrid.style.setProperty('--grid-size', String(gridSize));
+for (let col = 1; col <= gridSize; col++) {
+  const header = document.createElement('span');
+  header.className = 'table-grid-header';
+  header.setAttribute('aria-hidden', 'true');
+  tableGrid.appendChild(header);
+}
+const tableCells: HTMLButtonElement[] = [];
+for (let row = 1; row < gridSize; row++) {
+  for (let col = 1; col <= gridSize; col++) {
     const cell = document.createElement('button');
     cell.type = 'button';
     cell.tabIndex = -1;
     cell.className = 'table-grid-cell';
-    cell.dataset.row = String(row + 1);
-    cell.dataset.col = String(col + 1);
-    if (row === 0 && col === 0) {
-      cell.classList.add('is-highlighted');
-    }
+    cell.dataset.row = String(row);
+    cell.dataset.col = String(col);
+    tableCells.push(cell);
     tableGrid.appendChild(cell);
   }
 }
 
 const tableSizeLabel = document.createElement('div');
 tableSizeLabel.className = 'table-size-label';
-const tableSizeText = (rows: number, cols: number) => activeUiLanguage === 'zh-CN'
-  ? rows + ' 行 × ' + cols + ' 列'
-  : rows + (rows === 1 ? ' row × ' : ' rows × ') + cols + (cols === 1 ? ' col' : ' cols');
+const tableSizeText = (dataRows: number, cols: number) => activeUiLanguage === 'zh-CN'
+  ? (dataRows + 1) + ' 行 × ' + cols + ' 列'
+  : (dataRows + 1) + ' rows × ' + cols + (cols === 1 ? ' col' : ' cols');
 const refreshTableLabels = () => {
+  tableBackLabel.data = settingsText(activeUiLanguage, '返回插入菜单', 'Back to Insert');
   tableGrid.setAttribute('aria-label', activeUiStrings.table);
-  for (const cell of tableGrid.querySelectorAll<HTMLElement>('.table-grid-cell')) {
-    cell.setAttribute('aria-label', tableSizeText(Number(cell.dataset.row), Number(cell.dataset.col)));
+  const headerNote = settingsText(activeUiLanguage, '，含一行表头', ', including one header row');
+  for (const cell of tableCells) {
+    cell.setAttribute('aria-label', tableSizeText(Number(cell.dataset.row), Number(cell.dataset.col)) + headerNote);
   }
 };
 refreshTableLabels();
-tableSizeLabel.textContent = tableSizeText(1, 1);
 
-tableDropdown.append(tableGrid, tableSizeLabel);
+tableDropdown.append(tableBack, tableGrid, tableSizeLabel);
 tableDropdownWrapper.appendChild(tableDropdown);
 
 const tableWrapper = document.createElement('div');
@@ -735,16 +748,13 @@ let selectedTableCols = 1;
 let selectedTableRows = 1;
 
 const updateTableGridHighlight = (hoveredCol: number, hoveredRow: number) => {
-  const cells = tableGrid.querySelectorAll('.table-grid-cell');
-  cells.forEach((cell) => {
-    const cellCol = parseInt((cell as HTMLElement).dataset.col ?? '', 10);
-    const cellRow = parseInt((cell as HTMLElement).dataset.row ?? '', 10);
-    cell.classList.toggle('is-highlighted', cellCol <= hoveredCol && cellRow <= hoveredRow);
-  });
+  tableGrid.style.setProperty('--selected-cols', String(hoveredCol));
+  tableGrid.style.setProperty('--selected-rows', String(hoveredRow + 1));
   tableSizeLabel.textContent = tableSizeText(hoveredRow, hoveredCol);
   selectedTableCols = hoveredCol;
   selectedTableRows = hoveredRow;
 };
+updateTableGridHighlight(1, 1);
 
 function highlightTableCell(event: Event) {
   const cell = (event.target as Element).closest<HTMLElement>('.table-grid-cell');
@@ -758,6 +768,12 @@ tableGrid.addEventListener('mouseleave', () => {
 });
 tableGrid.addEventListener('keydown', event => {
   if (!(event.target instanceof HTMLButtonElement)) return;
+  if (event.key === 'Escape' && !tableWrapper.closest('.is-insert-menu')) {
+    event.preventDefault();
+    tableWrapper.classList.add('is-dismissed');
+    tableBtn.focus();
+    return;
+  }
   const col = Number(event.target.dataset.col), row = Number(event.target.dataset.row);
   if (!['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
   if (event.key === 'ArrowLeft' && col === 1) return; // Let the parent menu return to its trigger.
@@ -765,13 +781,22 @@ tableGrid.addEventListener('keydown', event => {
   event.stopPropagation();
   const x = col + Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
   const y = row + Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp');
-  if (x >= 1 && x <= gridSize && y >= 1 && y <= gridSize) {
-    tableGrid.querySelectorAll<HTMLButtonElement>('button')[(y - 1) * gridSize + x - 1].focus();
+  if (x >= 1 && x <= gridSize && y >= 1 && y < gridSize) {
+    tableCells[(y - 1) * gridSize + x - 1].focus();
   }
+});
+// The full toolbar opens on hover. Release the area over the newly inserted table
+// immediately, even if the pointer hasn't moved since picking the size.
+tableBtn.addEventListener('pointerenter', () => tableWrapper.classList.remove('is-dismissed'));
+tableBtn.addEventListener('keydown', event => {
+  if (tableWrapper.closest('.is-insert-menu') || !['ArrowDown', 'Enter', ' '].includes(event.key)) return;
+  event.preventDefault();
+  tableCells[0].focus();
 });
 tableGrid.addEventListener('click', (event) => {
   const cell = (event.target as Element).closest<HTMLElement>('.table-grid-cell');
   if (!cell || !editor) return;
+  if (!tableWrapper.closest('.is-insert-menu')) tableWrapper.classList.add('is-dismissed');
   editor.insertFormat('table', { cols: Number(cell.dataset.col), rows: Number(cell.dataset.row) });
   editor.focus();
 });
@@ -1626,7 +1651,7 @@ toolbarOverflowIndicator.appendChild(createElement(Ellipsis, { width: 18, height
 
 const insertMenu = bindInsertMenu(toolbarOverflowSection, [
   { trigger: headingBtn, popup: headingDropdownWrapper },
-  { trigger: tableBtn, popup: tableDropdownWrapper }
+  { trigger: tableBtn, popup: tableDropdownWrapper, back: tableBack }
 ]);
 const fullToolbarTitles = ['显示完整工具栏', 'Use full toolbar'] as const;
 const fullToolbarSeparator = document.createElement('div');
@@ -1649,8 +1674,7 @@ const setToolbarOverflowVisible = (visible: boolean): void => {
   if (visible) {
     const toolbarLeft = toolbar.getBoundingClientRect().left;
     const buttonLeft = toolbarOverflowIndicator.getBoundingClientRect().left;
-    const submenuSpace = toolbarOverflowSection.classList.contains('is-insert-menu') ? 146 : 0;
-    const panelWidth = toolbarOverflowSection.getBoundingClientRect().width + submenuSpace;
+    const panelWidth = toolbarOverflowSection.getBoundingClientRect().width + insertMenu.submenuSpace();
     toolbarOverflowSection.style.left = `${Math.max(8, Math.min(buttonLeft, window.innerWidth - panelWidth - 8)) - toolbarLeft}px`;
   }
 };
