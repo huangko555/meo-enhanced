@@ -1662,11 +1662,6 @@ dialog.version-history {
   border-radius: var(--meo-field-radius);
   background: var(--meo-ui-surface-field);
 }
-.version-history:not(.is-comparing) .version-history-compare:enabled {
-  color: var(--meo-ui-accent-text);
-  border-color: color-mix(in srgb, currentColor 40%, var(--meo-ui-border-float));
-  background: color-mix(in srgb, currentColor 8%, var(--meo-ui-surface));
-}
 .version-history .version-history-compare:enabled:hover {
   border-color: currentColor;
   background: var(--meo-ui-surface-hover);
@@ -1680,21 +1675,29 @@ dialog.version-history {
 .version-history-select .preview-toolbar-dropdown-value { flex: 1; text-align: left; }
 .version-history-select[aria-expanded='false'] .preview-select-label { color: var(--meo-ui-text-placeholder); }
 .version-history-menu .changes-review-section-label:first-child { border: 0; margin-top: 0; padding-top: 0; }
-.version-history-menu small { flex: none; color: var(--meo-ui-text-muted); }
-.version-history-menu .preview-dropdown-option span {
+.version-history-lines { min-width: 0; flex: 1; }
+.version-history-lines span {
+  display: block;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
-  text-align: left;
-  flex: 1;
 }
+.version-history-lines small {
+  display: flex;
+  align-items: baseline;
+  color: var(--meo-ui-text-muted-on-raised);
+  font-size: 11px;
+  line-height: 16px;
+  min-height: 16px;
+}
+.version-history-lines time { flex: none; font-variant-numeric: tabular-nums; }
+.version-history-lines span + time::before { content: '·'; margin-inline: 5px; }
 .version-history .version-history-menu { width: min(340px, calc(100vw - 16px)); }
 .version-history-menu .changes-review-section-label {
   margin-top: 5px;
   padding: 6px 16px 2px;
   border-top: 1px solid var(--meo-ui-separator);
 }
-.version-history-menu span > small { display: block; white-space: normal; }
 .version-history-more { justify-content: center; }
 .version-history-more[hidden] { display: none; }
 .version-history .version-history-body { position: relative; inset: auto; flex: 1; }
@@ -9540,7 +9543,7 @@ body .cm-tooltip.meo-hex-color-adjustment,
 .settings-paste-contexts dd,
 .settings-searchbox > svg,
 .settings-search-clear { color: var(--meo-ui-text-muted); }
-html[data-meo-ui-contrast='normal'] .changes-review-panel .changes-review-section-label { color: color-mix(in srgb, var(--meo-ui-text) 60%, var(--meo-ui-surface-raised)); }
+html[data-meo-ui-contrast='normal'] .changes-review-section-label { color: color-mix(in srgb, var(--meo-ui-text) 60%, var(--meo-ui-surface-raised)); }
 .find-input-wrap .find-clear-button { color: var(--meo-ui-text-muted); }
 .find-panel .find-clear-button:is(:hover, :focus-visible) { color: var(--meo-ui-text-muted); background: transparent; }
 .find-panel .find-clear-button:focus-visible { outline: 1px solid var(--meo-ui-focus); outline-offset: -2px; }

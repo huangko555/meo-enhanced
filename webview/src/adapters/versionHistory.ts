@@ -183,6 +183,13 @@ export function createVersionHistory(options: {
     (list.querySelector<HTMLButtonElement>('[aria-selected=true]') ?? list.querySelector('button'))?.focus();
   }
 
+  function menuText(text: string) {
+    const line = document.createElement('span');
+    line.textContent = line.dataset.tooltip = text;
+    line.dataset.tooltipKind = 'fulltext';
+    return line;
+  }
+
   function render() {
     const s = strings();
     const focused = menu.contains(document.activeElement);
@@ -233,20 +240,20 @@ export function createVersionHistory(options: {
       row.dataset.version = version.key;
       row.setAttribute('role', 'option');
       row.disabled = !!target && (choosingTarget ? selected : target) === version;
-      const chosen = (choosingTarget ? target : selected) === version;
-      row.setAttribute('aria-selected', String(chosen));
-      const label = document.createElement('span');
-      label.textContent = version.label();
-      row.append(label);
+      row.setAttribute('aria-selected', String((choosingTarget ? target : selected) === version));
+      const lines = document.createElement('span');
+      lines.className = 'version-history-lines';
+      const info = document.createElement('small');
+      const description = version.detail?.();
+      if (description) info.append(menuText(description));
       const timestamp = versionTime(version.date, s.yesterday);
-      const detail = [version.detail?.(), timestamp.full].filter(Boolean);
-      row.dataset.tooltip = [label.textContent, ...detail].join('\n');
-      const description = chosen ? detail.join(' · ') : timestamp.short;
-      if (description) {
-        const info = document.createElement('small');
-        info.textContent = description;
-        (chosen ? label : row).append(info);
+      if (timestamp.full) {
+        const time = document.createElement('time');
+        time.textContent = timestamp.short === s.yesterday ? s.yesterday + ' ' + timestamp.full.slice(-5) : timestamp.full;
+        info.append(time);
       }
+      lines.append(menuText(version.label()), info);
+      row.append(lines);
       if (key === version.key) focus = row;
     }
     more.hidden = !hasMore && !retry && gitRequest?.action !== 'list';
@@ -336,7 +343,7 @@ export function createVersionHistory(options: {
       localId = undefined;
       const local: Version[] = [];
       if (message.saved !== null) local.push({ key: 'current-edit', label: () => strings().currentEdits,
-        text: message.saved.text, date: message.saved.modifiedAt });
+        text: message.saved.text, date: message.saved.modifiedAt, detail: () => strings().historySaved });
       if (message.beforeEdits !== null) local.push({ key: 'recent-save', label: () => strings().recentSave,
         text: message.beforeEdits.text, date: message.beforeEdits.modifiedAt, detail: () => strings().historyBefore });
       if (message.snapshot) local.push({ key: 'manual', label: () => strings().manualSnapshot,

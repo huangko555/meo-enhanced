@@ -387,6 +387,7 @@ export type UiStrings = Readonly<{
   historySnapshots: string;
   historyCommits: string;
   historyAtOpen: string;
+  historySaved: string;
   historyBefore: string;
   historySnapshotInfo: string;
   yesterday: string;
@@ -681,7 +682,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     versionHistory: 'Version History', viewHistory: 'View Version History…', returnToEditor: 'Back to editor',
     historyDocument: 'Document', historySnapshots: 'Snapshots', historyCommits: 'Git commits',
     historyAtOpen: 'Content when history opened, including unsaved edits',
-    historyBefore: 'Saved content before the latest edit session', historySnapshotInfo: 'Saved content pinned in this session',
+    historySaved: 'Saved on disk', historyBefore: 'Saved before these edits', historySnapshotInfo: 'Pinned in this session',
     yesterday: 'Yesterday',
     historyViewing: 'Viewing',
     historyCompare: 'Compare with current document',
@@ -1000,7 +1001,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     versionHistory: '历史版本', viewHistory: '查看历史版本…', returnToEditor: '返回编辑',
     historyDocument: '文档', historySnapshots: '快照', historyCommits: 'Git 提交',
     historyAtOpen: '进入历史版本时的正文，包含未保存的修改',
-    historyBefore: '本轮写入前的已保存内容', historySnapshotInfo: '本次打开文档期间固定的已保存内容',
+    historySaved: '磁盘上的已保存内容', historyBefore: '本轮修改前保存的内容', historySnapshotInfo: '本次打开期间固定的已保存内容',
     yesterday: '昨天',
     historyViewing: '正在查看',
     historyCompare: '与当前文档并排比较',

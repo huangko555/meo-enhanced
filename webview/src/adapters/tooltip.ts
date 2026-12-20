@@ -275,7 +275,7 @@ export function createTooltip(anchor: HTMLElement, options: {
     const requested = options.placement ?? anchor.dataset.tooltipPlacement;
     const placement = requested === 'top' || requested === 'bottom' || requested === 'left' || requested === 'right' ? requested : undefined;
     const list = dialogSide ?? (!placement && !point && content.kind === 'fulltext'
-      ? anchor.closest('.outline-sidebar, .meo-input-suggestions')?.getBoundingClientRect() : undefined);
+      ? anchor.closest('.outline-sidebar, .meo-input-suggestions, .version-history-menu')?.getBoundingClientRect() : undefined);
     // Explicit menu-item hints belong to the small control, not its containing menu.
     const obstacles: Bounds[] = menus.filter(menu => (!placement && !point) || !menu.contains(anchor)).map(menu => menu.getBoundingClientRect());
     const menuOwner = anchor.closest('.heading-wrapper, .table-wrapper, .preview-export-control, .preview-select-control, .changes-review-control, [data-hover-menu]') ?? anchor.parentElement;

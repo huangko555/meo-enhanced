@@ -276,7 +276,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
       snapshot: { text: 'Captured snapshot', updatedAt: new Date().setDate(new Date().getDate() - 1) } });
     send({ type: 'gitHistoryResult', requestId: list.requestId, kind: 'page', more: true, entries: [
       { subject: '补充离线阅读说明和阅读进度同步规则', author: '示例作者', date: '2026-12-01T11:30:00+08:00', oid: 'a'.repeat(40) },
-      { subject: 'Earlier draft', author: 'fixture', date: '2026-11-29', oid: 'b'.repeat(40) }
+      { subject: 'Earlier draft of the offline reading guide with examples for large documents', author: 'fixture', date: '2026-11-29', oid: 'b'.repeat(40) }
     ] });
     const read = out.at(-1);
     if (read?.action !== 'read') throw new Error('History must inspect Git without selecting a new baseline');
@@ -314,7 +314,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.ok(await page.$eval('.version-history-compare', button => {
     const style = getComputedStyle(button);
     const picker = getComputedStyle(document.querySelector('.version-history-select')!);
-    return style.borderStyle === 'solid' && style.backgroundColor !== 'rgba(0, 0, 0, 0)'
+    return style.color === picker.color && style.borderStyle === 'solid' && style.backgroundColor !== 'rgba(0, 0, 0, 0)'
       && style.height === picker.height && style.borderRadius === picker.borderRadius;
   }), 'The comparison action must look like a button and align with the version field');
   assert.equal(await page.$('.version-history-locked[data-tooltip], .version-history-status:not([hidden])'), null);
@@ -459,6 +459,20 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.click(panes + ':last-child .cm-line');
   await assertActiveSide('target');
   await page.click('.version-history-select[data-side="base"]');
+  const historyMenu = '.version-history-menu';
+  assert.ok(await page.$eval(historyMenu, menu => {
+    const rows = Array.from(menu.querySelectorAll('[data-version]'));
+    return rows.every(row => row.clientHeight === rows[0]!.clientHeight && row.querySelector('small')?.textContent)
+      && getComputedStyle(menu.querySelector('.changes-review-section-label')!).color !== getComputedStyle(rows[0]!).color;
+  }), 'All versions must show their details before selection, under subdued group labels');
+  const truncated = '[data-version^="git:b"] .version-history-lines > span';
+  await page.hover(truncated);
+  const hint = '.version-history .meo-tooltip.is-visible[data-side=right]';
+  await page.waitForSelector(hint, { visible: true, timeout: 3000 });
+  assert.equal(await page.$eval(hint + ' .meo-tooltip-text', el => el.textContent),
+    await page.$eval(truncated, el => el.textContent), 'Show only the truncated text alongside its menu');
+  await page.hover('[data-version="current"] .version-history-lines > span');
+  await page.waitForSelector(hint, { hidden: true });
   await page.keyboard.press('Escape');
   await assertActiveSide('base');
   await page.click('.version-history-select[data-side="target"]');
@@ -533,14 +547,15 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   const menu = await page.$eval('.version-history-menu', list => ({
     groups: Array.from(list.querySelectorAll('.changes-review-section-label'), e => e.textContent),
     versions: Array.from(list.querySelectorAll<HTMLElement>('[data-version]'), e => e.dataset.version),
-    snapshotTime: list.querySelector('[data-version="manual"] small')?.textContent,
-    unknownTime: list.querySelector('[data-version="recent-save"] small')?.textContent
+    snapshotTime: list.querySelector('[data-version="manual"] time')?.textContent,
+    unknownTime: list.querySelector('[data-version="recent-save"] time')?.textContent
   }));
   assert.deepEqual(menu.groups, mode === 'live' ? ['文档', '快照', 'Git 提交'] : ['Document', 'Snapshots', 'Git commits']);
   assert.deepEqual(menu.versions.slice(0, 4), ['current', 'current-edit', 'recent-save', 'manual']);
-  assert.equal(menu.snapshotTime, mode === 'live' ? '昨天' : 'Yesterday');
+  assert.match(menu.snapshotTime!, zh ? /^昨天 \d{2}:\d{2}$/ : /^Yesterday \d{2}:\d{2}$/);
   assert.equal(menu.unknownTime, undefined);
-  assert.match(await page.$eval('.version-history-menu [aria-selected=true] small', e => e.textContent!), /示例作者 · 2026-\d{2}-\d{2} \d{2}:\d{2}/);
+  assert.equal(await page.$eval('.version-history-menu [aria-selected=true] small span', e => e.textContent), '示例作者');
+  assert.match(await page.$eval('.version-history-menu [aria-selected=true] time', e => e.textContent!), /^2026-\d{2}-\d{2} \d{2}:\d{2}$/);
   assert.equal(await page.$eval('.version-history-locked', e => e.getAttribute('data-tooltip')), zh ? '只读' : 'Read-only');
   await page.click('.version-history-more');
   await page.evaluate(() => {
