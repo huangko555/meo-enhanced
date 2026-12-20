@@ -2055,8 +2055,9 @@ button:focus-visible > .menu-switch {
 .heading-dropdown-wrapper {
   position: absolute;
   top: 100%;
-  left: 0;
-  padding: 5px 0;
+  left: calc(50% + 1px);
+  transform: translateX(-50%);
+  padding: 5px 25px;
   z-index: var(--meo-layer-toolbar-popover);
   opacity: 0;
   pointer-events: none;
