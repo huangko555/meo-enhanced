@@ -66,6 +66,9 @@ try {
   await cycle();
   await page.waitForSelector('.meo-mermaid-editing-preview');
   await page.waitForSelector(dock);
+  const fitArtwork = (toolbar: string) => page.$eval(toolbar + ' [data-action="fit"] svg', svg => svg.innerHTML);
+  const embeddedFit = await fitArtwork(dock);
+  assert.match(embeddedFit, /fill="currentColor"/);
   await page.$eval(dock + ' button[data-action="zoom-in"]', node => (node as HTMLElement).click());
   const rect = await page.$eval('.meo-mermaid-block', node => node.getBoundingClientRect().toJSON());
   await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -141,6 +144,7 @@ try {
   assert.deepEqual(await page.$$eval('.meo-mermaid-fullscreen-controls button', buttons => buttons.map(b => b.getAttribute('data-action'))),
     ['zoom-out', 'zoom-in', 'fit', 'close'], 'Diagram controls never include image navigation');
   const fittedCamera = await fullscreenCamera();
+  assert.equal(await fitArtwork('.meo-mermaid-fullscreen-controls'), embeddedFit, 'Both diagram toolbars show the same fit icon');
   const bottomGap = () => page.evaluate(() => document.querySelector('.meo-fullscreen-controls')!.getBoundingClientRect().top
     - document.querySelector('.meo-mermaid-fullscreen svg')!.getBoundingClientRect().bottom);
   assert.ok(await bottomGap() > 0, 'Fitted diagram clears the toolbar');

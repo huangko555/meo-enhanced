@@ -1,4 +1,5 @@
 import type { UiLanguage } from '../foundation/uiLanguage';
+import { prepareImageCounter, viewerIconSize, visualIcons } from '../shared/visualControls';
 
 // Only the active image needs a launcher. Keep both controls outside the article
 // so that inline images, links and table cells retain their original geometry.
@@ -11,13 +12,13 @@ export const imageViewerCss = `
 .meo-viewer img:active{cursor:grabbing}
 .meo-viewer div,.meo-viewer button,.meo-img-open{display:flex;align-items:center;justify-content:center;color:white;border:0;background:#292929f5;border-radius:6px;font:13px system-ui}
 .meo-viewer div{position:absolute;bottom:12px;gap:2px;padding:4px;max-width:94vw;box-shadow:0 1px 8px #0005}
-.meo-viewer span{padding:0 4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.meo-viewer div>span{padding:0 4px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .meo-viewer button,.meo-img-open{padding:0;width:32px;height:32px;cursor:pointer}
 .meo-img-open{position:fixed;z-index:42;box-shadow:0 1px 4px #0004}
 .meo-viewer .locate{position:absolute;left:calc(100% + 8px);width:max-content;padding:0 12px;height:40px;box-shadow:inherit}
 .meo-viewer button:disabled{opacity:.35;cursor:default}
 .meo-viewer button:enabled:hover,.meo-img-open:hover{background:#505050}
-.meo-viewer svg,.meo-img-open svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.meo-viewer svg,.meo-img-open svg{width:${viewerIconSize}px;height:${viewerIconSize}px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .meo-viewer [hidden],.meo-img-open[hidden]{display:none}
 @media(max-width:580px){.meo-viewer .locate{left:auto;right:0;bottom:calc(100% + 6px)}}
 @media print{.meo-viewer[open],.meo-img-open{display:none}}
@@ -27,11 +28,33 @@ export function buildImageViewerScript(language: UiLanguage) {
   const labels = language === 'zh-CN'
     ? ['全屏查看图片', '上一张', '下一张', '缩小', '放大', '适应窗口', '关闭', '定位原文']
     : ['View image fullscreen', 'Previous image', 'Next image', 'Zoom out', 'Zoom in', 'Fit to window', 'Close', 'Show in document'];
-  return `(${mountImageViewer})(${JSON.stringify(labels)})`;
+  return `/*
+Feather icons distributed with Lucide (MIT)
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+(${mountImageViewer})(${JSON.stringify(labels)},${JSON.stringify(visualIcons)},${prepareImageCounter})`;
 }
 
 /** Serialized into standalone HTML. Use the reader's existing resource, including picture sources. */
-function mountImageViewer(labels: string[]) {
+function mountImageViewer(labels: string[], icons: typeof visualIcons, prepareCounter: typeof prepareImageCounter) {
   const root = document.getElementById('meo-export-root')!;
   const viewer = document.createElement('dialog');
   const picture = new Image();
@@ -40,7 +63,7 @@ function mountImageViewer(labels: string[]) {
   viewer.className = 'meo-viewer';
   viewer.setAttribute('aria-label', labels[0]);
   picture.draggable = false;
-  count.setAttribute('aria-live', 'polite');
+  let current: HTMLElement;
   viewer.append(picture, controls);
   let images: HTMLImageElement[] = [];
   let source: HTMLImageElement, candidate: HTMLImageElement, index = 0;
@@ -81,8 +104,7 @@ function mountImageViewer(labels: string[]) {
     fit();
     previous.disabled = i === 0;
     next.disabled = i === images.length - 1;
-    count.textContent = `${i + 1} / ${images.length}`;
-    previous.hidden = next.hidden = count.hidden = images.length === 1;
+    current.textContent = String(i + 1);
     locate.hidden = image === source;
   };
   const open = (image: HTMLImageElement) => {
@@ -90,6 +112,8 @@ function mountImageViewer(labels: string[]) {
     const start = images.indexOf(image);
     if (start < 0) return;
     source = image;
+    current = prepareCounter(count, images.length);
+    previous.hidden = next.hidden = count.hidden = images.length === 1;
     launcher.hidden = true;
     scroll = window.scrollY;
     overflow = document.documentElement.style.overflow;
@@ -97,29 +121,39 @@ function mountImageViewer(labels: string[]) {
     viewer.showModal();
     show(start);
   };
-  const button = (label: string, path: string, run: () => void) => {
+  const button = (label: string, icon: keyof typeof icons | null, run: () => void) => {
     const el = document.createElement('button');
     el.type = 'button';
     el.title = label;
     el.setAttribute('aria-label', label);
-    if (path) el.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>`;
-    else el.textContent = label;
+    if (icon) {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      for (const [tag, attrs] of icons[icon]) {
+        const child = document.createElementNS(ns, tag);
+        for (const [key, value] of Object.entries(attrs)) child.setAttribute(key, String(value));
+        svg.append(child);
+      }
+      el.append(svg);
+    } else el.textContent = label;
     el.onclick = run;
     controls.append(el);
     return el;
   };
-  const launcher = button(labels[0], 'M15 3h6v6M21 3l-7 7M9 21H3v-6m0 6 7-7', () => open(candidate));
+  const launcher = button(labels[0], 'fullscreen', () => open(candidate));
   launcher.className = 'meo-img-open';
   launcher.hidden = true;
   document.body.append(launcher, viewer);
-  const previous = button(labels[1], 'm15 6-6 6 6 6', () => show(index - 1));
+  const previous = button(labels[1], 'previous', () => show(index - 1));
   controls.append(count);
-  const next = button(labels[2], 'm9 6 6 6-6 6', () => show(index + 1));
-  button(labels[3], 'M5 12h14', () => change(.8));
-  button(labels[4], 'M5 12h14M12 5v14', () => change(1.25));
-  button(labels[5], 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5', fit);
-  button(labels[6], 'M6 6l12 12M18 6 6 18', () => viewer.close()).autofocus = true;
-  const locate = button(labels[7], '', () => viewer.close('locate'));
+  const next = button(labels[2], 'next', () => show(index + 1));
+  button(labels[3], 'zoom-out', () => change(.8));
+  button(labels[4], 'zoom-in', () => change(1.25));
+  button(labels[5], 'fit', fit);
+  button(labels[6], 'close', () => viewer.close()).autofocus = true;
+  const locate = button(labels[7], null, () => viewer.close('locate'));
   locate.className = 'locate';
 
   const hide = () => { launcher.hidden = true; };

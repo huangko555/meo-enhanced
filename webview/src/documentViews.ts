@@ -6,7 +6,7 @@ import { documentViewStyles } from './documentViewStyles';
 import { documentContentStyles } from './documentContentStyles';
 import { createLoadingPresentation } from './adapters/loadingPresentation';
 import { applyDocumentViewPalette, type DocumentSurfacePaletteInput } from './helpers/uiTheme';
-import { FitCanvas, graphCameraIcon } from './helpers/graphBlockControls';
+import { graphCameraIcon } from './helpers/graphBlockControls';
 import { createToolbarDropdown, type ToolbarDropdown } from './adapters/toolbarDropdown';
 
 type Host = {
@@ -258,7 +258,7 @@ export function mountDocumentViews(host: Host) {
     const target = instance, current = generation;
     const order = (id: string) => ({ 'zoom-in': 0, 'zoom-out': 1, fit: 2 }[id] ?? 3);
     for (const action of [...target?.actions ?? []].sort((a, b) => order(a.id) - order(b.id))) {
-      const control = button(label(action), action.id === 'refresh' ? RefreshCw : action.id === 'fit' ? FitCanvas : graphCameraIcon(action.id) ?? action.iconPaths.map(d => ['path', { d }]), () => {
+      const control = button(label(action), action.id === 'refresh' ? RefreshCw : graphCameraIcon(action.id) ?? action.iconPaths.map(d => ['path', { d }]), () => {
         void Promise.resolve().then(() => {
           if (current === generation && instance === target) return action.run();
         }).catch(error => console.error('Document view action failed', error));

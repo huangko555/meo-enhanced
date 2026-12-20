@@ -4,6 +4,7 @@ import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
 import { createPreviewDocument } from '../src/export/previewDocument';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
+import { imageCounterGeometry, imageViewerIcons } from './image-viewer-checks';
 
 const build = await Bun.build({ entrypoints: ['scripts/test-preview-code-update-entry.ts'], target: 'browser', format: 'iife' });
 assert.ok(build.success, build.logs.map(String).join('\n'));
@@ -156,6 +157,7 @@ try {
     const viewerSize = await page.$eval('.meo-md-image-fullscreen', node => ({ width: node.clientWidth, height: node.clientHeight }));
     assert.ok(viewerSize.width >= (layout === 'side' ? 610 : 990) && viewerSize.height >= 790);
     await page.waitForSelector('.meo-md-image-fullscreen-img:not([hidden])');
+    assert.ok(await page.$eval('.meo-md-image-fullscreen-controls', imageViewerIcons));
     await page.click('.meo-md-image-fullscreen-controls [data-action="zoom-in"]');
     assert.match(await page.$eval('.meo-md-image-fullscreen-img', node => (node as HTMLElement).style.transform), /scale\(1.25\)/);
     await page.keyboard.press('ArrowLeft');
@@ -329,7 +331,11 @@ try {
     await page.waitForSelector('.meo-image-counter');
     const last = await page.$eval('.meo-image-counter', el => el.textContent);
     assert.equal(last, '10 / 10');
-    for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowLeft');
+    const atTen = await page.$eval('.meo-image-counter', imageCounterGeometry);
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.$eval('.meo-image-counter', el => el.textContent), '9 / 10');
+    assert.deepEqual(await page.$eval('.meo-image-counter', imageCounterGeometry), atTen);
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowLeft');
     await page.waitForSelector('.meo-md-image-fullscreen-img[alt="local"]:not([hidden])', { timeout: 5000 });
     await page.click('.meo-image-locate');
     await waitImage('local');

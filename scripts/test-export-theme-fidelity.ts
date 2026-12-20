@@ -11,6 +11,7 @@ import type { CodeThemeDto } from '../src/protocol/hostConfigurationEvents';
 import { getBuiltInVisuals } from '../src/shared/builtInVisualBaseline';
 import { resolveFinalCodePalette, type RawCodeTheme } from '../webview/src/application/finalCodePalette';
 import { launchTestBrowser } from './browser-test-helpers';
+import { imageCounterGeometry, imageViewerIcons } from './image-viewer-checks';
 
 const code = [
   'type User = {',
@@ -799,6 +800,7 @@ try {
   const startY = await position();
   await readingPage.click(first);
   assert.equal(await counter(), '1 / 3');
+  assert.ok(await readingPage.$eval(viewer + ' div', imageViewerIcons));
   assert.equal(await readingPage.$eval(viewer + ' .locate', el => (el as HTMLElement).hidden), true);
   const imageRect = () => readingPage.$eval('dialog.meo-viewer img', el => el.getBoundingClientRect().toJSON());
   const fitted = await imageRect();
@@ -852,6 +854,21 @@ try {
   assert.equal(await counter(), '2 / 3');
   await action('Previous image');
   assert.equal(await counter(), '1 / 3');
+  await action('Close');
+  await closed();
+  // Reuse decoded content so the three-digit gallery adds no exported payloads.
+  await readingPage.$eval(first, async first => {
+    const root = document.getElementById('meo-export-root')!;
+    const copies = Array.from({ length: 97 }, () => first.cloneNode() as HTMLImageElement);
+    root.append(...copies);
+    await Promise.all(copies.map(image => image.decode()));
+    copies[95].click();
+  });
+  assert.equal(await counter(), '99 / 100');
+  const atNinetyNine = await readingPage.$eval(viewer + ' span', imageCounterGeometry);
+  await action('Next image');
+  assert.equal(await counter(), '100 / 100');
+  assert.deepEqual(await readingPage.$eval(viewer + ' span', imageCounterGeometry), atNinetyNine);
   await action('Close');
   await closed();
   await openTables(await imageArticle(firstImage, true, true));

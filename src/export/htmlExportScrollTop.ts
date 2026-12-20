@@ -36,7 +36,7 @@ button.meo-export-scroll-top svg { transform: translateY(1px); opacity: 0.8; }
 
 export const htmlExportScrollTopScript = `
 /*
-  Arrow Up To Line and optional Chevrons Left from Lucide 1.25.0, https://github.com/lucide-icons/lucide
+  Navigation and image viewer icons from Lucide 1.25.0, https://github.com/lucide-icons/lucide
   Copyright (c) 2026 Lucide Icons and Contributors
 
   Permission to use, copy, modify, and/or distribute this software for any

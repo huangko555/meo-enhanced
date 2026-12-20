@@ -1,4 +1,5 @@
-import { ChevronLeft, ChevronRight, createElement } from 'lucide';
+import { createElement } from 'lucide';
+import { prepareImageCounter, viewerIconSize, visualIcons } from '../../../src/shared/visualControls';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { openVisualFullscreen } from './visualFullscreen';
 import { stepVisualZoom, visualZoomPanAtPoint } from './visualZoom';
@@ -115,16 +116,16 @@ export function openImageFullscreen(options: {
         let index = initial;
         const count = document.createElement('span');
         count.className = 'meo-image-counter';
-        count.style.setProperty('--meo-counter-width', (2 * String(images.length).length + 2) + 'ch');
-        count.setAttribute('aria-live', 'polite');
+        const current = prepareImageCounter(count, images.length);
         const step = (direction: -1 | 1, label: string) => {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'meo-visual-control-btn';
-          button.dataset.action = direction < 0 ? 'previous' : 'next';
+          const action = direction < 0 ? 'previous' : 'next';
+          button.dataset.action = action;
           button.setAttribute('aria-label', label);
           button.dataset.tooltip = label;
-          button.append(createElement(direction < 0 ? ChevronLeft : ChevronRight, { width: 18, height: 18, 'aria-hidden': 'true' }));
+          button.append(createElement(visualIcons[action], { width: viewerIconSize, height: viewerIconSize, 'aria-hidden': 'true' }));
           button.onclick = () => select(index + direction);
           return button;
         };
@@ -145,7 +146,7 @@ export function openImageFullscreen(options: {
           previous.disabled = index === 0;
           next.disabled = index === images.length - 1;
           locate.hidden = index === initial;
-          count.textContent = (index + 1) + ' / ' + images.length;
+          current.textContent = String(index + 1);
           if ((focused === previous && previous.disabled) || (focused === next && next.disabled) || (focused === locate && locate.hidden)) {
             (previous.disabled ? next : previous).focus({ preventScroll: true });
           }

@@ -8,7 +8,7 @@ const lucidePackage = createRequire(import.meta.url).resolve('lucide/package.jso
 const lucideEntry = resolve(dirname(lucidePackage), JSON.parse(readFileSync(lucidePackage, 'utf8')).module);
 
 // Node's default main-field order selects Lucide's CommonJS icon catalogue.
-// Use its published ESM entry so the five named icons can be tree-shaken,
+// Use its published ESM entry so unused icons can be tree-shaken,
 // while retaining self-contained CommonJS output for the installed extension.
 const lucidePlugin = { name: 'export-lucide-esm', setup(build) {
   build.onResolve({ filter: /^lucide$/ }, () => ({ path: lucideEntry }));

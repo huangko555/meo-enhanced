@@ -1,5 +1,5 @@
-import { createElement, Maximize2, X, ZoomIn, ZoomOut } from 'lucide';
-import { ZoomReset } from './zoomResetIcon';
+import { createElement, type IconNode } from 'lucide';
+import { visualIcons } from '../../../src/shared/visualControls';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { mountRenderedBlockPreviewControls } from './renderedBlockModeControls';
 
@@ -100,7 +100,7 @@ function hasInlineContentOverflow(root: HTMLElement, ownerWindow: Window): boole
 
 function createControlButton(
   ownerDocument: Document,
-  icon: typeof ZoomIn,
+  icon: IconNode,
   label: string,
   onActivate: () => void
 ): HTMLButtonElement {
@@ -429,18 +429,18 @@ export function attachLatexMathViewport(
       const controls = ownerDocument.createElement('div');
       controls.className = 'meo-visual-controls meo-latex-math-zoom-controls';
       controls.append(
-        createControlButton(ownerDocument, ZoomIn, strings.zoomIn, () => {
+        createControlButton(ownerDocument, visualIcons['zoom-in'], strings.zoomIn, () => {
           userZoom = Math.min(MAX_ZOOM, userZoom + ZOOM_STEP);
           applyTransform();
         }),
-        createControlButton(ownerDocument, ZoomOut, strings.zoomOut, () => {
+        createControlButton(ownerDocument, visualIcons['zoom-out'], strings.zoomOut, () => {
           userZoom = Math.max(MIN_ZOOM, userZoom - ZOOM_STEP);
           applyTransform();
         }),
-        createControlButton(ownerDocument, ZoomReset, strings.resetZoom, reset)
+        createControlButton(ownerDocument, visualIcons.fit, strings.resetZoom, reset)
       );
       if (allowFullscreen) {
-        controls.append(createControlButton(ownerDocument, Maximize2, strings.fullscreen, () => {
+        controls.append(createControlButton(ownerDocument, visualIcons.fullscreen, strings.fullscreen, () => {
           if (!canvas || fullscreenCleanup) return;
           const scroller = root.closest<HTMLElement>('.cm-scroller');
           const savedScrollTop = scroller?.scrollTop ?? null;
@@ -462,7 +462,7 @@ export function attachLatexMathViewport(
           });
           const exitControls = ownerDocument.createElement('div');
           exitControls.className = 'meo-visual-controls meo-latex-math-fullscreen-exit-controls';
-          const closeButton = createControlButton(ownerDocument, X, strings.exitFullscreen, () => {
+          const closeButton = createControlButton(ownerDocument, visualIcons.close, strings.exitFullscreen, () => {
             fullscreenCleanup?.();
           });
           exitControls.append(closeButton);
