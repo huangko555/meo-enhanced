@@ -520,7 +520,16 @@ export function createSettingsWindow(options: {
   document.addEventListener('focusin', event => { if (resetOpen && event.target instanceof Node && !resetPopover.contains(event.target) && !reset.contains(event.target)) dismissReset(); }, { signal: abort.signal });
   window.addEventListener('blur', dismissReset, { signal: abort.signal });
   present();
-  function openWindow(next?: SettingsTab) { if (disposed) return; if (next) { search.value = ''; selectTab(next); } if (dialog.open) return; appearance.open(); present(); void options.imageLocation?.refresh(); options.extensionFeatures?.refresh(); dialog.showModal(); if (tab === 'about') about.open(); search.focus(); }
+  function openWindow(next?: SettingsTab) {
+    if (disposed) return;
+    if (next) { search.value = ''; selectTab(next); }
+    if (dialog.open) return;
+    appearance.open(); present(); void options.imageLocation?.refresh(); options.extensionFeatures?.refresh();
+    // Keep showModal's initial focus on the dialog without briefly focusing the search input.
+    layout.inert = true;
+    try { dialog.showModal(); } finally { layout.inert = false; }
+    if (tab === 'about') about.open();
+  }
   return { open: openWindow, openRules, close: closeWindow,
     checkPreferenceSaved(ok: boolean) {
       if (disposed || !dialog.open) return;

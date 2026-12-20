@@ -815,6 +815,11 @@ try {
 
       await (await frame.$('.more-tools-wrapper > .format-button'))!.click();
       await (await frame.$('.more-tools-settings-button'))!.click();
+      assert.ok(await frame.$('.settings-window:focus'), `${mode}: settings must start on the dialog`);
+      await page.keyboard.type('v');
+      assert.equal((await readInput(frame, '.settings-search')).value, '', 'Typing before entering search must not filter settings');
+      await (await frame.$('.settings-search'))!.click();
+      assert.ok(await frame.$('.settings-search:focus'), `${mode}: clicking search must focus the input`);
       await frame.evaluate(() => {
         const input = document.querySelector<HTMLInputElement>('.settings-search')!;
         input.value = 'Search settings witness'; input.dispatchEvent(new Event('input'));

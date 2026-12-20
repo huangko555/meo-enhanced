@@ -132,12 +132,15 @@ async function checkEditorModulePreload(browser: Awaited<ReturnType<typeof launc
     assert.ok(await page.$('aria/Settings[role="dialog"]'), 'The settings dialog retains its accessible name');
     assert.equal(await page.$eval('.settings-page-title', element => element.textContent), 'General',
       'First construction must use the initialized language rather than the bootstrap default');
+    assert.ok(await page.$('.settings-window:focus'), 'Opening settings must leave focus on the dialog');
+    await page.keyboard.press('Tab');
     assert.equal(await page.$eval('.settings-search', element => element === document.activeElement), true);
     await page.keyboard.press('Escape');
     assert.equal(await page.$eval('.editor-host .cm-content', element => element === document.activeElement), true,
       'Closing the first settings window must return focus to the editor');
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: { type: 'openPreviewPresetSettings' } })));
     await page.waitForSelector('.settings-window[open][data-tab="presets"]');
+    assert.ok(await page.$('.settings-window:focus'), 'Opening a category must not start a search');
     await page.keyboard.press('Escape');
     await page.click('.more-tools-wrapper > .format-button');
     await page.click('.more-tools-sponsor-button');
