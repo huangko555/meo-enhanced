@@ -63,12 +63,10 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
   const resetIcon = () => createElement(RotateCcw, { width: 15, height: 15, 'aria-hidden': 'true' });
   const description = node('p', '', t('点击表头设置 ', 'Click a header to '));
   const priorityHint = node('span', 'meo-layout-priority-hint', t('优先展开', 'prioritize a column'));
-  priorityHint.prepend(priorityIcon());
-  const outlineHint = node('span', 'meo-layout-priority-hint', t('蓝框', 'blue outline'));
   const marker = node('span', 'meo-layout-marker-sample');
   marker.setAttribute('aria-hidden', 'true');
-  outlineHint.append(marker);
-  description.append(priorityHint, t('，列按钮带', '. Its menu button gets a '), outlineHint, t('。', '. '));
+  priorityHint.prepend(priorityIcon(), marker);
+  description.append(priorityHint, t('。', '. '));
   description.append(nativePreviewWidths
     ? t('使用 GitHub README 时，列宽仅用于实时编辑和 Word 导出，', 'With GitHub README, widths apply only to live editing and Word export. ')
     : t('列宽用于预览和导出，', 'Widths apply to preview and exports. '));

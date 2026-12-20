@@ -10296,7 +10296,7 @@ dialog.meo-table-layout {
   }
 }
 .meo-layout-marker-sample {
-  display: inline-block; position: relative; vertical-align: middle; margin-inline: 4px;
+  display: inline-block; position: relative; vertical-align: middle; margin-inline-end: 4px;
 }
 .meo-column-marker, .meo-table-edge {
   position: fixed; z-index: var(--meo-layer-document-popover);
