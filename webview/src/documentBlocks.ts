@@ -112,10 +112,12 @@ export function createDocumentBlocks(host: Host) {
       return { top: Math.max(0, 16 - (parseFloat(style.paddingTop) || 0)),
         bottom: Math.max(0, 32 - (parseFloat(style.paddingBottom) || 0)) };
     };
+    // On narrow splits the usual 16px margins can consume the entire canvas.
+    const availableWidth = (width: number) => Math.max(width - 32, width / 2);
     const sizeCanvas = () => {
       if (!intrinsic || disposed || mode === 'fullscreen') return;
       const insets = canvasInsets();
-      const scale = Math.min(1, Math.max(1, canvas.clientWidth - 32) / intrinsic.width);
+      const scale = Math.min(1, availableWidth(canvas.clientWidth) / intrinsic.width);
       const height = Math.ceil(Math.max(1, Math.min(480, intrinsic.height * scale + insets.top + insets.bottom)));
       if (canvas.style.height !== `${height}px`) canvas.style.height = `${height}px`;
     };
@@ -180,7 +182,8 @@ export function createDocumentBlocks(host: Host) {
         renderContent: snapshot => host.renderContent(snapshot.text), revealLine() {},
         getAvailableViewport() {
           const insets = canvasInsets();
-          return { x: 16, y: insets.top, width: Math.max(0, content.clientWidth - 32), height: Math.max(0, content.clientHeight - insets.top - insets.bottom) };
+          const boundsWidth = content.clientWidth, width = availableWidth(boundsWidth);
+          return { x: (boundsWidth - width) / 2, y: insets.top, width, height: Math.max(0, content.clientHeight - insets.top - insets.bottom) };
         }
       };
       if (module.createSvgRenderer) {

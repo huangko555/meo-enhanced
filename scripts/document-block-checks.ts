@@ -331,7 +331,11 @@ export async function checkDocumentBlocks(page: Page, out: string) {
       for (const width of [900, 440, 1280, 600, 1280]) {
         await page.setViewport({ width, height: 800 }); await settleResize();
         const current = await measureInline();
-        const expected = Math.min(wide.scale, (current.width - 32) * 0.95 / (wide.graphWidth / wide.scale));
+        const margin = Math.min(16, current.width / 4);
+        const expected = Math.min(wide.scale, (current.width - 2 * margin) * 0.95 / (wide.graphWidth / wide.scale));
+        if (current.width < 64 && Math.abs(current.graphWidth - current.width * 0.5 * 0.95) > 1) {
+          resizeFailures.push(`${mode}/${width}: narrow canvas must keep half its width available for fitting, ${JSON.stringify(current)}`);
+        }
         if (Math.abs(current.scale - expected) > 0.06) resizeFailures.push(`${mode}/${width}: readable scale, ${JSON.stringify({wide, current, expected})}`);
         if (current.height - current.graphHeight > wide.height - wide.graphHeight + 12) resizeFailures.push(`${mode}/${width}: excess canvas height, ${JSON.stringify({wide, current})}`);
         if (expected < wide.scale * 0.8 && current.height >= wide.height - 2) resizeFailures.push(`${mode}/${width}: constrained map must shorten its canvas`);
