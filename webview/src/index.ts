@@ -396,7 +396,7 @@ appendMoreToolsOptionContent(restoreReadingPositionBtn, History, activeUiStrings
 const changesReviewControl = createChangesReviewControl({
   uiLanguage: activeUiLanguage,
   onIntent(intent) {
-    if (intent.type === 'pickGitCommit') vscode.postMessage({ type: 'pickGitCommit' });
+    if (intent.type === 'gitHistoryRequest' || intent.type === 'closeGitHistory') vscode.postMessage(intent);
     if (intent.type === 'selectBaseline') {
       if (intent.baseline === 'none') {
         setGitChangesGutterVisible(false);
@@ -4499,6 +4499,7 @@ function receiveHostMessage(input: unknown): void {
   }
 
   const message = decodeHostToWebviewMessage(rawMessage);
+  if (message?.type === 'gitHistoryResult') { changesReviewControl.acceptGitHistory(message); return; }
   // These notifications update independent surfaces, or carry no new
   // editor inputs. All other messages conservatively invalidate preparation.
   if (message && invalidateOpeningMount) {

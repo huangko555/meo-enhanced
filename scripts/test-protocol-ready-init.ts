@@ -931,6 +931,14 @@ assert.deepEqual(decodeGitBaselineChangedEvent({
 assert.equal(decodeGitBaselineChangedEvent({
   type: 'gitBaselineChanged', version: 4, payload: { available: true, tracked: true, mode: 'unknown' }
 }), null);
+const historyRequest = { type: 'gitHistoryRequest', requestId: 'history', action: 'list', offset: 0 };
+assert.deepEqual(decodeWebviewToHostMessage(historyRequest), historyRequest);
+assert.equal(decodeWebviewToHostMessage({ ...historyRequest, offset: -1 }), null);
+assert.equal(decodeWebviewToHostMessage({ ...historyRequest, action: 'select', oid: 'HEAD:path' }), null);
+assert.equal(decodeWebviewToHostMessage({ type: 'pickGitCommit' }), null);
+const page = { type: 'gitHistoryResult', requestId: 'history', kind: 'page', entries: [], more: false };
+assert.deepEqual(decodeHostToWebviewMessage(page), page);
+assert.equal(decodeHostToWebviewMessage({ ...page, entries: [{ subject: 'no id' }] }), null);
 const commitPayload = { available: true, tracked: true, mode: 'git-head', headOid: 'a'.repeat(40),
   commit: { author: 'fixture', date: '2026-12-01', subject: 'edit' } };
 for (const payload of [commitPayload, { ...commitPayload, headOid: 'HEAD' },
@@ -941,7 +949,7 @@ for (const command of [
   { type: 'setMode', mode: 'preview' },
   { type: 'setGitChangesGutter', enabled: false },
   { type: 'setGitDiffDetailsVisible', visible: true },
-  { type: 'pickGitCommit' },
+  { type: 'closeGitHistory' },
   { type: 'setDiffBaselineMode', mode: 'git-head' },
   { type: 'setFixedBaseline', enabled: true },
   { type: 'updateFixedBaseline' },

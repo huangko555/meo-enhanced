@@ -45,7 +45,6 @@ export type DiffBaselineSelectionModule<TGitProjection> = {
   savedRevisionChanged(): void;
   setMode(mode: DiffBaselineMode): Promise<void>;
   selectGitCommit(commit: TGitProjection | null): Promise<void>;
-  getGitCommit(): TGitProjection | null;
   setFixed(enabled: boolean): Promise<void>;
   updateFixed(): Promise<void>;
   releaseFixed(): Promise<void>;
@@ -140,7 +139,6 @@ export function createDiffBaselineSelection<TGitProjection>(
     savedRevisionChanged() {
       if (!disposed && mode !== 'git-head') requestRefresh({ forcePost: true });
     },
-    getGitCommit: () => gitCommit,
     async selectGitCommit(commit) {
       if (disposed) return;
       gitCommit = commit;

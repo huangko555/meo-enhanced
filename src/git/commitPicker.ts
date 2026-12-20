@@ -1,96 +1,66 @@
-import * as vscode from 'vscode';
+import type { GitHistoryRequest, GitHistoryResult } from '../protocol/git';
 import { readCommitBaseline, readFileHistory, type FileCommit } from './fileHistory';
 import type { GitBaselinePayload } from './types';
 
-type Item = vscode.QuickPickItem & ({ kindId: 'head' | 'more' } | { kindId: 'commit'; commit: FileCommit });
-
-// undefined cancels without changing comparison, null resumes following HEAD.
-export async function pickGitCommit(
+// One open menu owns a stable tip and the paths Git reported at each revision.
+// Never accept a path or an arbitrary revision from the Webview.
+export function createGitCommitPicker(
   getMetadata: () => Promise<GitBaselinePayload>,
-  selectedOid: string | undefined,
-  chinese: boolean,
-  signal: AbortSignal
-): Promise<GitBaselinePayload | null | undefined> {
-  const picker = vscode.window.createQuickPick<Item>();
-  picker.title = chinese ? '选择此文件的 Git 提交' : 'Compare with a Git commit for this file';
-  picker.placeholder = chinese ? '搜索已加载的提交信息、作者或哈希' : 'Search loaded commits by message, author or hash';
-  picker.matchOnDescription = true;
-  picker.matchOnDetail = true;
-  const items: Item[] = [{
-    kindId: 'head', label: chinese ? 'Git HEAD · 最新提交' : 'Git HEAD · Latest commit',
-    description: !selectedOid ? '$(check)' : ''
-  }];
-  const failed = chinese ? '无法读取此文件的 Git 历史。' : 'Could not read Git history for this file.';
-  const warn = (message: string) => { void vscode.window.showWarningMessage(message); };
-  let closed = false;
-  const cancel = () => picker.hide();
-  signal.addEventListener('abort', cancel);
-  try {
-    return await new Promise<GitBaselinePayload | null | undefined>((resolve) => {
-      const finish = (result?: GitBaselinePayload | null) => {
-        if (closed) return;
-        closed = true;
-        resolve(result);
-      };
-      let metadata: GitBaselinePayload;
-      const load = async () => {
-        picker.busy = true;
-        try {
-          metadata ??= await getMetadata();
-          if (closed) return;
-          if (!metadata.available) {
-            warn(metadata.reason === 'not-repo'
-              ? (chinese ? '此文件不在 Git 仓库中。' : 'This file is outside a Git repository.') : failed);
-            return finish();
+  apply: (choice: GitBaselinePayload | null, current: () => boolean) => Promise<void>
+) {
+  let metadata: GitBaselinePayload | undefined;
+  let entries: FileCommit[] = [];
+  let generation = 0;
+
+  const close = () => {
+    generation++;
+    metadata = undefined;
+    entries = [];
+  };
+
+  const handle = async (request: GitHistoryRequest): Promise<GitHistoryResult | undefined> => {
+    const id = ++generation;
+    const current = () => id === generation;
+    const reply = { type: 'gitHistoryResult' as const, requestId: request.requestId };
+    const failed = { ...reply, kind: 'error', reason: 'error' } as const;
+    try {
+      if (request.action === 'list') {
+        const { offset } = request;
+        if (offset === 0) {
+          entries = [];
+          metadata = undefined;
+          const tip = await getMetadata();
+          if (!current()) return;
+          if (!tip.available) {
+            const reason = tip.reason;
+            return { ...failed, reason: reason === 'not-repo' || reason === 'git-unavailable' ? reason : 'error' };
           }
-          const page = await readFileHistory(metadata, items.length - 1);
-          if (closed) return;
-          if (!page.entries.length && items.length === 1 && !selectedOid) {
-            warn(chinese ? '此文件暂无 Git 提交。' : 'No Git commits for this file.');
-            return finish();
-          }
-          for (const commit of page.entries) {
-            items.push({
-              kindId: 'commit', commit, label: commit.subject || commit.oid.slice(0, 8),
-              description: (commit.oid === selectedOid ? '$(check) ' : '') + commit.date + ' · ' + commit.author,
-              detail: commit.oid
-            });
-          }
-          picker.keepScrollPosition = true;
-          picker.items = page.more
-            ? [...items, { kindId: 'more', alwaysShow: true, label: chinese ? '加载更早的提交…' : 'Load earlier commits…' }]
-            : items;
-        } catch {
-          if (!closed) warn(failed);
-          finish();
-        } finally {
-          if (!closed) picker.busy = false;
+          metadata = tip;
         }
-      };
-      picker.onDidHide(() => finish());
-      picker.onDidAccept(async () => {
-        const item = picker.selectedItems[0];
-        if (closed || picker.busy || !item) return;
-        if (item.kindId === 'more') return load();
-        if (item.kindId !== 'commit') return finish(null);
-        picker.busy = true;
-        try {
-          const result = await readCommitBaseline(metadata, item.commit);
-          if (closed) return;
-          if (typeof result.baseText === 'string') return finish(result);
-          if (result.reason === 'too-large') warn(chinese ? '此提交中的文件过大，无法比较。' : 'This revision is too large to compare.');
-          else if (result.reason === 'binary') warn(chinese ? '此提交中的文件为二进制文件。' : 'This revision is binary.');
-          else warn(failed);
-        } catch {
-          if (!closed) warn(failed);
+        if (!metadata || offset !== entries.length) return failed;
+        const page = await readFileHistory(metadata, offset, offset ? 10 : 5);
+        if (!current()) return;
+        entries.push(...page.entries);
+        return { ...reply, kind: 'page', more: page.more,
+          entries: page.entries.map(({ oid, author, subject, date }) => ({ oid, author, subject, date })) };
+      }
+
+      let choice: GitBaselinePayload | null = null;
+      if (request.oid !== null) {
+        const commit = entries.find(entry => entry.oid === request.oid);
+        if (!commit || !metadata) return failed;
+        choice = await readCommitBaseline(metadata, commit);
+        if (!current()) return;
+        if (typeof choice.baseText !== 'string') {
+          const reason = choice.reason;
+          return { ...failed, reason: reason === 'too-large' || reason === 'binary' ? reason : 'error' };
         }
-        finish();
-      });
-      picker.show();
-      void load();
-    });
-  } finally {
-    signal.removeEventListener('abort', cancel);
-    picker.dispose();
-  }
+      }
+      await apply(choice, current);
+      if (current()) return { ...reply, kind: 'selected' };
+    } catch {
+      if (current()) return failed;
+    }
+  };
+  return { handle, close };
 }

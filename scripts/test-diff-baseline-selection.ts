@@ -24,8 +24,8 @@ const refreshes: Array<{ forcePost?: boolean; forceReload?: boolean; delayMs?: n
 const persistedModes: DiffBaselineMode[] = [];
 let warnings = 0;
 
-const selection = createDiffBaselineSelection<GitProjection>({
-  initialMode: 'current-edit',
+const openSelection = (initialMode: DiffBaselineMode) => createDiffBaselineSelection<GitProjection>({
+  initialMode,
   readEnabled: () => enabled,
   canPublish: () => ready,
   saved: {
@@ -64,6 +64,7 @@ const selection = createDiffBaselineSelection<GitProjection>({
   requestRefresh: (options) => { refreshes.push(options); }
 });
 
+const selection = openSelection('current-edit');
 assert.deepEqual(selection.getState(), {
   mode: 'current-edit',
   fixedPinned: false,
@@ -180,9 +181,16 @@ await selection.setMode('git-head');
 await selection.publish({ forceReload: true });
 assert.deepEqual(published.at(-1)?.selection, { kind: 'git-head', value: historical });
 assert.equal(gitForces.length, beforeHistory, 'HEAD refreshes must not replace a selected commit');
+assert.equal(persistedModes.at(-1), 'git-head');
+const reopened = openSelection(persistedModes.at(-1)!);
+await reopened.publish();
+assert.deepEqual(published.at(-1)?.selection, { kind: 'git-head', value: { available: true, oid: 'head-A' } },
+  'a new document session must follow HEAD even when the previous session pinned a commit');
+reopened.dispose();
+const beforeResume = gitForces.length;
 await selection.selectGitCommit(null);
 await selection.publish({ forceReload: true });
-assert.equal(gitForces.length, beforeHistory + 1, 'selecting HEAD resumes dynamic comparisons');
+assert.equal(gitForces.length, beforeResume + 1, 'selecting HEAD resumes dynamic comparisons');
 const refreshCountInGitMode = refreshes.length;
 selection.savedRevisionChanged();
 assert.equal(refreshes.length, refreshCountInGitMode, 'Saved Revision changes must not refresh git-head mode');

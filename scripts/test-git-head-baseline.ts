@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mock } from 'bun:test';
+import { createGitCommitPicker } from '../src/git/commitPicker';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -117,38 +117,33 @@ try {
   assert.equal((await readCommitBaseline(metadata, first.entries[0]!)).baseText, 'new content');
   const literal = await getGitBaselineMetadataForFile(path.join(repo, '[c]ommitted.md'), repo);
   assert.deepEqual((await readFileHistory(literal, 0)).entries.map(entry => entry.subject), ['rename']);
-  let accept!: () => void;
-  let hide!: () => void;
-  let disposed = 0;
-  const picker = {
-    items: [] as Array<{ label: string; detail?: string }>,
-    selectedItems: [] as Array<{ label: string }>,
-    busy: false,
-    onDidAccept(fn: () => void) { accept = fn; },
-    onDidHide(fn: () => void) { hide = fn; },
-    show() {}, hide() { hide(); }, dispose() { disposed++; }
-  };
-  mock.module('vscode', () => ({ window: { createQuickPick: () => picker } }));
-  const { pickGitCommit } = await import('../src/git/commitPicker');
-  const controller = new AbortController();
-  const open = () => pickGitCommit(async () => metadata, undefined, true, controller.signal);
-  const choose = async (index: number) => {
-    const result = open();
-    const deadline = Date.now() + 5000;
-    while (picker.busy && Date.now() < deadline) await Bun.sleep(10);
-    assert.equal(picker.busy, false);
-    assert.equal(picker.items[0]?.label, 'Git HEAD · 最新提交');
-    assert.equal(picker.items[3]?.detail, capturedCommit);
-    picker.selectedItems = [picker.items[index]!];
-    accept();
-    return result;
-  };
-  assert.equal((await choose(3))?.baseText, '# Committed\n\nbody\n');
-  assert.equal(await choose(0), null, 'HEAD is distinct from cancelling the picker');
-  const cancelled = open();
-  controller.abort();
+  for (let index = 0; index < 4; index++) {
+    write('renamed.md', 'revision ' + index);
+    git('add', 'renamed.md');
+    commit('revision ' + index);
+  }
+  const applied: (string | null)[] = [];
+  const picker = createGitCommitPicker(() => getGitBaselineMetadataForFile(path.join(repo, 'renamed.md'), repo),
+    async choice => { applied.push(choice?.baseText ?? null); });
+  const request = { type: 'gitHistoryRequest' as const, requestId: 'history-test' };
+  const list = (offset: number) => picker.handle({ ...request, action: 'list', offset });
+  const select = (oid: string | null) => picker.handle({ ...request, action: 'select', oid });
+  const recent = await list(0);
+  assert.ok(recent?.kind === 'page' && recent.more);
+  assert.equal(recent.entries.length, 5);
+  assert.equal(recent.entries[0]?.subject, 'revision 3');
+  assert.ok(!('path' in recent.entries[0]!));
+  assert.equal((await select(capturedCommit))?.kind, 'error', 'only listed revisions may be read');
+  const earlier = await list(5);
+  assert.ok(earlier?.kind === 'page' && !earlier.more);
+  assert.deepEqual(earlier.entries.map(entry => entry.subject), ['rename', 'fixture']);
+  assert.equal((await select(capturedCommit))?.kind, 'selected');
+  assert.equal((await select(null))?.kind, 'selected');
+  const cancelled = select(capturedCommit);
+  picker.close();
   assert.equal(await cancelled, undefined);
-  assert.equal(disposed, 3);
+  assert.equal((await select(capturedCommit))?.kind, 'error');
+  assert.deepEqual(applied, ['# Committed\n\nbody\n', null]);
   git('update-ref', 'HEAD', capturedCommit);
 
   removeObject(git('rev-parse', 'HEAD:unreadable.md'));

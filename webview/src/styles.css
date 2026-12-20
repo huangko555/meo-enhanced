@@ -1567,6 +1567,64 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   padding-right: 4px;
 }
 
+.changes-review-split-row.changes-review-git-row {
+  grid-template-columns: minmax(126px, 1fr) minmax(0, 1fr);
+}
+
+.has-git-status .changes-review-git-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.changes-review-git-row .changes-review-split-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.changes-review-git-row .changes-review-split-action svg { flex: none; }
+.changes-review-git-row [aria-expanded='true'] svg { transform: rotate(180deg); }
+.changes-review-git-row .changes-review-split-action span,
+.changes-review-header-baseline.is-git-commit,
+.git-history-panel .preview-dropdown-option span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.git-history-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.git-history-panel [role='listbox'] {
+  min-width: min(290px, calc(100vw - 18px));
+  max-width: min(458px, calc(100vw - 18px));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.git-history-panel .preview-dropdown-option { font-size: 12px; min-height: 30px; }
+.git-history-panel .preview-dropdown-option span { flex: 1; }
+.git-history-panel time { flex: none; font-size: 11px; color: var(--meo-ui-text-muted); font-variant-numeric: tabular-nums; }
+.git-history-panel .preview-dropdown-option:first-child { margin-bottom: 5px; }
+.git-history-panel .preview-dropdown-option:nth-child(2),
+.git-history-panel .preview-dropdown-footer { position: relative; margin-top: 5px; }
+.git-history-panel .preview-dropdown-option:nth-child(2)::before,
+.git-history-panel .preview-dropdown-footer::before {
+  content: '';
+  position: absolute;
+  inset: -3px 0 auto;
+  height: 1px;
+  background: var(--meo-ui-separator);
+}
+.git-history-panel .preview-dropdown-footer[hidden] { display: none; }
+.git-history-panel .preview-dropdown-footer:disabled { cursor: default; color: var(--meo-ui-text-muted); }
+.git-history-panel .preview-dropdown-footer { justify-content: center; }
+
 .changes-review-git-row .changes-review-option-label {
   white-space: normal;
   overflow-wrap: anywhere;

@@ -577,7 +577,7 @@ async function main() {
       headerText: '不比较',
       headerHeight: 36,
       headerPadding: ['2px', '3px'],
-      baselineLabels: ['关闭比较', '与最近保存版本比较', '与 Agent 编辑前版本比较', '与 Git HEAD 比较'],
+      baselineLabels: ['关闭比较', '与最近保存版本比较', '与 Agent 编辑前版本比较', '与 Git 比较'],
       baselineLabelsClipped: false,
       baselineIconCount: 4,
       selectedBaselineCheckCount: 1,
@@ -660,7 +660,7 @@ async function main() {
         'Turn Off Comparison',
         'Last Saved Version',
         'Before Agent Edits',
-        'Git HEAD',
+        'Compare with Git',
         'Manual Snapshot',
         'Show Original · Source Only'
       ],
@@ -764,17 +764,43 @@ async function main() {
     }
     await waitForFrames(page, 2);
     await page.click('[data-action="pick-git-commit"]');
-    const picked = await page.evaluate(() => ({
-      last: (window as typeof window & { __hostMessages?: unknown[] }).__hostMessages?.at(-1),
-      closed: document.querySelector<HTMLElement>('.changes-review-panel')!.hidden
-    }));
-    if (!picked.closed || JSON.stringify(picked.last) !== JSON.stringify({ type: 'pickGitCommit' })) {
-      throw new Error('The Git action must request the picker independently of selecting HEAD');
+    const respondHistory = (start: number) => page.evaluate(offset => {
+      const request = (window as any).__hostMessages.at(-1);
+      const panel = document.querySelector<HTMLElement>('.git-history-panel')!;
+      if (request.type !== 'gitHistoryRequest' || request.action !== 'list' || request.offset !== offset
+        || panel.hidden || document.querySelector<HTMLElement>('.changes-review-panel')!.hidden) {
+        throw new Error('History must open inside the editor and request the next page');
+      }
+      const subjects = ['更新文档目录', '补充示例和使用说明', '修复表格中的链接', '整理快捷键说明', '更新安装步骤',
+        'Example revision', 'A very long title '.repeat(30)];
+      const entries = subjects.slice(offset, offset ? undefined : 5).map((subject, i) => ({
+        subject, author: 'fixture', date: '2026-12-0' + (7 - i - offset),
+        oid: offset && i === 0 ? 'a123bcde'.repeat(5) : String(i + offset).repeat(40)
+      }));
+      window.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'gitHistoryResult', kind: 'page', requestId: request.requestId, entries, more: offset === 0
+      } }));
+      if (panel.querySelectorAll('[role="option"]').length !== (offset ? 8 : 6)
+        || panel.querySelector('[aria-selected="true"]')?.textContent !== '最新提交'
+        || panel.textContent?.includes('a123bcde') || panel.scrollWidth > panel.clientWidth
+        || panel.getBoundingClientRect().right > innerWidth - 7) throw new Error('Git history layout or labels are incorrect');
+    }, start);
+    await respondHistory(0);
+    if (!await page.$('[data-baseline="current-edit"][aria-checked="true"]')) throw new Error('Opening history changed the baseline');
+    await page.keyboard.press('Escape');
+    if (!await page.$('.git-history-panel[hidden]') || !await page.$('.changes-review-panel:not([hidden])')) {
+      throw new Error('Escape should close only Git history');
     }
-    await page.click('.changes-review-trigger');
-    if (!await page.$('[data-baseline="current-edit"][aria-checked="true"]')) throw new Error('Opening the picker changed the baseline');
+    await page.click('[data-action="pick-git-commit"]');
+    await respondHistory(0);
+    await page.click('.git-history-panel .preview-dropdown-footer');
+    await respondHistory(5);
+    await page.click('.git-history-panel [role="option"]:nth-child(7)');
     await page.evaluate(baseText => {
       const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+      const request = (window as any).__hostMessages.at(-1);
+      if (request.action !== 'select' || request.oid !== 'a123bcde'.repeat(5)) throw new Error('Wrong Git commit');
+      send({ type: 'gitHistoryResult', kind: 'selected', requestId: request.requestId });
       send({ type: 'diffBaselineModeChanged', mode: 'git-head' });
       send({ type: 'gitBaselineChanged', version: 1, payload: {
         available: true, tracked: true, mode: 'git-head', generation: 0, baseText, headOid: 'a123bcde'.repeat(5),
@@ -785,12 +811,38 @@ async function main() {
     const historyRow = await page.$eval('.changes-review-git-row', row => {
       const left = row.querySelector<HTMLElement>('[data-baseline="git-head"]')!;
       const right = row.querySelector<HTMLElement>('[data-action="pick-git-commit"]')!;
-      return left.getAttribute('aria-checked') === 'true' && left.textContent === '与 Git a123bcde 比较'
-        && left.dataset.tooltip?.includes('Example revision') && right.textContent === '选择提交…'
+      return left.getAttribute('aria-checked') === 'true' && left.textContent === '与 Git 比较'
+        && right.dataset.tooltip?.includes('Example revision') && right.textContent === 'Example revision'
         && left.scrollWidth <= left.clientWidth && left.offsetHeight === right.offsetHeight
-        && document.querySelector('.changes-review-header')?.textContent?.includes('Git a123bcde');
+        && document.querySelector('.changes-review-header')?.textContent?.includes('Example revision') && !row.textContent?.includes('a123bcde');
     });
     if (!historyRow) throw new Error('Pinned Git revision, tooltip or split action was not displayed correctly');
+    await page.click('[data-action="pick-git-commit"]');
+    await page.evaluate(() => {
+      const request = (window as any).__hostMessages.at(-1);
+      window.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'gitHistoryResult', requestId: request.requestId, kind: 'page', more: true,
+        entries: [{ subject: 'Newer commit', author: 'fixture', date: '2026-12-02', oid: 'b'.repeat(40) }]
+      } }));
+      const selected = document.querySelector('.git-history-panel [aria-selected="true"]');
+      if (!selected?.textContent?.includes('Example revision')) throw new Error('Older pinned revision lost its checkmark');
+    });
+    await page.click('.git-history-panel .preview-dropdown-footer');
+    await page.click('.git-history-panel [role="option"]:first-child');
+    await page.evaluate(baseText => {
+      const requests = (window as any).__hostMessages.slice(-2);
+      if (requests[0].action !== 'list' || requests[1].action !== 'select' || requests[1].oid !== null) {
+        throw new Error('Latest commit must be selectable before history finishes loading');
+      }
+      const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+      send({ type: 'gitHistoryResult', kind: 'selected', requestId: requests[1].requestId });
+      send({ type: 'gitBaselineChanged', version: 1, payload: {
+        available: true, tracked: true, mode: 'git-head', generation: 0, baseText, headOid: 'b'.repeat(40)
+      } });
+      send({ type: 'gitHistoryResult', kind: 'page', requestId: requests[0].requestId, entries: [], more: false });
+      if (document.querySelector('[data-action="pick-git-commit"]')?.textContent !== '最新提交'
+        || !document.querySelector('.git-history-panel[hidden]')) throw new Error('A late page overwrote the latest commit');
+    }, initialText);
     await page.click('[data-baseline="current-edit"]');
     await page.click('[data-baseline="git-head"]');
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
@@ -825,7 +877,7 @@ async function main() {
       const color = getComputedStyle(probe).color; probe.remove(); return color;
     });
     if (JSON.stringify(unavailableGitBaseline) !== JSON.stringify({
-      label: '与 Git HEAD 比较 · 非 Git 仓库',
+      label: '与 Git 比较 · 非 Git 仓库',
       checked: 'true',
       ariaDisabled: null,
       disabled: false,
@@ -882,14 +934,14 @@ async function main() {
     });
     const expectedGitLabels = {
       chinese: [
-        '与 Git HEAD 比较 · Git 不可用', '与 Git HEAD 比较 · 非 Git 仓库', '与 Git HEAD 比较 · Git 已忽略',
-        '与 Git HEAD 比较 · 未跟踪文件', '与 Git HEAD 比较 · 暂无提交', '与 Git HEAD 比较 · 非本地文件',
-        '与 Git HEAD 比较 · 文件过大', '与 Git HEAD 比较 · 二进制文件', '与 Git HEAD 比较 · 暂不可用', '与 Git HEAD 比较'
+        '与 Git 比较 · Git 不可用', '与 Git 比较 · 非 Git 仓库', '与 Git 比较 · Git 已忽略',
+        '与 Git 比较 · 未跟踪文件', '与 Git 比较 · 暂无提交', '与 Git 比较 · 非本地文件',
+        '与 Git 比较 · 文件过大', '与 Git 比较 · 二进制文件', '与 Git 比较 · 暂不可用', '与 Git 比较'
       ],
       english: [
-        'Git HEAD · Git Unavailable', 'Git HEAD · Not a Git Repo', 'Git HEAD · Ignored by Git',
-        'Git HEAD · Untracked File', 'Git HEAD · No Commits', 'Git HEAD · Not a Local File',
-        'Git HEAD · File Too Large', 'Git HEAD · Binary File', 'Git HEAD · Temporary Error', 'Git HEAD'
+        'Compare with Git · Git Unavailable', 'Compare with Git · Not a Git Repo', 'Compare with Git · Ignored by Git',
+        'Compare with Git · Untracked File', 'Compare with Git · No Commits', 'Compare with Git · Not a Local File',
+        'Compare with Git · File Too Large', 'Compare with Git · Binary File', 'Compare with Git · Temporary Error', 'Compare with Git'
       ]
     };
     for (const language of ['chinese', 'english'] as const) {

@@ -391,10 +391,11 @@ export type UiStrings = Readonly<{
   currentDiskVersionOption: string;
   beforeLastSaveVersionOption: string;
   gitHeadOption: string;
-    pickGitCommit: string;
-    gitCommitOption: (hash: string) => string;
+  followGitHead: string;
+  moreGitCommits: string;
+  retryGitHistory: string;
+  untitledCommit: string;
   gitHeadStatus: (status: GitHeadDisplayStatus) => string;
-  gitHeadWithStatus: (status: string) => string;
   gitHeadOptionWithStatus: (status: string) => string;
   manualSnapshot: string;
   manualSnapshotOption: string;
@@ -654,14 +655,14 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     disableConstrainedWidth: 'Disable Constrained Width',
     resumeFromLastPosition: 'Resume from last position', resumeReadingPositionLabel: 'Restore the last reading position',
     currentEdits: 'Last Saved Version', recentSave: 'Before Agent Edits',
-    gitHead: 'Git HEAD (Latest Commit)',
+    gitHead: 'Latest commit',
     compareWithVersion: 'Compare Against', displaySettings: 'Display Settings', editorSettings: 'Editor Settings',
     quickSettings: 'Quick settings', allSettings: 'All settings',
     documentSettings: 'Document settings', openingDocumentsSettings: 'When opening documents', interfaceSettings: 'Interface settings',
     currentDiskVersionOption: 'Last Saved Version',
     beforeLastSaveVersionOption: 'Before Agent Edits',
-    pickGitCommit: 'Select commit…', gitCommitOption: (hash: string) => 'Git ' + hash,
-    gitHeadOption: 'Git HEAD', manualSnapshot: 'Manual Snapshot',
+    followGitHead: 'Follow the latest commit', moreGitCommits: 'Show more', retryGitHistory: 'Retry', untitledCommit: 'Untitled commit',
+    gitHeadOption: 'Compare with Git', manualSnapshot: 'Manual Snapshot',
     manualSnapshotOption: 'Manual Snapshot', disableComparison: 'Turn Off Comparison',
     gitHeadStatus: (status: GitHeadDisplayStatus) => ({
       'git-unavailable': 'Git Unavailable',
@@ -674,8 +675,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
       binary: 'Binary File',
       error: 'Temporary Error'
     })[status],
-    gitHeadWithStatus: (status: string) => `Git HEAD (${status})`,
-    gitHeadOptionWithStatus: (status: string) => `Git HEAD · ${status}`,
+    gitHeadOptionWithStatus: (status: string) => `Compare with Git · ${status}`,
     createSnapshot: 'Create',
     updateSnapshot: 'Update',
     showChangeLocations: 'Mark Change Locations',
@@ -958,14 +958,14 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     disableConstrainedWidth: '取消内容宽度限制',
     resumeFromLastPosition: '打开时恢复上一次阅读位置', resumeReadingPositionLabel: '恢复上一次阅读位置',
     currentEdits: '最近保存版本', recentSave: 'Agent 编辑前版本',
-    gitHead: 'Git HEAD（最新提交）',
+    gitHead: '最新提交',
     compareWithVersion: '比较方式', displaySettings: '显示设置', editorSettings: '编辑器设置',
     quickSettings: '快速设置', allSettings: '全部设置',
     documentSettings: '文档设置', openingDocumentsSettings: '打开文档时', interfaceSettings: '界面设置',
     currentDiskVersionOption: '与最近保存版本比较',
     beforeLastSaveVersionOption: '与 Agent 编辑前版本比较',
-    pickGitCommit: '选择提交…', gitCommitOption: (hash: string) => '与 Git ' + hash + ' 比较',
-    gitHeadOption: '与 Git HEAD 比较', manualSnapshot: '手动快照',
+    followGitHead: '有新提交时自动跟随', moreGitCommits: '显示更多', retryGitHistory: '重试', untitledCommit: '无标题提交',
+    gitHeadOption: '与 Git 比较', manualSnapshot: '手动快照',
     manualSnapshotOption: '与手动快照比较', disableComparison: '关闭比较',
     gitHeadStatus: (status: GitHeadDisplayStatus) => ({
       'git-unavailable': 'Git 不可用',
@@ -978,8 +978,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
       binary: '二进制文件',
       error: '暂不可用'
     })[status],
-    gitHeadWithStatus: (status: string) => `Git HEAD（${status}）`,
-    gitHeadOptionWithStatus: (status: string) => `与 Git HEAD 比较 · ${status}`,
+    gitHeadOptionWithStatus: (status: string) => `与 Git 比较 · ${status}`,
     createSnapshot: '创建', updateSnapshot: '更新',
     showChangeLocations: '标记更改位置',
     showBeforeChangeContent: '显示修改前内容 · 仅源码模式', noChanges: '无更改', noComparison: '不比较',

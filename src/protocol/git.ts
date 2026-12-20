@@ -36,7 +36,7 @@ export function decodeGitBaselineChangedEvent(value: unknown): GitBaselineChange
   const payload = value.payload;
   const commit = payload.commit;
   if (commit !== undefined && (!isRecord(commit) || payload.mode !== 'git-head'
-    || typeof payload.headOid !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(payload.headOid)
+    || !isCommitId(payload.headOid)
     || typeof commit.author !== 'string' || typeof commit.date !== 'string' || typeof commit.subject !== 'string')) return null;
   const modes = ['current-edit', 'recent-save', 'git-head', 'fixed'];
   const reasons = ['not-file', 'git-unavailable', 'not-repo', 'ignored', 'too-large', 'binary', 'error', 'no-baseline'];
@@ -49,4 +49,38 @@ export function decodeGitBaselineChangedEvent(value: unknown): GitBaselineChange
     || (payload.reason !== undefined && !reasons.includes(payload.reason as string))
     || (payload.maxBytesExceeded !== undefined && typeof payload.maxBytesExceeded !== 'boolean')) return null;
   return value as GitBaselineChangedEvent;
+}
+
+export type GitHistoryEntry = { oid: string; subject: string; author: string; date: string };
+export type GitHistoryRequest = { type: 'gitHistoryRequest'; requestId: string } & (
+  | { action: 'list'; offset: number }
+  | { action: 'select'; oid: string | null }
+);
+export type GitHistoryResult = { type: 'gitHistoryResult'; requestId: string } & (
+  | { kind: 'page'; entries: GitHistoryEntry[]; more: boolean }
+  | { kind: 'selected' }
+  | { kind: 'error'; reason: 'error' | 'too-large' | 'binary' | 'not-repo' | 'git-unavailable' }
+);
+
+function isCommitId(value: unknown): value is string {
+  return typeof value === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
+}
+
+export function decodeGitHistoryRequest(value: unknown): GitHistoryRequest | null {
+  if (!isRecord(value) || value.type !== 'gitHistoryRequest' || typeof value.requestId !== 'string' || !value.requestId) return null;
+  if (value.action === 'list' && isNonNegativeInteger(value.offset)) return value as GitHistoryRequest;
+  if (value.action === 'select' && (value.oid === null || isCommitId(value.oid))) return value as GitHistoryRequest;
+  return null;
+}
+
+export function decodeGitHistoryResult(value: unknown): GitHistoryResult | null {
+  if (!isRecord(value) || value.type !== 'gitHistoryResult' || typeof value.requestId !== 'string' || !value.requestId) return null;
+  if (value.kind === 'selected') return value as GitHistoryResult;
+  if (value.kind === 'error' && ['error', 'too-large', 'binary', 'not-repo', 'git-unavailable'].includes(value.reason as string)) {
+    return value as GitHistoryResult;
+  }
+  return value.kind === 'page' && typeof value.more === 'boolean' && Array.isArray(value.entries)
+    && value.entries.every(entry => isRecord(entry) && isCommitId(entry.oid)
+      && typeof entry.author === 'string' && typeof entry.subject === 'string' && typeof entry.date === 'string')
+    ? value as GitHistoryResult : null;
 }
