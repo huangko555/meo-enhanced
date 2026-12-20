@@ -2,6 +2,7 @@
 :root {
   color-scheme: light dark;
   --meo-document-bar-width: 18px;
+  --meo-table-resize-guide: #316dca;
   --meo-document-edge: calc(var(--meo-document-bar-width) + 10px);
   --meo-background: var(--vscode-editor-background);
   --meo-inset-background: color-mix(
@@ -7051,7 +7052,7 @@ html[data-meo-ui-contrast='high'] .cm-editor .meo-md-html-table {
   box-sizing: content-box;
   width: 2px;
   border-inline: 4px solid transparent;
-  background: #316dca padding-box;
+  background: var(--meo-table-resize-guide) padding-box;
   pointer-events: auto;
 }
 
@@ -10157,10 +10158,6 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   0%, 90%, 100% { opacity: 0; }
   30%, 45% { opacity: 1; }
 }
-.meo-column-priority-icon {
-  flex: none; border-radius: 50%; background: var(--meo-ui-accent); color: var(--meo-ui-on-accent);
-  pointer-events: none;
-}
 dialog.meo-table-layout {
   box-sizing: border-box; width: min(824px, calc(100vw - 28px)); max-width: none;
   max-height: min(840px, calc(100dvh - 32px)); padding: 0; overflow: hidden;
@@ -10176,6 +10173,9 @@ dialog.meo-table-layout {
   & > header p { grid-column: 1 / -1; margin: 4px 0 0; color: var(--meo-ui-text-muted-on-raised); font-size: 12px; }
   & > header strong { color: var(--meo-ui-text); font-weight: 600; }
   & .meo-layout-priority-hint { white-space: nowrap; }
+  & .meo-layout-priority-hint svg, & .meo-layout-header.is-priority > svg {
+    border-radius: 50%; background: var(--meo-ui-accent); color: var(--meo-ui-on-accent);
+  }
   & .meo-layout-priority-hint svg { vertical-align: -3px; margin-right: 4px; width: 14px; height: 14px; }
   & > footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 13px var(--layout-inset); border-top: 1px solid var(--meo-ui-separator); }
   & > footer > button { margin-right: auto; padding-inline: 6px; }
@@ -10276,7 +10276,7 @@ dialog.meo-table-layout {
     &:focus-visible { outline: 1px solid var(--meo-ui-focus); outline-offset: -2px; }
   }
 }
-.meo-column-count {
+.meo-column-count, .meo-column-status {
   margin-inline-start: auto;
   white-space: nowrap;
   color: var(--meo-ui-text-muted-on-raised);
@@ -10288,7 +10288,7 @@ dialog.meo-table-layout {
   border: 0; border-radius: 5px; padding: 0; cursor: pointer;
   background: var(--meo-ui-surface); color: var(--meo-ui-text);
   box-shadow: inset 0 0 0 1px var(--meo-ui-border-float);
-  &.is-priority { box-shadow: inset 0 0 0 1.5px var(--meo-ui-accent); }
+  &.is-priority { box-shadow: inset 0 0 0 1.5px var(--meo-table-resize-guide); }
   &::before { content: ''; position: absolute; inset: -4px 0; }
   &::after {
     content: ''; position: absolute; inset: 0 4px;
@@ -10316,7 +10316,7 @@ dialog.meo-table-layout {
   --item-padding: 12px;
   min-width: 158px;
   & button { padding-inline: var(--item-padding); gap: 8px; }
-  & button > svg:not(.meo-column-priority-icon) { flex: none; opacity: .88; pointer-events: none; }
+  & button > svg { flex: none; opacity: .88; pointer-events: none; }
   & button:is([data-table-action='move-row-up'], [data-table-action='move-column-left']) { margin-top: 8px; }
   & button[data-table-action='table-menu'] > svg:last-child { margin-left: auto; }
   & button[data-table-action='table-menu'][aria-expanded='true']:not(:active) { background: var(--meo-ui-surface-hover); }
@@ -10346,10 +10346,6 @@ dialog.meo-table-layout {
   max-height: calc(100dvh - 26px); color: var(--meo-ui-text);
   font: 13px/1.5 var(--vscode-font-family, system-ui);
   & > .meo-column-actions { overflow-y: auto; }
-  &:not(.meo-edge-menu) > .meo-column-actions:has(.meo-column-priority-icon) {
-    & button { gap: 8px; }
-    & button:not([data-width-action='priority']) { padding-left: 40px; }
-  }
   & hr { margin: 6px 0; border: 0; border-top: 1px solid var(--meo-ui-separator); }
 }
 

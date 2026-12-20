@@ -78,19 +78,19 @@ async function dragColumn(page: Page, column: number, delta: number) {
   return { x: point.x + delta, y: point.y };
 }
 
-async function checkIcons(page: Page, panel = '.meo-edge-menu', priority = false) {
+async function checkIcons(page: Page, panel = '.meo-edge-menu') {
   const items = await page.$$eval(panel + ' > .meo-column-actions button', buttons => buttons.map(button => {
     const icon = button.querySelector('svg');
     const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode()!;
     const range = document.createRange();
     range.selectNodeContents(text);
-    return { action: button.getAttribute('data-table-action'), widthAction: button.getAttribute('data-width-action'),
+    return { action: button.getAttribute('data-table-action'),
       count: button.querySelectorAll('svg').length, icon: icon?.getAttribute('aria-hidden'),
       rightInset: icon && button.getBoundingClientRect().right - icon.getBoundingClientRect().right,
       width: icon?.getBoundingClientRect().width, iconX: icon?.getBoundingClientRect().left, x: range.getBoundingClientRect().left };
   }));
   for (const item of items) {
-    const illustrated = !!item.action || (priority && item.widthAction === 'priority');
+    const illustrated = !!item.action;
     assert.equal(item.count, illustrated ? 1 : 0, JSON.stringify(item));
     assert.equal(item.icon, illustrated ? 'true' : undefined, JSON.stringify(item));
     if (illustrated) assert.equal(item.width, 16);
@@ -268,8 +268,11 @@ async function exerciseTableEdges(page: Page) {
       await page.hover(selector + ' thead th:nth-child(2)');
       await settle(page);
       assert.equal(!!await page.$('.meo-edge-column.is-priority'), priority, 'Show priority before opening the menu');
+      assert.equal(await page.$eval('.meo-edge-column', button =>
+        getComputedStyle(button).boxShadow.includes('rgb(49, 109, 202)')), priority, 'Use the column resize guide blue only for priority');
       await edge('column');
-      await checkIcons(page, '.meo-edge-menu', priority);
+      await checkIcons(page);
+      assert.equal(!!await page.$('.meo-edge-menu .meo-column-status'), priority);
     };
     await openSecond(false);
     await page.click('.meo-edge-menu [data-width-action=priority]');
@@ -527,6 +530,22 @@ async function exerciseTableEdges(page: Page) {
   assert.equal(await gapBefore('.meo-table-alignments + hr'), 6, 'Only the regular divider margin remains without sorting');
   await apply('align-right');
   assert.equal((await text()).split('\n')[1], '| ---: | ---: | --- |');
+  await start();
+  await page.hover(selector + ' thead th:nth-child(2)');
+  await edge('column');
+  const selectedPriority = '.meo-edge-menu [data-width-action=priority]';
+  await page.click(selectedPriority);
+  await settle(page);
+  await select();
+  assert.equal(await page.$('.meo-edge-column.is-priority'), null, 'Mixed selection is not fully prioritized');
+  await edge('column');
+  assert.equal(await page.$eval(selectedPriority + ' .meo-column-status', status => status.textContent), 'Partial');
+  await page.click(selectedPriority);
+  await settle(page);
+  assert.deepEqual(await layoutColumns(), ['expand', 'expand', 'auto']);
+  await edge('column');
+  assert.equal(await page.$eval(selectedPriority + ' .meo-column-status', status => status.textContent), 'Prioritized');
+  await page.keyboard.press('Escape');
   await start();
   await select();
   await edge('row');
@@ -1013,7 +1032,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.deepEqual((await saved()).at(-1).state.layouts.map((entry: any) => entry.columns), [['auto', 'expand']]);
     await openColumn(stickyGrip);
     assert.ok(await page.$(marker + '.is-priority[aria-expanded=true]'), 'Floating header reflects the source priority');
-    assert.ok(await page.$(menu + ' [data-width-action=priority] > svg'));
+    assert.equal(await page.$eval(menu + ' [data-width-action=priority] .meo-column-status', el => el.textContent), 'Prioritized');
     await page.click(branch);
     await page.click(menu + ' [data-width-action=reset]');
     await settle(page);
@@ -1073,9 +1092,15 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       assert.equal(await page.$eval(menu, el => el.ariaLabel), await next.evaluate(el => (el as HTMLElement).innerText.trim()));
     }
     await checkMenuLanguage();
-    assert.equal(await page.$eval(menu + ' button', item => item.textContent), 'Remove priority');
-    assert.ok(await page.$(menu + ' [data-width-action=priority] > svg'));
-    assert.equal(await page.$(menu + ' [data-width-action=matching] > svg'), null, 'Matching columns may have different priorities');
+    assert.equal(await page.$eval(menu + ' button', item => item.textContent), 'Remove priority Prioritized');
+    assert.equal(await page.$eval(menu + ' [data-width-action=matching]', el => el.textContent),
+      'Remove priority from matching columns 2 total', 'Matching action shows only the count');
+    assert.ok(await page.$eval(menu, panel => {
+      const status = panel.querySelector('.meo-column-status')!;
+      const count = panel.querySelector('.meo-column-count')!;
+      return Math.abs(status.getBoundingClientRect().right - count.getBoundingClientRect().right) < 1
+        && getComputedStyle(status).color === getComputedStyle(count).color;
+    }), 'Priority and matching count share the right edge and text color');
     await page.click(menu + ' [data-width-action=matching]');
     await settle(page);
     assert.deepEqual((await saved()).at(-1).state.layouts, [], 'Preview can undo the matching priorities set in Live');
@@ -1303,6 +1328,14 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.click(firstHeader);
     assert.equal(await page.$('.is-priority'), null, 'Inspecting a header does not toggle it');
     assert.equal(await page.$$eval('.meo-layout-actions button', items => items.length), 2);
+    assert.equal(await page.$('.meo-layout-actions .meo-column-status'), null);
+    await page.click('.meo-layout-actions [data-width-action=priority]');
+    await page.click(firstHeader);
+    assert.equal(await page.$eval('.meo-layout-actions [data-width-action=priority] .meo-column-status', el => el.textContent),
+      'Prioritized', 'Use pending panel changes');
+    assert.equal(await page.$('.meo-layout-actions [data-width-action=matching] .meo-column-status'), null);
+    await page.click('.meo-layout-actions [data-width-action=priority]');
+    await page.click(firstHeader);
     await page.click('.meo-layout-actions button:last-child');
     assert.equal(await page.$$eval('.is-priority', items => items.length), 2);
     await page.screenshot({ path: path.resolve('tmp/table-layout-panel-' + theme + '.png') });

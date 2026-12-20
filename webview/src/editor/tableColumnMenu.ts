@@ -1,4 +1,3 @@
-import { createElement } from 'lucide';
 import type { ColumnWidth } from '../../../src/foundation/tableLayouts';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { withColumnPriority, type TableLayouts } from '../application/tableLayouts';
@@ -12,12 +11,12 @@ export function action(label: string, run: () => void) {
   return button;
 }
 
-export function priorityIcon() {
-  const icon = createElement([
-    ['path', { d: 'M3 8h10M6 4.75 3 8l3 3.25M10 4.75 13 8l-3 3.25' }]
-  ], { width: 16, height: 16, viewBox: '0 0 16 16', 'stroke-width': 1.5, 'aria-hidden': 'true' });
-  icon.classList.add('meo-column-priority-icon');
-  return icon;
+function showPriority(button: HTMLButtonElement, language: UiLanguage, state: 'all' | 'some') {
+  const status = document.createElement('span');
+  status.className = 'meo-column-status';
+  const zh = language === 'zh-CN';
+  status.textContent = state === 'some' ? (zh ? '部分优先' : 'Partial') : (zh ? '已优先' : 'Prioritized');
+  button.append(' ', status);
 }
 
 export function priorityButtons(language: UiLanguage, enable: boolean, count: number, apply: (all: boolean) => void) {
@@ -26,6 +25,7 @@ export function priorityButtons(language: UiLanguage, enable: boolean, count: nu
     ? zh ? '优先展开此列' : 'Prioritize this column'
     : zh ? '取消此列优先' : 'Remove priority', () => apply(false))];
   buttons[0].dataset.widthAction = 'priority';
+  if (!enable) showPriority(buttons[0], language, 'all');
   if (count > 1) {
     const batch = action(enable
       ? zh ? '优先展开同名列' : 'Prioritize matching columns'
@@ -69,13 +69,13 @@ export function columnPriorityActions(layouts: TableLayouts | undefined, line: n
   const matches = layouts.columnTargets(line, first);
   if (!matches.length) return [];
   const columns = layouts.get(line) ?? matches[0].table.headers.map(() => 'auto' as const);
-  const enable = !prioritized(columns, first, last);
-  let buttons: HTMLButtonElement[];
   if (first === last) {
-    buttons = priorityButtons(language, enable, matches.length, all => run(() => {
+    const enable = columns[first] !== 'expand';
+    return priorityButtons(language, enable, matches.length, all => run(() => {
       layouts.applyPriority(matches[0], enable, all);
     }));
   } else {
+    const enable = !prioritized(columns, first, last);
     const label = enable
       ? zh ? '优先展开所选列' : 'Prioritize selected columns'
       : zh ? '取消所选列优先展开' : 'Remove priority from selected columns';
@@ -85,10 +85,10 @@ export function columnPriorityActions(layouts: TableLayouts | undefined, line: n
       layouts.applyChanges(new Map([[line, next]]));
     }));
     priority.dataset.widthAction = 'priority';
-    buttons = [priority];
+    if (!enable) showPriority(priority, language, 'all');
+    else if (columns.slice(first, last + 1).includes('expand')) showPriority(priority, language, 'some');
+    return [priority];
   }
-  if (!enable) buttons[0].prepend(priorityIcon());
-  return buttons;
 }
 
 export function tableWidthActions(layouts: TableLayouts | undefined, line: number, language: UiLanguage,
