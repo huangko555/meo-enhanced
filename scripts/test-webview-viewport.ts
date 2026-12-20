@@ -763,6 +763,9 @@ async function main() {
       throw new Error(`Recent-save headers did not fit both languages: ${JSON.stringify(recentSaveHeaders)}`);
     }
     await waitForFrames(page, 2);
+    if (await page.$('[data-action="pick-git-commit"]')) throw new Error('An inactive Git baseline must not take up toolbar space');
+    await page.setViewport({ width: 600, height: 520, deviceScaleFactor: 1 });
+    await page.waitForSelector('.changes-review-panel [data-action="pick-git-commit"]', { visible: true });
     await page.click('[data-action="pick-git-commit"]');
     const respondHistory = (start: number) => page.evaluate(offset => {
       const request = (window as any).__hostMessages.at(-1);
@@ -783,6 +786,7 @@ async function main() {
       if (panel.querySelectorAll('[role="option"]').length !== (offset ? 8 : 6)
         || panel.querySelector('[aria-selected="true"]')?.textContent !== '最新提交'
         || panel.textContent?.includes('a123bcde') || panel.scrollWidth > panel.clientWidth
+        || panel.offsetWidth < 300 || panel.offsetWidth > 340
         || panel.getBoundingClientRect().right > innerWidth - 7) throw new Error('Git history layout or labels are incorrect');
     }, start);
     await respondHistory(0);
@@ -817,7 +821,11 @@ async function main() {
         && document.querySelector('.changes-review-header')?.textContent?.includes('Example revision') && !row.textContent?.includes('a123bcde');
     });
     if (!historyRow) throw new Error('Pinned Git revision, tooltip or split action was not displayed correctly');
-    await page.click('[data-action="pick-git-commit"]');
+    await page.setViewport({ width: 900, height: 520, deviceScaleFactor: 1 });
+    await page.waitForSelector('.changes-controls > .changes-review-version', { visible: true });
+    if (await page.$('.changes-review-panel [data-action="pick-git-commit"]')) throw new Error('Duplicate Git version selector');
+    await page.click('.changes-review-version');
+    if (!await page.$('.changes-review-panel[hidden]')) throw new Error('The toolbar dropdown must replace the comparison menu');
     await page.evaluate(() => {
       const request = (window as any).__hostMessages.at(-1);
       window.dispatchEvent(new MessageEvent('message', { data: {
@@ -843,8 +851,65 @@ async function main() {
       if (document.querySelector('[data-action="pick-git-commit"]')?.textContent !== '最新提交'
         || !document.querySelector('.git-history-panel[hidden]')) throw new Error('A late page overwrote the latest commit');
     }, initialText);
+    await page.click('.changes-review-trigger');
     await page.click('[data-baseline="current-edit"]');
+    if (await page.$('.changes-review-version')) throw new Error('Switching comparisons must release the toolbar space');
     await page.click('[data-baseline="git-head"]');
+    if (!await page.$('.changes-review-version')) throw new Error('Selecting Git must enable the toolbar dropdown');
+    await page.click('.changes-review-version');
+    await page.evaluate(() => {
+      const request = (window as any).__hostMessages.at(-1);
+      const subjects = ['修复长文档滚动时的位置偏移并保留光标所在段落', '补充安装说明', '调整表格列宽', '优化图片加载速度', '更新快捷键列表'];
+      const year = new Date().getFullYear();
+      const entries = subjects.map((subject, i) => ({ subject, oid: String(i).repeat(40),
+        date: (i === 4 ? year - 1 : year) + '-12-0' + (9 - i), author: 'fixture' }));
+      window.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'gitHistoryResult', kind: 'page', requestId: request.requestId, entries, more: true
+      } }));
+      const list = document.querySelector<HTMLElement>('.git-history-panel')!;
+      const dates = list.querySelectorAll('time');
+      if (dates[0].textContent !== '12-09' || dates[0].dateTime !== year + '-12-09'
+        || dates[4].textContent !== (year - 1) + '-12-05') throw new Error('Ambiguous Git history dates');
+      if (list.offsetWidth > 340 || list.offsetWidth < 300 || list.scrollWidth > list.clientWidth) throw new Error('Unbounded Git history');
+    });
+    await page.click('.git-history-panel [role="option"]:nth-child(2)');
+    await page.evaluate(baseText => {
+      const request = (window as any).__hostMessages.at(-1);
+      if (request.action !== 'select' || request.oid !== '0'.repeat(40)) throw new Error('Wrong toolbar selection');
+      const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+      send({ type: 'gitHistoryResult', kind: 'selected', requestId: request.requestId });
+      send({ type: 'gitBaselineChanged', version: 1, payload: {
+        available: true, tracked: true, mode: 'git-head', generation: 0, baseText, headOid: request.oid,
+        commit: { subject: '修复长文档滚动时的位置偏移并保留光标所在段落', date: '2026-12-09', author: 'fixture' }
+      } });
+    }, initialText);
+    for (const width of [900, 681, 680, 420, 900]) {
+      await page.setViewport({ width, height: 520, deviceScaleFactor: 1 });
+      await waitForFrames(page, 4);
+      const wide = width > 680;
+      if (width === 680) await page.click('.changes-review-trigger');
+      const geometry = await page.evaluate(() => {
+        const actions = document.querySelectorAll<HTMLElement>('[data-action="pick-git-commit"]');
+        const action = actions[0]!;
+        const trigger = document.querySelector<HTMLElement>('.changes-review-trigger')!;
+        const text = action.querySelector<HTMLElement>('span')!;
+        const rect = action.getBoundingClientRect();
+        const menu = action.closest('.changes-review-panel')?.getBoundingClientRect();
+        return { count: actions.length, toolbar: action.classList.contains('changes-review-version'),
+          width: rect.width, height: rect.height, gap: rect.left - trigger.getBoundingClientRect().right,
+          title: action.dataset.tooltip, ellipsis: text.scrollWidth > text.clientWidth && getComputedStyle(text).textOverflow === 'ellipsis',
+          visible: rect.left >= 0 && rect.right <= innerWidth && (!menu || (menu.left >= 8 && menu.right <= innerWidth - 8)) };
+      });
+      if (geometry.count !== 1 || geometry.toolbar !== wide || !geometry.visible || !geometry.ellipsis
+        || !geometry.title?.includes('保留光标所在段落') || (wide && (geometry.width > 120 || geometry.height !== 24 || geometry.gap !== 0))) {
+        throw new Error('Invalid Git placement at ' + width + ': ' + JSON.stringify(geometry));
+      }
+      if (width === 420) await page.keyboard.press('Escape');
+    }
+    await page.click('.changes-review-version');
+    await page.keyboard.press('Escape');
+    if (!await page.$('.changes-review-version:focus') || !await page.$('.git-history-panel[hidden]')) throw new Error('Escape lost the version button');
+    await page.click('.changes-review-trigger');
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'gitBaselineChanged',
       version: 1,

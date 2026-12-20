@@ -222,6 +222,14 @@ async function assertTypingPresentation(browser: Browser, mode: 'source' | 'live
     const first = observed.frames[0];
     assert.ok(observed.frames.every((frame: any) => ['left', 'top', 'width'].every(key => Math.abs(frame[key] - first[key]) < 0.5)),
       `${mode}/${large}: pending feedback must preserve toolbar geometry`);
+    await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'diffBaselineModeChanged', mode: 'git-head'
+    }})));
+    await page.click('.changes-review-version');
+    assert.ok(await page.$('.git-history-panel:not([hidden])'), 'Git history opens beside the counts');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), observed.text,
+      'opening Git history must preserve ordinary and optimized editor contents');
     console.log(`Changes summary typing passed: ${mode}, ${large ? 'optimized/Worker' : 'ordinary/synchronous'}.`);
   } finally { await page.close(); }
 }
@@ -544,6 +552,9 @@ async function main(): Promise<void> {
       const selectedState = await readMenuState('.changes-review-snapshot-select.is-selected');
       assert.equal((await readMenuState('[data-toggle="before-content"]')).background, 'rgba(0, 0, 0, 0)', `${appearance}: enabled Changes switch has no persistent row background`);
       const hoverStates = [];
+      assert.equal(await page.$('[data-action="pick-git-commit"]'), null, 'Wide menus only select the comparison method');
+      await page.setViewport({ width: 680, height: 520, deviceScaleFactor: 1 });
+      await page.waitForSelector('.changes-review-git-row', { visible: true });
       for (const selector of ['[data-baseline="recent-save"]', '[data-baseline="git-head"]', '[data-action="pick-git-commit"]',
         '.changes-review-snapshot-select', '.changes-review-snapshot-action', '[data-toggle="before-content"]']) {
         await page.hover(selector);
@@ -551,6 +562,8 @@ async function main(): Promise<void> {
           element.getAttribute('role') === 'menuitemradio' ? element.getAttribute('aria-checked') : null);
         hoverStates.push({ selector, state: await readMenuState(selector), radio });
       }
+      await page.setViewport({ width: 1400, height: 520, deviceScaleFactor: 1 });
+      await waitForFrames(page);
       await page.click('.changes-review-trigger');
       await page.click('.more-tools-wrapper > button');
       await page.hover('.more-tools-panel .more-tools-separator');

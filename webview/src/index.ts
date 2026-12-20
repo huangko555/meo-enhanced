@@ -1818,6 +1818,7 @@ const syncToolbarOverflow = () => {
   const nextLayoutKey = String(compact) + `${toolbar.clientWidth}:${rightGroup.offsetWidth}:${root.dataset.mode ?? ''}:${activeUiLanguage}:${previewController.getPresetState().preset}`;
   if (nextLayoutKey === toolbarOverflowLayoutKey) return;
   toolbarOverflowLayoutKey = nextLayoutKey;
+  changesReviewControl.positionMenus();
   // Source's options belong to the preview pane, outside the toolbar being rearranged.
   if (!previewOptionsPanel.classList.contains('source-preview-more-panel')) previewOptionsMenu.close();
   restoreToolbarOverflowItems();
@@ -5144,6 +5145,7 @@ window.addEventListener('unload', terminateWebviewSession);
 
 window.addEventListener('resize', () => {
   readingLayout.refresh();
+  changesReviewControl.positionMenus();
   findPanelController.updateAnchor();
   if (editor) {
     editor.refreshSelectionOverlay();

@@ -7,7 +7,7 @@ import { createRequestPrefix } from './requestIdentity';
 export type GitHistoryIntent = GitHistoryRequest | { type: 'closeGitHistory' };
 
 export function createGitCommitDropdown(
-  anchor: () => HTMLButtonElement | null,
+  anchor: HTMLButtonElement,
   strings: () => UiStrings,
   selected: () => GitHistoryEntry | null,
   send: (intent: GitHistoryIntent | { type: 'selectBaseline'; baseline: 'git-head' }) => void
@@ -33,8 +33,8 @@ export function createGitCommitDropdown(
 
   const position = () => {
     if (panel.hidden) return;
-    const bounds = anchor()?.getBoundingClientRect();
-    if (!bounds?.width) return close();
+    const bounds = anchor.getBoundingClientRect();
+    if (!bounds.width) return close();
     const below = window.innerHeight - bounds.bottom - 12;
     const above = bounds.top - 12;
     panel.style.maxHeight = Math.max(above, below, 0) + 'px';
@@ -52,9 +52,8 @@ export function createGitCommitDropdown(
     count = 0;
     more = false;
     failure = undefined;
-    const trigger = anchor();
-    trigger?.setAttribute('aria-expanded', 'false');
-    if (restore) trigger?.focus({ preventScroll: true });
+    anchor.setAttribute('aria-expanded', 'false');
+    if (restore) anchor.focus({ preventScroll: true });
     send({ type: 'closeGitHistory' });
   }
 
@@ -100,7 +99,8 @@ export function createGitCommitDropdown(
     option.append(title);
     if (entry) {
       const date = document.createElement('time');
-      date.textContent = entry.date;
+      date.dateTime = entry.date;
+      date.textContent = entry.date.startsWith(new Date().getFullYear() + '-') ? entry.date.slice(5) : entry.date;
       option.append(date);
       option.dataset.tooltip = [title.textContent, entry.author + ' · ' + entry.date].join('\n');
     } else {
@@ -122,7 +122,7 @@ export function createGitCommitDropdown(
     if (!panel.hidden) return;
     panel.hidden = false;
     list.setAttribute('aria-label', strings().gitHeadOption);
-    anchor()?.setAttribute('aria-expanded', 'true');
+    anchor.setAttribute('aria-expanded', 'true');
     addOption();
     load();
   };
@@ -154,7 +154,6 @@ export function createGitCommitDropdown(
     }
   };
   panel.addEventListener('keydown', navigate);
-  window.addEventListener('resize', position);
 
   return {
     panel, close, position, navigate,
@@ -184,7 +183,6 @@ export function createGitCommitDropdown(
     },
     destroy() {
       close();
-      window.removeEventListener('resize', position);
       panel.remove();
     }
   };

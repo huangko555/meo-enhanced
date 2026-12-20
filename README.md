@@ -112,7 +112,7 @@ See additions, modifications, and deletions beside the document, with change cou
 | --- | --- |
 | **Last Saved Version** | Checking unsaved changes while editing manually |
 | **Before Agent Edits** | Reviewing changes from consecutive agent writes to disk |
-| **Compare with Git** | Follows the latest commit by default. Choose a title from the dropdown to pin a revision of this file. **Show more** lists earlier commits. Reopening the document resets the selection to **Latest commit**. |
+| **Compare with Git** | Follows the latest commit by default. Choose a revision by title next to the change counts in the toolbar. In narrow windows, use the dropdown in the comparison menu. **Show more** lists earlier commits. Reopening the document resets the selection to **Latest commit**. |
 | **Manual Snapshot** | Capturing the current state to review subsequent edits |
 
 > **How is “Before Agent Edits” determined?**
