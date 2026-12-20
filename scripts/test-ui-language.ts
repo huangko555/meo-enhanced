@@ -116,7 +116,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   [english.recentSave, english.comparisonPrefix, english.historyExitComparison, english.showBeforeChangeContent],
-  ['Before Latest Edits', 'Compare', 'Exit comparison', 'Show original in Source']
+  ['Before Latest Edits', 'vs.', 'Exit comparison', 'Show original in Source']
 );
 assert.deepEqual(
   [english.currentEdits, english.gitHeadStatus('not-repo'), english.gitHeadStatus('no-commits'), english.gitHeadStatus('error'), english.captureSnapshot],
@@ -146,8 +146,8 @@ assert.deepEqual(
   ['无法比较', 'Unable to Compare']
 );
 assert.deepEqual(
-  [chinese.comparedWith('Git HEAD'), english.comparedWith('Git HEAD')],
-  ['与Git HEAD对比', 'vs. Git HEAD']
+  [chinese.changesComparedWith('无更改', 'Git HEAD'), english.changesComparedWith('No Changes', 'Git HEAD')],
+  ['无更改，与Git HEAD对比', 'No Changes compared with Git HEAD']
 );
 assert.deepEqual(
   [chinese.inlineMarkdownFormatting, chinese.bold, chinese.inlineCode, chinese.underline],

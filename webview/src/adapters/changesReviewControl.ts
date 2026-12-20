@@ -77,9 +77,11 @@ export function createChangesReviewControl(options: {
   const triggerChevron = document.createElement('span');
   triggerChevron.className = 'changes-review-chevron';
   appendIcon(triggerChevron, ChevronDown, 12);
+  const prefix = document.createElement('span');
+  prefix.className = 'comparison-prefix';
   const name = document.createElement('span');
   name.className = 'comparison-name';
-  trigger.append(triggerIcon, triggerSummary, name, triggerChevron);
+  trigger.append(triggerIcon, triggerSummary, prefix, name, triggerChevron);
   const element = document.createElement('div');
   element.className = 'changes-review-control';
   element.append(trigger);
@@ -343,6 +345,8 @@ export function createChangesReviewControl(options: {
     } else if (commit && state.markersVisible) {
       hint = [title, commit.author + ' · ' + versionTime(commit.date, value.yesterday).full].join('\n');
     }
+    if (prefix.textContent !== value.comparisonPrefix) prefix.textContent = value.comparisonPrefix;
+    prefix.hidden = !state.markersVisible || comparisonUnavailable;
     if (name.textContent !== title) name.textContent = title;
     const label = state.markersVisible ? value.changesComparedWith(accessibleSummary, hint) : value.noComparison;
     trigger.setAttribute('aria-label', label);
@@ -365,12 +369,12 @@ export function createChangesReviewControl(options: {
     }
     const separator = document.createElement('span');
     separator.className = 'changes-review-header-separator';
-    separator.textContent = '·';
+    separator.textContent = comparisonUnavailable ? '·' : ` ${value.comparisonPrefix} `;
     const comparison = document.createElement('span');
     comparison.className = 'changes-review-header-baseline';
     comparison.textContent = comparisonUnavailable
       ? value.comparisonUnavailableReason(unavailableReason)
-      : value.comparedWith(shortBaselineLabel(state.baseline));
+      : shortBaselineLabel(state.baseline);
     header.setAttribute(
       'aria-label',
       comparisonUnavailable

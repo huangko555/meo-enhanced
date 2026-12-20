@@ -447,7 +447,6 @@ export type UiStrings = Readonly<{
   comparisonUnavailableReason: (reason: ChangesReviewUnavailableReason) => string;
   addedCount: (count: number) => string;
   deletedCount: (count: number) => string;
-  comparedWith: (baseline: string) => string;
   changesComparedWith: (summary: string, baseline: string) => string;
   dismissNotification: string;
   commentSelectionBlocked: string;
@@ -694,9 +693,9 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     currentEdits: 'Last Saved Version', recentSave: 'Before Latest Edits',
     versionHistory: 'Version History', viewHistory: 'View Version History…', returnToEditor: 'Back to editor',
     historyDocument: 'Document', historySnapshots: 'Snapshots', historyCommits: 'Git commits',
-    historyAtOpen: 'Content when history opened, including unsaved edits',
+    historyAtOpen: 'When history opened, including unsaved edits',
     historySaved: 'Saved on disk', historyBefore: 'Saved before these edits', historySnapshotInfo: 'Captured draft',
-    recoverySnapshot: 'Before restore', recoverySnapshotInfo: 'Pre-restore draft',
+    recoverySnapshot: 'Before restore', recoverySnapshotInfo: 'Draft backup',
     historySaveAs: 'Save this version as…', historyRestore: 'Restore to current document',
     historyRestoreTitle: 'Restore this version?',
     historyRestoreNote: 'Restoring replaces the current document, including unsaved edits. Save a copy first to keep it.',
@@ -707,7 +706,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historyViewing: 'Viewing',
     historyActivePane: 'Active',
     historyActivePaneHint: 'Outline, Find and Go to Line follow this pane',
-    historyCompare: 'Add comparison version', historyExitComparison: 'Exit comparison', comparisonPrefix: 'Compare',
+    historyCompare: 'Add comparison version', historyExitComparison: 'Exit comparison', comparisonPrefix: 'vs.',
     historySetBase: 'Set as base',
     historySetBaseHint: 'Use the right version as the base and move it to the left',
     historyCloseBase: 'Close the left pane and keep reading the right version',
@@ -755,8 +754,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
       timeout: 'Comparison Timed Out'
     })[reason],
     addedCount: (count: number) => `${count} added`, deletedCount: (count: number) => `${count} deleted`,
-    comparedWith: (baseline: string) => `vs. ${baseline}`,
-    changesComparedWith: (summary: string, baseline: string) => `${summary} · Compared with ${baseline}`,
+    changesComparedWith: (summary: string, baseline: string) => `${summary} compared with ${baseline}`,
     dismissNotification: 'Dismiss notification',
     tablePasteLimit: 'Paste canceled. The resulting table can have up to 10,000 cells and the clipboard up to 5,000,000 characters. Split the table or paste as plain text.',
     commentSelectionBlocked: 'The selection contains a comment or code. Narrow the selection and try again.',
@@ -1081,8 +1079,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
       timeout: '比较超时'
     })[reason],
     addedCount: (count: number) => `新增 ${count} 行`, deletedCount: (count: number) => `删除 ${count} 行`,
-    comparedWith: (baseline: string) => `与${baseline}对比`,
-    changesComparedWith: (summary: string, baseline: string) => `${summary} · 与${baseline}对比`,
+    changesComparedWith: (summary: string, baseline: string) => `${summary}，与${baseline}对比`,
     dismissNotification: '关闭通知',
     tablePasteLimit: '未粘贴。粘贴后的表格最多可有 10,000 个单元格，剪贴板内容最多 5,000,000 个字符。请拆分表格或粘贴为纯文本。',
     commentSelectionBlocked: '选区包含已有注释或代码，请缩小选区后重试。',

@@ -1468,11 +1468,10 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   max-width: 190px;
 }
 .changes-review-trigger .changes-review-counts { flex: none; }
-.changes-review-trigger .comparison-name { color: var(--meo-ui-text-muted); }
-@media (min-width: 681px) {
-  .changes-review-trigger:not([data-comparison-off]) .comparison-name::before { content: '·'; margin-right: 4px; }
+.changes-review-trigger .comparison-prefix {
+  flex: none;
+  color: var(--meo-ui-text-muted);
 }
-.changes-review-trigger[data-comparison-off] .comparison-name { color: inherit; }
 .changes-review-trigger[aria-expanded='true'] .changes-review-chevron { transform: rotate(180deg); }
 
 .changes-review-trigger-icon,
@@ -1554,12 +1553,12 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
 @media (max-width: 600px) {
   .changes-review-trigger .comparison-name { display: none; }
 }
-.preview-dropdown-panel.comparison-versions {
-  width: min(340px, calc(100vw - 16px));
-  padding-block: 4px;
-  overscroll-behavior: contain;
+.preview-dropdown-panel:is(.comparison-versions, .version-history-menu) {
+  width: min(312px, calc(100vw - 16px));
 }
 .comparison-versions {
+  padding-block: 4px;
+  overscroll-behavior: contain;
   /* Commands span the panel. Choices already have a 4px inset on each side. */
   --version-gutter: 16px;
   --version-inset: calc(var(--version-gutter) - 4px);
@@ -1591,6 +1590,11 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   padding-inline-start: var(--version-label-inset);
   height: 44px;
   line-height: 16px;
+}
+.snapshot-entries {
+  text-align: center;
+  font-size: 12px;
+  line-height: 30px;
 }
 .snapshot-entries .changes-review-snapshot-select {
   grid-template-columns: minmax(0, 1fr) 14px;
@@ -1683,7 +1687,6 @@ dialog.version-history {
 }
 .version-history-lines time { flex: none; font-variant-numeric: tabular-nums; }
 .version-history-lines span + time::before { content: '·'; margin-inline: 5px; }
-.version-history .version-history-menu { width: min(340px, calc(100vw - 16px)); }
 .version-history-menu .changes-review-section-label {
   margin-top: 5px;
   padding: 6px 16px 2px;
@@ -1919,10 +1922,7 @@ dialog.version-history {
   white-space: nowrap;
 }
 
-.changes-review-header-separator {
-  flex: 0 0 auto;
-  opacity: 0.65;
-}
+.changes-review-header-separator { flex: none; }
 
 .changes-review-header-baseline {
   min-width: 0;
@@ -9737,7 +9737,8 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .toolbar-overflow-panel .format-separator:first-child { display: none; }
 @media (max-width: 680px) {
   .mode-toolbar .changes-review-trigger { padding-inline: 4px; }
-  .right-group .format-separator, .changes-review-trigger .changes-review-counts, .changes-review-trigger .changes-review-chevron { display: none; }
+  .right-group .format-separator,
+  .changes-review-trigger :is(.changes-review-counts, .comparison-prefix, .changes-review-chevron) { display: none; }
 }
 @media (max-width: 552px) {
   .mode-toolbar { padding-inline: 6px; column-gap: 2px; }

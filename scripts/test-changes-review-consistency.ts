@@ -901,7 +901,14 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.click('.version-history-select');
   await waitForFrames(page);
   await assertOneRow();
-  assert.ok(await page.$eval('.version-history-menu', menu => menu.getBoundingClientRect().right <= innerWidth && menu.scrollWidth <= menu.clientWidth));
+  const historyMenuWidth = await page.$eval('.version-history-menu', menu => {
+    const bounds = menu.getBoundingClientRect();
+    return bounds.left >= 8 && bounds.right <= innerWidth - 8 && menu.scrollWidth <= menu.clientWidth ? bounds.width : 0;
+  });
+  assert.equal(historyMenuWidth, 312);
+  await capture('picker');
+  assert.ok(await page.$eval('.version-history-menu [data-version="current"] small span',
+    text => text.scrollWidth <= text.clientWidth), 'Explain unsaved edits without truncation');
   const menu = await page.$eval('.version-history-menu', list => ({
     groups: Array.from(list.querySelectorAll('.changes-review-section-label'), e => e.textContent),
     versions: Array.from(list.querySelectorAll<HTMLElement>('[data-version]'), e => e.dataset.version),
@@ -1048,6 +1055,17 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   });
   await page.waitForSelector('.snapshot-entries time');
   await capture('versions');
+  assert.equal(await page.$eval('.comparison-versions', panel => panel.getBoundingClientRect().width), historyMenuWidth);
+  assert.ok(await page.$$eval('.snapshot-entries small span', labels => labels.every(label => label.scrollWidth <= label.clientWidth)),
+    'Snapshot descriptions fit alongside the full date');
+  assert.deepEqual(await page.$$eval('.changes-review-trigger .comparison-prefix, .changes-review-header-separator',
+    nodes => nodes.map(node => node.getBoundingClientRect().width ? node.textContent?.trim() : null)),
+    zh ? ['对比', '对比'] : ['vs.', 'vs.']);
+  assert.ok(await page.$$eval('.snapshot-entries time', times => times.every(time => {
+    const row = time.closest('.changes-review-snapshot-select')!;
+    return time.getBoundingClientRect().right <= row.getBoundingClientRect().right
+      && time.getBoundingClientRect().height <= 16;
+  })), 'Timestamps fit beside the snapshot actions');
   const columns = await page.$eval('.comparison-versions', panel => {
     const left = panel.getBoundingClientRect().left;
     const positions = (selector: string) => Array.from(panel.querySelectorAll(selector),

@@ -564,9 +564,9 @@ async function main() {
       headerHeight: 36,
       headerPadding: ['2px', '3px'],
       versionOptions: 6,
-      panelWidth: 340,
-      panelClientWidth: 340,
-      panelScrollWidth: 340,
+      panelWidth: 312,
+      panelClientWidth: 312,
+      panelScrollWidth: 312,
       triggerHeight: 24,
       triggerIconSize: '16',
       triggerCenterOffsets: [0, 'hidden', 0],
@@ -656,7 +656,7 @@ async function main() {
       labels: [
         'Turn Off Comparison', 'Last Saved Version', 'Before Latest Edits', 'Latest commit'
       ],
-      headerText: 'No Changes·vs. Last Saved Version',
+      headerText: 'No Changes vs. Last Saved Version',
       settingsHeading: 'Quick settings',
       latexMathLabel: 'LaTeX math delimiters',
       clipped: false
@@ -749,8 +749,8 @@ async function main() {
       type: 'diffBaselineModeChanged', mode: 'current-edit'
     }})));
     if (JSON.stringify(recentSaveHeaders) !== JSON.stringify({
-      english: { text: 'No Changes·vs. Before Latest Edits', clipped: false },
-      chinese: { text: '无更改·与本轮修改前版本对比', clipped: false }
+      english: { text: 'No Changes vs. Before Latest Edits', clipped: false },
+      chinese: { text: '无更改 对比 本轮修改前版本', clipped: false }
     })) {
       throw new Error(`Recent-save headers did not fit both languages: ${JSON.stringify(recentSaveHeaders)}`);
     }
@@ -777,7 +777,7 @@ async function main() {
       if (panel.querySelectorAll('[role="option"]').length !== (offset ? 7 : 3)
         || panel.querySelector('[aria-selected="true"]') || panel.querySelector('[data-baseline="git-head"]')?.textContent !== '最新提交'
         || panel.textContent?.includes('a123bcde') || panel.scrollWidth > panel.clientWidth
-        || panel.offsetWidth < 300 || panel.offsetWidth > 340
+        || panel.offsetWidth < 300 || panel.offsetWidth > 312
         || panel.getBoundingClientRect().right > innerWidth - 7) throw new Error('Git history layout or labels are incorrect');
     }, start);
     await respondHistory(0);
@@ -859,7 +859,7 @@ async function main() {
       if (list.querySelector('.version-history-lines small span')?.textContent !== 'fixture'
         || dates[0].textContent !== year + '-12-09' || dates[0].dateTime !== year + '-12-09'
         || dates[4].textContent !== (year - 1) + '-12-05') throw new Error('Ambiguous Git history dates');
-      if (list.offsetWidth > 340 || list.offsetWidth < 300 || list.scrollWidth > list.clientWidth) throw new Error('Unbounded Git history');
+      if (list.offsetWidth > 312 || list.offsetWidth < 300 || list.scrollWidth > list.clientWidth) throw new Error('Unbounded Git history');
     });
     await page.click('.git-history-panel [role="option"]:first-child');
     await page.evaluate(baseText => {
