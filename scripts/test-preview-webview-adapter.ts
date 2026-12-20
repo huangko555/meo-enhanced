@@ -76,6 +76,17 @@ const surface = {
   calls.length = 0;
 }
 
+{
+  const reading = createPreviewWebviewAdapter({
+    ...surface, updateCustomPresets() { assert.fail('History must not reset the active document’s preset catalog'); }
+  });
+  reading.start({ text: 'earlier', appearance: 'dark', fontFamily: '', sourceColoring: true,
+    showComments: true, active: true, reusePresetCatalog: true });
+  assert.deepEqual(calls.map(call => call.type), ['appearance', 'sourceColoring', 'showComments', 'fontFamily']);
+  reading.dispose();
+  calls.length = 0;
+}
+
 const adapter = createPreviewWebviewAdapter(surface);
 adapter.start({ text: 'hidden', appearance: 'auto', fontFamily: 'MEO Synthetic Sans', sourceColoring: false, showComments: true, active: false });
 assert.deepEqual([...calls], [

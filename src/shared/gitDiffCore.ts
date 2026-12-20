@@ -1,28 +1,9 @@
 import { DefaultLinesDiffComputer } from 'vscode-diff';
+import type { DocumentDiff } from '../foundation/documentDiff';
+export type { DocumentDiff, DocumentLineChange, DeletedGap } from '../foundation/documentDiff';
 
 export type DiffComputeOptions = {
   maxComputationTimeMs?: number;
-};
-
-export type DocumentLineChange = {
-  line: number;
-  kind: 'added' | 'modified';
-  baselineFromLine?: number;
-  baselineToLine?: number;
-};
-
-export type DeletedGap = {
-  boundary: number;
-  baselineFromLine: number;
-  baselineToLine: number;
-};
-
-export type DocumentDiff = {
-  lineChanges: DocumentLineChange[];
-  deletedGaps: DeletedGap[];
-  currentToBaselineLine: Int32Array;
-  hitTimeout: boolean;
-  failed: boolean;
 };
 
 const DEFAULT_MAX_COMPUTATION_TIME_MS = 1000;

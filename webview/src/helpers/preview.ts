@@ -3914,6 +3914,8 @@ export function createPreviewController({
     widthControl,
     presetInfoControl,
     getPresetState,
+    getReadingPreferences: () => ({ appearance: appearancePreference, fontFamily: defaultFontFamilyPreference,
+      codeFontFamily: defaultCodeFontFamilyPreference, sourceColoring: defaultSourceColoring, showComments: defaultShowComments }),
     setPreset,
     restorePresetState,
     updateCustomPresets,

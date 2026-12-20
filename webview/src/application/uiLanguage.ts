@@ -390,6 +390,13 @@ export type UiStrings = Readonly<{
   historyBefore: string;
   historySnapshotInfo: string;
   yesterday: string;
+  historyCompare: string;
+  historyEndCompare: string;
+  historySwap: string;
+  historyBase: string;
+  historyTarget: string;
+  historyPrevious: string;
+  historyNext: string;
   historyReadOnly: string;
   historyEmpty: string;
   historyUnavailable: string;
@@ -674,6 +681,13 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historyAtOpen: 'Content when history opened, including unsaved edits',
     historyBefore: 'Saved content before the latest edit session', historySnapshotInfo: 'Saved content pinned in this session',
     yesterday: 'Yesterday',
+    historyCompare: 'Compare',
+    historyEndCompare: 'End comparison',
+    historySwap: 'Swap versions',
+    historyBase: 'Base version',
+    historyTarget: 'Compared version',
+    historyPrevious: 'Previous change',
+    historyNext: 'Next change',
     historyCurrent: 'Current document', historyReadOnly: 'Read-only', historyEmpty: 'No earlier versions available',
     historyUnavailable: 'Could not load this version. Select another version or retry.',
     gitHead: 'Latest commit',
@@ -979,11 +993,18 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     disableConstrainedWidth: '取消内容宽度限制',
     resumeFromLastPosition: '打开时恢复上一次阅读位置', resumeReadingPositionLabel: '恢复上一次阅读位置',
     currentEdits: '最近保存版本', recentSave: '本轮修改前版本',
-    versionHistory: '版本历史', viewHistory: '查看历史版本…', returnToEditor: '返回编辑',
+    versionHistory: '历史版本', viewHistory: '查看历史版本…', returnToEditor: '返回编辑',
     historyDocument: '文档', historySnapshots: '快照', historyCommits: 'Git 提交',
-    historyAtOpen: '打开版本历史时的正文，包含未保存的修改',
+    historyAtOpen: '进入历史版本时的正文，包含未保存的修改',
     historyBefore: '本轮写入前的已保存内容', historySnapshotInfo: '本次打开文档期间固定的已保存内容',
     yesterday: '昨天',
+    historyCompare: '比较',
+    historyEndCompare: '结束比较',
+    historySwap: '交换两侧版本',
+    historyBase: '基准版本',
+    historyTarget: '对比版本',
+    historyPrevious: '上一处更改',
+    historyNext: '下一处更改',
     historyCurrent: '当前文档', historyReadOnly: '只读', historyEmpty: '暂无更早的版本',
     historyUnavailable: '无法读取此版本，请切换版本或重试。',
     gitHead: '最新提交',

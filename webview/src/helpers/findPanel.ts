@@ -32,7 +32,7 @@ export interface FindPanelContext {
   isVisible: () => boolean;
 }
 
-export const createFindPanel = (toggleBtn: HTMLButtonElement, uiLanguage: UiLanguage): FindPanelElements => {
+export const createFindPanel = (toggleBtn: HTMLButtonElement, uiLanguage: UiLanguage, readOnly = false): FindPanelElements => {
   const uiStrings = getUiStrings(uiLanguage);
   const panel = document.createElement('div');
   panel.className = 'find-panel';
@@ -147,10 +147,12 @@ export const createFindPanel = (toggleBtn: HTMLButtonElement, uiLanguage: UiLang
   replaceReviewBtn.append(createElement(ListFilter, { width: 16, height: 16, 'aria-hidden': 'true' }));
 
   replaceRow.append(replaceInputWrap, replaceBtn, replaceAllBtn, replaceReviewBtn, closeBtn);
-  panel.append(findRow, replaceRow);
+  panel.append(findRow);
+  if (readOnly) findRow.append(closeBtn);
+  else panel.append(replaceRow);
 
   const applyUiStrings = (strings: UiStrings): void => {
-    panel.setAttribute('aria-label', strings.findAndReplacePanel);
+    panel.setAttribute('aria-label', readOnly ? strings.find : strings.findAndReplacePanel);
     findInput.placeholder = strings.find;
     findInput.setAttribute('aria-label', strings.find);
     findClearBtn.setAttribute('aria-label', strings.clearFind);
@@ -266,7 +268,7 @@ export const createFindPanelController = (
 
   const updateFindPanelAnchor = (): void => {
     const toolbarRect = toolbar.getBoundingClientRect();
-    const modeGroupRect = modeGroup.getBoundingClientRect();
+    const modeGroupRect = (modeGroup.hidden ? elements.toggleBtn : modeGroup).getBoundingClientRect();
     const rightOffset = Math.max(0, toolbarRect.right - modeGroupRect.right);
     elements.panel.style.right = `${rightOffset}px`;
   };
@@ -598,3 +600,91 @@ export const createFindPanelController = (
 };
 
 export type FindPanelController = ReturnType<typeof createFindPanelController>;
+
+export function bindFindPanelControls(findPanelController: FindPanelController, postFindOptions: () => void) {
+  const findPanelElements = findPanelController.elements;
+  const findToggleBtn = findPanelElements.toggleBtn;
+  findPanelElements.findInput.addEventListener('input', () => {
+    findPanelController.updateFindStatusSummary();
+  });
+
+  findPanelElements.findClearBtn.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+  });
+
+  findPanelElements.findClearBtn.addEventListener('click', () => {
+    findPanelController.clearFind();
+  });
+
+  findPanelElements.replaceClearBtn.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+  });
+
+  findPanelElements.replaceClearBtn.addEventListener('click', () => {
+    findPanelController.clearReplace();
+  });
+
+  findPanelElements.wholeWordBtn.addEventListener('click', () => {
+    findPanelController.toggleWholeWord();
+    postFindOptions();
+  });
+
+  findPanelElements.caseSensitiveBtn.addEventListener('click', () => {
+    findPanelController.toggleCaseSensitive();
+    postFindOptions();
+  });
+
+  findPanelElements.panel.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229 || event.key !== 'Escape' || !findPanelController.isVisible()) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    findPanelController.close();
+  });
+
+  findPanelElements.findInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+      event.preventDefault();
+      findPanelController.runFind(event.shiftKey, { focusEditor: false });
+      return;
+    }
+  });
+
+  findPanelElements.replaceInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+      event.preventDefault();
+      findPanelController.runReplace();
+      return;
+    }
+  });
+
+  findPanelElements.findPrevBtn.addEventListener('click', () => {
+    findPanelController.runFind(true);
+  });
+
+  findPanelElements.findNextBtn.addEventListener('click', () => {
+    findPanelController.runFind(false);
+  });
+
+  findPanelElements.closeBtn.addEventListener('click', () => {
+    findPanelController.close();
+  });
+
+  findPanelElements.replaceBtn.addEventListener('click', () => {
+    findPanelController.runReplace();
+  });
+
+  findPanelElements.replaceAllBtn.addEventListener('click', () => {
+    findPanelController.runReplaceAll();
+  });
+
+  findToggleBtn.addEventListener('click', () => {
+    if (findPanelController.isVisible()) {
+      findPanelController.close();
+      return;
+    }
+    findPanelController.open('find');
+  });
+}

@@ -262,7 +262,23 @@ function findSelectedSearchMatchIndex(matches: SearchMatchRange[], from: number,
 }
 
 /** Search projections stay in CodeMirror state; callers do not own its fields. */
+function nextIndex(matches: readonly SearchMatchRange[], from: number, to: number, backward: boolean, hasAnchor: boolean) {
+  const total = matches.length;
+  let matchIndex = firstMatchStartingAtOrAfter(matches, backward ? from : to);
+  if (backward) {
+    matchIndex = matchIndex ? matchIndex - 1 : total - 1;
+  } else {
+    // A zero-width hit at the caret is eligible only until it becomes active.
+    if (hasAnchor && from === to) {
+      while (matches[matchIndex]?.start === to && matches[matchIndex].end === to) matchIndex++;
+    }
+    if (matchIndex === total) matchIndex = 0;
+  }
+  return matchIndex;
+}
+
 export const editorSearch = {
+  nextIndex,
   extension: [searchQueryField, searchAnchorField, searchSelectionField] as Extension,
   highlightExtension: Prec.high([searchMatchField, searchHighlights]),
   query: (state: EditorState) => state.field(searchQueryField),

@@ -70,9 +70,11 @@ import { activateShikiCodeHighlighting, prepareShikiCodeHighlighting, requestShi
 import { latexMarkdownSyntaxLanguage } from './adapters/markdownSyntaxGrammar';
 import { documentWorkLimits } from '../../src/foundation/largeDocument';
 import { createFailureNoticeManager, getErrorMessage, isTransientMermaidRuntimeError, shouldAutoFallbackToSourceForLiveError, logWebviewRenderError, type EditorNoticeAction, type FailureNoticeManager } from './helpers/errors';
-import { canRunAction, runCustomShortcut, runShortcutCommand, createCustomShortcutMatcher, isPrimaryModifier, isShortcutKey, handleEditorShortcut, webviewShortcutPlatform, type ShortcutHandlerContext } from './helpers/shortcuts';
+import { canRunAction, runCustomShortcut, runShortcutCommand, createCustomShortcutMatcher, isPrimaryModifier, isShortcutKey, resolveReadingShortcut, handleEditorShortcut, webviewShortcutPlatform, type ShortcutHandlerContext } from './helpers/shortcuts';
+import { createBackgroundDocumentDiff } from './helpers/backgroundDocumentDiff';
+import { createVersionComparisonView } from './adapters/versionComparisonView';
 import { normalizeDocumentText } from '../../src/foundation/documentText';
-import { createFindPanel, createFindPanelController, type FindPanelController } from './helpers/findPanel';
+import { bindFindPanelControls, createFindPanel, createFindPanelController, type FindPanelController } from './helpers/findPanel';
 import { createSelectionMenu, createSelectionMenuController, type SelectionMenuController } from './helpers/selectionMenu';
 import {
   initializeMermaidEditorRuntime,
@@ -397,8 +399,12 @@ appendMoreToolsOptionContent(restoreReadingPositionBtn, History, activeUiStrings
 const versionHistory = createVersionHistory({
   send: request => vscode.postMessage(request),
   strings: () => activeUiStrings,
-  createReader: (parent, text) => editor.createHistoryReader(parent, text),
-  returnToEditor: () => { readingLayout.refresh(); editor?.focus(); }
+  createReader: (...args) => historyReading = createHistoryReadingSurface(...args),
+  returnToEditor: () => {
+    readingLayout.refresh();
+    if (getActiveEditorMode() === 'preview') previewController.focus();
+    else editor?.focus();
+  }
 });
 const changesReviewControl = createChangesReviewControl({
   uiLanguage: activeUiLanguage,
@@ -593,6 +599,7 @@ const setLatexDelimiters = (enabled: boolean, { post = true }: { post?: boolean 
   latexDelimitersBtn.setAttribute('aria-checked', enabled ? 'true' : 'false');
   if (changed) {
     editor?.setLatexDelimiters(enabled);
+    historyReading?.refreshPreview();
     previewAdapter.refreshVisible(getCurrentEditorText(), { preserveViewport: true });
   }
   if (post) vscode.postMessage({ type: 'setLatexDelimiters', enabled });
@@ -815,107 +822,116 @@ tableGrid.addEventListener('click', (event) => {
   editor.focus();
 });
 
-const lineJumpControl = document.createElement('div');
-lineJumpControl.className = 'line-jump-control';
+function createLineJumpControl(getTarget: () => { lines: number; jump(line: number): void } | null) {
+  const lineJumpControl = document.createElement('div');
+  lineJumpControl.className = 'line-jump-control';
 
-const lineJumpInput = document.createElement('input');
-lineJumpInput.className = 'line-jump-input';
-lineJumpInput.type = 'text';
-lineJumpInput.placeholder = activeUiStrings.lineNumber;
-lineJumpInput.inputMode = 'numeric';
-lineJumpInput.autocomplete = 'off';
-lineJumpInput.spellcheck = false;
-lineJumpInput.setAttribute('aria-label', activeUiStrings.goToLine);
-
-lineJumpInput.enterKeyHint = 'go';
-const lineJumpIcon = createElement(commandIcons.goToLine, { width: 14, height: 14, 'aria-hidden': 'true' });
-lineJumpControl.append(lineJumpInput, lineJumpIcon);
-
-let acceptedLineJumpInput = '';
-
-const clearLineJumpError = () => {
-  lineJumpControl.classList.remove('is-error');
-  lineJumpInput.removeAttribute('aria-invalid');
-};
-
-lineJumpInput.addEventListener('focus', () => {
-  lineJumpInput.placeholder = activeUiStrings.goToLine;
-});
-
-const clearLineJumpInput = () => {
-  acceptedLineJumpInput = '';
-  lineJumpInput.value = '';
-  clearLineJumpError();
-};
-
-const failLineJump = () => {
-  lineJumpControl.classList.add('is-error');
-  lineJumpInput.setAttribute('aria-invalid', 'true');
-  lineJumpInput.focus();
-};
-
-const submitLineJump = () => {
-  const totalLines = editor?.view?.state?.doc?.lines ?? 0;
-  const targetLine = parseLineJumpTarget(lineJumpInput.value, totalLines);
-  if (targetLine === null || !editor) {
-    failLineJump();
-    return;
-  }
-
-  editor.scrollToLine(targetLine, 'upper');
-  clearLineJumpInput();
-  lineJumpInput.blur();
-};
-
-lineJumpInput.addEventListener('beforeinput', (event: InputEvent) => {
-  if (event.inputType.startsWith('delete')) {
-    return;
-  }
-  const selectionStart = lineJumpInput.selectionStart ?? lineJumpInput.value.length;
-  const selectionEnd = lineJumpInput.selectionEnd ?? selectionStart;
-  const nextValue = lineJumpInput.value.slice(0, selectionStart) +
-    (event.data ?? '') +
-    lineJumpInput.value.slice(selectionEnd);
-  if (!isAcceptedLineJumpInput(nextValue)) {
-    event.preventDefault();
-  }
-});
-
-lineJumpInput.addEventListener('input', () => {
-  if (!isAcceptedLineJumpInput(lineJumpInput.value)) {
-    lineJumpInput.value = acceptedLineJumpInput;
-    lineJumpInput.setSelectionRange(lineJumpInput.value.length, lineJumpInput.value.length);
-    return;
-  }
-  acceptedLineJumpInput = lineJumpInput.value;
-  clearLineJumpError();
-});
-
-lineJumpInput.addEventListener('keydown', (event) => {
-  if (event.isComposing || event.keyCode === 229) return;
-  if (event.key === 'Enter' && lineJumpInput.value) {
-    event.preventDefault();
-    submitLineJump();
-  } else if (event.key === 'Escape') {
-    event.preventDefault();
-    clearLineJumpInput();
-    lineJumpInput.blur();
-  }
-});
-
-lineJumpInput.addEventListener('blur', (event) => {
+  const lineJumpInput = document.createElement('input');
+  lineJumpInput.className = 'line-jump-input';
+  lineJumpInput.type = 'text';
   lineJumpInput.placeholder = activeUiStrings.lineNumber;
-  if (!lineJumpControl.contains(event.relatedTarget as Node | null)) {
-    clearLineJumpInput();
-  }
-});
+  lineJumpInput.inputMode = 'numeric';
+  lineJumpInput.autocomplete = 'off';
+  lineJumpInput.spellcheck = false;
+  lineJumpInput.setAttribute('aria-label', activeUiStrings.goToLine);
 
-document.addEventListener('pointerdown', (event) => {
-  if (!lineJumpControl.contains(event.target as Node)) {
+  lineJumpInput.enterKeyHint = 'go';
+  const lineJumpIcon = createElement(commandIcons.goToLine, { width: 14, height: 14, 'aria-hidden': 'true' });
+  lineJumpControl.append(lineJumpInput, lineJumpIcon);
+
+  let acceptedLineJumpInput = '';
+
+  const clearLineJumpError = () => {
+    lineJumpControl.classList.remove('is-error');
+    lineJumpInput.removeAttribute('aria-invalid');
+  };
+
+  lineJumpInput.addEventListener('focus', () => {
+    lineJumpInput.placeholder = activeUiStrings.goToLine;
+  });
+
+  const clearLineJumpInput = () => {
+    acceptedLineJumpInput = '';
+    lineJumpInput.value = '';
+    clearLineJumpError();
+  };
+
+  const failLineJump = () => {
+    lineJumpControl.classList.add('is-error');
+    lineJumpInput.setAttribute('aria-invalid', 'true');
+    lineJumpInput.focus();
+  };
+
+  const submitLineJump = () => {
+    const target = getTarget();
+    const totalLines = target?.lines ?? 0;
+    const targetLine = parseLineJumpTarget(lineJumpInput.value, totalLines);
+    if (targetLine === null || !target) {
+      failLineJump();
+      return;
+    }
+
+    target.jump(targetLine);
     clearLineJumpInput();
     lineJumpInput.blur();
-  }
-}, true);
+  };
+
+  lineJumpInput.addEventListener('beforeinput', (event: InputEvent) => {
+    if (event.inputType.startsWith('delete')) {
+      return;
+    }
+    const selectionStart = lineJumpInput.selectionStart ?? lineJumpInput.value.length;
+    const selectionEnd = lineJumpInput.selectionEnd ?? selectionStart;
+    const nextValue = lineJumpInput.value.slice(0, selectionStart) +
+      (event.data ?? '') +
+      lineJumpInput.value.slice(selectionEnd);
+    if (!isAcceptedLineJumpInput(nextValue)) {
+      event.preventDefault();
+    }
+  });
+
+  lineJumpInput.addEventListener('input', () => {
+    if (!isAcceptedLineJumpInput(lineJumpInput.value)) {
+      lineJumpInput.value = acceptedLineJumpInput;
+      lineJumpInput.setSelectionRange(lineJumpInput.value.length, lineJumpInput.value.length);
+      return;
+    }
+    acceptedLineJumpInput = lineJumpInput.value;
+    clearLineJumpError();
+  });
+
+  lineJumpInput.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter' && lineJumpInput.value) {
+      event.preventDefault();
+      submitLineJump();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      clearLineJumpInput();
+      lineJumpInput.blur();
+    }
+  });
+
+  lineJumpInput.addEventListener('blur', (event) => {
+    lineJumpInput.placeholder = activeUiStrings.lineNumber;
+    if (!lineJumpControl.contains(event.relatedTarget as Node | null)) {
+      clearLineJumpInput();
+    }
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (!lineJumpControl.contains(event.target as Node)) {
+      clearLineJumpInput();
+      lineJumpInput.blur();
+    }
+  }, true);
+  return { lineJumpControl, lineJumpInput };
+}
+
+const { lineJumpControl, lineJumpInput } = createLineJumpControl(() => editor && ({
+  lines: editor.view.state.doc.lines,
+  jump: line => editor.scrollToLine(line, 'upper')
+}));
 
 const formatSeparator = document.createElement('div');
 formatSeparator.className = 'format-separator';
@@ -2013,31 +2029,40 @@ let documentViews: ReturnType<typeof mountDocumentViews> | null = null;
 let openingPreview: InitMessage['openingPreview'];
 const headingFolds = new HeadingFolds();
 const tableLayouts = new TableLayouts();
-const previewController = createPreviewController({
-  headingFolds, tableLayouts,
-  takeOpeningPreview: () => { const prepared = openingPreview; openingPreview = undefined; return prepared; },
-  refreshDocumentBlocks: documentBlocks.refreshPreview,
+type PreviewOptions = Parameters<typeof createPreviewController>[0];
+const sharedPreviewOptions = () => ({
   getImageIntrinsicSize: src => imageIntrinsicSizes.get(imageDimensionSourceKey(src)) ?? null,
   bindFontSizeWheel: (document, signal) => editorFontWheel.bind(document, { signal, capture: false }),
   requestFonts: previewFontsTransport.request,
   vscode,
-  optionsMenu: previewOptionsPanel,
   uiLanguage: activeUiLanguage,
   getLatexDelimiters: () => latexDelimiters,
   getEditorAppearance: () => resolveEditorAppearanceForPreview(),
+  getCodePalette: (appearance) => resolveCodePaletteForPreview(appearance),
+  applyCodeTheme: (appearance) => applyCodeThemeForPreview(appearance),
+  mermaidRenderResources: mermaidDiagramRenderPool,
+} satisfies Partial<PreviewOptions>);
+
+function createPreviewSession(options: Omit<PreviewOptions, keyof ReturnType<typeof sharedPreviewOptions>>) {
+  const controller = createPreviewController({ ...sharedPreviewOptions(), ...options });
+  return { controller, adapter: createPreviewWebviewAdapter(controller) };
+}
+
+const { controller: previewController, adapter: previewAdapter } = createPreviewSession({
+  headingFolds, tableLayouts,
+  takeOpeningPreview: () => { const prepared = openingPreview; openingPreview = undefined; return prepared; },
+  refreshDocumentBlocks: documentBlocks.refreshPreview,
+  optionsMenu: previewOptionsPanel,
   isCurrentText: (text) => normalizeDocumentText(getCurrentEditorText()) === text,
   isOpening: () => startupLoadingPresentation.pending,
   isSourceMode: () => getActiveEditorMode() === 'source',
   confirmedRevisionFor: text => documentSessionAdapter.confirmedRevisionFor(text),
-  getCodePalette: (appearance) => resolveCodePaletteForPreview(appearance),
-  applyCodeTheme: (appearance) => applyCodeThemeForPreview(appearance),
   onManagePresets: () => { setMoreToolsVisible(false); getSettingsWindow().open('presets'); },
   onPresetPreferencesChanged: () => {
     persistUiState();
     syncToolbarOverflow();
   },
   onPaletteChanged: () => { outlineController?.refreshAppearance(); documentViews?.refreshAppearance(); documentBlocks.refreshAppearance(); },
-  mermaidRenderResources: mermaidDiagramRenderPool,
   // The side Preview is also read-only, even while Source is the active mode.
   onLineJump: (from, to) => { if (getActiveEditorMode() === 'preview') editor?.rememberLineJump(from, to); },
   onShortcut: event => {
@@ -2137,7 +2162,6 @@ const previewController = createPreviewController({
     }, () => true);
   }
 });
-const previewAdapter = createPreviewWebviewAdapter(previewController);
 previewAppearanceSlot.replaceWith(previewController.appearanceControl);
 previewFontFamilySlot.replaceWith(previewController.fontFamilyControl);
 previewCodeFontFamilySlot.replaceWith(previewController.codeFontFamilyControl);
@@ -3623,6 +3647,257 @@ const handleRecoveryOnlyEditorChange = (source: DocumentText, edit: DocumentText
 let openingDiagram: Promise<unknown> | undefined;
 let invalidateOpeningMount: (() => void) | undefined;
 
+// History owns transient readers. The document behind the modal keeps its editor and undo stack.
+let historyReading: ReturnType<typeof createHistoryReadingSurface> | undefined;
+function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLElement, wrapper: HTMLElement) {
+  const surface = document.createElement('div');
+  surface.className = 'editor-surface';
+  const host = document.createElement('div');
+  const other = document.createElement('div');
+  host.className = other.className = 'editor-host';
+  surface.append(host, other);
+  type Source = ReturnType<NonNullable<typeof editor>['createHistoryReader']>;
+  let left: Source | undefined;
+  let right: Source | undefined;
+  let reader: Source | undefined;
+  let preview: ReturnType<typeof createPreviewController> | undefined;
+  let adapter: ReturnType<typeof createPreviewWebviewAdapter> | undefined;
+  let comparison: ReturnType<typeof createVersionComparisonView> | undefined;
+  let diff: ReturnType<typeof createBackgroundDocumentDiff>;
+  type Mode = 'source' | 'preview';
+  let mode: Mode = 'preview';
+  let text = '';
+  let loaded = false;
+  let line = 1;
+  let returnLine: number | undefined;
+  const readingLine = () => preview?.getReadingPosition(0)?.topLine ?? reader?.getVisibleDocumentRange().fromLine ?? 1;
+  const modes = createSegmentedControl<Mode>({
+    ariaLabel: activeUiStrings.markdownMode, className: 'mode-group', buttonClassName: 'mode-button',
+    datasetKey: 'mode', role: 'tablist', width: '112px',
+    options: [{ value: 'source', label: activeUiStrings.source }, { value: 'preview', label: activeUiStrings.preview }]
+  });
+  const actionButton = (original: HTMLButtonElement, run?: () => void) => {
+    const button = original.cloneNode(true) as HTMLButtonElement;
+    button.className = 'format-button';
+    button.hidden = false;
+    button.removeAttribute('role');
+    button.querySelector('.more-tools-option-label')?.remove();
+    if (run) button.addEventListener('click', run);
+    return button;
+  };
+  const outlineButton = actionButton(outlineBtn, () => outline.setVisible(!outline.isVisible()));
+  const outline = createOutlineController({
+    root: dialog, editorWrapper: wrapper, outlineButton,
+    getEditor: () => preview?.getOutlineAdapter() ?? reader ?? null,
+    onResizeEnd: () => focus()
+  });
+  wrapper.append(surface, outline.sidebar);
+  const jump = createLineJumpControl(() => loaded ? {
+    lines: reader?.lines ?? ((text.match(/\n/g)?.length ?? 0) + 1),
+    jump: line => {
+      if (preview) preview.getOutlineAdapter().scrollToLine(line);
+      else reader?.scrollToLine(line);
+    }
+  } : null);
+  jump.lineJumpInput.addEventListener('blur', () => jump.lineJumpControl.classList.remove('is-requested'));
+  const findButton = actionButton(findToggleBtn);
+  findButton.classList.remove('is-active');
+  const elements = createFindPanel(findButton, activeUiLanguage, true);
+  const find = createFindPanelController(elements,
+    () => preview?.getSearchAdapter() ?? reader, toolbar, modes.element,
+    () => (preview ?? reader)?.getSelectedText() ?? '', activeUiLanguage, () => {
+      reader?.setSearchQuery('');
+      preview?.getSearchAdapter().setSearchQuery('');
+    });
+  bindFindPanelControls(find, () => {
+    findPanelController.setSearchOptions(find.getSearchOptions());
+    postFindOptions();
+  });
+  const divider = document.createElement('span');
+  divider.className = 'format-separator';
+  divider.setAttribute('aria-hidden', 'true');
+  toolbar.prepend(outlineButton, divider);
+  toolbar.append(findButton, modes.element, jump.lineJumpControl, elements.panel);
+
+  function updateControls() {
+    dialog.dataset.mode = right ? 'compare' : mode;
+    modes.element.hidden = !!right || dialog.classList.contains('is-comparing');
+    modes.setActive(mode);
+    findButton.disabled = outlineButton.disabled = jump.lineJumpInput.disabled = !loaded;
+    for (const next of ['source', 'preview'] as const) modes.getButton(next).disabled = !loaded;
+    host.hidden = !left;
+    other.hidden = !right;
+    surface.classList.toggle('has-comparison', !!right);
+    host.classList.toggle('is-active', !!left && reader === left);
+    other.classList.toggle('is-active', !!right && reader === right);
+    find.updateAnchor();
+  }
+  function refreshLanguage() {
+    const s = activeUiStrings;
+    modes.element.setAttribute('aria-label', s.markdownMode);
+    modes.setLabels({ source: s.source, preview: s.preview });
+    jump.lineJumpInput.placeholder = s.lineNumber;
+    jump.lineJumpInput.setAttribute('aria-label', s.goToLine);
+    findButton.dataset.tooltip = s.find;
+    findButton.setAttribute('aria-label', s.find);
+    outline.setUiLanguage(activeUiLanguage);
+    find.setUiLanguage(activeUiLanguage);
+    preview?.setUiLanguage(activeUiLanguage);
+    comparison?.render();
+    updateControls();
+  }
+  function focus() {
+    if (preview) preview.focus();
+    else reader?.focus();
+  }
+  function refreshTarget() {
+    updateControls();
+    outline.resetDocument();
+    if (outline.isVisible()) outline.refresh();
+    if (find.isVisible()) find.refreshForModeChange();
+  }
+  function changeMode(next: Mode) {
+    if (!loaded || right || next === mode) return;
+    line = readingLine();
+    mode = next;
+    mount();
+  }
+  for (const next of ['source', 'preview'] as const) {
+    modes.getButton(next).addEventListener('click', () => changeMode(next));
+  }
+  function action(id: EditorCommandId): (() => unknown) | undefined {
+    if (!loaded) return;
+    switch (id) {
+      case 'outline': return () => outlineButton.click();
+      case 'outlineMode': return outline.isVisible() ? outline.toggleMode : undefined;
+      case 'outlineSide': return outline.isVisible() ? outline.toggleSide : undefined;
+      case 'goToLine': return () => {
+        if (find.isVisible()) find.close();
+        jump.lineJumpControl.classList.add('is-requested');
+        jump.lineJumpInput.focus();
+      };
+      case 'find': return () => find.open();
+      case 'findNext': case 'findPrevious': return find.isVisible() ? () => find.runFind(id === 'findPrevious') : undefined;
+      case 'mode': case 'preview': return () => changeMode(mode === 'preview' ? 'source' : 'preview');
+      case 'sourceMode': return () => changeMode('source');
+      case 'previewMode': return () => changeMode('preview');
+      case 'backToTop': return () => preview ? preview.topButton.click() : reader?.scrollToLine(1);
+    }
+  }
+  function shortcut(event: KeyboardEvent) {
+    if (event.isComposing || event.defaultPrevented) return false;
+    const modifier = event.ctrlKey || event.metaKey;
+    const input = (event.target as Element | null)?.closest?.('input, textarea');
+    const command = resolveReadingShortcut(event, editingPreferences.shortcuts);
+    const run = event.key === 'Escape' && find.isVisible() ? find.close
+      : command && (!input || command === 'find') ? action(command) : undefined;
+    if (!run && !(modifier && (/^[sh]$/i.test(event.key) || (!input && /^[zy]$/i.test(event.key))))) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    run?.();
+    return true;
+  }
+  function release() {
+    diff.cancel();
+    comparison?.dispose();
+    comparison = undefined;
+    left?.destroy();
+    right?.destroy();
+    reader = left = right = undefined;
+    adapter?.dispose();
+    adapter = undefined;
+    preview?.host.remove();
+    preview = undefined;
+  }
+  function clear() {
+    if (find.isVisible()) find.close();
+    release();
+    text = '';
+    loaded = false;
+    updateControls();
+    outline.resetDocument();
+  }
+  function mount(target?: string, focusTarget = false) {
+    release();
+    if (target !== undefined || mode === 'source') {
+      host.hidden = false;
+      reader = left = editor!.createHistoryReader(host, text);
+      if (target !== undefined) {
+        other.hidden = false;
+        right = editor!.createHistoryReader(other, target);
+        if (focusTarget) reader = right;
+        comparison = createVersionComparisonView(wrapper, left, right, () => activeUiStrings, focusTarget, side => {
+          reader?.setSearchQuery('');
+          reader = side === 'base' ? left : right;
+          refreshTarget();
+        });
+        diff.request(text, target);
+      } else if (line > 1) reader.scrollToLine(line);
+    } else {
+      const folds = new HeadingFolds();
+      folds.subscribe(update => outline.syncFolds(update));
+      const session = createPreviewSession({
+        headingFolds: folds, tableLayouts: new TableLayouts(),
+        isSourceMode: () => false, isCurrentText: source => source === text,
+        onShortcut: shortcut,
+        onSearchResultsChanged: () => { if (preview === session.controller) find.updateFindStatusSummary(); },
+        onRendered: () => { if (preview === session.controller && outline.isVisible()) outline.refresh(); },
+        onPaintReady: () => {
+          if (preview !== session.controller) return;
+          preview.finishLoadingPresentation();
+          if (line > 1) preview.getOutlineAdapter().scrollToLine(line);
+          line = 1;
+          if (find.isVisible()) find.refreshForModeChange();
+        }
+      });
+      preview = session.controller;
+      adapter = session.adapter;
+      surface.append(preview.host);
+      adapter.start({
+        ...previewController.getReadingPreferences(), presetState: previewController.getPresetState(),
+        active: true, text, reusePresetCatalog: true
+      });
+      preview.setScrollBeyondLastLine(scrollBeyondLastLine);
+      preview.setLayout('full');
+      adapter.setActive({ active: true, text });
+    }
+    refreshTarget();
+  }
+  function show(value: string, target?: string, focusTarget = false) {
+    text = normalizeDocumentText(value);
+    loaded = true;
+    if (target !== undefined) returnLine ??= readingLine();
+    line = target === undefined ? returnLine ?? 1 : 1;
+    if (target === undefined) returnLine = undefined;
+    mount(target === undefined ? undefined : normalizeDocumentText(target), focusTarget);
+  }
+  return {
+    open() {
+      mode = 'preview';
+      returnLine = undefined;
+      diff = createBackgroundDocumentDiff(result => comparison?.publish(result));
+      outline.setMode(outlineUiState.mode);
+      outline.setWidth(outlineUiState.width);
+      outline.setPosition(editorWrapper.dataset.outlinePosition === 'left' ? 'left' : 'right');
+      outline.setVisible(outlineController.isVisible());
+      find.setSearchOptions(findPanelController.getSearchOptions());
+      elements.findInput.value = '';
+      refreshLanguage();
+      window.addEventListener('resize', find.updateAnchor);
+    },
+    clear, show, refreshLanguage, action, shortcut,
+    get preview() { return preview; },
+    refreshPreview: () => adapter?.refreshVisible(text, { preserveViewport: true }),
+    accept: (message: Parameters<typeof previewAdapter.accept>[0]) => adapter?.accept(message),
+    close() {
+      window.removeEventListener('resize', find.updateAnchor);
+      outline.setVisible(false);
+      clear();
+      diff.dispose();
+    }
+  };
+}
+
 const mountEditorForMode = async (mode: 'live' | 'source', signal: AbortSignal): Promise<void> => {
   if (editor) return;
   const mountingIntent = editorModeApplication.getState().intentId;
@@ -4270,7 +4545,7 @@ const editorToast = createEditorToast(editorSurface, (card, kind, dialog) => {
   applyToastPalette(card, background, kind === 'info' ? 'accent-text' : kind);
 });
 function canOrganizeAttachments() {
-  return canOrganizeLocalAttachments(currentDocumentUri, getActiveEditorMode() !== 'preview' && !!editor && !editor.view.state.readOnly);
+  return !versionHistory.isOpen() && canOrganizeLocalAttachments(currentDocumentUri, getActiveEditorMode() !== 'preview' && !!editor && !editor.view.state.readOnly);
 }
 const attachmentOrganizer = createAttachmentOrganizer({
   toast: editorToast.show,
@@ -4403,6 +4678,7 @@ const refreshUiColors = () => {
     mermaidDiagramRenderPool.refreshTheme();
   }
   previewController.refreshDocumentBackground(refreshMermaid);
+  historyReading?.preview?.refreshDocumentBackground(refreshMermaid);
   outlineController.refreshAppearance(); documentViews?.refreshAppearance();
 };
 const imageLocationSettings = createImageLocationSettings({
@@ -4573,6 +4849,7 @@ function receiveHostMessage(input: unknown): void {
   if (message.type === 'scrollBeyondLastLineChanged') {
     scrollBeyondLastLine = message.enabled;
     editor?.setScrollBeyondLastLine(scrollBeyondLastLine);
+    historyReading?.preview?.setScrollBeyondLastLine(scrollBeyondLastLine);
     previewController.setScrollBeyondLastLine(scrollBeyondLastLine);
     return;
   }
@@ -4828,11 +5105,12 @@ function receiveHostMessage(input: unknown): void {
   }
 
   if (message.type === 'toggleMode') {
-    if (versionHistory.isOpen()) return;
+    if (versionHistory.isOpen()) { historyReading?.action('mode')?.(); return; }
     void editorModeRuntime.dispatch({ type: 'toggleMode', source: 'host-command' });
     return;
   }
 
+  historyReading?.accept(message);
   if (previewAdapter.accept(message)) {
     return;
   }
@@ -5269,89 +5547,7 @@ const handleFormatAction = (action: string) => {
   editor.focus();
 };
 
-findPanelElements.findInput.addEventListener('input', () => {
-  findPanelController.updateFindStatusSummary();
-});
-
-findPanelElements.findClearBtn.addEventListener('pointerdown', (event) => {
-  event.preventDefault();
-});
-
-findPanelElements.findClearBtn.addEventListener('click', () => {
-  findPanelController.clearFind();
-});
-
-findPanelElements.replaceClearBtn.addEventListener('pointerdown', (event) => {
-  event.preventDefault();
-});
-
-findPanelElements.replaceClearBtn.addEventListener('click', () => {
-  findPanelController.clearReplace();
-});
-
-findPanelElements.wholeWordBtn.addEventListener('click', () => {
-  findPanelController.toggleWholeWord();
-  postFindOptions();
-});
-
-findPanelElements.caseSensitiveBtn.addEventListener('click', () => {
-  findPanelController.toggleCaseSensitive();
-  postFindOptions();
-});
-
-findPanelElements.panel.addEventListener('keydown', (event) => {
-  if (event.isComposing || event.keyCode === 229 || event.key !== 'Escape' || !findPanelController.isVisible()) {
-    return;
-  }
-
-  event.preventDefault();
-  event.stopPropagation();
-  findPanelController.close();
-});
-
-findPanelElements.findInput.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
-    event.preventDefault();
-    findPanelController.runFind(event.shiftKey, { focusEditor: false });
-    return;
-  }
-});
-
-findPanelElements.replaceInput.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
-    event.preventDefault();
-    findPanelController.runReplace();
-    return;
-  }
-});
-
-findPanelElements.findPrevBtn.addEventListener('click', () => {
-  findPanelController.runFind(true);
-});
-
-findPanelElements.findNextBtn.addEventListener('click', () => {
-  findPanelController.runFind(false);
-});
-
-findPanelElements.closeBtn.addEventListener('click', () => {
-  findPanelController.close();
-});
-
-findPanelElements.replaceBtn.addEventListener('click', () => {
-  findPanelController.runReplace();
-});
-
-findPanelElements.replaceAllBtn.addEventListener('click', () => {
-  findPanelController.runReplaceAll();
-});
-
-findToggleBtn.addEventListener('click', () => {
-  if (findPanelController.isVisible()) {
-    findPanelController.close();
-    return;
-  }
-  findPanelController.open('find');
-});
+bindFindPanelControls(findPanelController, postFindOptions);
 
 selectionMenuElements.menu.addEventListener('pointerdown', (event) => {
   event.preventDefault();

@@ -22,7 +22,7 @@ interface EditorApi {
   getViewportAnchorOffset(ratio?: number): number;
   getVisibleDocumentRange(): { from: number; to: number; fromLine: number; toLine: number } | null;
   getScrollElement(): EventTarget;
-  scrollToLine(line: number, position: string): void;
+  scrollToLine(line: number, position: 'top'): void;
   preserveViewport?(mutate: () => void): void;
   preserveViewportLayout?(mutate: () => void): void;
 }
@@ -61,6 +61,7 @@ interface OutlineController {
   toggleSide(): void;
   syncFolds(update: FoldUpdate): void;
   sidebar: HTMLElement;
+  resetDocument(): void;
   setVisible: (nextVisible: boolean) => void;
   setCoveredByCheck: (covered: boolean) => void;
   refresh: () => void;
@@ -905,6 +906,22 @@ export function createOutlineController({
 
   return {
     sidebar: outlineSidebar,
+    resetDocument() {
+      pendingTreeProjection = null;
+      cancelHeadingRefresh();
+      cancelLoading();
+      boundScrollElement?.removeEventListener('scroll', scheduleActiveRefresh);
+      boundScrollElement = null;
+      hasCompletedOutline = false;
+      currentOutlineHeadings = [];
+      headingLines = [];
+      currentTreeRoots = [];
+      currentNodeByIndex.clear();
+      currentOutlineHeadingIndexByFrom.clear();
+      pendingFolds.clear();
+      collapsedKeys.clear();
+      renderTree();
+    },
     toggleMode: () => modeButton.click(),
     toggleSide: () => positionButton.click(),
     syncFolds({ folds, touched }) {

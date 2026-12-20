@@ -62,6 +62,14 @@ export interface ShortcutHandlerContext {
   requestTableCopy?: (format: 'markdown' | 'csv') => void | Promise<void>;
   requestWorkbenchAction?: (action: 'openFileTree' | 'resetWindowZoom') => void;
 }
+export function resolveReadingShortcut(event: KeyboardEvent, shortcuts: ShortcutOverrides = {}) {
+  return resolveShortcut({ key: event.key, code: event.code, ctrl: event.ctrlKey, meta: event.metaKey,
+    shift: event.shiftKey, alt: event.altKey, composing: event.isComposing, altGraph: event.getModifierState?.('AltGraph') },
+    shortcuts, webviewShortcutPlatform, 'editor') ??
+    (!shortcuts.goToLine && isPrimaryModifier(event) && !event.shiftKey && !event.altKey && isShortcutKey(event, 'g', 'KeyG')
+      ? 'goToLine' : null);
+}
+
 export const handleEditorShortcut = (event: KeyboardEvent, context: ShortcutHandlerContext): boolean => {
   const editor = context.editor;
   const matcher = context.customShortcutMatcher;

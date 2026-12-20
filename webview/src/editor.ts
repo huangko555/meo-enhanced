@@ -39,7 +39,7 @@ import type { DocumentText, DocumentTextEdit } from '../../src/foundation/docume
 import { EditorView, keymap, highlightActiveLine, lineNumbers, highlightActiveLineGutter, scrollPastEnd, type Command, type ViewUpdate } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
 import { cursorDocStart, cursorPageDown, cursorPageUp, standardKeymap, simplifySelection, history, indentMore, indentLess, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
-import { findNext, findPrevious, SearchQuery, search, setSearchQuery } from '@codemirror/search';
+import { createHistorySource } from './editor/historySource';
 import { markdownKeymap } from '@codemirror/lang-markdown';
 import { boundedMarkdownInputPrefix, editorMarkdownLanguage, getEditorMarkdownLanguage } from './liveMode';
 import { indentUnit, syntaxTree, forceParsing, type Language } from '@codemirror/language';
@@ -2366,17 +2366,7 @@ function* createEditorSteps({
       return { found: false, current: 0, total };
     }
 
-    let matchIndex = editorSearch.firstMatchStartingAtOrAfter(matches, backward ? from : to);
-    if (backward) {
-      matchIndex = matchIndex ? matchIndex - 1 : total - 1;
-    } else {
-      // A zero-width hit at the caret is eligible only until it becomes active.
-      if (active && from === to) {
-        while (matches[matchIndex]?.start === to && matches[matchIndex].end === to) matchIndex++;
-      }
-      if (matchIndex === total) matchIndex = 0;
-    }
-
+    const matchIndex = editorSearch.nextIndex(matches, from, to, backward, !!active);
     const match = matches[matchIndex];
     selectSearchMatch(match.start, match.end, { focusEditor });
     return {
@@ -5296,19 +5286,14 @@ function* createEditorSteps({
       emitSelectionChange();
     },
     createHistoryReader(parent: HTMLElement, text: string) {
-      const reader = new EditorView({ parent, doc: text, extensions: [
-        EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.lineWrapping,
-        EditorView.contentAttributes.of({ tabindex: '0', 'aria-readonly': 'true' }),
-        getEditorMarkdownLanguage(latexDelimiters), viewportSyntaxHighlighting(sourceHighlightStyle), search()
-      ] });
-      return {
-        find(query: string, reverse: boolean) {
-          reader.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: query, literal: true })) });
-          return !!query && (reverse ? findPrevious : findNext)(reader);
-        },
-        focus: () => reader.focus(),
-        destroy: () => reader.destroy()
-      };
+      return createHistorySource(parent, text, [
+        getEditorMarkdownLanguage(latexDelimiters), viewportSyntaxHighlighting(sourceHighlightStyle),
+        lineNumbers({ formatNumber: formatSourceLineNumber })
+      ], state => {
+        const tree = resolvedSyntaxTree(state, 8);
+        return !state.doc.length || isCompleteMarkdownStructure(tree, state.doc.length)
+          ? extractHeadings(state, tree) : null;
+      });
     },
     setGitBaseline(snapshot: GitBaselinePayload) {
       const apply = () => {

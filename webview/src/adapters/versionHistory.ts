@@ -1,12 +1,11 @@
-import { ArrowLeft, ChevronDown, LockKeyhole, Search, X, createElement } from 'lucide';
+import { ArrowLeft, ArrowLeftRight, LockKeyhole, createElement } from 'lucide';
 import type { DocumentVersionsRequest, DocumentVersionsResult } from '../../../src/protocol/documentVersions';
 import type { GitBaselinePayload, GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../../../src/protocol/git';
 import type { ChangesReviewBaseline } from '../application/changesReview';
 import type { UiStrings } from '../application/uiLanguage';
 import { versionTime } from '../application/versionTime';
-import { commandIcons } from './commandIcons';
 import { createRequestPrefix } from './requestIdentity';
-import { alignDropdown } from './toolbarDropdown';
+import { alignDropdown, createToolbarDropdownTrigger } from './toolbarDropdown';
 
 type Version = {
   key: string;
@@ -20,16 +19,19 @@ type Request = DocumentVersionsRequest | GitHistoryRequest | { type: 'closeGitHi
 export function createVersionHistory(options: {
   send(request: Request): void;
   strings(): UiStrings;
-  createReader(parent: HTMLElement, text: string): {
-    find(query: string, reverse: boolean): boolean;
-    focus(): void;
-    destroy(): void;
+  createReader(dialog: HTMLDialogElement, toolbar: HTMLElement, surface: HTMLElement): {
+    open(): void;
+    show(text: string, other?: string, focusTarget?: boolean): void;
+    clear(): void;
+    close(): void;
+    refreshLanguage(): void;
+    shortcut(event: KeyboardEvent): boolean;
   };
   returnToEditor(): void;
 }) {
   const strings = options.strings;
   const dialog = document.createElement('dialog');
-  dialog.className = 'version-history';
+  dialog.className = 'version-history editor-root';
   const toolbar = document.createElement('div');
   toolbar.className = 'mode-toolbar version-history-toolbar';
   const icon = (shape: typeof ArrowLeft) => createElement(shape, { width: 16, height: 16, 'aria-hidden': 'true' });
@@ -42,49 +44,63 @@ export function createVersionHistory(options: {
     return control;
   };
   const back = button(toolbar, 'version-history-back', () => close(true));
-  const heading = document.createElement('strong');
-  toolbar.append(heading);
-  const selector = button(toolbar, 'preview-toolbar-dropdown version-history-select', () => toggleMenu(menu.hidden));
-  selector.setAttribute('aria-haspopup', 'listbox');
-  selector.setAttribute('aria-expanded', 'false');
-  const name = document.createElement('span');
-  selector.append(name, icon(ChevronDown));
+  function picker(side: 'base' | 'target') {
+    const control = document.createElement('div');
+    control.className = 'preview-select-control version-history-control';
+    const { trigger, value } = createToolbarDropdownTrigger('version-history-select');
+    trigger.dataset.side = side;
+    trigger.setAttribute('aria-controls', 'version-history-options');
+    trigger.addEventListener('click', () => toggleMenu(menu.hidden || selector !== trigger, trigger));
+    control.append(trigger);
+    toolbar.append(control);
+    return { control, trigger, value };
+  }
+  const base = picker('base');
+  const swap = button(toolbar, 'format-button version-history-swap', () => {
+    if (!target || !selected) return;
+    [selected, target] = [target, selected];
+    present();
+  });
+  swap.append(icon(ArrowLeftRight));
+  const other = picker('target');
+  let selector = base.trigger;
+  const compare = button(toolbar, 'version-history-compare', () => {
+    if (previous) {
+      selected = previous;
+      previous = target = undefined;
+    } else {
+      if (!selected || versions.length < 2) return;
+      previous = selected;
+      if (selected === versions[0]) selected = versions.find(v => v.text !== previous?.text) ?? versions[1];
+      target = versions[0];
+    }
+    selector = base.trigger;
+    present();
+  });
   const locked = document.createElement('span');
   locked.className = 'version-history-locked';
   toolbar.append(locked);
-  const find = button(toolbar, 'format-button', () => toggleFind(findBar.hidden));
-  find.append(icon(Search));
 
   const menu = document.createElement('div');
   menu.className = 'preview-dropdown-panel version-history-menu';
   menu.hidden = true;
   const list = document.createElement('div');
   list.setAttribute('role', 'listbox');
+  list.id = 'version-history-options';
   menu.append(list);
   const more = button(menu, 'preview-dropdown-option version-history-more', () => loadPage(offset));
-  const findBar = document.createElement('div');
-  findBar.className = 'version-history-find';
-  findBar.hidden = true;
-  const input = document.createElement('input');
-  input.type = 'text';
-  const matches = document.createElement('span');
-  findBar.append(input, matches);
-  const prev = button(findBar, 'format-button', () => runFind(true));
-  const next = button(findBar, 'format-button', () => runFind(false));
-  const dismiss = button(findBar, 'format-button', () => toggleFind(false));
-  prev.append(icon(commandIcons.findPrevious));
-  next.append(icon(commandIcons.findNext));
-  dismiss.append(icon(X));
   const status = document.createElement('div');
   status.className = 'version-history-status';
   status.setAttribute('role', 'status');
   const surface = document.createElement('div');
-  surface.className = 'version-history-body';
-  dialog.append(toolbar, menu, findBar, status, surface);
+  surface.className = 'version-history-body editor-wrapper';
+  dialog.append(toolbar, menu, status, surface);
 
   let view: ReturnType<typeof options.createReader> | undefined;
   let versions: Version[] = [];
   let selected: Version | undefined;
+  let target: Version | undefined;
+  let previous: Version | undefined;
   let preferred: ChangesReviewBaseline | null;
   let initialGit = false;
   let localId: string | undefined;
@@ -104,11 +120,17 @@ export function createVersionHistory(options: {
     menu.style.maxHeight = Math.max(0, window.innerHeight - bounds.bottom - 12) + 'px';
   };
 
-  function toggleMenu(open: boolean) {
+  function toggleMenu(open: boolean, trigger = selector) {
+    if (selector !== trigger) {
+      selector.setAttribute('aria-expanded', 'false');
+      selector = trigger;
+      render();
+    }
     menu.hidden = !open;
     selector.setAttribute('aria-expanded', String(open));
     if (!open) return;
     position();
+    menu.scrollTop = 0;
     (list.querySelector<HTMLButtonElement>('[aria-selected=true]') ?? list.querySelector('button'))?.focus();
   }
 
@@ -118,23 +140,23 @@ export function createVersionHistory(options: {
     const key = focused && document.activeElement instanceof HTMLElement ? document.activeElement.dataset.version : null;
     dialog.setAttribute('aria-label', s.versionHistory);
     back.replaceChildren(icon(ArrowLeft), s.returnToEditor);
-    heading.textContent = s.versionHistory;
     locked.replaceChildren(icon(LockKeyhole), s.historyReadOnly);
-    name.textContent = selected?.label() ?? s.loading;
-    const detail = [selected?.detail?.(), versionTime(selected?.date, s.yesterday).full].filter(Boolean).join(' · ');
-    selector.dataset.tooltip = [name.textContent, detail].filter(Boolean).join('\n');
-    list.setAttribute('aria-label', s.versionHistory);
-    find.setAttribute('aria-label', s.find);
-    find.dataset.tooltip = s.find;
-    prev.dataset.tooltip = s.previousMatch;
-    next.dataset.tooltip = s.nextMatch;
-    input.placeholder = s.find;
-    find.setAttribute('aria-expanded', String(!findBar.hidden));
-    input.setAttribute('aria-label', s.find);
-    prev.setAttribute('aria-label', s.previousMatch);
-    next.setAttribute('aria-label', s.nextMatch);
-    dismiss.setAttribute('aria-label', s.closeFind);
-    status.textContent = problem ? s[problem] : detail;
+    const detail = (version?: Version) => [version?.detail?.(), versionTime(version?.date, s.yesterday).full].filter(Boolean).join(' · ');
+    const choosingTarget = selector === other.trigger;
+    for (const [picker, version, label] of [
+      [base, selected, target ? s.historyBase : s.versionHistory], [other, target, s.historyTarget]
+    ] as const) {
+      picker.value.textContent = version?.label() ?? s.loading;
+      picker.trigger.setAttribute('aria-label', label + ' · ' + picker.value.textContent);
+      picker.trigger.dataset.tooltip = [picker.value.textContent, detail(version)].filter(Boolean).join('\n');
+    }
+    other.control.hidden = swap.hidden = !target;
+    compare.textContent = target ? s.historyEndCompare : s.historyCompare;
+    compare.disabled = !target && (!selected || selected.text === undefined || versions.length < 2);
+    swap.setAttribute('aria-label', s.historySwap);
+    swap.dataset.tooltip = s.historySwap;
+    list.setAttribute('aria-label', choosingTarget ? s.historyTarget : target ? s.historyBase : s.versionHistory);
+    status.textContent = problem ? s[problem] : target ? '' : detail(selected);
     status.hidden = !status.textContent;
     list.replaceChildren();
     let focus: HTMLButtonElement | undefined;
@@ -152,12 +174,17 @@ export function createVersionHistory(options: {
       const row = button(list, 'preview-dropdown-option', () => {
         toggleMenu(false);
         initialGit = false;
-        select(version);
+        if (version !== (choosingTarget ? target : selected) || version.text === undefined) {
+          if (choosingTarget) target = version;
+          else selected = version;
+          present();
+        }
         selector.focus({ preventScroll: true });
       });
       row.dataset.version = version.key;
       row.setAttribute('role', 'option');
-      row.setAttribute('aria-selected', String(selected === version));
+      row.disabled = !!target && (choosingTarget ? selected : target) === version;
+      row.setAttribute('aria-selected', String((choosingTarget ? target : selected) === version));
       const label = document.createElement('span');
       label.textContent = version.label();
       row.append(label);
@@ -177,37 +204,33 @@ export function createVersionHistory(options: {
     if (focused) (focus ?? (more.hidden || more.disabled ? list.querySelector('button') : more))?.focus({ preventScroll: true });
   }
 
-  function toggleFind(open: boolean) {
-    findBar.hidden = !open;
-    find.setAttribute('aria-expanded', String(open));
-    if (open) { input.focus(); input.select(); }
-    else { view?.find('', false); view?.focus(); }
-  }
-
-  function runFind(reverse: boolean) {
-    if (!view) return;
-    const found = view.find(input.value, reverse);
-    matches.textContent = input.value && !found ? strings().noMatches : '';
-    input.focus();
-  }
-
-  function show(text: string) {
-    // Never dispatch historical text into the editable document or its undo stack.
-    view?.destroy();
-    view = options.createReader(surface, text);
-    matches.textContent = '';
-    problem = undefined;
-    render();
-  }
-
   function select(version: Version) {
     selected = version;
-    if (!findBar.hidden) toggleFind(false);
-    if (version.text !== undefined) return show(version.text);
-    view?.destroy();
-    view = undefined;
-    problem = 'loading';
-    requestGit({ type: 'gitHistoryRequest', requestId: createRequestPrefix(), action: 'read', oid: version.key.slice(4) });
+    present();
+  }
+
+  function present() {
+    if (!selected) return;
+    dialog.classList.toggle('is-comparing', !!target);
+    // Keep only versions on screen and the one to return to, even after paging through Git.
+    for (const version of versions) {
+      if (version.key.startsWith('git:') && version !== selected && version !== target && version !== previous) version.text = undefined;
+    }
+    const missing = [selected, target].find(version => version && version.text === undefined);
+    if (missing) {
+      view?.clear();
+      problem = 'loading';
+      const oid = missing.key.slice(4);
+      if (gitRequest?.action === 'read' && gitRequest.oid === oid) return render();
+      return requestGit({ type: 'gitHistoryRequest', requestId: createRequestPrefix(), action: 'read', oid });
+    }
+    if (gitRequest?.action === 'read') {
+      window.clearTimeout(gitTimer);
+      gitRequest = undefined;
+    }
+    problem = undefined;
+    view?.show(selected.text!, target?.text, selector === other.trigger);
+    render();
   }
 
   function requestGit(request: GitHistoryRequest) {
@@ -279,16 +302,19 @@ export function createVersionHistory(options: {
       message.entries.forEach(entry => addCommit(entry));
     } else if (message.kind === 'error' && request.action === 'list') {
       retry = message.reason === 'error';
-    } else if (request.action === 'read' && selected?.key === 'git:' + request.oid) {
+    } else if (request.action === 'read') {
+      const version = [selected, target].find(v => v?.key === 'git:' + request.oid);
+      if (!version) return render();
       if (message.kind === 'text') {
         // A clean working copy often equals the newest commit. Try the prior file version once.
         if (initialGit && message.text.replace(/\r\n?/g, '\n') === versions[0]?.text) {
           initialGit = false;
-          const older = versions[versions.indexOf(selected) + 1];
+          const older = versions[versions.indexOf(version) + 1];
           if (older) return select(older);
         }
         initialGit = false;
-        return show(message.text);
+        version.text = message.text;
+        return present();
       }
       problem = 'historyUnavailable';
     }
@@ -297,14 +323,17 @@ export function createVersionHistory(options: {
 
   function close(restore: boolean) {
     if (!dialog.open) return;
+    toggleMenu(false);
     window.clearTimeout(localTimer);
     window.clearTimeout(gitTimer);
     window.removeEventListener('resize', position);
     options.send({ type: 'closeGitHistory' });
+    view?.close();
     dialog.close();
     dialog.remove();
-    view?.destroy();
-    view = selected = localId = gitRequest = undefined;
+    selected = previous = target = localId = gitRequest = undefined;
+    selector = base.trigger;
+    dialog.classList.remove('is-comparing');
     versions = [];
     list.replaceChildren();
     if (restore) options.returnToEditor();
@@ -318,21 +347,14 @@ export function createVersionHistory(options: {
     const key = event.key;
     if (event.isComposing) return;
     if (key === 'Escape') {
-      event.preventDefault();
       if (!menu.hidden) { toggleMenu(false); selector.focus(); }
-      else if (!findBar.hidden) toggleFind(false);
-    } else if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'f') {
+      else view?.shortcut(event);
       event.preventDefault();
+    } else if (view?.shortcut(event)) {
       toggleMenu(false);
-      toggleFind(true);
-    } else if ((event.ctrlKey || event.metaKey) && (/^s$/i.test(key) || (/^[zy]$/i.test(key) && event.target !== input))) {
+    } else if ((key === 'ArrowUp' || key === 'ArrowDown') && (event.target === base.trigger || event.target === other.trigger || !menu.hidden)) {
       event.preventDefault();
-    } else if (event.target === input && key === 'Enter') {
-      event.preventDefault();
-      runFind(event.shiftKey);
-    } else if ((key === 'ArrowUp' || key === 'ArrowDown') && (event.target === selector || !menu.hidden)) {
-      event.preventDefault();
-      if (menu.hidden) return toggleMenu(true);
+      if (menu.hidden) return toggleMenu(true, event.target === other.trigger ? other.trigger : base.trigger);
       const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled):not([hidden])')];
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       buttons[(index + (key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length]?.focus();
@@ -341,7 +363,6 @@ export function createVersionHistory(options: {
       selector.focus();
     }
   });
-  input.addEventListener('input', () => runFind(false));
 
   return {
     open(text: string, baseline: ChangesReviewBaseline | null, git: GitBaselinePayload | null) {
@@ -354,12 +375,12 @@ export function createVersionHistory(options: {
       }
       offset = 0;
       hasMore = retry = false;
-      input.value = '';
-      findBar.hidden = true;
       toggleMenu(false);
       problem = 'loading';
       document.body.append(dialog);
+      view ??= options.createReader(dialog, toolbar, surface);
       dialog.showModal();
+      view.open();
       window.addEventListener('resize', position);
       localId = createRequestPrefix();
       localTimer = window.setTimeout(() => {
@@ -371,7 +392,7 @@ export function createVersionHistory(options: {
       selector.focus();
     },
     isOpen: () => dialog.open,
-    refreshLanguage() { if (dialog.open) render(); },
+    refreshLanguage() { if (dialog.open) { view?.refreshLanguage(); render(); } },
     destroy() { close(false); },
     accept
   };

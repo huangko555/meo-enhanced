@@ -34,7 +34,7 @@ export type PreviewSurface = {
 };
 
 export type PreviewWebviewAdapter = {
-  start(input: { text: string; appearance: PreviewAppearance; fontFamily: string; codeFontFamily?: string; sourceColoring: boolean; showComments: boolean; active: boolean; presetState?: unknown; customPreviewPresets?: readonly PreviewPresetDefinition[]; previewPresetDiagnostics?: readonly PreviewPresetDiagnostic[]; disabledPreviewPresets?: readonly PreviewPresetId[] }): void;
+  start(input: { text: string; appearance: PreviewAppearance; fontFamily: string; codeFontFamily?: string; sourceColoring: boolean; showComments: boolean; active: boolean; reusePresetCatalog?: boolean; presetState?: unknown; customPreviewPresets?: readonly PreviewPresetDefinition[]; previewPresetDiagnostics?: readonly PreviewPresetDiagnostic[]; disabledPreviewPresets?: readonly PreviewPresetId[] }): void;
   setActive(input: {
     active: boolean;
     text: string;
@@ -138,7 +138,10 @@ export function createPreviewWebviewAdapter(
       if (disposed) return;
       active = input.active;
       currentText = input.text;
-      surface.updateCustomPresets?.(input.customPreviewPresets ?? [], undefined, true, input.previewPresetDiagnostics ?? [], { render: false, disabled: input.disabledPreviewPresets });
+      // A secondary reading surface shares the webview's already-loaded preset definitions.
+      if (!input.reusePresetCatalog) {
+        surface.updateCustomPresets?.(input.customPreviewPresets ?? [], undefined, true, input.previewPresetDiagnostics ?? [], { render: false, disabled: input.disabledPreviewPresets });
+      }
       surface.setAppearance(input.appearance);
       surface.setSourceColoring(input.sourceColoring);
       surface.setShowComments(input.showComments);

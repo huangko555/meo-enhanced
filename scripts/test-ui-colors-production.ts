@@ -295,6 +295,16 @@ try {
       for (const tone of ['text', 'text-muted']) assert.ok(ratio(await role(tone), inset) >= 4.5, theme + ': readable ' + tone);
     }
     assert.equal(await searchBorder(), await role('border-float'));
+    const fields = await page.evaluate(() => {
+      const style = (selector: string) => {
+        const css = getComputedStyle(document.querySelector(selector)!);
+        return [css.backgroundColor, css.borderColor, css.borderRadius, css.height];
+      };
+      return ['.line-jump-input', '.find-input', '.preview-preset-dropdown', '.settings-searchbox', '.image-location-path'].map(style);
+    });
+    const edge = await role('border-float');
+    assert.deepEqual(fields, ['26px', '26px', '26px', '30px', '30px'].map(height =>
+      [field, edge, '8px', height]), theme + ': framed fields and dropdowns share the same surface, edge and radius');
     await page.hover('.settings-search');
     assert.equal(await searchBorder(), await role('border-control'));
     await page.focus('.settings-search');

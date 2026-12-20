@@ -33,6 +33,24 @@ export function alignDropdown(
   panel.style.left = `${Math.max(left, Math.min(anchor, right - width))}px`;
 }
 
+export function createToolbarDropdownTrigger(className: string) {
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = `preview-toolbar-dropdown ${className}`;
+  trigger.setAttribute('role', 'combobox');
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
+
+  const value = document.createElement('span');
+  value.className = 'preview-toolbar-dropdown-value';
+  const chevron = document.createElement('span');
+  chevron.className = 'preview-toolbar-dropdown-chevron';
+  chevron.setAttribute('aria-hidden', 'true');
+  trigger.append(value, chevron);
+
+  return { trigger, value };
+}
+
 /** Accessible toolbar listbox whose popup colors follow the surrounding editor toolbar. */
 export function createToolbarDropdown(
   controlClassName: string,
@@ -54,19 +72,7 @@ export function createToolbarDropdown(
   select.tabIndex = -1;
   select.setAttribute('aria-hidden', 'true');
 
-  const trigger = document.createElement('button');
-  trigger.type = 'button';
-  trigger.className = `preview-toolbar-dropdown ${dropdownClassFor(controlClassName)}`;
-  trigger.setAttribute('role', 'combobox');
-  trigger.setAttribute('aria-haspopup', 'listbox');
-  trigger.setAttribute('aria-expanded', 'false');
-
-  const value = document.createElement('span');
-  value.className = 'preview-toolbar-dropdown-value';
-  const chevron = document.createElement('span');
-  chevron.className = 'preview-toolbar-dropdown-chevron';
-  chevron.setAttribute('aria-hidden', 'true');
-  trigger.append(value, chevron);
+  const { trigger, value } = createToolbarDropdownTrigger(dropdownClassFor(controlClassName));
 
   const panel = document.createElement('div');
   panel.className = `preview-dropdown-panel ${dropdownClassFor(controlClassName)}-panel`;

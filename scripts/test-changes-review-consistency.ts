@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Browser, Page } from 'puppeteer-core';
 import { launchTestBrowser } from './browser-test-helpers';
+import { compareDocuments } from '../src/shared/gitDiffCore';
+import { versionComparison } from '../webview/src/application/versionComparison';
 import { installGitDiffWorker } from './git-diff-worker-fixture';
 
 const repoRoot = path.resolve(import.meta.dir, '..');
@@ -244,10 +246,14 @@ async function assertTypingPresentation(browser: Browser, mode: 'source' | 'live
 }
 
 async function assertVersionHistory(page: Page, text: string, large: boolean, mode: string) {
+  const pageErrors: string[] = [];
+  page.on('pageerror', err => pageErrors.push(String(err)));
   const selection = await page.evaluate(() => (window as any).__viewportTestView().state.selection.toJSON());
   await page.click('.changes-review-trigger');
   await page.click('[data-action="view-history"]');
   await page.waitForSelector('.version-history[open]');
+  const outlineFirst = '.version-history-toolbar > [data-action="outline"]:first-child + .format-separator';
+  await page.waitForSelector(outlineFirst, { visible: true });
   const request = await page.evaluate(text => {
     const out = (window as any).__sent;
     const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
@@ -261,26 +267,135 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     ] });
     const read = out.at(-1);
     if (read?.action !== 'read') throw new Error('History must inspect Git without selecting a new baseline');
-    send({ type: 'gitHistoryResult', requestId: read.requestId, kind: 'text', text: '# 离线阅读\n\n下载后的文章可在离线时阅读，也可以添加批注。\n\n## 进度同步\n\n联网后自动同步阅读进度和批注。\n\n## 存储空间\n\n在设置中查看已下载的文章，清理本地缓存。\n\n' + text + '\nLast marker' });
+    send({ type: 'gitHistoryResult', requestId: read.requestId, kind: 'text', text: '# 离线阅读\n\n下载后的文章可在离线时阅读，也可以添加批注。\n\n## 进度同步\n\n联网后自动同步阅读进度和批注。\n\n## 存储空间\n\n在设置中查看已下载的文章，清理本地缓存。\n\n- [ ] 检查更新 #AA4411\n\n| A | B |\n| --- | --- |\n| a | b |\n\n<div>只读内容</div>\n\n' + text + '\nLast marker' });
     return local.requestId;
   }, text);
   assert.ok(request);
   const surface = '.version-history-body .cm-content';
+  await page.waitForSelector('.version-history[data-mode="preview"] .version-history-locked', { visible: true });
+  assert.equal(await page.$('.version-history .mode-button[data-mode="live"], .version-history .source-preview-toggle-button, .version-history [data-action="quickActions"]'), null);
+  await page.waitForFunction(() => (window as any).__sent.some((m: any) =>
+    m.type === 'requestPreviewRender' && m.layout === 'full' && m.text?.includes('离线阅读')));
+  await page.evaluate(() => {
+    const request = (window as any).__sent.findLast((m: any) => m.type === 'requestPreviewRender' && m.layout === 'full');
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'previewRenderResult', requestId: request.requestId, result: { ok: true, value: {
+        html: '<h1 id="full-history">离线阅读</h1>', hasMermaid: false, styles: { dark: '', light: '' }
+      } }
+    }}));
+  });
+  await page.waitForFunction(() => !!document.querySelector<HTMLIFrameElement>('.version-history .preview-frame')?.contentDocument?.getElementById('full-history'));
+  await page.click('.version-history [data-action="find"]');
+  await page.keyboard.type('离线阅读');
+  await page.waitForFunction(() => document.querySelector('.version-history .find-status')?.textContent?.includes('1'));
+  await page.keyboard.press('Escape');
+  await page.click('.version-history .mode-button[data-mode="source"]');
   await page.waitForSelector(surface + '[contenteditable=false]');
   await waitForFrames(page);
   assert.ok(await page.$eval(surface, e => e.textContent!.includes('离线阅读')));
   if (large) assert.ok(await page.$$eval(surface + ' .cm-line', lines => lines.length < 1000), 'Long history must use a virtual viewport');
+  assert.equal(await page.$eval('.version-history', el => el.getAttribute('data-mode')), 'source');
+  assert.ok(await page.$eval('.version-history-control .version-history-select', el =>
+    getComputedStyle(el).borderTopStyle === 'solid' && el.clientWidth <= 220 && !!el.querySelector('.preview-toolbar-dropdown-chevron')));
+  assert.equal(await page.$('.version-history-body [contenteditable=true], .version-history .preview-frame'), null);
   await page.click(surface + ' .cm-line');
+  assert.equal(await page.$eval(surface + ' .cm-line', node => getComputedStyle(node).caretColor), 'rgba(0, 0, 0, 0)');
+  await page.mouse.move(480, 450);
+  const fields = await page.evaluate(() => {
+    const style = (selector: string) => {
+      const node = document.querySelector('.version-history ' + selector)!;
+      const css = getComputedStyle(node);
+      return [css.height, css.borderRadius, css.borderWidth, css.borderStyle, css.borderColor, css.backgroundColor, css.color];
+    };
+    return ['.version-history-select', '.line-jump-input', '.find-input'].map(style);
+  });
+  assert.deepEqual(fields[0]!.slice(0, 4), ['26px', '8px', '1px', 'solid']);
+  assert.deepEqual(fields[1], fields[0], 'Line jump and version selector must use the same field style');
+  assert.deepEqual(fields[2], fields[0], 'Find and version selector must use the same field style');
   await page.keyboard.type('discard');
   await page.keyboard.down('Control');
   for (const key of ['z', 's', 'f']) await page.keyboard.press(key);
   await page.keyboard.up('Control');
+  await page.waitForSelector('.version-history .find-panel.is-visible .find-regex');
+  assert.equal(await page.$('.version-history .find-replace-row'), null);
   await page.keyboard.type('Last marker');
+  await page.waitForFunction(() => document.querySelector('.version-history .find-status')?.textContent?.includes('1'));
+  assert.equal(await page.$eval('.version-history .find-input', input => (input as HTMLInputElement).value), 'Last marker');
+  await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('.version-history-body .cm-content')?.textContent?.includes('Last marker'));
+  await page.waitForSelector('.version-history-body .meo-search-match-active', { visible: true });
   await page.keyboard.press('Escape');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('g');
+  await page.keyboard.up('Control');
+  await page.waitForSelector('.version-history .line-jump-input:focus', { visible: true });
+  await page.keyboard.type('1');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.version-history-body .cm-content')?.textContent?.includes('离线阅读'));
+  await page.click('.version-history [data-action="outline"]');
+  await page.waitForSelector('.version-history .outline-item', { visible: true });
+  await page.click('.version-history [data-action="outline"]');
+  await page.click('.version-history-compare');
+  await page.waitForSelector('.version-history.is-comparing .history-diff-bar .history-deleted');
+  await page.waitForSelector(outlineFirst, { visible: true });
+  assert.equal(await page.$$eval(surface + '[contenteditable=false]', nodes => nodes.length), 2);
+  assert.equal(await page.$('.version-history .mode-group:not([hidden])'), null);
+  const panes = '.version-history .has-comparison .editor-host';
+  assert.ok(await page.$eval(panes + ':last-child', pane => pane.textContent!.includes('plainxyz')));
+  assert.ok(await page.$(panes + ':first-child .history-deleted'));
+  await page.click('.history-diff-bar button:last-of-type');
+  await page.waitForFunction(() => document.querySelector('.history-diff-bar')?.textContent?.includes('1/'));
+  await page.click(panes + ':last-child .cm-line');
+  await page.click('.version-history [data-action="find"]');
+  assert.ok(await page.$eval('.version-history .find-panel', panel => {
+    const rect = panel.getBoundingClientRect();
+    return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
+  }), 'Comparison search must stay inside the window with the mode switch hidden');
+  await page.keyboard.type('plainxyz');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(panes + ':last-child .meo-search-match-active');
+  assert.equal(await page.$(panes + ':first-child .meo-search-match-active'), null);
+  await page.keyboard.press('Escape');
+  const target = '.version-history-select[data-side="target"]';
+  await page.click(target);
+  assert.ok(await page.$('[data-version^="git:a"]:disabled'));
+  await page.click('[data-version^="git:b"]');
+  await page.evaluate(() => {
+    const request = (window as any).__sent.findLast((m: any) => m.action === 'read');
+    if (request.oid !== 'b'.repeat(40)) throw Error('Wrong comparison version requested');
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'gitHistoryResult', requestId: request.requestId, kind: 'text', text: '# Earlier heading'
+    }}));
+  });
+  await page.waitForSelector(panes + ':last-child.is-active');
+  assert.ok(await page.$eval(panes + ':first-child', pane => pane.textContent!.includes('离线阅读')));
+  await page.click('.version-history [data-action="outline"]');
+  await page.waitForFunction(() => document.querySelector('.version-history .outline-item')?.textContent?.includes('Earlier heading'));
+  await page.click('.version-history [data-action="outline"]');
+  await page.click(target);
+  await page.click('[data-version="manual"]');
+  await page.click('.version-history-select[data-side="base"]');
+  await page.click('[data-version="recent-save"]');
+  await page.waitForFunction(() => document.querySelector('.history-diff-bar [role=status]')?.textContent === '+1−1');
+  assert.equal(await page.$eval(panes + ':last-child .history-added', e => e.textContent), 'Captured snapshot');
+  assert.equal(await page.$eval(panes + ':first-child .history-deleted', e => e.textContent), 'Before edits');
+  await page.click('.version-history-swap');
+  assert.equal(await page.$eval(panes + ':first-child .cm-content', e => e.textContent), 'Captured snapshot');
   await page.setViewport({ width: 420, height: 540 });
+  await waitForFrames(page);
+  assert.ok(await page.$eval('.version-history-toolbar', el => el.scrollWidth <= el.clientWidth));
+  await page.waitForSelector(outlineFirst, { visible: true });
+  await page.setViewport({ width: 320, height: 540 });
+  await waitForFrames(page);
+  assert.ok(await page.$eval('.version-history-toolbar', el => el.scrollWidth <= el.clientWidth));
+  await page.waitForSelector(outlineFirst, { visible: true });
+  await page.click('.version-history-compare');
+  await page.setViewport({ width: 420, height: 540 });
+  await page.waitForSelector('.version-history[data-mode="source"]');
+  assert.ok(await page.$eval(surface, e => e.textContent!.includes('离线阅读')));
   await page.click('.version-history-select');
   await waitForFrames(page);
+  assert.ok(await page.$eval('.version-history-toolbar', el => el.scrollWidth <= el.clientWidth));
   assert.ok(await page.$eval('.version-history-menu', menu => menu.getBoundingClientRect().right <= innerWidth && menu.scrollWidth <= menu.clientWidth));
   const menu = await page.$eval('.version-history-menu', list => ({
     groups: Array.from(list.querySelectorAll('.changes-review-section-label'), e => e.textContent),
@@ -334,13 +449,35 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   });
   assert.equal(await page.$eval('.version-history-status', e => e.textContent),
     mode === 'live' ? '暂无更早的版本' : 'No earlier versions available');
+  await page.waitForSelector('.version-history[data-mode="preview"]');
+  await page.click('.version-history .mode-button[data-mode="source"]');
   assert.ok(await page.$eval(surface, e => e.textContent!.includes('plainxyz')));
   await page.click('.version-history-back');
+  assert.deepEqual(pageErrors, []);
   assert.ok(await page.evaluate(() => !(window as any).__sent.some((m: any) =>
     m.type === 'setDiffBaselineMode' || m.type === 'saveDocumentRevision' || m.action === 'select')));
 }
 
+function assertComparisonProjection() {
+  const project = (before: string, after: string) => versionComparison(
+    compareDocuments(before, after), before.split('\n').length, after.split('\n').length);
+  const changed = project('start\na\nb\nc\nend', 'start\nx\ny\nend');
+  assert.deepEqual([changed.added, changed.removed], [2, 3]);
+  assert.deepEqual(changed.stops, [{ left: 2, right: 2 }]);
+  assert.equal(changed.toLeft[4], 5);
+  assert.equal(changed.toRight[5], 4);
+  const gaps = project('a\nb\nc\nd', 'b\nc\ne');
+  assert.deepEqual(gaps.stops, [{ left: 1, right: 1 }, { left: 4, right: 3 }]);
+  assert.equal(gaps.toLeft[1], 2);
+  assert.equal(gaps.toRight[3], 2);
+  assert.equal(project('first\nlast', 'first').removed, 1);
+  assert.equal(project('', 'line').added, 1);
+  assert.equal(project('line', '').removed, 1);
+  assert.equal(project('same', 'same').stops.length, 0);
+}
+
 async function main(): Promise<void> {
+  assertComparisonProjection();
   const build = await Bun.build({
     entrypoints: [path.join(repoRoot, 'scripts', 'test-webview-viewport-entry.ts')],
     outdir: tempDir,

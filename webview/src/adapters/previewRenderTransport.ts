@@ -24,6 +24,8 @@ export type PreviewRenderTransport = {
   cancelAll(message?: string): void;
 };
 
+// The editable document and the history reader can request a render in the same frame.
+let requestCounter = 0;
 export function createPreviewRenderTransport(
   postMessage: (message: PreviewRenderRequest) => void,
   options: PreviewRenderTransportOptions = {}
@@ -32,7 +34,6 @@ export function createPreviewRenderTransport(
   const scheduleTimeout = options.scheduleTimeout ?? ((callback, delayMs) => globalThis.setTimeout(callback, delayMs));
   const cancelTimeout = options.cancelTimeout ?? ((timeout) => globalThis.clearTimeout(timeout as ReturnType<typeof setTimeout>));
   const pending = new Map<string, PendingRequest>();
-  let requestCounter = 0;
 
   return {
     render(request) {

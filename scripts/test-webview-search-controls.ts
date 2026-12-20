@@ -328,12 +328,12 @@ async function main() {
           const style = getComputedStyle(button), input = button.parentElement!.querySelector('input')!;
           const box = button.getBoundingClientRect(), inputBox = input.getBoundingClientRect();
           return { display: style.display, color: style.color, background: style.backgroundColor,
-            radius: getComputedStyle(input).borderRadius, inset: box.left >= inputBox.left && box.right <= inputBox.right && box.top > inputBox.top && box.bottom < inputBox.bottom,
+            radius: getComputedStyle(input).borderRadius, height: inputBox.height, inset: box.left >= inputBox.left && box.right <= inputBox.right && box.top > inputBox.top && box.bottom < inputBox.bottom,
             buttonBox: box.toJSON(), inputBox: inputBox.toJSON() };
         });
         await page.hover(clearSelector);
         const hovered = await page.$eval(clearSelector, button => ({ color: getComputedStyle(button).color, background: getComputedStyle(button).backgroundColor }));
-        if (normal.display === 'none' || normal.radius !== '6px' || !normal.inset || normal.color === hovered.color
+        if (normal.display === 'none' || normal.radius !== '8px' || normal.height !== 26 || !normal.inset || normal.color === hovered.color
           || normal.background !== 'rgba(0, 0, 0, 0)' || hovered.background !== 'rgba(0, 0, 0, 0)') {
           throw new Error(`${appearance} ${row}: clear button visibility, hover or input geometry regressed: ${JSON.stringify({ normal, hovered })}`);
         }
