@@ -10295,7 +10295,7 @@ dialog.meo-table-layout {
     background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) center / 6px 100%;
   }
   &:is(:hover, :focus-visible, [aria-expanded='true']) {
-    background: var(--meo-ui-accent); color: var(--meo-ui-on-accent); box-shadow: none;
+    background: var(--meo-table-resize-guide); color: white; box-shadow: none;
   }
 }
 /* Only the visible upper half overlaps the toolbar's bottom padding. */
