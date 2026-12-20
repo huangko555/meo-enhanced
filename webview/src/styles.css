@@ -2124,11 +2124,10 @@ button:focus-visible > .menu-switch {
 .table-grid {
   --grid-line: color-mix(in srgb, var(--meo-ui-text) 17%, var(--meo-ui-surface-raised));
   --grid-blue: var(--meo-semantic-tableSelectionBorder);
-  --header-height: 18px;
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--grid-size), 22px);
-  grid-template-rows: var(--header-height);
+  grid-template-rows: 18px;
   grid-auto-rows: 22px;
   box-shadow: inset 1px 1px var(--grid-line);
 }
@@ -2158,7 +2157,6 @@ button:focus-visible > .menu-switch {
 
 /* Span existing tracks without adding cells or intercepting pointer input. */
 .table-grid::after {
-  --grid-fill: color-mix(in srgb, var(--grid-blue) 20%, transparent);
   content: '';
   position: absolute;
   inset: 0;
@@ -2166,10 +2164,7 @@ button:focus-visible > .menu-switch {
   grid-row: 1 / span var(--selected-rows);
   pointer-events: none;
   box-shadow: inset 0 0 0 1.5px var(--grid-blue);
-  background: linear-gradient(to bottom,
-    var(--grid-fill) calc(var(--header-height) - 1px),
-    var(--grid-blue) calc(var(--header-height) - 1px) var(--header-height),
-    var(--grid-fill) var(--header-height));
+  background-color: color-mix(in srgb, var(--grid-blue) 20%, transparent);
 }
 
 html[data-meo-ui-contrast='high'] .table-grid { --grid-blue: var(--meo-ui-focus); --grid-line: var(--meo-ui-border-control); }
