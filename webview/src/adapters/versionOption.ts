@@ -3,6 +3,8 @@ import { versionTime } from '../application/versionTime';
 import type { UiStrings } from '../application/uiLanguage';
 import type { SnapshotInfo } from '../../../src/protocol/documentVersions';
 
+export const recentVersionLimit = 3;
+
 export function snapshotLabel(item: SnapshotInfo, s: UiStrings) {
   return item.kind === 'manual' ? s.manualSnapshot : s.recoverySnapshot;
 }

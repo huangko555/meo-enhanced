@@ -112,16 +112,18 @@ See additions, modifications, and deletions beside the document, with change cou
 | --- | --- |
 | **Last Saved Version** | Checking unsaved changes while editing manually |
 | **Before Latest Edits** | Reviewing a manual save or a series of writes by an agent or another tool |
-| **Manual Snapshot** | Capture the last saved content each time and select any snapshot as the comparison baseline |
-| **Compare with Git** | Follows the latest commit by default. Choose a revision by title next to the change counts in the toolbar. In narrow windows, use the dropdown in the comparison menu. **Show more** lists earlier commits. Reopening the document resets the selection to **Latest commit**. |
+| **Manual Snapshot** | **New snapshot** captures the current document, including unsaved changes, without saving the original file. Select any snapshot as the comparison baseline. |
+| **Git commits** | Choose **Latest commit** to follow new commits or select a specific commit by title. Reopening the document resets the selection to **Latest commit**. |
+
+The change counts menu on the left contains display settings and version history. Use **Compare** on the right to choose a saved version, snapshot, or Git commit, or turn off comparison. Snapshots and Git commits each show the latest three entries. Choose **Show more** in either group for older versions. You can also create or delete snapshots in the snapshot group.
 
 Press **Alt+/** to open Quick actions and search for **View Version History…**. In Live and Source, you can also open it from the change counts menu. Versions are grouped by document, snapshots, and Git commits. **Current document** includes unsaved edits as they were when you opened history. You can search and copy text in this read-only view.
 
-Source and split Source open history in Source. Live and full Preview open it in Preview. Switch modes while browsing and your choice stays with you as you select other versions. **Add comparison version** shows both versions in Source. Close either pane to read the remaining version in the mode you used before comparing. **Back to editor** returns to your draft with its original display mode and comparison settings.
+Source and split Source open history in Source. Live and full Preview open it in Preview. Switch modes while browsing and your choice stays with you as you select other versions. **Add comparison version** shows both versions in Source. Choose **Exit comparison** to keep the active pane, or close either pane to keep the other one. The remaining version opens in the previous reading mode. **Back to editor** returns to your draft with its original display mode and comparison settings.
 
-Use **Save this version as…** or **Restore to current document** in either pane or when reading a single version. Saving a copy creates a new file. After confirmation, Restore backs up your draft, including unsaved edits, then applies the selected content as one undoable edit. Your usual save settings still apply.
+Use **Save this version as…** or **Restore to current document** in either pane or when reading a single version. **Restore directly** replaces the current contents without creating a snapshot. **Save copy & restore…** first saves your current document, including unsaved edits, to a new file. If you cancel or the save fails, nothing is replaced. You can undo the restore in one step. Your usual save settings still apply.
 
-Snapshots stay in local extension storage after you close the document. Each document path retains the latest 10 manual snapshots and 3 pre-restore backups. Creating another removes the oldest of that kind. Choose **Compare with Snapshot** in the change counts menu. Use the version button on its right to select, create, or delete snapshots. In narrow windows the button appears on the right of the corresponding menu row.
+Snapshots stay in local extension storage after you close the document. Each document path retains the latest 10 manual snapshots. Existing pre-restore backups remain available.
 
 **Before Latest Edits** uses the disk contents before a manual save. External writes up to 10 seconds apart form one group, with the version before the first write as the baseline. If that version is unavailable, the editor compares against the last saved version and omits the missing entry from history.
 

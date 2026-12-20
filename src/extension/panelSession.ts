@@ -572,14 +572,6 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     stageViewState: (target, text, state) => params.saveAsViewStateHandoff?.stage(target.toString(), text, tableLayoutState ? { ...state, tableLayoutState } : state) ?? (() => undefined),
     onFailure: message => { void vscode.window.showErrorMessage(message); }
   });
-  async function captureSavedSnapshot() {
-    await refreshSavedRevisionNow();
-    const saved = savedRevisionTracker.getCurrentEditBaseline();
-    if (!saved || savedRevisionLifecycle.getUnavailableReason()) return null;
-    const item = await snapshots.save('manual', normalizeDocumentText(saved.text));
-    return savedRevisionTracker.pinSnapshot(saved.text, item.updatedAt);
-  }
-
   let requestDiffBaselineRefresh = (_options: GitBaselineRefreshOptions): void => undefined;
   const diffBaselineSelection = createDiffBaselineSelection<GitBaselinePayload>({
     initialMode: getDiffBaselineMode(),
@@ -588,8 +580,6 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     saved: {
       getPinned: () => savedRevisionTracker.getPinnedBaseline(),
       getPinnedUpdatedAt: () => savedRevisionTracker.getPinnedBaselineUpdatedAt(),
-      pinLatest: captureSavedSnapshot,
-      replacePinned: captureSavedSnapshot,
       releasePinned: () => savedRevisionTracker.releasePinnedBaseline(),
       resolve: async (baselineMode) => {
         if (!savedRevisionTracker.getCurrentEditBaseline()) await refreshSavedRevisionNow();
@@ -614,8 +604,8 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         .getConfiguration(EXTENSION_CONFIG_SECTION)
         .update(DIFF_BASELINE_MODE_SETTING_KEY, baselineMode, vscode.ConfigurationTarget.Global);
     },
-    warnNoSavedRevision: () => {
-      void vscode.window.showWarningMessage('No saved version is available to pin as the Changes baseline.');
+    warnNoSnapshot: () => {
+      void vscode.window.showWarningMessage(getUiLanguage() === 'zh-CN' ? '请先选择或新建快照。' : 'Choose or create a snapshot first.');
     },
     requestRefresh: (options) => requestDiffBaselineRefresh(options)
   });
@@ -1149,15 +1139,10 @@ export function createPanelSessionController(params: PanelSessionControllerParam
           postToWebview({ type: 'snapshotResult', requestId: raw.requestId, result } satisfies SnapshotResponse);
         const cancel = () => respond({ ok: true, value: { snapshots: [], cancelled: true } });
         try {
-          if (raw.action === 'backup' || raw.action === 'delete') {
-            const restore = raw.action === 'backup';
-            const confirm = restore ? (zh ? '恢复到当前文档' : 'Restore to Current Document') : (zh ? '删除快照' : 'Delete Snapshot');
-            const detail = raw.action === 'backup'
-              ? (zh ? '将替换编辑器中的内容，包括未保存的修改。恢复前会在扩展本地存储中保留备份，可撤销。'
-                : 'This replaces the editor contents, including unsaved changes. A local backup will be kept in extension storage. You can undo the change.')
-              : (zh ? '删除后无法撤销。' : 'Deletion cannot be undone.');
-            const title = raw.action === 'backup' ? confirm + ' · ' + raw.label.slice(0, 120)
-              : confirm + ' · ' + new Date(raw.updatedAt).toLocaleString(zh ? 'zh-CN' : 'en');
+          if (raw.action === 'delete') {
+            const confirm = zh ? '删除快照' : 'Delete Snapshot';
+            const detail = zh ? '删除后无法撤销。' : 'Deletion cannot be undone.';
+            const title = confirm + ' · ' + new Date(raw.updatedAt).toLocaleString(zh ? 'zh-CN' : 'en');
             if (await vscode.window.showWarningMessage(title, { modal: true, detail }, confirm) !== confirm || disposed) {
               if (!disposed) await cancel();
               return;
@@ -1167,11 +1152,16 @@ export function createPanelSessionController(params: PanelSessionControllerParam
           if (raw.action === 'list') value.snapshots = await snapshots.list();
           else await enqueue(async () => {
             if (disposed) return;
-            if (raw.action === 'backup') {
+            if (raw.action === 'create') {
+              // The click-time draft may be ahead of the host document and the saved revision.
+              const item = await snapshots.save('manual', raw.text);
+              savedRevisionTracker.pinSnapshot(raw.text, item.updatedAt);
+              await diffBaselineSelection.setFixed(true);
+            } else if (raw.action === 'validateRestore') {
               if (normalizeDocumentText(document.getText()) !== raw.text) {
                 throw new Error('stale-revision');
               }
-              await snapshots.save('recovery', raw.text);
+              return;
             } else {
               const item = (await snapshots.list()).find(entry => entry.updatedAt === raw.updatedAt);
               if (!item) throw new Error('missing snapshot');
@@ -1193,7 +1183,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
           const stale = error instanceof Error && error.message === 'stale-revision';
           const message = stale ? (zh ? '文档已更改，请重新打开历史版本。' : 'Document changed. Reopen version history.') : snapshotError();
           if (!disposed) {
-            void vscode.window.showErrorMessage(message);
+            if (!stale) void vscode.window.showErrorMessage(message);
             await respond({ ok: false, error: { code: stale ? 'stale-revision' : 'operation-failed', message } });
           }
         }
@@ -1234,17 +1224,6 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         await enqueue(async () => {
           try { await diffBaselineSelection.setFixed(raw.enabled); }
           catch { void vscode.window.showErrorMessage(snapshotError()); }
-        });
-        return;
-      case 'updateFixedBaseline':
-        await enqueue(async () => {
-          try {
-            const previous = savedRevisionTracker.getPinnedBaselineUpdatedAt();
-            await diffBaselineSelection.updateFixed();
-            if (!diffBaselineSelection.getState().fixedActive && previous !== savedRevisionTracker.getPinnedBaselineUpdatedAt()) {
-              await diffBaselineSelection.setFixed(true);
-            }
-          } catch { void vscode.window.showErrorMessage(snapshotError()); }
         });
         return;
       case 'releaseFixedBaseline':

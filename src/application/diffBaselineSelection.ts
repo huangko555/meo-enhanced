@@ -46,7 +46,6 @@ export type DiffBaselineSelectionModule<TGitProjection> = {
   setMode(mode: DiffBaselineMode): Promise<void>;
   selectGitCommit(commit: TGitProjection | null): Promise<void>;
   setFixed(enabled: boolean): Promise<void>;
-  updateFixed(): Promise<void>;
   releaseFixed(): Promise<void>;
   publish(options?: DiffBaselinePublishOptions): Promise<boolean>;
   dispose(): void;
@@ -65,8 +64,6 @@ export type DiffBaselineSelectionDependencies<TGitProjection> = {
   readonly saved: {
     getPinned(): { readonly text: string } | null;
     getPinnedUpdatedAt(): number | null;
-    pinLatest(): Promise<{ readonly text: string } | null>;
-    replacePinned(): Promise<{ readonly text: string } | null>;
     releasePinned(): void;
     resolve(mode: 'current-edit' | 'recent-save'): Promise<
       | { readonly ok: true; readonly text: string }
@@ -78,7 +75,7 @@ export type DiffBaselineSelectionDependencies<TGitProjection> = {
   };
   readonly output: DiffBaselineOutput<TGitProjection>;
   readonly persistMode: (mode: DiffBaselineMode) => Promise<void>;
-  readonly warnNoSavedRevision: () => void;
+  readonly warnNoSnapshot: () => void;
   readonly requestRefresh: (options: DiffBaselineRefreshRequest) => void;
 };
 
@@ -149,14 +146,12 @@ export function createDiffBaselineSelection<TGitProjection>(
       if (disposed) return;
       const transition = ++transitionGeneration;
       if (enabled) {
-        let pinned = dependencies.saved.getPinned();
-        if (!pinned) pinned = await dependencies.saved.pinLatest();
-        if (disposed || transition !== transitionGeneration) return;
+        const pinned = dependencies.saved.getPinned();
         if (!pinned) {
           fixedSelected = false;
           invalidateSelection();
           await dependencies.output.publishFixedState(fixedState());
-          if (!disposed && transition === transitionGeneration) dependencies.warnNoSavedRevision();
+          if (!disposed && transition === transitionGeneration) dependencies.warnNoSnapshot();
           return;
         }
         fixedSelected = true;
@@ -171,21 +166,6 @@ export function createDiffBaselineSelection<TGitProjection>(
       await dependencies.output.publishFixedState(fixedState());
       if (!disposed && transition === transitionGeneration) {
         requestRefresh({ forcePost: true, forceReload: mode === 'git-head' });
-      }
-    },
-    async updateFixed() {
-      if (disposed) return;
-      const transition = ++transitionGeneration;
-      const pinned = await dependencies.saved.replacePinned();
-      if (disposed || transition !== transitionGeneration) return;
-      if (!pinned) {
-        dependencies.warnNoSavedRevision();
-        return;
-      }
-      invalidateSelection();
-      await dependencies.output.publishFixedState(fixedState());
-      if (!disposed && transition === transitionGeneration && fixedSelected) {
-        requestRefresh({ forcePost: true });
       }
     },
     async releaseFixed() {

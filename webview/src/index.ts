@@ -273,7 +273,6 @@ taskBtn.appendChild(createElement(commandIcons.taskList, { width: 18, height: 18
 let gitChangesGutterVisible = false;
 let gitDiffLineHighlightsEnabled = false;
 let diffBaselineMode: 'current-edit' | 'recent-save' | 'git-head' = 'current-edit';
-let fixedBaselinePinned = false;
 let fixedBaselineActive = false;
 let fixedBaselineUpdatedAt: number | null = null;
 let gitDiffDetailsVisible = false;
@@ -401,6 +400,7 @@ appendMoreToolsOptionContent(restoreReadingPositionBtn, History, activeUiStrings
 
 function openVersionHistory() {
   if (!editor || versionHistory.isOpen()) return;
+  changesReviewControl.closeMenus();
   commitEditorTransientEdits();
   versionHistory.open(getCurrentEditorText(), gitChangesGutterVisible
     ? fixedBaselineActive ? 'manual' : diffBaselineMode : null, gitBaselineState);
@@ -415,13 +415,18 @@ const versionHistory = createVersionHistory({
   requestSnapshot,
   saveAsIcon: () => createCodicon('save-as'),
   saveAs: text => documentCopyTransport.save(text),
-  async restore(original, next, label, stillSelected) {
+  async restore(original, next, choice, stillSelected) {
     await documentSessionAdapter.whenIdle();
     const edit = editor?.prepareTextEdit();
     if (!edit || edit.text !== original || !stillSelected()) return activeUiStrings.historyStale;
-    const result = await requestSnapshot({ action: 'backup', text: original, label });
+    if (choice === 'copy') {
+      const copy = await documentCopyTransport.save(original);
+      if (!copy.ok) return copy.error.message;
+      if (copy.value.status === 'cancelled' || !stillSelected()) return null;
+    }
+    const result = await requestSnapshot({ action: 'validateRestore', text: original });
     if (!result.ok) return result.error.message;
-    if (result.value.cancelled || !stillSelected()) return null;
+    if (!stillSelected()) return null;
     if (!edit.applyText(normalizeDocumentText(next))) return activeUiStrings.historyStale;
     if (getActiveEditorMode() === 'preview') previewAdapter.refreshVisible(getCurrentEditorText(), { preserveViewport: true });
     return true;
@@ -456,17 +461,12 @@ const changesReviewControl = createChangesReviewControl({
         setGitChangesGutterVisible(true);
       }
     }
-    if (intent.type === 'selectManualSnapshot' && fixedBaselinePinned && (!fixedBaselineActive || !gitChangesGutterVisible)) {
-      vscode.postMessage({ type: 'setFixedBaseline', enabled: true });
-      setGitChangesGutterVisible(true);
-    }
-    if (intent.type === 'createManualSnapshot') {
-      vscode.postMessage({ type: 'setFixedBaseline', enabled: true });
-      setGitChangesGutterVisible(true);
-    }
-    if (intent.type === 'updateManualSnapshot') {
-      vscode.postMessage({ type: 'updateFixedBaseline' });
-      setGitChangesGutterVisible(true);
+    if (intent.type === 'createManualSnapshot' && editor) {
+      // Capture synchronously, including pending table edits but excluding an unconfirmed IME candidate.
+      const text = editor.getTextForSave();
+      void requestSnapshot({ action: 'create', text }).then(result => {
+        if (result.ok && fixedBaselineActive) setGitChangesGutterVisible(true);
+      });
     }
     if (intent.type === 'setBeforeContentVisible') setGitDiffDetailsVisibleState(intent.visible);
   }
@@ -483,7 +483,7 @@ const presentChangesReview = () => {
     markersVisible: gitChangesGutterVisible,
     beforeContentVisible: gitDiffDetailsVisible,
     gitBaseline: gitBaselineState,
-    manualSnapshot: { exists: fixedBaselinePinned, updatedAt: fixedBaselineUpdatedAt }
+    snapshotUpdatedAt: fixedBaselineUpdatedAt
   });
 };
 
@@ -510,7 +510,6 @@ const setDiffBaselineMode = (
 const setFixedBaselineState = (pinned: boolean, active: boolean, updatedAt?: number | null) => {
   const nextActive = pinned && active;
   const nextUpdatedAt = pinned ? updatedAt ?? fixedBaselineUpdatedAt : null;
-  fixedBaselinePinned = pinned;
   fixedBaselineActive = nextActive;
   fixedBaselineUpdatedAt = nextUpdatedAt;
   updateGitChangesGutterUI();
@@ -3821,7 +3820,7 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
     target.host.classList.toggle('is-active', !!reader && reader === target.source);
     if (comparing) base.place(bars.base, bars.base.lastElementChild!);
     else base.place(toolbar, modes.element);
-    target.place(bars.target, bars.target.lastElementChild!);
+    target.place(bars.target, bars.target.querySelector('.version-history-set-base')!);
   }
   function refreshLanguage() {
     const s = activeUiStrings;

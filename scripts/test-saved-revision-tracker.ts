@@ -51,7 +51,7 @@ assert(reloadTracker.getCurrentEditBaseline()?.text === 'disk B', 'disk reload s
 assert(reloadTracker.getRecentSaveBaseline() === null, 'disk reload should remove the natural save baseline');
 assert(reloadTracker.getDiffBaseline('recent-save')?.text === 'disk B', 'recent-save mode should become neutral after reload');
 
-reloadTracker.pinLatestSavedBaseline();
+reloadTracker.pinSnapshot('disk B', 1_000);
 reloadTracker.noteDiskRevision('disk C', 20_000);
 reloadTracker.acceptDiskReload('disk C');
 assert(reloadTracker.getPinnedBaseline()?.text === 'disk B', 'disk reload must preserve a manually pinned baseline');
@@ -76,18 +76,18 @@ interleavedSaveTracker.noteExplicitSave('B', capturedPreSaveRevision);
 assert(interleavedSaveTracker.getRecentSaveBaseline()?.text === 'A', 'an automatic save event must not turn the first explicit save into a repeated save');
 
 const fixedBaselineTracker = new SavedRevisionTracker({ mergeWindowMs: 10_000 });
-assert(fixedBaselineTracker.pinLatestSavedBaseline() === null, 'pinning should fail before a saved disk revision exists');
+assert(fixedBaselineTracker.pinSnapshot('draft A', 1_000).text === 'draft A', 'pinning works before any disk revision exists');
 fixedBaselineTracker.initialize('A');
-assert(fixedBaselineTracker.pinLatestSavedBaseline(1_000)?.text === 'A', 'pinning should capture the latest saved disk revision');
+assert(fixedBaselineTracker.getPinnedBaseline()?.text === 'draft A', 'initial disk reads must not overwrite the snapshot');
 assert(fixedBaselineTracker.getPinnedBaselineUpdatedAt() === 1_000, 'pinning should record when the snapshot was created');
 fixedBaselineTracker.noteDiskRevision('B', 1_000);
 fixedBaselineTracker.noteDiskRevision('C', 20_000);
-assert(fixedBaselineTracker.getPinnedBaseline()?.text === 'A', 'later saves must not advance a pinned baseline');
+assert(fixedBaselineTracker.getPinnedBaseline()?.text === 'draft A', 'later saves must not advance a pinned baseline');
 assert(fixedBaselineTracker.releasePinnedBaseline() === true, 'releasing an active pinned baseline should report a change');
 assert(fixedBaselineTracker.getPinnedBaseline() === null, 'releasing should restore normal baseline resolution');
 assert(fixedBaselineTracker.getPinnedBaselineUpdatedAt() === null, 'releasing should clear the snapshot timestamp');
 assert(fixedBaselineTracker.releasePinnedBaseline() === false, 'releasing an inactive pinned baseline should be stable');
-assert(fixedBaselineTracker.pinLatestSavedBaseline(2_000)?.text === 'C', 'pinning again should capture the newest saved revision');
+assert(fixedBaselineTracker.pinSnapshot('', 2_000).text === '', 'pinning again should capture the empty editor draft');
 assert(fixedBaselineTracker.getPinnedBaselineUpdatedAt() === 2_000, 'replacing the snapshot should refresh its timestamp');
 
 console.log('saved revision tracker checks passed');

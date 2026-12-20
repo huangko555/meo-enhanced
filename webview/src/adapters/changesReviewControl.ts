@@ -1,6 +1,5 @@
 import {
   FileClock,
-  Camera,
   Check,
   ChevronDown,
   CircleAlert,
@@ -28,10 +27,12 @@ import {
 } from '../application/uiLanguage';
 import type { SnapshotAction, SnapshotValue } from '../../../src/protocol/documentVersions';
 import type { RequestResult } from '../../../src/protocol/requestResult';
-import { snapshotLabel, snapshotTime } from './versionOption';
+import { positionVersionDropdown, snapshotLabel, snapshotTime } from './versionOption';
 import { versionTime } from '../application/versionTime';
-import { createGitCommitDropdown, type GitHistoryIntent } from './gitCommitDropdown';
-import { createSnapshotDropdown } from './snapshotDropdown';
+import { overlayScrollbar } from './overlayScrollbar';
+import { createGitCommitSection, type GitHistoryIntent } from './gitCommitDropdown';
+import { createSplitButton } from './splitButton';
+import { createSnapshotSection } from './snapshotDropdown';
 import { createMenuSwitch } from './menuSwitch';
 
 const beforeContentIcon: typeof SquareSplitVertical = [
@@ -55,22 +56,21 @@ export type ChangesReviewState = {
   readonly markersVisible: boolean;
   readonly beforeContentVisible: boolean;
   readonly gitBaseline: Pick<GitBaselinePayload, 'available' | 'tracked' | 'headOid' | 'commit' | 'reason'> | null;
-  readonly manualSnapshot: { readonly exists: boolean; readonly updatedAt: number | null };
+  readonly snapshotUpdatedAt: number | null;
 };
 
 export type ChangesReviewIntent =
   | { readonly type: 'selectBaseline'; readonly baseline: Exclude<ChangesReviewBaseline, 'manual'> | 'none' }
   | { readonly type: 'viewHistory' }
   | GitHistoryIntent
-  | { readonly type: 'selectManualSnapshot' }
   | { readonly type: 'createManualSnapshot' }
-  | { readonly type: 'updateManualSnapshot' }
   | { readonly type: 'setBeforeContentVisible'; readonly visible: boolean };
 
 export type ChangesReviewControl = {
   readonly element: HTMLElement;
   present(state: ChangesReviewState): void;
   positionMenus(): void;
+  closeMenus(): void;
   acceptGitHistory(message: GitHistoryResult): void;
   setUiLanguage(language: UiLanguage): void;
   destroy(): void;
@@ -85,9 +85,6 @@ export function createChangesReviewControl(options: {
   readonly requestSnapshot: (action: SnapshotAction) => Promise<RequestResult<SnapshotValue>>;
   readonly onIntent: (intent: ChangesReviewIntent) => void;
 }): ChangesReviewControl {
-  const element = document.createElement('div');
-  element.className = 'changes-review-control';
-
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = 'changes-review-trigger';
@@ -106,8 +103,6 @@ export function createChangesReviewControl(options: {
   panel.className = 'changes-review-panel';
   panel.setAttribute('role', 'menu');
   panel.hidden = true;
-  element.append(trigger, panel);
-
   let language = options.uiLanguage;
   let state: ChangesReviewState = {
     mode: 'source',
@@ -117,7 +112,7 @@ export function createChangesReviewControl(options: {
     markersVisible: false,
     beforeContentVisible: false,
     gitBaseline: null,
-    manualSnapshot: { exists: false, updatedAt: null }
+    snapshotUpdatedAt: null
   };
   let open = false;
   // Presentation only: never feed these previous counts back to diff actions.
@@ -145,19 +140,44 @@ export function createChangesReviewControl(options: {
     return null;
   };
 
-  // Match the breakpoint where the toolbar collapses comparison counts.
-  const compact = window.matchMedia('(max-width: 680px)');
-  const gitAction = document.createElement('button');
-  gitAction.type = 'button';
-  gitAction.dataset.action = 'pick-git-commit';
-  gitAction.setAttribute('aria-haspopup', 'listbox');
-  gitAction.setAttribute('aria-expanded', 'false');
-  const gitLabel = document.createElement('span');
-  gitAction.append(gitLabel);
-  appendIcon(gitAction, ChevronDown, 12);
-  const history = createGitCommitDropdown(gitAction, strings,
-    () => state.gitBaseline?.commit && state.gitBaseline.headOid
-      ? { ...state.gitBaseline.commit, oid: state.gitBaseline.headOid } : null, options.onIntent);
+  const version = document.createElement('button');
+  version.type = 'button';
+  version.className = 'changes-review-version';
+  version.setAttribute('aria-haspopup', 'menu');
+  version.setAttribute('aria-expanded', 'false');
+  const prefix = document.createElement('span');
+  prefix.className = 'comparison-prefix';
+  const name = document.createElement('span');
+  name.className = 'comparison-name';
+  version.append(prefix, name);
+  appendIcon(version, ChevronDown, 12);
+  const element = createSplitButton(trigger, version, 'toolbar');
+  element.classList.add('changes-review-control');
+  element.append(panel);
+  const picker = document.createElement('div');
+  picker.className = 'preview-dropdown-panel comparison-versions';
+  picker.hidden = true;
+  picker.setAttribute('role', 'menu');
+  overlayScrollbar(picker);
+  document.body.append(picker);
+  const heading = () => {
+    const label = document.createElement('div');
+    label.className = 'changes-review-section-label';
+    return label;
+  };
+  const documents = document.createElement('div');
+  const documentHeading = heading(), snapshotHeading = heading(), gitHeading = heading();
+  const latest = document.createElement('div');
+  function positionPicker() {
+    if (picker.hidden) return;
+    const bounds = version.getBoundingClientRect();
+    if (!bounds.width) closePicker();
+    else positionVersionDropdown(picker, bounds);
+  }
+  const history = createGitCommitSection(strings,
+    () => state.markersVisible && state.baseline === 'git-head' && state.gitBaseline?.commit && state.gitBaseline.headOid
+      ? { ...state.gitBaseline.commit, oid: state.gitBaseline.headOid } : null,
+    options.onIntent, () => closePicker(true), positionPicker);
   const gitTitle = () => state.gitBaseline?.commit
     ? state.gitBaseline.commit.subject || strings().untitledCommit : strings().gitHead;
 
@@ -175,21 +195,51 @@ export function createChangesReviewControl(options: {
     return item ? snapshotLabel(item, value) : value.manualSnapshot;
   };
 
-  const snapshotAction = document.createElement('button');
-  snapshotAction.type = 'button';
-  snapshotAction.dataset.action = 'pick-snapshot';
-  snapshotAction.setAttribute('aria-haspopup', 'menu');
-  snapshotAction.setAttribute('aria-expanded', 'false');
-  const snapshotTitle = document.createElement('span');
-  snapshotAction.append(snapshotTitle);
-  appendIcon(snapshotAction, ChevronDown, 12);
-  const snapshots = createSnapshotDropdown(snapshotAction, {
+  const snapshots = createSnapshotSection({
     strings,
-    selected: () => state.markersVisible && state.baseline === 'manual' ? state.manualSnapshot.updatedAt : null,
+    selected: () => state.markersVisible && state.baseline === 'manual' ? state.snapshotUpdatedAt : null,
     request: options.requestSnapshot,
-    create: () => options.onIntent({ type: state.manualSnapshot.exists ? 'updateManualSnapshot' : 'createManualSnapshot' }),
-    changed: () => { if (!compact.matches) render(); }
+    create: () => options.onIntent({ type: 'createManualSnapshot' }),
+    close: () => closePicker(true),
+    changed: () => render()
   });
+  picker.append(documents, snapshotHeading, snapshots.panel, gitHeading, latest, history.panel);
+
+  function closePicker(focus = false) {
+    if (picker.hidden) return;
+    picker.hidden = true;
+    version.setAttribute('aria-expanded', 'false');
+    snapshots.close();
+    history.close();
+    if (focus) version.focus({ preventScroll: true });
+  }
+
+  function openPicker() {
+    if (!picker.hidden) return;
+    setOpen(false);
+    picker.hidden = false;
+    version.setAttribute('aria-expanded', 'true');
+    renderPicker();
+    snapshots.open();
+    history.open();
+    positionPicker();
+    picker.scrollTop = 0;
+  }
+
+  function navigate(event: KeyboardEvent) {
+    if (event.key === 'Tab') return closePicker(true);
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    openPicker();
+    const buttons = [...picker.querySelectorAll<HTMLButtonElement>('button:not(:disabled):not([hidden])')];
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const checked = picker.querySelector<HTMLButtonElement>('[aria-checked=true], [aria-selected=true]');
+    const next = index < 0 ? checked ?? buttons[0] : buttons[(index + delta + buttons.length) % buttons.length];
+    next?.focus();
+  }
+  version.addEventListener('keydown', navigate);
+  picker.addEventListener('keydown', navigate);
 
   const appendCounts = (target: HTMLElement, counts: Pick<ChangesReviewDiffSummary, 'added' | 'deleted'>): string => {
     const value = strings();
@@ -236,7 +286,8 @@ export function createChangesReviewControl(options: {
     button.className = 'changes-review-option changes-review-baseline-option';
     button.dataset.baseline = baseline;
     button.setAttribute('role', 'menuitemradio');
-    const selected = state.markersVisible ? state.baseline === baseline : baseline === 'none';
+    const selected = state.markersVisible ? state.baseline === baseline && !(baseline === 'git-head' && state.gitBaseline?.commit)
+      : baseline === 'none';
     button.classList.toggle('is-selected', selected);
     button.setAttribute('aria-checked', selected ? 'true' : 'false');
     const icon = document.createElement('span');
@@ -256,6 +307,27 @@ export function createChangesReviewControl(options: {
     button.append(icon, text, check);
     return button;
   };
+
+  function renderPicker() {
+    const s = strings();
+    picker.setAttribute('aria-label', s.compareWithVersion);
+    documentHeading.textContent = s.historyDocument;
+    snapshotHeading.textContent = s.historySnapshots;
+    gitHeading.textContent = s.historyCommits;
+    const focus = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.baseline : undefined;
+    documents.replaceChildren(
+      createRadioOption('none', s.disableComparison, EyeOff),
+      documentHeading,
+      createRadioOption('current-edit', s.currentEdits, Save),
+      createRadioOption('recent-save', s.recentSave, FileClock)
+    );
+    const status = state.baseline === 'git-head' ? gitHeadDisplayStatus() : null;
+    const head = createRadioOption('git-head', status ? s.gitHead + ' · ' + s.gitHeadStatus(status) : s.gitHead,
+      GitCommitHorizontal, state.markersVisible && !!status && gitHeadUnavailable());
+    head.dataset.tooltip = s.followGitHead;
+    latest.replaceChildren(head);
+    if (focus) picker.querySelector<HTMLButtonElement>('[data-baseline="' + focus + '"]')?.focus({ preventScroll: true });
+  }
 
   const createToggleOption = (
     kind: 'before-content',
@@ -300,11 +372,9 @@ export function createChangesReviewControl(options: {
 
   const positionMenus = (): void => {
     if (open) {
-      // Keep the comparison menu on screen before positioning its child dropdown.
       panel.style.right = Math.min(0, element.getBoundingClientRect().right - panel.offsetWidth - 12) + 'px';
     }
-    history.position();
-    snapshots.position();
+    positionPicker();
   };
 
   const render = (): void => {
@@ -340,38 +410,25 @@ export function createChangesReviewControl(options: {
     trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
     trigger.classList.toggle('is-open', open);
     panel.hidden = !open;
-    const status = gitHeadDisplayStatus();
-    const commit = state.gitBaseline?.commit;
-    const wide = !compact.matches && state.mode !== 'preview';
-    const snapshotToolbar = wide && (!snapshots.panel.hidden || (state.markersVisible && state.baseline === 'manual'));
-    const inToolbar = wide && !snapshotToolbar && state.markersVisible && state.baseline === 'git-head';
-    if (snapshotToolbar || (compact.matches && open)) {
-      if (snapshotToolbar && snapshotAction.parentElement !== element) panel.before(snapshotAction);
-      snapshotAction.className = snapshotToolbar ? 'changes-review-version' : 'changes-review-split-action';
-      const stamp = state.manualSnapshot.updatedAt;
-      const item = snapshots.selected() ?? (stamp ? { kind: 'manual' as const, updatedAt: stamp } : null);
-      const time = item ? snapshotTime(item, value) : '';
-      const title = item ? (versionTime(item.updatedAt, value.yesterday).short.includes(':')
-        ? time.slice(-8) : time) : value.chooseSnapshot;
-      if (snapshotTitle.textContent !== title) snapshotTitle.textContent = title;
-      if (item) snapshotAction.dataset.tooltip = snapshotLabel(item, value) + ' · ' + time;
-      else delete snapshotAction.dataset.tooltip;
-      snapshotAction.setAttribute('aria-label', snapshotAction.dataset.tooltip ?? value.chooseSnapshot);
-    } else snapshotAction.remove();
-    const restoreGitFocus = document.activeElement === gitAction;
-    element.classList.toggle('has-comparison-version', inToolbar || snapshotToolbar);
-    if (inToolbar || (compact.matches && open)) {
-      if (inToolbar && gitAction.parentElement !== element) panel.before(gitAction);
-      gitAction.className = inToolbar ? 'changes-review-version' : 'changes-review-split-action';
-      const title = gitTitle();
-      if (gitLabel.textContent !== title) gitLabel.textContent = title;
-      gitAction.disabled = !!status && !['binary', 'too-large', 'error'].includes(status);
-      if (commit) gitAction.dataset.tooltip = [title, commit.author + ' · ' + versionTime(commit.date, value.yesterday).full].join('\n');
-      else delete gitAction.dataset.tooltip;
-    } else if (gitAction.parentElement) {
-      history.close();
-      gitAction.remove();
+    const commit = state.baseline === 'git-head' ? state.gitBaseline?.commit : undefined;
+    let title = state.markersVisible ? shortBaselineLabel(state.baseline) : value.noComparison;
+    let hint = title;
+    if (state.markersVisible && state.baseline === 'manual' && state.snapshotUpdatedAt) {
+      const item = snapshots.selected() ?? { kind: 'manual' as const, updatedAt: state.snapshotUpdatedAt };
+      const time = snapshotTime(item, value);
+      title = versionTime(item.updatedAt, value.yesterday).short.includes(':') ? time.slice(-8) : time;
+      hint = snapshotLabel(item, value) + ' · ' + time;
+    } else if (commit && state.markersVisible) {
+      hint = [title, commit.author + ' · ' + versionTime(commit.date, value.yesterday).full].join('\n');
     }
+    if (prefix.textContent !== value.comparisonPrefix) prefix.textContent = value.comparisonPrefix;
+    if (name.textContent !== title) name.textContent = title;
+    version.dataset.tooltip = hint;
+    prefix.hidden = !state.markersVisible;
+    version.setAttribute('aria-label', state.markersVisible ? value.comparisonPrefix + ' · ' + hint : hint);
+    trigger.toggleAttribute('data-comparison-off', !state.markersVisible);
+    beforeContent.disabled = !state.markersVisible;
+    if (state.mode === 'preview') closePicker();
     if (!open) {
       positionMenus();
       return;
@@ -411,62 +468,23 @@ export function createChangesReviewControl(options: {
       header.setAttribute('aria-label', value.noComparison);
     }
 
-    const baselineSection = document.createElement('div');
-    baselineSection.className = 'changes-review-section';
-    const baselineHeading = document.createElement('div');
-    baselineHeading.className = 'changes-review-section-label';
-    baselineHeading.textContent = value.compareWithVersion;
-    const gitHeadOption = createRadioOption(
-      'git-head',
-      status ? value.gitHeadOptionWithStatus(value.gitHeadStatus(status)) : value.gitHeadOption,
-      GitCommitHorizontal,
-      state.markersVisible && state.baseline === 'git-head' && gitHeadUnavailable()
-    );
-    if (commit && state.baseline === 'git-head') {
+    if (commit && state.markersVisible) {
       comparison.classList.add('is-git-commit');
-      comparison.dataset.tooltip = gitAction.dataset.tooltip!;
+      comparison.dataset.tooltip = hint;
     }
-    panel.classList.toggle('has-git-status', !!status);
-    let gitRow: HTMLElement = gitHeadOption;
-    if (compact.matches) {
-      gitRow = document.createElement('div');
-      gitRow.className = 'changes-review-split-row changes-review-git-row';
-      gitRow.append(gitHeadOption, gitAction);
-    }
-    baselineSection.append(
-      baselineHeading,
-      createRadioOption('none', value.disableComparison, EyeOff),
-      createRadioOption('current-edit', value.currentDiskVersionOption, Save),
-      createRadioOption('recent-save', value.beforeLastSaveVersionOption, FileClock)
-    );
-
-    const snapshotSelect = createRadioOption('manual', value.manualSnapshotOption, Camera);
-    snapshotSelect.dataset.action = 'select-snapshot';
-    if (compact.matches) {
-      const row = document.createElement('div');
-      row.className = 'changes-review-split-row changes-review-snapshot-row';
-      row.append(snapshotSelect, snapshotAction);
-      baselineSection.append(row);
-    } else baselineSection.append(snapshotSelect);
-    baselineSection.append(gitRow);
+    panel.classList.toggle('has-git-status', unavailableGitBaseline);
     browseLabel.textContent = value.viewHistory;
 
     displayHeading.textContent = value.displaySettings;
     beforeContent.querySelector('.changes-review-option-label')!.textContent = value.showBeforeChangeContent;
     beforeContent.setAttribute('aria-checked', state.beforeContentVisible ? 'true' : 'false');
-    beforeContent.disabled = !state.markersVisible;
-    if (panel.firstElementChild) {
-      panel.children[0].replaceWith(header);
-      panel.children[1].replaceWith(baselineSection);
-    } else {
-      panel.append(header, baselineSection, historySection, displaySection);
-    }
-    if (restoreGitFocus && gitAction.isConnected) gitAction.focus({ preventScroll: true });
+    if (panel.firstElementChild) panel.children[0].replaceWith(header);
+    else panel.append(header, historySection, displaySection);
     positionMenus();
   };
 
   const setOpen = (nextOpen: boolean): void => {
-    if (!nextOpen) { history.close(); snapshots.close(); }
+    if (nextOpen) closePicker();
     open = nextOpen;
     render();
   };
@@ -475,12 +493,18 @@ export function createChangesReviewControl(options: {
     const target = event.target instanceof Element ? event.target : null;
     if (!target || target.closest('button')?.disabled) return;
     if (target.closest('.changes-review-trigger')) {
-      history.close();
       setOpen(!open);
       return;
     }
+    if (target.closest('.changes-review-version')) {
+      if (picker.hidden) openPicker();
+      else closePicker(true);
+      return;
+    }
     const baseline = target.closest<HTMLElement>('[data-baseline]')?.dataset.baseline;
-    if (baseline === 'none' || baseline === 'current-edit' || baseline === 'recent-save' || baseline === 'git-head') {
+    if (baseline === 'git-head') return history.select(null);
+    if (baseline === 'none' || baseline === 'current-edit' || baseline === 'recent-save') {
+      closePicker(true);
       options.onIntent({ type: 'selectBaseline', baseline });
       return;
     }
@@ -490,17 +514,6 @@ export function createChangesReviewControl(options: {
       options.onIntent({ type: 'viewHistory' });
       return;
     }
-    if (action === 'pick-git-commit') {
-      if (!compact.matches && open) setOpen(false);
-      history.toggle();
-    }
-    if (action === 'select-snapshot' && state.manualSnapshot.exists) {
-      options.onIntent({ type: 'selectManualSnapshot' });
-    } else if (action === 'select-snapshot' || action === 'pick-snapshot') {
-      if (!compact.matches && open) setOpen(false);
-      if (snapshots.panel.hidden) snapshots.open();
-      else snapshots.close(true);
-    }
     const toggle = target.closest<HTMLElement>('[data-toggle]')?.dataset.toggle;
     if (toggle === 'before-content') {
       options.onIntent({ type: 'setBeforeContentVisible', visible: !state.beforeContentVisible });
@@ -508,33 +521,19 @@ export function createChangesReviewControl(options: {
   };
 
   const onDocumentPointerDown = (event: PointerEvent): void => {
-    if (!(event.target instanceof Node) || history.panel.contains(event.target) || snapshots.panel.contains(event.target)) return;
-    if (!snapshotAction.contains(event.target)) snapshots.close();
-    if (!gitAction.contains(event.target)) history.close();
+    if (!(event.target instanceof Node) || picker.contains(event.target)) return;
+    if (!version.contains(event.target)) closePicker();
     if (open && !element.contains(event.target)) setOpen(false);
   };
   const onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
-    if (!history.panel.hidden) return history.close(true);
-    if (!snapshots.panel.hidden) return snapshots.close(true);
+    if (!picker.hidden) return closePicker(true);
     if (open) {
       setOpen(false);
       trigger.focus();
     }
   };
-  gitAction.addEventListener('keydown', event => {
-    if (!compact.matches && open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) setOpen(false);
-    history.navigate(event);
-  });
-  snapshotAction.addEventListener('keydown', snapshots.navigate);
-  const onLayoutChange = () => {
-    snapshots.close();
-    const restore = document.activeElement === gitAction || history.panel.contains(document.activeElement);
-    history.close();
-    render();
-    if (restore) (gitAction.isConnected ? gitAction : trigger).focus({ preventScroll: true });
-  };
-  compact.addEventListener('change', onLayoutChange);
+  picker.addEventListener('click', onClick);
   element.addEventListener('click', onClick);
   document.addEventListener('pointerdown', onDocumentPointerDown, true);
   document.addEventListener('keydown', onDocumentKeyDown);
@@ -543,17 +542,24 @@ export function createChangesReviewControl(options: {
   return {
     element,
     positionMenus,
+    closeMenus() {
+      closePicker();
+      if (open) setOpen(false);
+    },
     acceptGitHistory: history.accept,
     present(nextState) {
       const comparisonChanged = state.comparison.baseline !== nextState.comparison.baseline
         || state.comparison.generation !== nextState.comparison.generation;
       const selectionChanged = state.baseline !== nextState.baseline
-        || (nextState.baseline === 'manual' && state.manualSnapshot.updatedAt !== nextState.manualSnapshot.updatedAt)
+        || (nextState.baseline === 'manual' && state.snapshotUpdatedAt !== nextState.snapshotUpdatedAt)
         || (!state.markersVisible && nextState.markersVisible);
       if (selectionChanged) awaitingComparison = !comparisonChanged;
       else if (comparisonChanged) awaitingComparison = false;
       if (selectionChanged || comparisonChanged || !nextState.markersVisible) lastReady = null;
+      const updateOptions = selectionChanged || state.markersVisible !== nextState.markersVisible
+        || state.gitBaseline !== nextState.gitBaseline;
       state = nextState;
+      if (!picker.hidden && updateOptions) renderPicker();
       const unavailable = state.summary.status === 'unavailable'
         || (state.baseline === 'git-head' && gitHeadUnavailable());
       if (unavailable) lastReady = null;
@@ -561,17 +567,14 @@ export function createChangesReviewControl(options: {
       render();
     },
     setUiLanguage(nextLanguage) {
-      if (language !== nextLanguage) { history.close(); snapshots.close(); }
+      if (language !== nextLanguage) closePicker();
       language = nextLanguage;
       render();
     },
     destroy() {
-      // Retire the anchors with their popovers so delegated tooltips cannot bind after disposal.
-      snapshotAction.remove();
-      gitAction.remove();
-      snapshots.destroy();
-      compact.removeEventListener('change', onLayoutChange);
-      history.destroy();
+      closePicker();
+      picker.remove();
+      version.remove();
       element.removeEventListener('click', onClick);
       document.removeEventListener('pointerdown', onDocumentPointerDown, true);
       document.removeEventListener('keydown', onDocumentKeyDown);

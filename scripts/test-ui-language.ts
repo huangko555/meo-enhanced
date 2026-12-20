@@ -111,24 +111,20 @@ assert.deepEqual(
   ['Markdown 模式', '实时', '源码', '预览']
 );
 assert.deepEqual(
-  [chinese.recentSave, chinese.beforeLastSaveVersionOption],
-  ['本轮修改前版本', '与 本轮修改前版本比较']
+  [chinese.currentEdits, chinese.recentSave, chinese.comparisonPrefix, chinese.historyExitComparison],
+  ['最近保存版本', '本轮修改前版本', '对比', '退出比较']
 );
 assert.deepEqual(
-  [english.recentSave, english.beforeLastSaveVersionOption],
-  ['Before Latest Edits', 'Before Latest Edits']
-);
-assert.deepEqual(
-  [english.currentDiskVersionOption, english.showBeforeChangeContent],
-  ['Last Saved Version', 'Show Original · Source Only']
+  [english.recentSave, english.comparisonPrefix, english.historyExitComparison, english.showBeforeChangeContent],
+  ['Before Latest Edits', 'Compare', 'Exit comparison', 'Show Original · Source Only']
 );
 assert.deepEqual(
   [english.currentEdits, english.gitHeadStatus('not-repo'), english.gitHeadStatus('no-commits'), english.gitHeadStatus('error'), english.captureSnapshot],
-  ['Last Saved Version', 'Not a Git Repo', 'No Commits', 'Temporary Error', 'New snapshot from last save']
+  ['Last Saved Version', 'Not a Git Repo', 'No Commits', 'Temporary Error', 'New snapshot']
 );
 assert.deepEqual(
-  [chinese.manualSnapshotOption, english.manualSnapshotOption],
-  ['与快照比较', 'Compare with Snapshot']
+  [chinese.historySnapshots, english.historySnapshots, chinese.historyRestoreDirect, chinese.historyRestoreCopy],
+  ['快照', 'Snapshots', '直接还原', '另存后还原…']
 );
 for (const [labels, partial] of [[chinese, '已格式化，部分原文保留'], [english, 'Formatted with some original content preserved']] as const) {
   assert.equal(labels.mathFormattedProtected, partial);
@@ -141,7 +137,7 @@ for (const [labels, partial] of [[chinese, '已格式化，部分原文保留'],
 }
 assert.deepEqual(
   [chinese.gitHeadStatus('not-repo'), chinese.gitHeadStatus('ignored'), chinese.gitHeadStatus('untracked'), chinese.gitHeadStatus('error'), chinese.captureSnapshot],
-  ['非 Git 仓库', 'Git 已忽略', '未跟踪文件', '暂不可用', '从最近保存版本新建快照']
+  ['非 Git 仓库', 'Git 已忽略', '未跟踪文件', '暂不可用', '新建快照']
 );
 assert.equal(chinese.gitHeadStatus('not-repo'), '非 Git 仓库');
 assert.equal(english.gitHeadStatus('git-unavailable'), 'Git Unavailable');

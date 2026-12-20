@@ -37,7 +37,7 @@ async function assertPendingPresentation(page: Page): Promise<void> {
     document.body.append(control.element);
     let state = { mode: 'source', baseline: 'current-edit', markersVisible: true, beforeContentVisible: false,
       comparison: { baseline: 'current-edit', generation: 1 }, gitBaseline: null,
-      manualSnapshot: { exists: false, updatedAt: null }, summary: { status: 'pending', added: 0, deleted: 0 } };
+      snapshotUpdatedAt: null, summary: { status: 'pending', added: 0, deleted: 0 } };
     (window as any).__pendingProbe = { control, state, present(patch: any) {
       state = { ...state, ...patch }; control.present(state);
     }};
@@ -63,7 +63,7 @@ async function assertPendingPresentation(page: Page): Promise<void> {
   assert.equal((await read()).label, accepted.label, 'pending must retain the accessible summary too');
   assert.equal((await read()).width, accepted.width, 'pending must retain trigger geometry');
   await page.click('#pending-probe .changes-review-trigger');
-  const baselineOption = await page.$('#pending-probe [data-baseline="git-head"]');
+  const baselineOption = await page.$('#pending-probe [data-action="view-history"]');
   const pendingHtml = await page.$eval('#pending-probe', element => element.innerHTML);
   await new Promise(resolve => setTimeout(resolve, 650));
   assert.equal(await page.$eval('#pending-probe', element => element.innerHTML), pendingHtml,
@@ -99,9 +99,9 @@ async function assertPendingPresentation(page: Page): Promise<void> {
   await present({ markersVisible: false });
   assert.equal((await read()).counts, 'No comparison');
   await present({ markersVisible: true, summary: ready, baseline: 'manual',
-    comparison: { baseline: 'manual', generation: 4 }, manualSnapshot: { exists: true, updatedAt: 1000 } });
+    comparison: { baseline: 'manual', generation: 4 }, snapshotUpdatedAt: 1000 });
   assert.equal((await read()).counts, '+5−2');
-  await present({ manualSnapshot: { exists: true, updatedAt: 2000 } });
+  await present({ snapshotUpdatedAt: 2000 });
   assert.equal((await read()).counts, 'No Changes', 'updated snapshots must not reuse an older comparison');
   await present({ comparison: { baseline: 'manual', generation: 5 }, summary: ready });
   assert.equal((await read()).counts, '+5−2');
@@ -246,11 +246,11 @@ async function assertDocumentPresentation(browser: Browser, mode: 'source' | 'li
     }
     await page.click('.changes-review-version');
     await page.mouse.move(10, 170);
-    assert.ok(await page.$eval('.has-comparison-version', el => {
+    assert.ok(await page.$eval('.changes-controls.split-button', el => {
       const [left, right] = [...el.querySelectorAll(':scope > button')].map(b => getComputedStyle(b).backgroundColor);
-      return left !== 'rgba(0, 0, 0, 0)' && right !== left;
-    }), 'The inactive half stays highlighted when the pointer moves into the open picker');
-    assert.ok(await page.$('.git-history-panel:not([hidden])'), 'Git history opens beside the counts');
+      return left === 'rgba(0, 0, 0, 0)' && right !== left;
+    }), 'Only the open half stays highlighted when the pointer leaves the split button');
+    assert.ok(await page.$('.comparison-versions:not([hidden]) .git-history-panel'), 'Git history opens beside the counts');
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), observed.text,
       'opening Git history must preserve ordinary and optimized editor contents');
@@ -538,6 +538,8 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.waitForSelector(outlineFirst, { visible: true });
   assert.equal(await page.$$eval(surface + '[contenteditable=false]', nodes => nodes.length), 2);
   assert.equal(await page.$('.version-history .mode-group:not([hidden])'), null);
+  assert.equal(await page.$eval('.version-history-exit', button => button.getAttribute('aria-label')), zh ? '退出比较' : 'Exit comparison');
+  assert.ok(await page.$('.version-history-exit svg path[d="m2 2 20 20"]'), 'The split view icon is crossed out');
   assert.deepEqual(await pickerLabels(),
     zh ? ['基准', '对比'] : ['Base', 'Target']);
   const panes = '.version-history .has-comparison .editor-host';
@@ -601,7 +603,12 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
         && divider.borderBottomColor === getComputedStyle(bars[1]!).borderLeftColor
         && aligned && bars.length === 2 && bars.every((bar, i) => {
         const box = bar.getBoundingClientRect(), pane = panes[i]!.getBoundingClientRect();
-        return box.top === toolbar.getBoundingClientRect().bottom
+        const controls = ['.version-history-select', '.history-save-as', '.history-restore', '[data-action="find"]']
+          .map(selector => bar.querySelector(selector)!.getBoundingClientRect());
+        const end = bar.querySelector(i ? '.version-history-set-base' : '.history-close')!.getBoundingClientRect();
+        return controls.slice(1).every((item, index) => item.left >= controls[index]!.right && item.left - controls[index]!.right <= 4)
+          && end.left >= controls[3]!.right && box.right - bar.querySelector('.history-close')!.getBoundingClientRect().right <= 9
+          && box.top === toolbar.getBoundingClientRect().bottom
           && Math.abs(box.left - pane.left) < 1 && Math.abs(box.right - pane.right) < 1
           && box.bottom === pane.top && box.height === 34 && bar.scrollWidth <= bar.clientWidth
           && bar.querySelector('.history-close') && bar.querySelector('[data-action="find"]');
@@ -743,7 +750,9 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.deepEqual(await page.$eval('.history-diff-bar [role=status]', el => el.textContent!.match(/\d+/g)), counts!.reverse());
   assert.deepEqual(await page.$$eval('.history-pane-toolbar .find-input', els => els.map(el => (el as HTMLInputElement).value)),
     ['plainxyz', 'Last marker']);
-  await page.click(leftBar + ' .history-close');
+  await assertActiveSide('target');
+  await page.click('.version-history-exit');
+  assert.equal(await page.$('.version-history-exit:not([hidden])'), null);
   await page.waitForSelector('.version-history[data-mode="source"] .find-panel.is-visible');
   assert.equal(await page.$eval('.version-history-toolbar .find-input', el => (el as HTMLInputElement).value), 'Last marker');
   await page.waitForFunction(() => document.querySelector('.version-history-body .cm-content')?.textContent?.includes('Last marker'));
@@ -788,6 +797,19 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.waitForFunction(() => document.querySelector('.history-diff-bar [role=status]')?.textContent === '+1−1');
   assert.equal(await page.$eval(panes + ':last-child .history-added', e => e.textContent), 'Captured snapshot');
   assert.equal(await page.$eval(panes + ':first-child .history-deleted', e => e.textContent), 'Before edits');
+  const prompt = '.history-restore-dialog[open]';
+  const copyRestore = prompt + ' footer [data-emphasis="primary"]';
+  const directRestore = prompt + ' footer [data-emphasis="danger"]';
+  const copies = () => page.evaluate(() => (window as any).__sent.filter((m: any) => m.type === 'saveDocumentCopy').length);
+  const answerCopy = async (status: 'cancelled' | 'failed' | 'saved') => {
+    await page.waitForFunction(original => (window as any).__sent.findLast((m: any) => m.type === 'saveDocumentCopy')?.text === original, {}, text);
+    await page.evaluate(value => {
+      const copy = (window as any).__sent.findLast((m: any) => m.type === 'saveDocumentCopy');
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'documentCopyResult', requestId: copy.requestId,
+        result: value === 'failed' ? { ok: false, error: { code: 'operation-failed', message: 'Copy failed' } }
+          : { ok: true, value: { status: value } } } }));
+    }, status);
+  };
   for (const [bar, content] of [[leftBar, 'Before edits'], [rightBar, 'Captured snapshot']] as const) {
     await page.click(bar + ' .history-save-as');
     await page.waitForFunction(expected => (window as any).__sent.findLast((m: any) => m.type === 'saveDocumentCopy')?.text === expected, {}, content);
@@ -797,16 +819,33 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
         result: { ok: true, value: { status: 'saved' } } } }));
     });
     await page.click(bar + ' .history-restore');
-    await page.waitForFunction(() => (window as any).__sent.some((m: any) => m.action === 'backup' && !m.answered));
-    assert.equal(await page.evaluate(() => {
-      const req = (window as any).__sent.findLast((m: any) => m.action === 'backup');
-      req.answered = true;
-      window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
-        result: { ok: true, value: { cancelled: true, snapshots: [] } } } }));
-      return req.text;
-    }), text);
+    await page.waitForSelector(prompt);
+    const labels = await page.$$eval(prompt + ' footer button', buttons => buttons.map(b => b.textContent));
+    assert.deepEqual(labels, zh ? ['取消', '直接还原', '另存后还原…'] : ['Cancel', 'Restore directly', 'Save copy & restore…']);
+    assert.equal(await page.$eval(prompt + ' footer button', b => document.activeElement === b), true);
+    assert.equal(await page.$eval(prompt + ' .meo-review-body div', b => b.textContent),
+      await page.$eval(bar + ' .version-history-select .preview-toolbar-dropdown-value', b => b.textContent));
+    const fills = await page.$$eval(prompt + ' footer button', buttons => buttons.map(b => getComputedStyle(b).backgroundColor));
+    assert.equal(new Set(fills).size, 3);
+    if (bar === leftBar) {
+      await capture('restore');
+      await page.click(prompt + ' footer button');
+    } else await page.keyboard.press('Escape');
+    await page.waitForSelector(prompt, { hidden: true });
     assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), text);
   }
+  assert.equal(await copies(), 2);
+  for (const status of ['cancelled', 'failed'] as const) {
+    const count = await copies();
+    await page.click(rightBar + ' .history-restore');
+    await page.click(copyRestore);
+    await page.waitForFunction(n => (window as any).__sent.filter((m: any) => m.type === 'saveDocumentCopy').length > n, {}, count);
+    await answerCopy(status);
+    await page.waitForSelector(rightBar + ' .history-restore:enabled');
+    assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), text);
+    assert.equal(await page.evaluate(() => (window as any).__sent.some((m: any) => m.action === 'validateRestore')), false);
+  }
+  assert.equal(await page.$eval('.version-history-status', e => e.textContent), 'Copy failed');
   if (!large) {
     const start = await page.$eval(panes + ':first-child .cm-line', node => {
       const rect = node.getBoundingClientRect();
@@ -968,12 +1007,21 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   });
   await page.waitForSelector('.version-history-toolbar .history-restore:enabled');
   await page.click('.version-history-toolbar .history-restore');
-  await page.waitForFunction(() => (window as any).__sent.some((m: any) => m.action === 'backup' && !m.answered));
-  await page.evaluate(() => {
-    const req = (window as any).__sent.findLast((m: any) => m.action === 'backup');
+  const beforeRestore = await copies();
+  await page.click(mode === 'source' ? directRestore : copyRestore);
+  if (mode !== 'source') {
+    await page.waitForFunction(n => (window as any).__sent.filter((m: any) => m.type === 'saveDocumentCopy').length > n, {}, beforeRestore);
+    assert.equal(await page.evaluate(() => (window as any).__sent.some((m: any) => m.action === 'validateRestore')), false);
+    await answerCopy('saved');
+  }
+  await page.waitForFunction(() => (window as any).__sent.some((m: any) => m.action === 'validateRestore'));
+  assert.equal(await copies(), beforeRestore + Number(mode !== 'source'));
+  assert.equal(await page.evaluate(() => {
+    const req = (window as any).__sent.findLast((m: any) => m.action === 'validateRestore');
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
-      result: { ok: true, value: { snapshots: [{ kind: 'recovery', updatedAt: 12346 }] } } } }));
-  });
+      result: { ok: true, value: { snapshots: [] } } } }));
+    return req.text;
+  }), text);
   await page.waitForSelector('.version-history', { hidden: true });
   assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), 'Recovered content');
   await page.keyboard.down('Control');
@@ -982,8 +1030,9 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.waitForFunction(original => (window as any).__viewportTestText() === original, {}, text);
   await page.click('.changes-review-trigger');
   assert.equal(await page.$('.changes-review-panel .snapshot-entries, .changes-review-panel [data-action="create-snapshot"]'), null);
-  await page.click('[data-action="select-snapshot"]');
-  await page.waitForSelector('.changes-review-version[data-action="pick-snapshot"]', { visible: true });
+  await page.click('.changes-review-version');
+  await page.waitForSelector('.comparison-versions:not([hidden])');
+  assert.deepEqual(await page.$$eval('.comparison-versions .changes-review-section-label', nodes => nodes.map(n => n.textContent)), menu.groups);
   await page.evaluate(() => {
     const req = (window as any).__sent.findLast((m: any) => m.type === 'snapshotRequest');
     if (req.action !== 'list') throw new Error('Opening comparison must only fetch snapshot metadata');
@@ -995,12 +1044,24 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   });
   await page.waitForSelector('.snapshot-entries');
   assert.equal(await page.$eval('.snapshot-panel', el => el.getAttribute('aria-label')), menu.groups[1]);
+  await page.evaluate(() => {
+    const req = (window as any).__sent.findLast((m: any) => m.type === 'gitHistoryRequest');
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'gitHistoryResult', kind: 'page', requestId: req.requestId, more: true,
+      entries: ['更新文档目录', '补充示例和使用说明', '修复表格中的链接', '整理快捷键说明', '更新安装步骤'].map((subject, index) =>
+        ({ subject, oid: String(index).repeat(40), date: '2026-12-12', author: 'fixture' }))
+    } }));
+  });
+  await page.waitForSelector('.snapshot-entries time');
+  await capture('versions');
+  assert.equal(await page.$$eval('.snapshot-entries time', rows => rows.length), 3);
+  await page.click('.snapshot-panel .preview-dropdown-footer');
   const stamps = await page.$$eval('.snapshot-entries time', rows => rows.map(el => el.textContent));
   assert.equal(new Set(stamps).size, 8, 'Snapshots seconds apart remain distinguishable');
-  assert.ok(await page.$eval('.snapshot-entries', el => el.scrollHeight > el.clientHeight
-    && el.clientHeight - parseFloat(getComputedStyle(el).paddingTop) === 6 * el.firstElementChild!.getBoundingClientRect().height && el.scrollWidth <= el.clientWidth));
+  assert.ok(await page.$eval('.comparison-versions', el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth
+    && el.getBoundingClientRect().bottom <= innerHeight), 'Expanded versions share a single bounded scroll area');
   await capture('snapshots');
-  await page.click('.snapshot-entries .changes-review-split-row:nth-child(2) .changes-review-snapshot-select');
+  await page.click('.snapshot-entries .split-button-menu:nth-child(2) .changes-review-snapshot-select');
   assert.equal(await page.evaluate(() => (window as any).__sent.findLast((m: any) => m.action === 'select')?.updatedAt), 1797784995000);
   await page.evaluate(() => {
     const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
@@ -1008,22 +1069,52 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     send({ type: 'fixedBaselineChanged', active: true, pinned: true, updatedAt: req.updatedAt });
     send({ type: 'snapshotResult', requestId: req.requestId, result: { ok: true, value: { snapshots: [] } } });
   });
-  await page.click('.changes-review-version[data-action="pick-snapshot"]');
+  await page.click('.changes-review-version');
   await page.evaluate(() => {
     const req = (window as any).__sent.findLast((m: any) => m.type === 'snapshotRequest');
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
       result: { ok: true, value: { snapshots: [{ kind: 'manual', updatedAt: 1797784995000 }] } } } }));
   });
   await page.waitForSelector('.snapshot-entries [aria-checked=true]', { visible: true });
+  await page.mouse.move(10, 170);
+  const snapshotColors = () => page.$$eval('.snapshot-entries .split-button > button', buttons =>
+    buttons.map(button => getComputedStyle(button).backgroundColor));
+  const resting = await snapshotColors();
+  assert.notEqual(resting[0], 'rgba(0, 0, 0, 0)');
+  assert.equal(resting[1], 'rgba(0, 0, 0, 0)', 'Selection alone leaves delete unpainted');
+  await page.hover('.snapshot-entries .changes-review-split-action');
+  const hovering = await snapshotColors();
+  assert.notEqual(hovering[0], resting[0]);
+  assert.notEqual(hovering[1], resting[1]);
+  assert.notEqual(hovering[0], hovering[1]);
+  await capture('split-hover');
+  await page.mouse.move(10, 170);
+  assert.deepEqual(await snapshotColors(), resting);
+  await capture('split-rest');
   await page.click('.snapshot-entries .changes-review-split-action');
   assert.equal(await page.evaluate(() => (window as any).__sent.findLast((m: any) => m.action === 'delete')?.updatedAt), 1797784995000);
   await page.keyboard.press('Escape');
   await page.setViewport({ width: 640, height: 550 });
-  await page.click('.changes-review-trigger');
-  await page.click('.changes-review-snapshot-row [data-action="pick-snapshot"]');
+  await page.click('.changes-review-version');
   await page.waitForSelector('.snapshot-panel', { visible: true });
+  const originalState = await page.evaluateHandle(() => (window as any).__viewportTestView().state.doc);
+  const dirty = await page.$eval('#app [data-action="save"]', el => el.classList.contains('has-unsaved-changes'));
   await page.click('.snapshot-panel [data-action="create-snapshot"]');
-  assert.ok(await page.evaluate(() => (window as any).__sent.some((m: any) => m.type === 'updateFixedBaseline')));
+  assert.ok(await page.evaluate((original, expected, wasDirty) => {
+    const sent = (window as any).__sent;
+    const request = sent.findLast((m: any) => m.type === 'snapshotRequest');
+    return request.action === 'create' && request.text === expected && (window as any).__viewportTestView().state.doc === original
+      && document.querySelector('#app [data-action="save"]')!.classList.contains('has-unsaved-changes') === wasDirty
+      && !sent.some((m: any) => m.type === 'saveDocumentRevision');
+  }, originalState, text, dirty), 'Capture the unsaved draft without editing it or saving the document');
+  await originalState.dispose();
+  await page.evaluate(() => {
+    (window as any).__viewportTestView().focus();
+  });
+  await page.keyboard.down('Control');
+  await page.keyboard.press('y');
+  await page.keyboard.up('Control');
+  assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), 'Recovered content', 'Capture must preserve redo');
   assert.deepEqual(pageErrors, []);
 }
 
@@ -1176,8 +1267,8 @@ async function main(): Promise<void> {
       const browse = panel.querySelector<HTMLElement>('[data-action="view-history"]')!;
       const group = browse.closest('.changes-review-section')!;
       const browseRect = browse.getBoundingClientRect();
-      const separator = getComputedStyle(group, '::before');
-      const above = browseRect.top - group.getBoundingClientRect().top - parseFloat(separator.height);
+      const separator = getComputedStyle(header, '::after');
+      const above = browseRect.top - group.getBoundingClientRect().top;
       const below = displaySection.getBoundingClientRect().top - browseRect.bottom;
       if (separator.height !== '1px' || getComputedStyle(browse).borderTopWidth !== '0px' ||
         above !== 4 || below !== above || getComputedStyle(browse).userSelect !== 'none') {
@@ -1187,13 +1278,7 @@ async function main(): Promise<void> {
       const headerRect = header.getBoundingClientRect();
       const sectionRect = displaySection.getBoundingClientRect();
       const lastOptionRect = displaySection.querySelector('.changes-review-toggle')!.getBoundingClientRect();
-      const modes = Array.from(panel.querySelectorAll<HTMLElement>('[role=menuitemradio]'));
-      const insetModes = modes.length === 5 && modes.every(mode => {
-        const row = mode.closest('.changes-review-split-row') ?? mode;
-        const rect = row.getBoundingClientRect();
-        return getComputedStyle(row).borderRadius === '5px' &&
-          Math.abs(rect.left - panelRect.left - 4) < 0.5 && Math.abs(panelRect.right - rect.right - 4) < 0.5;
-      });
+      const noDuplicateVersions = !panel.querySelector('[role=menuitemradio], .changes-review-version, .snapshot-entries');
       const headerDivider = getComputedStyle(header, '::after');
       const sectionDivider = getComputedStyle(displaySection, '::before');
       const children = Array.from(header.children, (child) => child.getBoundingClientRect());
@@ -1202,7 +1287,7 @@ async function main(): Promise<void> {
       return {
         panelLeft: panelRect.left,
         panelRight: panelRect.right,
-        insetModes,
+        noDuplicateVersions,
         clipsCorners: getComputedStyle(panel).overflow === 'clip' && getComputedStyle(panel).borderRadius === '12px',
         lastOptionLeftInset: lastOptionRect.left - panelRect.left,
         lastOptionRightInset: panelRect.right - lastOptionRect.right,
@@ -1242,7 +1327,7 @@ async function main(): Promise<void> {
     const expectedLeft = changesMenuGeometry.panelLeft;
     const expectedRight = changesMenuGeometry.panelRight;
     if (
-      !changesMenuGeometry.insetModes || !changesMenuGeometry.clipsCorners ||
+      !changesMenuGeometry.noDuplicateVersions || !changesMenuGeometry.clipsCorners ||
       changesMenuGeometry.lastOptionBottomInset !== 8 ||
       changesMenuGeometry.lastOptionLeftInset !== 0 || changesMenuGeometry.lastOptionRightInset !== 0 ||
       settingsMenuGeometry.leftInset !== 1 || settingsMenuGeometry.rightInset !== 1 ||
@@ -1265,7 +1350,9 @@ async function main(): Promise<void> {
     await page.click('.changes-review-trigger');
     await page.click('[data-toggle="before-content"]');
     await waitForFrames(page, 4);
+    await page.click('.changes-review-version');
     await page.click('[data-baseline="none"]');
+    await page.click('.changes-review-version');
     await waitForFrames(page, 4);
     const assertComparisonOff = async () => {
       const projection = await page.evaluate(() => ({
@@ -1289,7 +1376,19 @@ async function main(): Promise<void> {
     }, baselineText);
     await waitForFrames(page, 4);
     await assertComparisonOff();
-    await page.click('[data-action="select-snapshot"]');
+    const showSnapshot = () => page.evaluate(() => {
+      const req = (window as any).__hostMessages.findLast((m: any) => m.type === 'snapshotRequest' && m.action === 'list');
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
+        result: { ok: true, value: { snapshots: [{ kind: 'manual', updatedAt: 1000 }] } } } }));
+    });
+    await showSnapshot();
+    await page.click('.snapshot-entries .changes-review-snapshot-select');
+    await page.evaluate(() => {
+      const req = (window as any).__hostMessages.findLast((m: any) => m.type === 'snapshotRequest');
+      if (req.action !== 'select' || req.updatedAt !== 1000) throw Error('Expected the selected snapshot');
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
+        result: { ok: true, value: { snapshots: [] } } } }));
+    });
     await page.evaluate((baseText) => {
       window.dispatchEvent(new MessageEvent('message', { data: {
         type: 'gitBaselineChanged', version: 1,
@@ -1380,14 +1479,18 @@ async function main(): Promise<void> {
           outline: style.outline, outlineOffset: style.outlineOffset, height: style.height
         };
       });
-      const selectedState = await readMenuState('[data-action="select-snapshot"].is-selected');
-      assert.equal((await readMenuState('[data-toggle="before-content"]')).background, 'rgba(0, 0, 0, 0)', `${appearance}: enabled Changes switch has no persistent row background`);
+      assert.equal((await readMenuState('[data-toggle="before-content"]')).background, 'rgba(0, 0, 0, 0)', appearance + ': switch has no persistent background');
+      await page.hover('[data-toggle="before-content"]');
+      const toggleHover = await readMenuState('[data-toggle="before-content"]');
       const hoverStates = [];
-      assert.equal(await page.$('[data-action="pick-git-commit"]'), null, 'Wide menus only select the comparison method');
       await page.setViewport({ width: 680, height: 520, deviceScaleFactor: 1 });
-      await page.waitForSelector('.changes-review-git-row', { visible: true });
-      for (const selector of ['[data-baseline="recent-save"]', '[data-baseline="git-head"]', '[data-action="pick-git-commit"]',
-        '[data-action="select-snapshot"]', '[data-action="pick-snapshot"]', '[data-toggle="before-content"]']) {
+      await page.click('.changes-review-version');
+      await showSnapshot();
+      await page.waitForSelector('.snapshot-entries [aria-checked=true]');
+      await page.mouse.move(10, 170);
+      const selectedState = await readMenuState('.snapshot-entries [aria-checked=true]');
+      for (const selector of ['[data-baseline="recent-save"]', '[data-baseline="git-head"]',
+        '.changes-review-snapshot-select', '.changes-review-split-action']) {
         await page.hover(selector);
         const radio = await page.$eval(selector, element =>
           element.getAttribute('role') === 'menuitemradio' ? element.getAttribute('aria-checked') : null);
@@ -1407,16 +1510,25 @@ async function main(): Promise<void> {
       assert.deepEqual(enabledSwitchHover, settingsHover, `${appearance}: on/off switches share the same hover style`);
       assert.notEqual(selectedState.background, settingsHover.background, `${appearance}: radio selection and hover states are distinct`);
       assert.ok(contrast(selectedState.background, idle.backgrounds[1]!) > contrast(settingsHover.background, idle.backgrounds[1]!), `${appearance}: selected radio background is stronger than hover`);
-      for (const { selector, state, radio } of hoverStates) {
-        const expected = radio === 'true' ? selectedState : settingsHover;
-        const radius = selector === '[data-baseline="recent-save"]' ? '5px' : '0px';
-        assert.deepEqual(state, { ...expected, radius }, `${appearance}: ${selector} preserves its radio-selection/hover state`);
+      assert.deepEqual(toggleHover, settingsHover, appearance + ': both menus share switch hover');
+      for (const { selector, state } of hoverStates) {
+        if (selector.startsWith('.changes-review-')) {
+          assert.ok(contrast(state.background, idle.backgrounds[1]!) > contrast(settingsHover.background, idle.backgrounds[1]!),
+            appearance + ': hovered split half needs stronger contrast than standard hover for ' + selector);
+          assert.equal(state.background, hoverStates[2]!.state.background);
+          assert.equal(state.height, '44px');
+        } else {
+          assert.equal(state.background, settingsHover.background);
+          assert.equal(state.color, settingsHover.color);
+          assert.equal(state.radius, '5px');
+        }
       }
-      const headings = await page.$$eval('.changes-review-panel .changes-review-section-label', elements => elements.map(element => getComputedStyle(element).color));
-      assert.equal(headings.length, 2, 'Changes retains two group headings');
+      const headings = await page.$$eval('.comparison-versions .changes-review-section-label, .changes-review-panel .changes-review-section-label',
+        elements => elements.map(element => getComputedStyle(element).color));
+      assert.equal(headings.length, 4, 'Three version groups and one settings heading');
       assert.equal(await page.$$eval('.more-tools-panel [role=separator]', items => items.length), 2,
         'Settings groups use two separators without repeated headings');
-      assert.equal(new Set(headings).size, 1, 'Both comparison headings use the same weaker color');
+      assert.equal(new Set(headings).size, 1, 'All comparison headings use the same weaker color');
       for (const color of headings) {
         assert.ok(contrast(color, idle.backgrounds[1]!) < contrast(settingsHover.color, idle.backgrounds[1]!), `${appearance}: group headings are weaker than ordinary options`);
         const background = channels(idle.backgrounds[1]!);

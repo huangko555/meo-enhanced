@@ -100,15 +100,6 @@ export class SavedRevisionTracker {
     return this.recentSaveBaseline;
   }
 
-  pinLatestSavedBaseline(updatedAt = Date.now()): SavedTextSnapshot | null {
-    if (!this.latestDisk) {
-      return null;
-    }
-    this.pinnedBaseline = this.latestDisk;
-    this.pinnedBaselineUpdatedAt = updatedAt;
-    return this.pinnedBaseline;
-  }
-
   pinSnapshot(text: string, updatedAt: number): SavedTextSnapshot {
     this.pinnedBaseline = snapshot(text);
     this.pinnedBaselineUpdatedAt = updatedAt;

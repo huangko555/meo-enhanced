@@ -6,10 +6,17 @@ import type { UiStrings } from '../application/uiLanguage';
 import type { SnapshotAction, SnapshotInfo, SnapshotValue } from '../../../src/protocol/documentVersions';
 import type { RequestResult } from '../../../src/protocol/requestResult';
 import type { DocumentCopyResult } from '../../../src/protocol/documentCopy';
+import { createReviewDialog, reviewButton } from './reviewDialog';
 import { snapshotDetail, snapshotLabel, snapshotTime, versionLines } from './versionOption';
 import { createRequestPrefix } from './requestIdentity';
 import { alignDropdown, createToolbarDropdownTrigger } from './toolbarDropdown';
 
+const columnsOff: typeof ArrowLeft = [
+  ['path', { d: 'M7 3h12a2 2 0 0 1 2 2v12M3 3v16a2 2 0 0 0 2 2h16M12 3v5M12 12v9' }],
+  ['path', { d: 'm2 2 20 20' }]
+];
+
+type RestoreChoice = 'direct' | 'copy';
 type Version = {
   key: string;
   label: () => string;
@@ -26,7 +33,7 @@ export function createVersionHistory(options: {
   requestSnapshot(action: SnapshotAction): Promise<RequestResult<SnapshotValue>>;
   saveAsIcon(): SVGElement;
   saveAs(text: string): Promise<DocumentCopyResult>;
-  restore(original: string, next: string, label: string, stillSelected: () => boolean): Promise<true | string | null>;
+  restore(original: string, next: string, choice: RestoreChoice, stillSelected: () => boolean): Promise<true | string | null>;
   createReader(dialog: HTMLDialogElement, toolbar: HTMLElement, surface: HTMLElement,
     diffBar: HTMLElement, bars: { base: HTMLElement; target: HTMLElement }, onSideChange: (side: 'base' | 'target') => void): {
     selectSide(side: 'base' | 'target'): void;
@@ -53,6 +60,8 @@ export function createVersionHistory(options: {
     return control;
   };
   const back = button(toolbar, 'version-history-back', () => close(true));
+  const exitComparison = button(toolbar, 'version-history-exit', () => closePane(activeSide === 'base' ? 'target' : 'base'));
+  exitComparison.hidden = true;
   const bars = { base: document.createElement('div'), target: document.createElement('div') };
   for (const side of ['base', 'target'] as const) {
     bars[side].className = 'mode-toolbar history-pane-toolbar';
@@ -107,6 +116,41 @@ export function createVersionHistory(options: {
   compare.setAttribute('aria-controls', 'version-history-options');
   compare.setAttribute('aria-expanded', 'false');
   let busy = false;
+  let cancelRestore: (() => void) | undefined;
+  function confirmRestore(label: string): Promise<RestoreChoice | null> {
+    return new Promise(resolve => {
+      const s = strings();
+      const cancel = () => finish(null);
+      const modal = createReviewDialog('history-restore-dialog', RotateCcw, s.historyRestoreTitle, s.historyCancel, cancel);
+      const name = document.createElement('div');
+      name.textContent = label;
+      name.dataset.tooltip = label;
+      name.dataset.tooltipKind = 'fulltext';
+      const note = document.createElement('p');
+      note.textContent = s.historyRestoreNote;
+      modal.body.append(name, note);
+      modal.body.id = 'history-restore-description';
+      modal.dialog.setAttribute('aria-describedby', modal.body.id);
+      const back = reviewButton(s.historyCancel);
+      back.autofocus = true;
+      back.addEventListener('click', cancel);
+      const direct = reviewButton(s.historyRestoreDirect);
+      direct.dataset.emphasis = 'danger';
+      direct.addEventListener('click', () => finish('direct'));
+      const copy = reviewButton(s.historyRestoreCopy);
+      copy.dataset.emphasis = 'primary';
+      copy.addEventListener('click', () => finish('copy'));
+      modal.footer.append(back, direct, copy);
+      function finish(choice: RestoreChoice | null) {
+        cancelRestore = undefined;
+        modal.dispose();
+        resolve(choice);
+      }
+      cancelRestore = cancel;
+      modal.show();
+    });
+  }
+
   async function act(side: 'base' | 'target', restore: boolean) {
     const version = side === 'base' ? selected : target;
     if (busy || version?.text === undefined) return;
@@ -117,7 +161,9 @@ export function createVersionHistory(options: {
     render();
     try {
       if (restore) {
-        const outcome = await options.restore(current.text!, version.text, displayName(version), stillSelected);
+        const choice = await confirmRestore(displayName(version));
+        if (!choice || !stillSelected()) return;
+        const outcome = await options.restore(current.text!, version.text, choice, stillSelected);
         if (!stillSelected()) return;
         if (outcome === true) return close(true);
         actionError = outcome ?? '';
@@ -148,7 +194,8 @@ export function createVersionHistory(options: {
   function updateLabels() {
     const s = strings();
     for (const [item, shape, label, compact] of [
-      [back, ArrowLeft, s.returnToEditor, window.innerWidth <= 820],
+      [back, ArrowLeft, s.returnToEditor, window.innerWidth <= (target ? 940 : 820)],
+      [exitComparison, columnsOff, s.historyExitComparison, window.innerWidth <= 820],
       [compare, ArrowLeftRight, s.historyCompare, window.innerWidth <= 480],
       [left.save, null, s.historySaveAs, true],
       [right.save, null, s.historySaveAs, true],
@@ -263,6 +310,7 @@ export function createVersionHistory(options: {
     }
     other.control.hidden = !target;
     compare.hidden = !!target;
+    exitComparison.hidden = !target;
     compare.disabled = !selected || selected.text === undefined || versions.length < 2;
     setBase.disabled = !selected || selected.text === undefined || target?.text === undefined;
     list.setAttribute('aria-label', choosingTarget ? s.historyTarget : target ? s.historyBase : s.versionHistory);
@@ -307,7 +355,7 @@ export function createVersionHistory(options: {
     }
     more.hidden = !hasMore && !retry && gitRequest?.action !== 'list';
     more.disabled = !!gitRequest;
-    more.textContent = gitRequest?.action === 'list' ? s.loading : retry ? s.retryGitHistory : s.moreGitCommits;
+    more.textContent = gitRequest?.action === 'list' ? s.loading : retry ? s.retryGitHistory : s.moreVersions;
     position();
     if (focused) (focus ?? (more.hidden || more.disabled ? list.querySelector<HTMLButtonElement>('button:not(:disabled)') : more))?.focus({ preventScroll: true });
   }
@@ -462,6 +510,7 @@ export function createVersionHistory(options: {
 
   function close(restore: boolean) {
     if (!dialog.open) return;
+    cancelRestore?.();
     toggleMenu(false);
     window.clearTimeout(localTimer);
     window.clearTimeout(gitTimer);

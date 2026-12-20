@@ -31,18 +31,6 @@ const openSelection = (initialMode: DiffBaselineMode) => createDiffBaselineSelec
   saved: {
     getPinned: () => pinnedText === null ? null : { text: pinnedText },
     getPinnedUpdatedAt: () => pinnedUpdatedAt,
-    pinLatest: async () => {
-      if (currentText === null) return null;
-      pinnedText = currentText;
-      pinnedUpdatedAt = 1_000;
-      return { text: pinnedText };
-    },
-    replacePinned: async () => {
-      if (currentText === null) return null;
-      pinnedText = currentText;
-      pinnedUpdatedAt = 2_000;
-      return { text: pinnedText };
-    },
     releasePinned: () => { pinnedText = null; pinnedUpdatedAt = null; },
     resolve: async (mode) => {
       if (savedUnavailableReason) return { ok: false, reason: savedUnavailableReason };
@@ -60,7 +48,7 @@ const openSelection = (initialMode: DiffBaselineMode) => createDiffBaselineSelec
     publishFixedState: async (state) => { fixedStates.push(state); }
   },
   persistMode: async (mode) => { persistedModes.push(mode); },
-  warnNoSavedRevision: () => { warnings += 1; },
+  warnNoSnapshot: () => { warnings += 1; },
   requestRefresh: (options) => { refreshes.push(options); }
 });
 
@@ -100,6 +88,8 @@ assert.deepEqual(published.at(-1)?.selection, {
 });
 
 await selection.setMode('current-edit');
+pinnedText = 'draft-A';
+pinnedUpdatedAt = 1_000;
 await selection.setFixed(true);
 assert.deepEqual(selection.getState(), {
   mode: 'current-edit',
@@ -108,11 +98,13 @@ assert.deepEqual(selection.getState(), {
   fixedUpdatedAt: 1_000
 });
 assert.equal(await selection.publish(), true);
-assert.deepEqual(published.at(-1)?.selection, { kind: 'fixed', text: 'current-A' });
+assert.deepEqual(published.at(-1)?.selection, { kind: 'fixed', text: 'draft-A' });
 currentText = 'current-B';
 assert.equal(await selection.publish({ forcePost: true }), true);
-assert.deepEqual(published.at(-1)?.selection, { kind: 'fixed', text: 'current-A' }, 'later saves must not advance fixed');
-await selection.updateFixed();
+assert.deepEqual(published.at(-1)?.selection, { kind: 'fixed', text: 'draft-A' }, 'later saves must not advance fixed');
+pinnedText = 'draft-B';
+pinnedUpdatedAt = 2_000;
+await selection.setFixed(true);
 assert.deepEqual(selection.getState(), {
   mode: 'current-edit',
   fixedPinned: true,
@@ -120,7 +112,7 @@ assert.deepEqual(selection.getState(), {
   fixedUpdatedAt: 2_000
 });
 assert.equal(await selection.publish(), true);
-assert.deepEqual(published.at(-1)?.selection, { kind: 'fixed', text: 'current-B' }, 'updating must replace the manual snapshot');
+assert.deepEqual(published.at(-1)?.selection, { kind: 'fixed', text: 'draft-B' }, 'updating must replace the manual snapshot');
 
 await selection.setFixed(false);
 assert.deepEqual(selection.getState(), {
@@ -131,7 +123,7 @@ assert.deepEqual(selection.getState(), {
 });
 await selection.setFixed(true);
 assert.equal(await selection.publish(), true);
-assert.deepEqual(published.at(-1)?.selection, { kind: 'fixed', text: 'current-B' }, 're-entry must reuse the updated snapshot');
+assert.deepEqual(published.at(-1)?.selection, { kind: 'fixed', text: 'draft-B' }, 're-entry must reuse the updated snapshot');
 assert.equal(warnings, 0);
 
 await selection.releaseFixed();
@@ -153,7 +145,7 @@ assert.deepEqual(selection.getState(), {
   fixedActive: false,
   fixedUpdatedAt: null
 });
-assert.equal(warnings, 1, 'pinning without a Saved Revision must keep fixed inactive and warn');
+assert.equal(warnings, 1, 'selecting without a snapshot must keep fixed inactive and warn');
 
 enabled = false;
 assert.equal(await selection.publish({ forcePost: true }), true);
@@ -217,8 +209,6 @@ const transitionSelection = createDiffBaselineSelection<GitProjection>({
   saved: {
     getPinned: () => null,
     getPinnedUpdatedAt: () => null,
-    pinLatest: async () => null,
-    replacePinned: async () => null,
     releasePinned: () => undefined,
     resolve: async () => ({ ok: true, text: 'transition' })
   },
@@ -232,7 +222,7 @@ const transitionSelection = createDiffBaselineSelection<GitProjection>({
     }
   },
   persistMode: async (mode) => { transitionModes.push(mode); },
-  warnNoSavedRevision: () => undefined,
+  warnNoSnapshot: () => undefined,
   requestRefresh: (options) => { transitionRefreshes.push(options); }
 });
 const firstModeChange = transitionSelection.setMode('git-head');
@@ -254,8 +244,6 @@ const retrySelection = createDiffBaselineSelection<GitProjection>({
   saved: {
     getPinned: () => null,
     getPinnedUpdatedAt: () => null,
-    pinLatest: async () => null,
-    replacePinned: async () => null,
     releasePinned: () => undefined,
     resolve: async () => ({ ok: true, text: 'retry' })
   },
@@ -270,7 +258,7 @@ const retrySelection = createDiffBaselineSelection<GitProjection>({
     publishFixedState: async () => undefined
   },
   persistMode: async () => undefined,
-  warnNoSavedRevision: () => undefined,
+  warnNoSnapshot: () => undefined,
   requestRefresh: () => undefined
 });
 const retryStart = published.length;

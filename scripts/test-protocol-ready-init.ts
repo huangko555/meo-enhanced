@@ -936,10 +936,17 @@ assert.deepEqual(decodeWebviewToHostMessage(historyRequest), historyRequest);
 assert.equal(decodeWebviewToHostMessage({ ...historyRequest, offset: -1 }), null);
 assert.equal(decodeWebviewToHostMessage({ ...historyRequest, action: 'select', oid: 'HEAD:path' }), null);
 assert.equal(decodeWebviewToHostMessage({ type: 'pickGitCommit' }), null);
+const createSnapshot = { type: 'snapshotRequest', action: 'create', requestId: 'draft', text: '' };
+assert.deepEqual(decodeWebviewToHostMessage(createSnapshot), createSnapshot);
+assert.equal(decodeWebviewToHostMessage({ ...createSnapshot, text: null }), null);
+assert.equal(decodeWebviewToHostMessage({ type: 'updateFixedBaseline' }), null);
 const snapshotRead = { type: 'snapshotRequest', action: 'read', requestId: 'one', updatedAt: 123 };
 assert.deepEqual(decodeWebviewToHostMessage(snapshotRead), snapshotRead);
 assert.equal(decodeWebviewToHostMessage({ ...snapshotRead, updatedAt: '../draft' }), null);
-assert.equal(decodeWebviewToHostMessage({ ...snapshotRead, action: 'backup' }), null);
+const validateRestore = { ...createSnapshot, action: 'validateRestore' };
+assert.deepEqual(decodeWebviewToHostMessage(validateRestore), validateRestore);
+assert.equal(decodeWebviewToHostMessage({ ...snapshotRead, action: 'validateRestore' }), null);
+assert.equal(decodeWebviewToHostMessage({ ...createSnapshot, action: 'backup', label: 'old' }), null);
 const snapshotReply = { type: 'snapshotResult', requestId: 'one',
   result: { ok: true, value: { text: '', snapshots: [{ kind: 'manual', updatedAt: 123 }] } } };
 assert.deepEqual(decodeHostToWebviewMessage(snapshotReply), snapshotReply);
@@ -975,7 +982,6 @@ for (const command of [
   { type: 'closeGitHistory' },
   { type: 'setDiffBaselineMode', mode: 'git-head' },
   { type: 'setFixedBaseline', enabled: true },
-  { type: 'updateFixedBaseline' },
   { type: 'releaseFixedBaseline' },
   { type: 'setOutlineVisible', visible: false },
   { type: 'setOutlinePosition', position: 'right' },

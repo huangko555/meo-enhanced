@@ -394,15 +394,21 @@ export type UiStrings = Readonly<{
   recoverySnapshotInfo: string;
   historySaveAs: string;
   historyRestore: string;
+  historyRestoreTitle: string;
+  historyRestoreNote: string;
+  historyCancel: string;
+  historyRestoreDirect: string;
+  historyRestoreCopy: string;
   historyStale: string;
   deleteSnapshot: string;
-  chooseSnapshot: string;
   captureSnapshot: string;
   yesterday: string;
   historyViewing: string;
   historyActivePane: string;
   historyActivePaneHint: string;
   historyCompare: string;
+  historyExitComparison: string;
+  comparisonPrefix: string;
   historySetBase: string;
   historySetBaseHint: string;
   historyCloseBase: string;
@@ -426,17 +432,12 @@ export type UiStrings = Readonly<{
   documentSettings: string;
   openingDocumentsSettings: string;
   interfaceSettings: string;
-  currentDiskVersionOption: string;
-  beforeLastSaveVersionOption: string;
-  gitHeadOption: string;
   followGitHead: string;
-  moreGitCommits: string;
+  moreVersions: string;
   retryGitHistory: string;
   untitledCommit: string;
   gitHeadStatus: (status: GitHeadDisplayStatus) => string;
-  gitHeadOptionWithStatus: (status: string) => string;
   manualSnapshot: string;
-  manualSnapshotOption: string;
   disableComparison: string;
   showChangeLocations: string;
   showBeforeChangeContent: string;
@@ -694,16 +695,19 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     versionHistory: 'Version History', viewHistory: 'View Version History…', returnToEditor: 'Back to editor',
     historyDocument: 'Document', historySnapshots: 'Snapshots', historyCommits: 'Git commits',
     historyAtOpen: 'Content when history opened, including unsaved edits',
-    historySaved: 'Saved on disk', historyBefore: 'Saved before these edits', historySnapshotInfo: 'Last saved content',
+    historySaved: 'Saved on disk', historyBefore: 'Saved before these edits', historySnapshotInfo: 'Editor contents at capture',
     recoverySnapshot: 'Before restore', recoverySnapshotInfo: 'Pre-restore draft',
     historySaveAs: 'Save this version as…', historyRestore: 'Restore to current document',
+    historyRestoreTitle: 'Restore this version?',
+    historyRestoreNote: 'Restoring replaces the current document, including unsaved edits. Save a copy first to keep it.',
+    historyCancel: 'Cancel', historyRestoreDirect: 'Restore directly', historyRestoreCopy: 'Save copy & restore…',
     historyStale: 'Document changed or unavailable. Reopen version history.',
-    deleteSnapshot: 'Delete snapshot', chooseSnapshot: 'Snapshots', captureSnapshot: 'New snapshot from last save',
+    deleteSnapshot: 'Delete snapshot', captureSnapshot: 'New snapshot',
     yesterday: 'Yesterday',
     historyViewing: 'Viewing',
     historyActivePane: 'Active',
     historyActivePaneHint: 'Outline, Find and Go to Line follow this pane',
-    historyCompare: 'Add comparison version',
+    historyCompare: 'Add comparison version', historyExitComparison: 'Exit comparison', comparisonPrefix: 'Compare',
     historySetBase: 'Set as base',
     historySetBaseHint: 'Use the right version as the base and move it to the left',
     historyCloseBase: 'Close the left pane and keep reading the right version',
@@ -721,11 +725,9 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     compareWithVersion: 'Compare Against', displaySettings: 'Display Settings', editorSettings: 'Editor Settings',
     quickSettings: 'Quick settings', allSettings: 'All settings',
     documentSettings: 'Document settings', openingDocumentsSettings: 'When opening documents', interfaceSettings: 'Interface settings',
-    currentDiskVersionOption: 'Last Saved Version',
-    beforeLastSaveVersionOption: 'Before Latest Edits',
-    followGitHead: 'Follow the latest commit', moreGitCommits: 'Show more', retryGitHistory: 'Retry', untitledCommit: 'Untitled commit',
-    gitHeadOption: 'Compare with Git', manualSnapshot: 'Manual Snapshot',
-    manualSnapshotOption: 'Compare with Snapshot', disableComparison: 'Turn Off Comparison',
+    followGitHead: 'Follow the latest commit', moreVersions: 'Show more', retryGitHistory: 'Retry', untitledCommit: 'Untitled commit',
+    manualSnapshot: 'Manual Snapshot',
+    disableComparison: 'Turn Off Comparison',
     gitHeadStatus: (status: GitHeadDisplayStatus) => ({
       'git-unavailable': 'Git Unavailable',
       'not-repo': 'Not a Git Repo',
@@ -737,7 +739,6 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
       binary: 'Binary File',
       error: 'Temporary Error'
     })[status],
-    gitHeadOptionWithStatus: (status: string) => `Compare with Git · ${status}`,
     showChangeLocations: 'Mark Change Locations',
     showBeforeChangeContent: 'Show Original · Source Only',
     noChanges: 'No Changes', noComparison: 'No comparison',
@@ -1021,16 +1022,19 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     versionHistory: '历史版本', viewHistory: '查看历史版本…', returnToEditor: '返回编辑',
     historyDocument: '文档', historySnapshots: '快照', historyCommits: 'Git 提交',
     historyAtOpen: '进入历史版本时的正文，包含未保存的修改',
-    historySaved: '磁盘上的已保存内容', historyBefore: '本轮修改前保存的内容', historySnapshotInfo: '创建时最近保存的内容',
+    historySaved: '磁盘上的已保存内容', historyBefore: '本轮修改前保存的内容', historySnapshotInfo: '创建时的文档内容',
     recoverySnapshot: '恢复前快照', recoverySnapshotInfo: '恢复前的编辑器内容',
-    historySaveAs: '将此版本另存为…', historyRestore: '恢复到当前文档',
+    historySaveAs: '将此版本另存为…', historyRestore: '还原到当前文档',
+    historyRestoreTitle: '还原到此版本？',
+    historyRestoreNote: '还原会替换当前内容，包括未保存的修改。若要保留，请先另存当前文档。',
+    historyCancel: '取消', historyRestoreDirect: '直接还原', historyRestoreCopy: '另存后还原…',
     historyStale: '文档已变化或不可编辑，请重新打开历史版本。',
-    deleteSnapshot: '删除快照', chooseSnapshot: '选择快照', captureSnapshot: '从最近保存版本新建快照',
+    deleteSnapshot: '删除快照', captureSnapshot: '新建快照',
     yesterday: '昨天',
     historyViewing: '正在查看',
     historyActivePane: '已激活',
     historyActivePaneHint: '目录、查找和跳行跟随此栏',
-    historyCompare: '添加对比版本',
+    historyCompare: '添加对比版本', historyExitComparison: '退出比较', comparisonPrefix: '对比',
     historySetBase: '设为基准',
     historySetBaseHint: '以右侧版本为基准，移到左侧并重新计算增删',
     historyCloseBase: '关闭左栏，继续阅读右侧版本',
@@ -1048,11 +1052,9 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     compareWithVersion: '比较方式', displaySettings: '显示设置', editorSettings: '编辑器设置',
     quickSettings: '快速设置', allSettings: '全部设置',
     documentSettings: '文档设置', openingDocumentsSettings: '打开文档时', interfaceSettings: '界面设置',
-    currentDiskVersionOption: '与最近保存版本比较',
-    beforeLastSaveVersionOption: '与 本轮修改前版本比较',
-    followGitHead: '有新提交时自动跟随', moreGitCommits: '显示更多', retryGitHistory: '重试', untitledCommit: '无标题提交',
-    gitHeadOption: '与 Git 比较', manualSnapshot: '手动快照',
-    manualSnapshotOption: '与快照比较', disableComparison: '关闭比较',
+    followGitHead: '有新提交时自动跟随', moreVersions: '显示更多', retryGitHistory: '重试', untitledCommit: '无标题提交',
+    manualSnapshot: '手动快照',
+    disableComparison: '关闭比较',
     gitHeadStatus: (status: GitHeadDisplayStatus) => ({
       'git-unavailable': 'Git 不可用',
       'not-repo': '非 Git 仓库',
@@ -1064,7 +1066,6 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
       binary: '二进制文件',
       error: '暂不可用'
     })[status],
-    gitHeadOptionWithStatus: (status: string) => `与 Git 比较 · ${status}`,
     showChangeLocations: '标记更改位置',
     showBeforeChangeContent: '显示修改前内容 · 仅源码模式', noChanges: '无更改', noComparison: '不比较',
     comparisonUnavailable: '无法比较',

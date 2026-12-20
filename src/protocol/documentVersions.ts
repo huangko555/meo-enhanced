@@ -1,7 +1,8 @@
 import { decodeRequestResult, type RequestResult } from './requestResult';
 
 export type SnapshotInfo = { updatedAt: number; kind: 'manual' | 'recovery' };
-export type SnapshotAction = { action: 'list' } | { action: 'backup'; text: string; label: string }
+export type SnapshotAction = { action: 'list' } | { action: 'create'; text: string }
+  | { action: 'validateRestore'; text: string }
   | { action: 'read' | 'select' | 'delete'; updatedAt: number };
 export type SnapshotRequest = { type: 'snapshotRequest'; requestId: string } & SnapshotAction;
 export type SnapshotResponse = { type: 'snapshotResult'; requestId: string; result: RequestResult<SnapshotValue> };
@@ -20,8 +21,8 @@ export function decodeSnapshotRequest(value: unknown): SnapshotRequest | null {
   if (req.type !== 'snapshotRequest' || typeof req.requestId !== 'string' || !req.requestId) return null;
   const { type, requestId, action } = req;
   if (action === 'list') return { type, requestId, action };
-  if (action === 'backup' && typeof req.text === 'string' && typeof req.label === 'string')
-    return { type, requestId, action, text: req.text, label: req.label };
+  if ((action === 'create' || action === 'validateRestore') && typeof req.text === 'string')
+    return { type, requestId, action, text: req.text };
   if ((action === 'select' || action === 'read' || action === 'delete') && isTime(req.updatedAt))
     return { type, requestId, action, updatedAt: req.updatedAt };
   return null;

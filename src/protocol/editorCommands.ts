@@ -26,7 +26,6 @@ export type EditorCommand =
   | { readonly type: 'closeGitHistory' }
   | { readonly type: 'setDiffBaselineMode'; readonly mode: DiffBaselineMode }
   | { readonly type: 'setFixedBaseline'; readonly enabled: boolean }
-  | { readonly type: 'updateFixedBaseline' }
   | { readonly type: 'releaseFixedBaseline' }
   | { readonly type: 'setOutlineVisible'; readonly visible: boolean }
   | { readonly type: 'setOutlinePosition'; readonly position: OutlinePosition }
@@ -110,7 +109,6 @@ export function decodeEditorCommand(value: unknown): EditorCommand | null {
         ? value as EditorCommand : null;
     case 'setContentMaxWidth':
       return isBoolean(value.enabled) && (value.width === undefined || isEditorContentWidth(value.width)) ? value as EditorCommand : null;
-    case 'updateFixedBaseline':
     case 'releaseFixedBaseline':
       return { type: value.type } as EditorCommand;
     case 'setOutlineVisible':

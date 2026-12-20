@@ -22,6 +22,7 @@ const document = createPanelSessionTestDocument(
 );
 const snapshotRoot = await mkdtemp(join(tmpdir(), 'meo-history-'));
 let confirmSnapshot = false;
+let warningCount = 0;
 const pageId = 'page_panel_ready';
 let emitSaveStateChange: () => void = () => undefined;
 let emitSave: () => void = () => undefined;
@@ -45,7 +46,7 @@ const mocked = createPanelSessionVscodeMock(document, {
   }
 });
 Object.assign(mocked.window, {
-  showWarningMessage: async (_: string, _opts: unknown, confirm: string) => confirmSnapshot ? confirm : undefined,
+  showWarningMessage: async (_: string, _opts: unknown, confirm: string) => { warningCount++; return confirmSnapshot ? confirm : undefined; },
   showErrorMessage: async () => undefined
 });
 Object.assign(mocked.ConfigurationTarget, { Workspace: 2, WorkspaceFolder: 3 });
@@ -251,29 +252,47 @@ assert.deepEqual(messages.find(m => m.type === 'documentVersionsResult'), {
 try {
   const key = document.uri.toString();
   const files = createDocumentSnapshots(snapshotRoot, key);
-  await controller.handleMessage({ type: 'setFixedBaseline', enabled: true });
-  await controller.handleMessage({ type: 'updateFixedBaseline' });
+  const original = { text: document.text, version: document.version, dirty: document.isDirty };
+  const draft = 'Unsaved editor draft\nincluding the latest input';
+  await controller.handleMessage({ type: 'snapshotRequest', action: 'create', requestId: 'first', text: draft });
+  await controller.handleMessage({ type: 'snapshotRequest', action: 'create', requestId: 'second', text: '' });
+  assert.deepEqual({ text: document.text, version: document.version, dirty: document.isDirty }, original);
+  await controller.handleMessage({ type: 'documentVersionsRequest', requestId: 'after-snapshots' });
+  const history = messages.find(m => m.requestId === 'after-snapshots');
+  assert.deepEqual(history?.saved, { text: original.text.replaceAll('\r\n', '\n'), modifiedAt: 1700000000000 });
+  assert.equal(history?.beforeEdits, null);
   const manual = await files.list();
   assert.equal(manual.length, 2);
   assert.ok(manual[0]!.updatedAt > manual[1]!.updatedAt);
+  assert.equal(await files.read(manual[0]!), '', 'An empty draft is a valid snapshot');
+  assert.equal(await files.read(manual[1]!), draft);
+  assert.deepEqual(history?.snapshot, { text: '', updatedAt: manual[0]!.updatedAt });
   const older = manual[1]!.updatedAt;
   await controller.handleMessage({ type: 'snapshotRequest', action: 'select', requestId: 'choose', updatedAt: older });
   assert.equal(messages.filter(m => m.type === 'fixedBaselineChanged').at(-1)?.updatedAt, older);
   await controller.handleMessage({ type: 'snapshotRequest', action: 'read', requestId: 'read', updatedAt: older });
   assert.deepEqual(messages.find(m => m.requestId === 'read')?.result, {
-    ok: true, value: { text: document.text.replaceAll('\r\n', '\n'), snapshots: [] }
+    ok: true, value: { text: draft, snapshots: [] }
   });
-  const backup = { type: 'snapshotRequest', action: 'backup', label: 'old version',
-    text: document.text.replaceAll('\r\n', '\n'), requestId: 'cancel' } as const;
-  await controller.handleMessage(backup);
-  assert.deepEqual(await files.list(), manual, 'Cancel must not write a backup');
+  const check = { type: 'snapshotRequest', action: 'validateRestore',
+    text: document.text.replaceAll('\r\n', '\n'), requestId: 'confirmed' } as const;
+  const warnings = warningCount;
+  await controller.handleMessage({ ...check, requestId: 'stale', text: 'different draft' });
+  assert.deepEqual(messages.find(m => m.requestId === 'stale')?.result, {
+    ok: false, error: { code: 'stale-revision', message: 'Document changed. Reopen version history.' }
+  });
+  await controller.handleMessage(check);
+  assert.deepEqual(messages.find(m => m.requestId === 'confirmed')?.result, { ok: true, value: { snapshots: [] } });
+  assert.equal(warningCount, warnings, 'Webview confirms restores without a second native prompt');
+  assert.deepEqual(await files.list(), manual, 'Restore validation must not create a backup');
+  await controller.handleMessage({ type: 'snapshotRequest', action: 'delete', requestId: 'cancel-delete', updatedAt: older });
+  assert.deepEqual(await files.list(), manual, 'Cancel must not delete a snapshot');
   confirmSnapshot = true;
-  await controller.handleMessage({ ...backup, requestId: 'stale', text: 'different draft' });
-  assert.deepEqual(await files.list(), manual, 'Reject stale restores');
-  await controller.handleMessage({ ...backup, requestId: 'confirmed' });
+  // Backups from earlier versions must remain readable.
+  await files.save('recovery', check.text);
   const reopened = createDocumentSnapshots(snapshotRoot, key);
   assert.equal((await reopened.list())[0]?.kind, 'recovery');
-  assert.equal(await reopened.read((await reopened.list())[0]!), backup.text);
+  assert.equal(await reopened.read((await reopened.list())[0]!), check.text);
   assert.deepEqual(await createDocumentSnapshots(snapshotRoot, key + '.different').list(), []);
   await controller.handleMessage({ type: 'snapshotRequest', action: 'delete', requestId: 'remove', updatedAt: older });
   assert.equal(messages.filter(m => m.type === 'fixedBaselineChanged').at(-1)?.pinned, false);
