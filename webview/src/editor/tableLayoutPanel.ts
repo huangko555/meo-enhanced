@@ -5,7 +5,7 @@ import { createTableColumnWidthSamples } from '../../../src/foundation/tableColu
 import type { ColumnWidth, TableSizing } from '../../../src/foundation/tableLayouts';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { withColumnPriority, type TableLayouts } from '../application/tableLayouts';
-import { priorityButtons } from './tableColumnMenu';
+import { priorityButtons, priorityIcon } from './tableColumnMenu';
 import { bindSettingsConfirmation } from '../adapters/settingsConfirmation';
 import { beginColumnDrag, bindTableDividers } from './tableDividers';
 import { createTableSampleRenderer, type SampleServices } from './tableLayoutSample';
@@ -57,9 +57,6 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
   const close = button('', () => dialog.close(), 'settings-button settings-subtle');
   close.setAttribute('aria-label', t('关闭', 'Close'));
   close.append(createElement(X, { width: 16, height: 16 }));
-  const priorityIcon = () => createElement([
-    ['path', { d: 'M3 8h10M6 4.75 3 8l3 3.25M10 4.75 13 8l-3 3.25' }]
-  ], { width: 16, height: 16, viewBox: '0 0 16 16', 'stroke-width': 1.5, 'aria-hidden': 'true' });
   const resetIcon = () => createElement(RotateCcw, { width: 15, height: 15, 'aria-hidden': 'true' });
   const description = node('p', '', t('点击表头设置 ', 'Click a header to '));
   const priorityHint = node('span', 'meo-layout-priority-hint', t('优先展开', 'prioritize a column'));

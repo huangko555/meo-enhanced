@@ -1,3 +1,5 @@
+import { createElement } from 'lucide';
+import type { ColumnWidth } from '../../../src/foundation/tableLayouts';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { withColumnPriority, type TableLayouts } from '../application/tableLayouts';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
@@ -8,6 +10,14 @@ export function action(label: string, run: () => void) {
   button.textContent = label;
   button.onclick = run;
   return button;
+}
+
+export function priorityIcon() {
+  const icon = createElement([
+    ['path', { d: 'M3 8h10M6 4.75 3 8l3 3.25M10 4.75 13 8l-3 3.25' }]
+  ], { width: 16, height: 16, viewBox: '0 0 16 16', 'stroke-width': 1.5, 'aria-hidden': 'true' });
+  icon.classList.add('meo-column-priority-icon');
+  return icon;
 }
 
 export function priorityButtons(language: UiLanguage, enable: boolean, count: number, apply: (all: boolean) => void) {
@@ -33,9 +43,24 @@ export function priorityButtons(language: UiLanguage, enable: boolean, count: nu
 
 export type ColumnMenuSource = {
   layouts: TableLayouts | undefined;
+  // Hover reads the displayed layout without synchronizing the document for an action.
+  columnsFor(table: HTMLTableElement): readonly ColumnWidth[] | undefined;
   lineFor(table: HTMLTableElement): number;
   isCurrent(): boolean;
 };
+
+function prioritized(columns: readonly ColumnWidth[] | undefined, first: number, last: number) {
+  for (let i = first; i <= last; i++) if (columns?.[i] !== 'expand') return false;
+  return true;
+}
+
+export function updateColumnMarker(marker: HTMLButtonElement, columns: readonly ColumnWidth[] | undefined,
+  first: number, last: number, language: UiLanguage) {
+  const active = prioritized(columns, first, last);
+  marker.classList.toggle('is-priority', active);
+  const description = active ? (language === 'zh-CN' ? '已优先展开' : 'Prioritized') : null;
+  if (marker.ariaDescription !== description) marker.ariaDescription = description;
+}
 
 export function columnPriorityActions(layouts: TableLayouts | undefined, line: number, first: number, last: number,
   language: UiLanguage, run: (apply: () => void) => void) {
@@ -44,9 +69,10 @@ export function columnPriorityActions(layouts: TableLayouts | undefined, line: n
   const matches = layouts.columnTargets(line, first);
   if (!matches.length) return [];
   const columns = layouts.get(line) ?? matches[0].table.headers.map(() => 'auto' as const);
-  const enable = columns.slice(first, last + 1).some(value => value !== 'expand');
+  const enable = !prioritized(columns, first, last);
+  let buttons: HTMLButtonElement[];
   if (first === last) {
-    return priorityButtons(language, enable, matches.length, all => run(() => {
+    buttons = priorityButtons(language, enable, matches.length, all => run(() => {
       layouts.applyPriority(matches[0], enable, all);
     }));
   } else {
@@ -59,8 +85,10 @@ export function columnPriorityActions(layouts: TableLayouts | undefined, line: n
       layouts.applyChanges(new Map([[line, next]]));
     }));
     priority.dataset.widthAction = 'priority';
-    return [priority];
+    buttons = [priority];
   }
+  if (!enable) buttons[0].prepend(priorityIcon());
+  return buttons;
 }
 
 export function tableWidthActions(layouts: TableLayouts | undefined, line: number, language: UiLanguage,
@@ -115,6 +143,7 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
     marker.ariaExpanded = 'false';
     marker.style.left = center + 'px';
     marker.style.top = anchor + 'px';
+    updateColumnMarker(marker, source.columnsFor(table), index, index, language());
     const label = () => {
       const zh = language() === 'zh-CN';
       const title = cell.innerText.trim() || (zh ? '第 ' + (index + 1) + ' 列' : 'Column ' + (index + 1));

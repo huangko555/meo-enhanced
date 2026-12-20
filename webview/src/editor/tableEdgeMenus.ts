@@ -3,7 +3,7 @@ import { tableCommandIcons } from '../adapters/tableCommandIcons';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
-import { action, columnPriorityActions, tableWidthActions, headerApproach, type ColumnMenuSource } from './tableColumnMenu';
+import { action, columnPriorityActions, tableWidthActions, headerApproach, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
 
 type Edge = 'column' | 'row';
 type State = {
@@ -531,6 +531,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         document.body.append(button);
       }
       button.classList.toggle('is-header-row', edge === 'row' && scope.last === 0);
+      if (edge === 'column') updateColumnMarker(button, source.columnsFor(table), scope.first, scope.last, language());
       button.classList.toggle('is-flush', edge !== 'row' && head.top < view.top + 9);
       button.style.left = x + 'px';
       button.style.top = y + 'px';

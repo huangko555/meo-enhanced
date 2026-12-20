@@ -671,7 +671,8 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     const language = () => currentView!.state.facet(uiLanguageFacet);
     const hint = trackDividerHover(table.ownerDocument, language);
     if (options.bindTableMenus) cleanups.push(options.bindTableMenus(table, {
-      layouts, lineFor: () => sourceLine(table, true, true), isCurrent: isCurrentBinding
+      layouts, columnsFor: () => layouts?.get(sourceLine(table)),
+      lineFor: () => sourceLine(table, true, true), isCurrent: isCurrentBinding
     }, language));
     let dragged = false;
     const hoverDivider = (event: PointerEvent) => {

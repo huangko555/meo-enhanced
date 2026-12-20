@@ -78,21 +78,25 @@ async function dragColumn(page: Page, column: number, delta: number) {
   return { x: point.x + delta, y: point.y };
 }
 
-async function checkIcons(page: Page, panel = '.meo-edge-menu') {
+async function checkIcons(page: Page, panel = '.meo-edge-menu', priority = false) {
   const items = await page.$$eval(panel + ' > .meo-column-actions button', buttons => buttons.map(button => {
     const icon = button.querySelector('svg');
     const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode()!;
     const range = document.createRange();
     range.selectNodeContents(text);
-    return { action: button.getAttribute('data-table-action'), icon: icon?.getAttribute('aria-hidden'),
+    return { action: button.getAttribute('data-table-action'), widthAction: button.getAttribute('data-width-action'),
+      count: button.querySelectorAll('svg').length, icon: icon?.getAttribute('aria-hidden'),
+      rightInset: icon && button.getBoundingClientRect().right - icon.getBoundingClientRect().right,
       width: icon?.getBoundingClientRect().width, iconX: icon?.getBoundingClientRect().left, x: range.getBoundingClientRect().left };
   }));
   for (const item of items) {
-    const illustrated = !!item.action;
+    const illustrated = !!item.action || (priority && item.widthAction === 'priority');
+    assert.equal(item.count, illustrated ? 1 : 0, JSON.stringify(item));
     assert.equal(item.icon, illustrated ? 'true' : undefined, JSON.stringify(item));
     if (illustrated) assert.equal(item.width, 16);
     if (item.action !== 'align-center' && item.action !== 'align-right') {
-      if (illustrated) assert.ok(Math.abs(item.iconX! - items[0].iconX!) < 1, JSON.stringify(item) + ' vs ' + JSON.stringify(items[0]));
+      if (item.action === 'table-menu') assert.ok(Math.abs(item.rightInset! - 12) < 1, 'Only the trailing submenu arrow is shown');
+      else if (illustrated) assert.ok(Math.abs(item.iconX! - items[0].iconX!) < 1, JSON.stringify(item) + ' vs ' + JSON.stringify(items[0]));
       assert.ok(Math.abs(item.x - items[0].x) < 1, JSON.stringify(items));
     }
   }
@@ -260,17 +264,19 @@ async function exerciseTableEdges(page: Page) {
       return (window as any).mount(value);
     }, original), large);
     await settle(page);
-    const openSecond = async () => {
+    const openSecond = async (priority: boolean) => {
       await page.hover(selector + ' thead th:nth-child(2)');
       await settle(page);
+      assert.equal(!!await page.$('.meo-edge-column.is-priority'), priority, 'Show priority before opening the menu');
       await edge('column');
+      await checkIcons(page, '.meo-edge-menu', priority);
     };
-    await openSecond();
+    await openSecond(false);
     await page.click('.meo-edge-menu [data-width-action=priority]');
     await settle(page);
     const initial = ['auto', 'expand', 'auto'];
     assert.deepEqual(await layoutColumns(), initial);
-    await openSecond();
+    await openSecond(true);
     await apply('insert-column-' + side);
     const expected = [...initial];
     expected.splice(side === 'left' ? 1 : 2, 0, 'auto');
@@ -1006,6 +1012,8 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await settle(page);
     assert.deepEqual((await saved()).at(-1).state.layouts.map((entry: any) => entry.columns), [['auto', 'expand']]);
     await openColumn(stickyGrip);
+    assert.ok(await page.$(marker + '.is-priority[aria-expanded=true]'), 'Floating header reflects the source priority');
+    assert.ok(await page.$(menu + ' [data-width-action=priority] > svg'));
     await page.click(branch);
     await page.click(menu + ' [data-width-action=reset]');
     await settle(page);
@@ -1049,6 +1057,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.mouse.move(approach.x + approach.width / 2, approach.y - 16);
     await settle(page);
     assert.ok(await page.$(marker), 'Preview also reveals a column handle from above');
+    assert.ok(await page.$(marker + '.is-priority'), 'Preview shows priority before opening the menu');
     await page.mouse.move(approach.x + approach.width / 2, approach.y - 12);
     await clickMarker(approach.x + approach.width / 2, approach.y);
     for (const index of [2, 1]) {
@@ -1065,6 +1074,8 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     }
     await checkMenuLanguage();
     assert.equal(await page.$eval(menu + ' button', item => item.textContent), 'Remove priority');
+    assert.ok(await page.$(menu + ' [data-width-action=priority] > svg'));
+    assert.equal(await page.$(menu + ' [data-width-action=matching] > svg'), null, 'Matching columns may have different priorities');
     await page.click(menu + ' [data-width-action=matching]');
     await settle(page);
     assert.deepEqual((await saved()).at(-1).state.layouts, [], 'Preview can undo the matching priorities set in Live');
