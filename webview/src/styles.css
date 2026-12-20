@@ -1660,21 +1660,7 @@ dialog.version-history {
 .version-history-locked svg { width: 13px; height: 13px; }
 .version-history-control { min-width: 0; max-width: 220px; }
 .version-history-control .version-history-select { min-width: 0; max-width: 100%; }
-.version-history-check { display: none; }
 .version-history.is-comparing .version-history-select { gap: 5px; }
-.version-history.is-comparing .version-history-check {
-  display: block;
-  flex: 0 0 14px;
-  width: 14px;
-  height: 14px;
-  visibility: hidden;
-}
-.version-history.is-comparing .version-history-select[aria-current='true'] {
-  background-color: var(--meo-ui-surface-selected);
-  color: var(--meo-ui-text-selected);
-  border-color: color-mix(in srgb, var(--meo-ui-focus) 65%, var(--meo-ui-border-float));
-}
-.version-history .version-history-select[aria-current='true'] .version-history-check { visibility: visible; }
 .version-history-menu .changes-review-section-label:first-child { border: 0; margin-top: 0; padding-top: 0; }
 .version-history-menu small { flex: none; }
 .version-history-menu .preview-dropdown-option span {
@@ -1724,6 +1710,10 @@ dialog.version-history {
 .version-history .cm-editor.cm-focused { outline: none; }
 .version-history .cm-content, .version-history .cm-content * { caret-color: transparent !important; }
 .version-history .has-comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.version-history .has-comparison > .editor-host.is-active .cm-gutters {
+  background-color: color-mix(in srgb, var(--meo-ui-accent) 12%, var(--meo-background));
+  --meo-line-number-foreground: color-mix(in srgb, var(--meo-source-foreground) 55%, var(--meo-source-line-number));
+}
 .version-history .has-comparison > .editor-host + .editor-host {
   grid-column: 2;
   border-left: 1px solid var(--meo-ui-separator);
@@ -1792,7 +1782,6 @@ dialog.version-history {
     clip-path: inset(50%);
   }
   .version-history.is-comparing .version-history-select { padding-inline: 3px; gap: 2px; }
-  .version-history.is-comparing .version-history-check { flex-basis: 10px; width: 10px; height: 10px; }
   .version-history .mode-group { max-width: 94px; }
 }
 @media (max-width: 460px) {

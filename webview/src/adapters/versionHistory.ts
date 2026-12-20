@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowLeftRight, Check, Columns2, LockKeyhole, X, createElement } from 'lucide';
+import { ArrowLeft, ArrowLeftRight, Columns2, LockKeyhole, X, createElement } from 'lucide';
 import type { DocumentVersionsRequest, DocumentVersionsResult } from '../../../src/protocol/documentVersions';
 import type { GitBaselinePayload, GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../../../src/protocol/git';
 import type { ChangesReviewBaseline } from '../application/changesReview';
@@ -51,9 +51,6 @@ export function createVersionHistory(options: {
     control.className = 'preview-select-control version-history-control';
     const { trigger, value } = createToolbarDropdownTrigger('version-history-select');
     trigger.dataset.side = side;
-    const check = icon(Check);
-    check.classList.add('version-history-check');
-    trigger.prepend(check);
     trigger.setAttribute('aria-controls', 'version-history-options');
     trigger.addEventListener('click', () => toggleMenu(menu.hidden || selector !== trigger, trigger));
     control.append(trigger);

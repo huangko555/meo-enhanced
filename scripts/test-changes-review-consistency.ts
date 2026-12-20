@@ -351,6 +351,11 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.click('.version-history [data-action="outline"]');
   await page.waitForSelector('.version-history .outline-item', { visible: true });
   await page.click('.version-history [data-action="outline"]');
+  const gutterStyle = (pane: Element) => ({
+    background: getComputedStyle(pane.querySelector('.cm-gutters')!).backgroundColor,
+    number: getComputedStyle(pane.querySelector('.cm-lineNumbers')!).color
+  });
+  const normalGutter = await page.$eval('.version-history .editor-host', gutterStyle);
   await page.click('.version-history-compare');
   await page.waitForSelector('.version-history.is-comparing .history-diff-bar .history-deleted');
   await page.waitForSelector(outlineFirst, { visible: true });
@@ -360,12 +365,18 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   const assertActiveSide = async (side: 'base' | 'target') => {
     const active = await page.$$eval('.version-history-select', controls => controls.map(trigger => ({
       side: trigger.getAttribute('data-side'), current: trigger.getAttribute('aria-current') === 'true',
-      checked: getComputedStyle(trigger.querySelector('.version-history-check')!).visibility === 'visible',
+      checked: !!trigger.querySelector('.version-history-check'),
       background: getComputedStyle(trigger).backgroundColor
     })));
     assert.deepEqual(active.filter(row => row.current).map(row => row.side), [side]);
-    assert.deepEqual(active.filter(row => row.checked).map(row => row.side), [side]);
-    assert.notEqual(active[0]!.background, active[1]!.background);
+    assert.ok(active.every(row => !row.checked));
+    assert.equal(active[0]!.background, active[1]!.background, 'Both dropdowns should retain their ordinary field background');
+    const left = await page.$eval(panes + ':first-child', gutterStyle);
+    const right = await page.$eval(panes + ':last-child', gutterStyle);
+    const current = side === 'base' ? left : right;
+    assert.deepEqual(side === 'base' ? right : left, normalGutter, 'The other gutter keeps normal source colors');
+    assert.notEqual(current.background, normalGutter.background);
+    assert.notEqual(current.number, normalGutter.number);
     assert.ok(await page.$(panes + (side === 'base' ? ':first-child' : ':last-child') + '.is-active'));
   };
   await assertActiveSide('base');
@@ -377,6 +388,12 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.equal(await page.$eval(panes + ':first-child .cm-content', node => getComputedStyle(node).userSelect), 'text');
   await page.click('.history-diff-bar button:last-of-type');
   await page.waitForFunction(() => document.querySelector('.history-diff-bar')?.textContent?.includes('1/'));
+  await page.click(panes + ':last-child .cm-line');
+  await assertActiveSide('target');
+  await page.hover(panes + ':first-child .cm-scroller');
+  await page.mouse.wheel({ deltaY: -60 });
+  await page.waitForSelector(panes + ':first-child.is-active');
+  await assertActiveSide('base');
   await page.click(panes + ':last-child .cm-line');
   await assertActiveSide('target');
   await page.click('.version-history-select[data-side="base"]');
@@ -445,6 +462,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.setViewport({ width: 420, height: 540 });
   await page.waitForSelector('.version-history[data-mode="source"]');
   assert.equal(await page.$('.version-history-select[aria-current=true]'), null);
+  assert.deepEqual(await page.$eval('.version-history .editor-host', gutterStyle), normalGutter);
   assert.ok(await page.$eval(surface, e => e.textContent!.includes('离线阅读')));
   await page.click('.version-history-select');
   await waitForFrames(page);
