@@ -8268,10 +8268,9 @@ html[data-editor-appearance='dark'] body.vscode-dark
   .settings-layout:lang(en) { grid-template-columns: 216px minmax(0, 1fr); }
 }
 .settings-navigation {
-  min-height: 0; min-width: 0; display: flex; flex-direction: column; padding: 15px 12px 12px;
+  min-height: 0; min-width: 0; display: flex; flex-direction: column; padding: 13px 12px 12px;
   border-right: 1px solid var(--meo-ui-separator);
 }
-.settings-title { margin: 0 8px 14px; font-size: 16px; font-weight: 500; line-height: 28px; }
 .settings-page-title { margin: 0; font-size: 18px; font-weight: 600; line-height: 28px; }
 .settings-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .settings-titlebar { display: flex; align-items: center; gap: 4px; padding: 15px 14px 12px 24px; }
@@ -8687,12 +8686,10 @@ textarea.settings-shortcut-field-input { resize: vertical; font-family: var(--me
   .settings-window { width: calc(100vw - 16px); height: calc(100dvh - 16px); }
   .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .settings-navigation {
-    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 9px 14px;
-    padding: 10px 14px 8px; border-right: 0; border-bottom: 1px solid var(--meo-ui-separator);
+    gap: 9px; padding: 10px 14px 8px; border-right: 0; border-bottom: 1px solid var(--meo-ui-separator);
   }
-  .settings-title { margin: 0; font-size: 14px; }
   .settings-tabs {
-    grid-column: 1 / -1; flex-flow: row wrap; margin: 0 -4px; max-height: min(132px, 26dvh);
+    flex-flow: row wrap; margin: 0 -4px; max-height: min(132px, 26dvh);
     overflow-x: hidden;
   }
   .settings-tab { min-height: 30px; font-size: 13px; padding: 4px 7px; gap: 5px; }

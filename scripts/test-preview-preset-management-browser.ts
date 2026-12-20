@@ -241,7 +241,7 @@ try {
   assert.equal(await page.$('#settings-preset-remove-confirmation'), null);
   assert.equal(await page.$eval('.settings-window', el => (el as HTMLDialogElement).open), true, 'Escape closes only the confirmation');
   await page.click('[data-preset="user:imported-notes"] [data-preset-action="remove"]');
-  await page.click('.settings-title');
+  await page.click('.settings-page-title');
   assert.equal(await page.$('#settings-preset-remove-confirmation'), null, 'Clicking outside dismisses confirmation');
   assert.equal(actions.length, beforeRemoval, 'Dismissing confirmation does not remove a preset');
   await fileOperation('remove', [], 'error');

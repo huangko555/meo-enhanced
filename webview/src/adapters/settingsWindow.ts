@@ -75,9 +75,6 @@ export function createSettingsWindow(options: {
   const abort = new AbortController();
   const dialog = element('dialog', 'settings-window'); dialog.dataset.meoSettings = '';
   const titlebar = element('header', 'settings-titlebar');
-  const title = element('h2', 'settings-title');
-  title.id = 'meo-settings-title';
-  dialog.setAttribute('aria-labelledby', title.id);
   const close = button('', 'settings-close'); close.append(icon(X));
   const pageTitle = element('h2', 'settings-page-title');
   titlebar.append(pageTitle, close);
@@ -105,7 +102,7 @@ export function createSettingsWindow(options: {
   const clear = button('', 'settings-search-clear'); clear.append(icon(X)); searchbox.append(icon(Search), search, clear);
   const layout = element('div', 'settings-layout');
   const navigation = element('nav', 'settings-navigation');
-  navigation.append(title, searchbox, tabs);
+  navigation.append(searchbox, tabs);
   const narrow = window.matchMedia('(max-width: 660px)');
   const syncOrientation = () => tabs.setAttribute('aria-orientation', narrow.matches ? 'horizontal' : 'vertical');
   narrow.addEventListener('change', syncOrientation, { signal: abort.signal });
@@ -147,7 +144,7 @@ export function createSettingsWindow(options: {
         dialog.setAttribute('aria-labelledby', 'meo-shortcut-editor-title');
       } else {
         delete dialog.dataset.page;
-        dialog.setAttribute('aria-labelledby', title.id);
+        dialog.removeAttribute('aria-labelledby');
         renderedSignature = '';
         renderContent();
         content.scrollTop = shortcutListScroll;
@@ -474,7 +471,8 @@ export function createSettingsWindow(options: {
   }
   function present() {
     options.imageLocation?.present(language);
-    title.textContent = t('设置', 'Settings'); close.setAttribute('aria-label', t('关闭设置', 'Close settings'));
+    dialog.setAttribute('aria-label', t('设置', 'Settings'));
+    close.setAttribute('aria-label', t('关闭设置', 'Close settings'));
     tabs.setAttribute('aria-label', t('设置分类', 'Settings categories'));
     for (const [id, control] of tabButtons) control.label.textContent = categoryTitle(id);
     search.placeholder = t('搜索设置', 'Search settings'); search.setAttribute('aria-label', search.placeholder); clear.setAttribute('aria-label', t('清除搜索', 'Clear search'));
@@ -490,7 +488,7 @@ export function createSettingsWindow(options: {
     rulePage.dispose();
     rulePage = undefined;
     delete dialog.dataset.page;
-    dialog.setAttribute('aria-labelledby', title.id);
+    dialog.removeAttribute('aria-labelledby');
     if (back) renderContent();
     content.scrollTop = scroll;
     if (back) {

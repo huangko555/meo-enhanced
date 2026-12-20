@@ -3925,7 +3925,7 @@ try {
       assert.equal(await page.$eval(full, e => e.getBoundingClientRect().height > 0), true, 'the dependent setting remains discoverable while disabled');
       await page.click('[data-setting="width"] [role="switch"]');
       await fill(`${full} .content-width-input`, '1100');
-      await page.click('.settings-title');
+      await page.click('.settings-page-title');
       assert.equal(await width(), '1100px', 'valid blur commits the input');
       await page.click(`${full} [data-width-action="reset"]`);
       assert.equal(await width(), '1200px');
@@ -4322,6 +4322,11 @@ try {
         await page.click('[data-tab="general"]'); await page.click(`[data-setting="language"] [data-value="${language}"]`);
         await page.click('[data-tab="appearance"]'); await page.click(`[data-appearance-mode="${appearance}"]`);
         assert.deepEqual(await visibleTabs(), tabs);
+        assert.ok(await page.$eval('.settings-navigation .settings-searchbox', search => {
+          const field = search.getBoundingClientRect();
+          const title = document.querySelector('.settings-page-title')!.getBoundingClientRect();
+          return Math.abs(field.top + field.height / 2 - title.top - title.height / 2) < 1;
+        }), 'Desktop search and the active category share the first row');
         await page.focus('.settings-search'); await page.keyboard.type('MEO Extras');
         assert.equal(await page.$('[data-tab="extensions"]'), null);
         assert.equal(await page.$('#meo-settings-extras'), null);
@@ -4331,6 +4336,13 @@ try {
         for (const width of [320, 430, 640]) {
           await page.setViewport({ width, height: 640 });
           await page.waitForSelector('.settings-tabs[aria-orientation="horizontal"]');
+          assert.ok(await page.$eval('.settings-navigation', nav => {
+            const search = nav.querySelector('.settings-searchbox')!.getBoundingClientRect();
+            const tabs = nav.querySelector('.settings-tabs')!.getBoundingClientRect();
+            const style = getComputedStyle(nav);
+            const available = nav.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            return search.bottom <= tabs.top && Math.abs(search.width - available) < 1;
+          }), `Search fills the row above the categories at ${width}px in ${language}`);
           assert.equal(await page.$eval('.settings-tabs', e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1), true,
             `All category names fit at ${width}px in ${language}`);
           assert.equal(await page.$eval('.settings-content', e => e.scrollWidth <= e.clientWidth + 1), true);
@@ -4599,7 +4611,7 @@ try {
   await page.click(confirmation + ' button:first-child');
   assert.equal(await page.$(confirmation), null);
   await page.click(clearWidths);
-  await page.click('.settings-title');
+  await page.click('.settings-page-title');
   assert.equal(await page.$(confirmation), null);
   assert.equal(await clearCount(), beforeClear, 'Dismissal must preserve saved widths');
   await page.click(clearWidths);

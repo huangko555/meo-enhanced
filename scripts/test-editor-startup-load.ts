@@ -129,7 +129,8 @@ async function checkEditorModulePreload(browser: Awaited<ReturnType<typeof launc
     await page.click('.more-tools-wrapper > .format-button');
     await page.click('.more-tools-settings-button');
     await page.waitForSelector('.settings-window[open]');
-    assert.equal(await page.$eval('.settings-title', element => element.textContent), 'Settings',
+    assert.ok(await page.$('aria/Settings[role="dialog"]'), 'The settings dialog retains its accessible name');
+    assert.equal(await page.$eval('.settings-page-title', element => element.textContent), 'General',
       'First construction must use the initialized language rather than the bootstrap default');
     assert.equal(await page.$eval('.settings-search', element => element === document.activeElement), true);
     await page.keyboard.press('Escape');
