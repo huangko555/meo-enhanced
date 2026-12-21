@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { DocumentCopyResponse, SaveDocumentCopyRequest } from '../protocol/documentCopy';
@@ -59,19 +61,38 @@ export function createVscodeDocumentCopyAdapter(
       '请选择其他文件名；副本不能覆盖当前文档。'
     ));
 
+    const exists = label('The selected file already exists. Choose a new filename for the copy.',
+      '目标文件已存在，请为副本选择新文件名。');
     try {
       await vscode.workspace.fs.stat(destination);
-      throw new Error(label(
-        'The selected file already exists. Choose a new filename for the copy.',
-        '目标文件已存在，请为副本选择新文件名。'
-      ));
+      throw new Error(exists);
     } catch (error) {
       const code = (error as { code?: unknown }).code;
       if (code !== 'FileNotFound' && code !== 'ENOENT') throw error;
     }
 
     const bytes = new TextEncoder().encode(request.text);
-    await vscode.workspace.fs.writeFile(destination, bytes);
+    // A second writer can create the target while the dialog or stat is in flight.
+    try {
+      if (destination.scheme === 'file') {
+        await writeFile(destination.fsPath, bytes, { flag: 'wx' });
+      } else {
+        // workspace.fs.writeFile has no exclusive flag. Publish via the provider's
+        // no-overwrite rename and fail closed if that operation isn't supported.
+        const staging = vscode.Uri.joinPath(destination, '..', '.meo-copy-' + randomUUID() + '.tmp');
+        try {
+          await vscode.workspace.fs.writeFile(staging, bytes);
+          await vscode.workspace.fs.rename(staging, destination, { overwrite: false });
+        } catch (error) {
+          try { await vscode.workspace.fs.delete(staging); } catch { /* Preserve the original failure. */ }
+          throw error;
+        }
+      }
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (code !== 'EEXIST' && code !== 'FileExists') throw error;
+      throw new Error(exists);
+    }
     let confirmed: Uint8Array;
     try {
       confirmed = await vscode.workspace.fs.readFile(destination);

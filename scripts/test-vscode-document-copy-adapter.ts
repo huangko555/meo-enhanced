@@ -1,18 +1,21 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { mock } from 'bun:test';
 
 type FakeUri = { scheme: string; path: string; fsPath: string; toString(): string };
 const uri = (name: string): FakeUri => ({
-  scheme: 'file',
+  scheme: 'mem',
   path: '/C:/docs/' + name,
   fsPath: 'C:/docs/' + name,
-  toString() { return 'file://' + this.path; }
+  toString() { return this.scheme + '://' + this.path; }
 });
 const source = uri('notes.md');
 let selected: FakeUri | undefined;
 let dialogCount = 0;
 let sourceReadCount = 0;
+let createDuringStat = false;
 let writeFailure = false;
 let readFailure = false;
 let corruptRead = false;
@@ -33,14 +36,27 @@ mock.module('vscode', () => ({
   workspace: {
     fs: {
       async stat(destination: FakeUri) {
+        if (createDuringStat) {
+          if (destination.scheme === 'file') await writeFile(destination.fsPath, 'other writer', { flag: 'wx' });
+          else files.set(destination.fsPath, new TextEncoder().encode('other writer'));
+          throw { code: 'FileNotFound' };
+        }
         if (!files.has(destination.fsPath)) throw { code: 'FileNotFound' };
         return { type: 1 };
       },
       async writeFile(destination: FakeUri, bytes: Uint8Array) {
-        if (writeFailure) throw new Error('write refused');
         files.set(destination.fsPath, bytes);
+        if (writeFailure) throw new Error('write refused');
       },
+      async rename(from: FakeUri, to: FakeUri, options: { overwrite: boolean }) {
+        assert.equal(options.overwrite, false);
+        if (files.has(to.fsPath)) throw { code: 'FileExists' };
+        files.set(to.fsPath, files.get(from.fsPath)!);
+        files.delete(from.fsPath);
+      },
+      async delete(destination: FakeUri) { files.delete(destination.fsPath); },
       async readFile(destination: FakeUri) {
+        if (destination.scheme === 'file') return readFile(destination.fsPath);
         if (destination.fsPath === source.fsPath) {
           sourceReadCount += 1;
           throw new Error('source disk is unavailable');
@@ -100,9 +116,11 @@ assert.equal((await adapter.handle(request('copy-5', unicode))).result.ok, false
 assert.equal(new TextDecoder().decode(files.get(selected.fsPath)), 'keep me');
 
 selected = uri('write-fails.md');
+const filesBeforeWriteFailure = files.size;
 writeFailure = true;
 assert.equal((await adapter.handle(request('copy-6', unicode))).result.ok, false);
 writeFailure = false;
+assert.equal(files.size, filesBeforeWriteFailure, 'Failed writes cannot leave the draft in a provider staging file');
 assert.equal(files.has(selected.fsPath), false);
 
 selected = uri('readback-fails.md');
@@ -117,6 +135,25 @@ corruptRead = true;
 assert.equal((await adapter.handle(request('copy-8', unicode))).result.ok, false);
 corruptRead = false;
 assert.ok(failed.at(-1)?.includes('did not match'));
+createDuringStat = true;
+selected = uri('provider-race.md');
+const previous = files.size;
+assert.equal((await adapter.handle(request('provider-race', unicode))).result.ok, false);
+assert.equal(new TextDecoder().decode(files.get(selected.fsPath)), 'other writer');
+assert.equal(files.size, previous + 1, 'Failed provider publication must clean up its own staging file');
+const root = await mkdtemp(path.join(tmpdir(), 'meo-copy-'));
+try {
+  const local = (name: string) => ({ ...uri(name), scheme: 'file', fsPath: path.join(root, name) });
+  selected = local('race.md');
+  assert.equal((await adapter.handle(request('local-race', unicode))).result.ok, false);
+  assert.equal(await readFile(selected.fsPath, 'utf8'), 'other writer');
+  createDuringStat = false;
+  selected = local('new.md');
+  assert.equal((await adapter.handle(request('local-copy', unicode))).result.ok, true);
+  assert.equal(await readFile(selected.fsPath, 'utf8'), unicode);
+} finally {
+  await rm(root, { recursive: true, force: true });
+}
 adapter.dispose();
 
 console.log('VS Code document copy adapter checks passed');
