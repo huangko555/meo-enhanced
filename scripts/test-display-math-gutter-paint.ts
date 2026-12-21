@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { EditorView } from '@codemirror/view';
 import sharp from 'sharp';
 import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
 
@@ -28,7 +29,7 @@ let primary: unknown;
 try {
   const page = await browser.newPage();
   const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => errors.push(error instanceof Error ? error.message : String(error)));
   await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app" class="editor-host"></div>');
   await page.addStyleTag({ path: 'webview/src/styles.css' });
   await page.addStyleTag({ content: fs.readFileSync('node_modules/katex/dist/katex.min.css', 'utf8').replace(/url\((fonts\/[^)]+)\)/g,
@@ -40,6 +41,63 @@ try {
   // line 21; the native gutter also has its leading hidden width spacer.
   await page.addStyleTag({ content: '#app.meo-paint-observe .cm-content > :nth-child(21 of .cm-line){color:#00ffff!important}#app.meo-paint-observe .cm-lineNumbers > :nth-child(22 of .cm-gutterElement){color:#ff00ff!important}' });
   await page.addScriptTag({ content: await build.outputs[0]!.text() });
+
+  const control = await page.evaluate(async () => {
+    function startSampling(read: () => void) {
+      const probe = document.body.appendChild(document.createElement('div'));
+      probe.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;contain:strict;height:1px;pointer-events:none';
+      // A formula can register its size observer after ours. Trigger a deeper
+      // target in the first delivery so we read after that batch's microtasks,
+      // still before paint. A timer or another rAF could miss a bad frame.
+      const child = probe.appendChild(document.createElement('div'));
+      let frame = 0, scheduled = 0, sampled = 0;
+      const afterResize = new ResizeObserver(() => {
+        if (++sampled !== scheduled) throw new Error('Gutter sample crossed a rendering cycle');
+        read();
+      });
+      const observer = new ResizeObserver(() => {
+        if (!scheduled) return;
+        child.style.width = probe.style.width;
+        if (scheduled === 1) afterResize.observe(child);
+      });
+      observer.observe(probe);
+      const sample = () => {
+        probe.style.width = (++scheduled % 2 + 1) + 'px';
+        frame = requestAnimationFrame(sample);
+      };
+      frame = requestAnimationFrame(sample);
+      function stop() {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+        afterResize.disconnect();
+        probe.remove();
+        return scheduled;
+      }
+      return { probe, stop };
+    }
+    (window as any).startSampling = startSampling;
+
+    // A later observer corrects a provisional 2px offset before paint, then
+    // leaves a real 3px offset in place for exactly one rendering cycle.
+    const offsets: number[] = [];
+    // Register before the sampler so we stop before its fourth frame starts.
+    const done = (async () => {
+      for (let i = 0; i < 4; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    })();
+    const { probe, stop } = startSampling(() => offsets.push(probe.getBoundingClientRect().top));
+    probe.style.transform = 'translateY(2px)';
+    let cycle = 0;
+    const correction = new ResizeObserver(() => {
+      if (!probe.style.width) return;
+      const offset = ++cycle === 2 ? 3 : 0;
+      queueMicrotask(() => { probe.style.transform = 'translateY(' + offset + 'px)'; });
+    });
+    correction.observe(probe);
+    await done;
+    correction.disconnect();
+    return { scheduled: stop(), offsets };
+  });
+  assert.deepEqual(control, { scheduled: 3, offsets: [0, 3, 0] }, 'Sample after resize corrections without losing a one-frame drift');
 
   const cases = [
     { name: 'wide fraction', width: 1437, prefix: '', digits: 141, initialMode: 'live', kind: 'math' },
@@ -78,7 +136,7 @@ try {
         host.EditorStabilityHarness.setGitDiffDetailsVisible(host.ed, true);
         host.ed.setMode('source');
       }
-      const view = host.ed.view;
+      const view: EditorView = host.ed.view;
       view.dispatch({ selection: { anchor: view.state.doc.line(18).from + (scenario.kind === 'math'
         ? scenario.prefix.length + '\\frac{\\frac{a+b'.length : '`a'.length) + scenario.digits } });
       view.focus(); await document.fonts.ready;
@@ -94,27 +152,7 @@ try {
           gutter: gutter?.getBoundingClientRect().top };
       };
       host.baseline = host.readGutter(); host.frames = [];
-      // A timer queued in rAF can run in a later task, after the next preview
-      // update has started. Sample in the rendering cycle, after frame callbacks
-      // and layout. Only the isolated probe changes size, never the editor.
-      const probe = document.body.appendChild(document.createElement('div'));
-      probe.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;contain:strict;height:1px;pointer-events:none';
-      let frame = 0, scheduled = 0;
-      const observer = new ResizeObserver(() => {
-        if (scheduled) host.frames.push(host.readGutter());
-      });
-      observer.observe(probe);
-      const sample = () => {
-        probe.style.width = (++scheduled % 2 + 1) + 'px';
-        frame = requestAnimationFrame(sample);
-      };
-      frame = requestAnimationFrame(sample);
-      host.stopSampling = () => {
-        cancelAnimationFrame(frame);
-        observer.disconnect();
-        probe.remove();
-        return scheduled;
-      };
+      host.stopSampling = host.startSampling(() => host.frames.push(host.readGutter())).stop;
     }, scenario);
     const images: string[] = [];
     const capturePaint = scenario.name === 'fraction fitting changes' || 'language' in scenario;

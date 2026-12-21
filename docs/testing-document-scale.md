@@ -357,9 +357,12 @@ a settled final frame alone cannot pass this contract.
 `scripts/test-display-math-gutter-paint.ts` also replays held-key input at about
 30ms intervals in formula source and inline code, across Live/Source and narrow
 quoted layouts. It compares source content and native gutter DOM rectangles
-after each frame's callbacks, without CodeMirror geometry queries that would
-flush pending measurements and mask a one-frame mismatch. The rendered-source
-gate includes it so both retained and changing preview heights are checked.
+after resize observers have committed their corrections in the same frame.
+An isolated child probe triggers a second resize delivery before paint. A
+control verifies that a 2 px offset corrected in the first delivery disappears
+while a 3 px offset lasting one frame is detected. The sampler avoids CodeMirror
+geometry queries that would flush pending measurements and mask a mismatch.
+The rendered-source gate checks both retained and changing preview heights.
 It also covers browser composition input, saved/agent baselines at 120%/150%
 scale and actual screencast pixel alignment during changing formula fitting.
 
