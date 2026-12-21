@@ -268,14 +268,9 @@ async function checkCellHeightLayoutChanges(page: import('puppeteer-core').Page,
     await page.evaluate(text => {
       (window as any).__tableCellEditor?.destroy();
       const harness = (window as any).TableStabilityHarness;
-      const editor = (window as any).__tableCellEditor = harness.createEditor({
+      (window as any).__tableCellEditor = harness.createEditor({
         parent: document.getElementById('app')!, text, initialMode: 'live', onApplyChanges() {}
       });
-      const handle: typeof import('../webview/src/helpers/shortcuts').handleEditorShortcut = harness.handleEditorShortcut;
-      editor.view.dom.addEventListener('keydown', (event: KeyboardEvent) => {
-        handle(event, { editor, editableMode: 'live', editorSurfaceActive: true, platform: 'windows',
-          requestSave() {}, openFindPanel() {}, requestMode() {} });
-      }, { capture: true });
     }, text);
     await page.waitForSelector(inputAt(2));
     await page.waitForFunction(large => (window as any).TableStabilityHarness

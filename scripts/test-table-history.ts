@@ -592,14 +592,8 @@ async function main() {
       const selectionHead = view.state.selection.main.head;
       const selectionCoords = view.coordsAtPos(selectionHead);
       const viewport = scroller.getBoundingClientRect();
-      view.dom.dispatchEvent(new KeyboardEvent('keydown', {
-        bubbles: true,
-        ctrlKey: true,
-        key: 'z'
-      }));
-      const applied = await editor.undo();
       return {
-        applied,
+        depth: editor.getHistoryDepth(),
         scrollTop: scroller.scrollTop,
         selectionLine: view.state.doc.lineAt(selectionHead).number,
         viewportFromLine: view.state.doc.lineAt(view.viewport.from).number,
@@ -609,10 +603,15 @@ async function main() {
         )
       };
     });
+    await page.keyboard.down('Control');
+    await page.keyboard.press('z');
+    await page.keyboard.up('Control');
     await waitForFrames(page, 8);
     const longHistoryAfterFirstUndo = await page.evaluate(() => {
       const view = (window as any).__tableHistoryEditor.view;
       return {
+        depth: (window as any).__tableHistoryEditor.getHistoryDepth(),
+        previous: view.state.doc.line(42).text,
         line: view.state.doc.line(43).text,
         selectionLine: view.state.doc.lineAt(view.state.selection.main.head).number,
         scrollTop: (view.scrollDOM as HTMLElement).scrollTop,
@@ -620,7 +619,9 @@ async function main() {
       };
     });
     if (
-      !longHistorySetup.applied ||
+      longHistoryAfterFirstUndo.depth.undo !== longHistorySetup.depth.undo - 1 ||
+      longHistoryAfterFirstUndo.depth.redo !== longHistorySetup.depth.redo + 1 ||
+      longHistoryAfterFirstUndo.previous !== '# long history line 42' ||
       longHistoryAfterFirstUndo.line !== 'long history line 43' ||
       longHistoryAfterFirstUndo.selectionLine !== 43 ||
       Math.abs(longHistoryAfterFirstUndo.scrollTop - longHistorySetup.scrollTop) > 1 ||

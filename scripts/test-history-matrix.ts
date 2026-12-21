@@ -1128,16 +1128,16 @@ async function main() {
       return table.querySelectorAll('tbody tr').length;
     }, fixture.table1FirstBefore);
     const commandConsumed = await page.evaluate(() => {
-      const table = document.querySelector<HTMLElement>('.meo-md-html-table:not(.meo-md-html-table-sticky-table)');
-      const command = table?.closest<HTMLElement>('.meo-md-html-table-shell')
-        ?.querySelector<HTMLButtonElement>('button[data-tooltip="Insert row below"]');
+      const owner = document.activeElement!;
+      owner.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }));
+      const command = document.querySelector<HTMLButtonElement>('[data-menu-edge="row"] [data-table-action="insert-row-below"]');
       if (!command) throw new Error('Missing Insert row below control');
-      const consumed = !command.dispatchEvent(new PointerEvent('pointerdown', {
+      const consumed = !command.dispatchEvent(new MouseEvent('mousedown', {
         button: 0,
         bubbles: true,
         cancelable: true
       }));
-      command.dispatchEvent(new PointerEvent('pointerup', { button: 0, bubbles: true }));
+      command.dispatchEvent(new MouseEvent('mouseup', { button: 0, bubbles: true }));
       command.click();
       return consumed;
     });

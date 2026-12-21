@@ -48,15 +48,19 @@ const scrollLiveRenderedBlockToOffset = async (
   }, startLine);
 };
 
-// Mode changes preserve the reading band and proportional block progress.
+// Table mode changes preserve the authored row and progress inside that row.
 const captureLiveBlockReadingAnchor = (page: Page) => page.evaluate(() => {
   const scroller = document.querySelector<HTMLElement>('.editor-host .cm-scroller')!;
   const block = document.querySelector<HTMLElement>('.editor-host [data-meo-rendered-block-start-line="20"]')!;
-  const rect = block.getBoundingClientRect();
   const viewportOffset = scroller.clientHeight / 3;
-  const progress = (scroller.getBoundingClientRect().top + viewportOffset - rect.top) / rect.height;
+  const y = scroller.getBoundingClientRect().top + viewportOffset;
+  const row = Array.from(block.querySelectorAll<HTMLElement>('tr[data-source-line-number]'))
+    .find(row => { const rect = row.getBoundingClientRect(); return rect.top <= y && rect.bottom > y; });
+  if (!row) throw new Error('Reading band must intersect a Live table row');
+  const rect = row.getBoundingClientRect();
+  const progress = (y - rect.top) / rect.height;
   if (progress < 0 || progress > 1) throw new Error('Reading band must be inside the rendered fixture');
-  return { progress, viewportOffset };
+  return { progress, viewportOffset, line: Number(row.dataset.sourceLineNumber) };
 });
 
 const fixtureLines = Array.from({ length: 180 }, (_, index) => `semantic line ${index + 1}`);
@@ -245,13 +249,11 @@ async function main(): Promise<void> {
           ?.querySelector('[data-source-line="20"]')
       ));
       await waitForFrames(page, 3);
-      const previewOffset = await page.$eval<HTMLIFrameElement, number>('.preview-frame', (frame) => {
-        const block = frame.contentDocument?.querySelector<HTMLElement>('[data-source-line="20"]');
-        if (!block) throw new Error('Missing Preview rendered block');
-        return -block.getBoundingClientRect().top;
-      });
-      const previewHeight = await page.$eval<HTMLIFrameElement, number>('.preview-frame', frame =>
-        frame.contentDocument!.querySelector('[data-source-line="20"]')!.getBoundingClientRect().height);
+      const { previewOffset, previewHeight } = await page.$eval('.preview-frame', (frame, line) => {
+        const row = (frame as HTMLIFrameElement).contentDocument!.querySelector(`tr[data-source-line="${line}"]`)!;
+        const rect = row.getBoundingClientRect();
+        return { previewOffset: -rect.top, previewHeight: rect.height };
+      }, readingAnchor.line);
       const expectedOffset = previewHeight * readingAnchor.progress - readingAnchor.viewportOffset;
       assert.ok(Math.abs(previewOffset - expectedOffset) <= 2,
         `Live to Preview lost rendered-block reading progress: ${expectedOffset} -> ${previewOffset}`);
@@ -561,14 +563,14 @@ async function main(): Promise<void> {
     assert.ok(Math.abs(liveOffset - 90) <= 2, `Live block offset was ${liveOffset}`);
 
     const liveReadingAnchor = await captureLiveBlockReadingAnchor(page);
-    const liveToPreviewTrace = await page.evaluate(async () => {
+    const liveToPreviewTrace = await page.evaluate(async line => {
       const observation = (window as typeof window & {
         ProductFrameObservation: { observeContinuousFrames: Function };
       }).ProductFrameObservation;
       const frame = document.querySelector<HTMLIFrameElement>('.preview-frame')!;
       const previewButton = document.querySelector<HTMLButtonElement>('[data-mode="preview"]')!;
       const sample = () => {
-        const block = frame.contentDocument?.querySelector<HTMLElement>('[data-source-line="20"]');
+        const block = frame.contentDocument?.querySelector<HTMLElement>(`tr[data-source-line="${line}"]`);
         const previewVisible = document.querySelector<HTMLElement>('#app')?.dataset.mode === 'preview'
           && frame.getBoundingClientRect().height > 0
           && getComputedStyle(frame).visibility !== 'hidden';
@@ -588,7 +590,7 @@ async function main(): Promise<void> {
         tolerance: 0.25
       });
       return trace.samples.map((entry: any) => entry.metrics);
-    });
+    }, liveReadingAnchor.line);
     const visiblePreviewSamples = liveToPreviewTrace.filter((sample) => sample.previewVisible === 1);
     assert.ok(visiblePreviewSamples.length > 0, `Live to Preview trace never became visible: ${JSON.stringify(liveToPreviewTrace)}`);
     assert.ok(
@@ -597,7 +599,7 @@ async function main(): Promise<void> {
     );
     assert.ok(
       visiblePreviewSamples.every((sample) => Math.abs(sample.offset - (sample.height * liveReadingAnchor.progress - liveReadingAnchor.viewportOffset)) <= 2),
-      `Live to Preview exposed a stale position before settling: ${JSON.stringify({ liveOffset, liveToPreviewTrace })}`
+      `Live to Preview exposed a stale position before settling: ${JSON.stringify({ liveOffset, liveReadingAnchor, liveToPreviewTrace })}`
     );
     const previewRenderedOffset = visiblePreviewSamples.at(-1)!.offset;
     assert.ok(
@@ -624,7 +626,7 @@ async function main(): Promise<void> {
       `Delayed-render Live block offset was ${delayedRenderLiveOffset}`
     );
     const delayedReadingAnchor = await captureLiveBlockReadingAnchor(page);
-    const delayedRenderTrace = await page.evaluate(async ({ html }) => {
+    const delayedRenderTrace = await page.evaluate(async ({ html, line }) => {
       const observation = (window as typeof window & {
         ProductFrameObservation: { observeContinuousFrames: Function };
         __hostMessages?: Array<{ type?: string; requestId?: string }>;
@@ -657,7 +659,7 @@ async function main(): Promise<void> {
         requestAnimationFrame(deliver);
       };
       const trace = await observation.observeContinuousFrames(() => {
-        const block = frame.contentDocument?.querySelector<HTMLElement>('[data-source-line="20"]');
+        const block = frame.contentDocument?.querySelector<HTMLElement>(`tr[data-source-line="${line}"]`);
         return { metrics: {
           previewVisible: document.querySelector<HTMLElement>('#app')?.dataset.mode === 'preview'
             && getComputedStyle(frame).visibility !== 'hidden' ? 1 : 0,
@@ -666,7 +668,7 @@ async function main(): Promise<void> {
         } };
       }, { trigger, stableFrameCount: 12, maxFrameCount: 90, tolerance: 0.25 });
       return trace.samples.map((entry: any) => entry.metrics);
-    }, { html: previewHtml });
+    }, { html: previewHtml, line: delayedReadingAnchor.line });
     const delayedVisibleSamples = delayedRenderTrace.filter((sample) => sample.previewVisible === 1);
     assert.ok(
       delayedVisibleSamples.length > 0

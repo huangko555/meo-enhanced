@@ -43,16 +43,12 @@ async function main(): Promise<void> {
     await waitForFrames(page);
 
     await page.click('tbody tr:first-child td:first-child textarea');
-    await page.evaluate(() => {
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Insert row below"]')!
-        .click();
-    });
+    await page.keyboard.press('ContextMenu');
+    await page.click('[data-menu-edge="row"] [data-table-action="insert-row-below"]');
     await waitForFrames(page);
     await page.click('tbody tr:first-child td:first-child textarea');
-    await page.evaluate(() => {
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete row"]')!
-        .click();
-    });
+    await page.keyboard.press('ContextMenu');
+    await page.click('[data-menu-edge="row"] [data-table-action="delete-row"]');
     await waitForFrames(page);
 
     const before = await page.evaluate(() => ({

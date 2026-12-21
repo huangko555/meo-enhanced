@@ -157,13 +157,20 @@ try {
     'Refreshing unchanged table positions must not wake layout and header observers');
   assert.equal(await page.evaluate(() => (window as any).passiveCaretProbes), 0,
     'Scrolling an inactive table must not create caret mirrors');
-  const editingProbes = await page.evaluate(async () => {
+  await page.evaluate(async () => {
     const view = (window as any).scrollLayoutEditor.view;
     view.scrollDOM.scrollTop = 0;
     for (let n = 0; n < 3; n++) await new Promise(requestAnimationFrame);
-    const input = view.contentDOM.querySelector('tbody textarea') as HTMLTextAreaElement;
-    input.focus();
+  });
+  // Plain text uses the native caret. Vertical navigation needs the visual
+  // line boundary, whereas focusing a fully visible input can skip the probe.
+  await page.click('tbody tr:first-child td:first-child .meo-md-html-table-cell-preview');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowDown');
+  const editingProbes = await page.evaluate(async () => {
+    const view = (window as any).scrollLayoutEditor.view;
     for (let n = 0; n < 3; n++) await new Promise(requestAnimationFrame);
+    const input = view.contentDOM.querySelector('tbody textarea[data-table-row="2"][data-table-col="0"]');
     return { focused: document.activeElement === input, count: (window as any).passiveCaretProbes };
   });
   assert.equal(editingProbes.focused, true);
@@ -397,8 +404,10 @@ try {
       if (scroll.offsetWidth === scroll.clientWidth) throw Error('Missing native scrollbar');
       return { x: rect.right - (scroll.offsetWidth - scroll.clientWidth) / 2, y: rect.top + 10 };
     }, large);
-    const settledRow = () => {
+    const settledRow = (beforeReverse?: number) => {
       const { editor } = (window as any).__drag, scroll = editor.view.scrollDOM;
+      // Native thumb release can precede delivery of its last scroll offset.
+      if (beforeReverse !== undefined && scroll.scrollTop >= beforeReverse) return false;
       const bounds = scroll.getBoundingClientRect();
       const visible = (node: Element) => {
         const rect = node.getBoundingClientRect();
@@ -427,10 +436,11 @@ try {
     const paused = Number(await (await page.waitForFunction(settledRow, { timeout: 2000 })).jsonValue());
     assert.ok(paused > (large ? 450 : 18) && paused < (large ? 900 : 36),
       `Paused thumb should show the distant table while still held: ${paused}`);
+    const beforeReverse = await page.evaluate(() => (window as any).__drag.editor.view.scrollDOM.scrollTop as number);
     await page.mouse.move(grip.x, grip.y + 120);
     await page.mouse.up();
     await page.waitForFunction(() => !(window as any).__drag.viewport.isScrollbarDragging());
-    const released = Number(await (await page.waitForFunction(settledRow, { timeout: 2000 })).jsonValue());
+    const released = Number(await (await page.waitForFunction(settledRow, { timeout: 2000 }, beforeReverse)).jsonValue());
     assert.ok(released > 0 && released < paused / 2, `Reverse drag should settle at the latest table: ${released}`);
     await page.evaluate(() => {
       const { editor, text, selection } = (window as any).__drag;

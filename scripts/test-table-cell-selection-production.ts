@@ -971,10 +971,8 @@ async function main() {
     if (ownerCommit.tag !== 'TEXTAREA' || ownerCommit.selected < 1) {
       throw new Error(`second pointer prevented the owner pointerup: ${JSON.stringify(ownerCommit)}`);
     }
-    await page.evaluate(() => {
-      document.querySelector<HTMLButtonElement>('button[data-tooltip="Delete column"]')!
-        .click();
-    });
+    await page.click('.meo-edge-column');
+    await page.click('[data-menu-edge="column"] [data-table-action="delete-column"]');
     await page.waitForFunction(() => (window as any).__selectionEditor.getText().startsWith('| <tag> |'));
     await page.evaluate((text) => (window as any).__selectionEditor.setText(text), source);
     await page.waitForFunction(() => document.querySelectorAll('.meo-md-html-table-shell').length === 2);
