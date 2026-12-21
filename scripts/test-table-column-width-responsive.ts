@@ -85,7 +85,7 @@ async function checkIcons(page: Page, panel = '.meo-edge-menu') {
     const range = document.createRange();
     range.selectNodeContents(text);
     return { action: button.getAttribute('data-table-action'),
-      widthIcon: button.matches('[data-width-action=reset]') || /^(Remove priority|取消)/.test(button.textContent ?? ''),
+      widthIcon: button.matches('[data-width-action=reset], [data-width-action=priority], [data-width-action=matching]'),
       count: button.querySelectorAll('svg').length, icon: icon?.getAttribute('aria-hidden'),
       rightInset: icon && button.getBoundingClientRect().right - icon.getBoundingClientRect().right,
       width: icon?.getBoundingClientRect().width, iconX: icon?.getBoundingClientRect().left, x: range.getBoundingClientRect().left };
@@ -1185,6 +1185,9 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.equal(await page.$eval(menu + ' button', el => getComputedStyle(el).textAlign), 'left');
     assert.deepEqual(await page.$$eval(menu + ' .meo-column-actions > button:not([data-table-action])', items => items.map(el => el.textContent)),
       ['Prioritize this column', 'Prioritize matching columns 2 total']);
+    const priorityIcons = await page.$$eval(menu + ' [data-width-action] > svg', icons => icons.map(icon => icon.innerHTML));
+    assert.equal(priorityIcons.length, 2);
+    assert.notEqual(priorityIcons[0], priorityIcons[1], 'Matching columns have a distinct expansion arrow');
     assert.equal(await page.$eval(menu + ' .meo-column-count', count => {
       const row = count.parentElement!;
       return count.textContent === '2 total' && row.nextElementSibling?.matches('[data-table-action=table-menu]')
@@ -1554,6 +1557,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.equal(await page.$('.is-priority'), null, 'Inspecting a header does not toggle it');
     assert.equal(await page.$$eval('.meo-layout-actions button', items => items.length), 2);
     assert.equal(await page.$('.meo-layout-actions .meo-column-status'), null);
+    assert.deepEqual(await page.$$eval('.meo-layout-actions [data-width-action] > svg', icons => icons.map(icon => icon.innerHTML)), priorityIcons);
     await page.click('.meo-layout-actions [data-width-action=priority]');
     await page.click(firstHeader);
     assert.equal(await page.$eval('.meo-layout-actions [data-width-action=priority] .meo-column-status', el => el.textContent),
