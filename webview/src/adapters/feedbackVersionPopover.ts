@@ -1,5 +1,6 @@
 import type { UiLanguage } from '../../../src/foundation/uiLanguage';
 import { createVersionInformation } from './versionInformation';
+import { trackHoverMenu } from './hoverMenu';
 
 /** Interactive companion to the navigation item; lives outside the menu's scrolling box. */
 export function createFeedbackVersionPopover(options: {
@@ -15,18 +16,15 @@ export function createFeedbackVersionPopover(options: {
   element.append(information.element); doc.body.append(element);
   anchor.setAttribute('aria-controls', element.id); anchor.setAttribute('aria-expanded', 'false');
   const events = new AbortController();
-  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  let stopTracking: (() => void) | undefined;
   let positionFrame: number | undefined, disposed = false;
   const contains = (target: Node | null) => !!target && (anchor.contains(target) || element.contains(target));
   const clamp = (value: number, minimum: number, maximum: number) => Math.max(minimum, Math.min(value, maximum));
 
-  function cancelClose() {
-    clearTimeout(closeTimer); closeTimer = undefined;
-  }
   function hide() {
-    cancelClose();
+    stopTracking?.(); stopTracking = undefined;
     if (positionFrame !== undefined) view.cancelAnimationFrame(positionFrame); positionFrame = undefined;
-    element.hidden = true; anchor.classList.remove('is-version-open'); anchor.setAttribute('aria-expanded', 'false'); information.close();
+    element.hidden = true; anchor.setAttribute('aria-expanded', 'false'); information.close();
   }
   function position() {
     if (element.hidden || disposed) return;
@@ -50,26 +48,11 @@ export function createFeedbackVersionPopover(options: {
     positionFrame = view.requestAnimationFrame(() => { positionFrame = undefined; position(); });
   }
   function show() {
-    cancelClose();
-    if (disposed || menu.hidden) return;
-    element.hidden = false; anchor.classList.add('is-version-open'); anchor.setAttribute('aria-expanded', 'true');
+    if (disposed || menu.hidden || !element.hidden) return;
+    element.hidden = false; anchor.setAttribute('aria-expanded', 'true');
     information.open(); position();
-  }
-  function enter() {
-    cancelClose();
-    if (element.hidden) show();
-  }
-  function leave(event: PointerEvent | FocusEvent) {
-    if (contains(event.relatedTarget as Node | null)) return;
-    // Pointer transitions must not dismiss a version panel being used by keyboard.
-    if (event.type === 'pointerleave' && (anchor.matches(':focus-visible') || element.querySelector(':focus-visible'))) return;
-    if (event.type === 'focusout' && (anchor.matches(':hover') || element.matches(':hover'))) return;
-    cancelClose();
-    closeTimer = setTimeout(() => {
-      closeTimer = undefined;
-      if (anchor.matches(':hover') || element.matches(':hover') || anchor.matches(':focus-visible') || element.querySelector(':focus-visible')) return;
-      hide();
-    }, 100);
+    if (!element.hidden) stopTracking = trackHoverMenu(anchor, element, menu, hide,
+      { side: element.dataset.side === 'left' || element.dataset.side === 'right' });
   }
   function keydown(event: KeyboardEvent) {
     if (event.key === 'Escape' && !element.hidden) {
@@ -88,11 +71,11 @@ export function createFeedbackVersionPopover(options: {
       }
     }
   }
+  anchor.addEventListener('pointerenter', event => {
+    if (!event.buttons && event.pointerType !== 'touch') show();
+  }, { signal: events.signal });
+  anchor.addEventListener('focusin', show, { signal: events.signal });
   for (const target of [anchor, element] as HTMLElement[]) {
-    target.addEventListener('pointerenter', enter, { signal: events.signal });
-    target.addEventListener('pointerleave', leave, { signal: events.signal });
-    target.addEventListener('focusin', enter, { signal: events.signal });
-    target.addEventListener('focusout', leave, { signal: events.signal });
     target.addEventListener('keydown', keydown, { signal: events.signal });
   }
   view.addEventListener('resize', reposition, { signal: events.signal });

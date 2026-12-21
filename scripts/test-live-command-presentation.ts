@@ -275,7 +275,8 @@ async function localUnitCase(large: boolean, action: string, rich = false) {
   const task = action === 'checkbox', body = (task ? '- [ ] Editable body' : 'Editable body') + (rich ? ' with `inline code`.' : '');
   const prefix = rich ? '| A | B |\n| --- | --- |\n' + '| Stable | Earlier table |\n'.repeat(24) + '\n' : '';
   const text = prefix + `### Unchanged heading\n\n${body}\n\n` + (large ? '\n'.repeat(8000) : 'After.');
-  const host = await open(page, text, false, 'live');
+  assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+  const host = await open(page, text, false, 'live', { toolbarLayout: 'full' });
   const label = `local unit ${action} large ${large} rich ${rich}`;
   try {
     await page.addStyleTag({ content: '.cm-cursor{visibility:hidden!important}' });
@@ -319,7 +320,9 @@ async function localUnitCase(large: boolean, action: string, rich = false) {
       }
       else if (action === 'heading') {
         await page.hover('[data-action="heading"]');
+        assert.ok(await page.$('.heading-dropdown-wrapper.is-open'), label + ': immediate hover');
         await page.click('.heading-dropdown-option[data-level="1"]');
+        assert.equal(await page.$('.heading-dropdown-wrapper.is-open'), null, label + ': choosing a heading dismisses immediately');
         await page.mouse.move(2, 2);
       } else await page.click(`[data-action="${action}"]`);
       await frames(page, 30);

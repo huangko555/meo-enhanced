@@ -1,11 +1,12 @@
 import { ChevronRight, createElement } from 'lucide';
+import { trackHoverMenu } from './hoverMenu';
 
 type Branch = { trigger: HTMLButtonElement; popup: HTMLElement; back?: HTMLButtonElement };
 
 /** Use the existing heading and table pickers both on the toolbar and inside its overflow. */
 export function bindInsertMenu(panel: HTMLElement, branches: Branch[]) {
   let active: Branch | undefined;
-  let left = 0, top = 0;
+  let stopTracking: (() => void) | undefined;
   const inMenu = () => !panel.hidden && panel.classList.contains('is-insert-menu');
   const submenuSpace = () => {
     if (!inMenu()) return 0;
@@ -18,30 +19,37 @@ export function bindInsertMenu(panel: HTMLElement, branches: Branch[]) {
       ? '.format-button:enabled' : 'button:enabled')).filter(item => item.getClientRects().length > 0);
   const close = () => {
     if (!active) return;
-    active.trigger.removeAttribute('aria-expanded');
+    stopTracking?.();
+    stopTracking = undefined;
+    active.trigger.setAttribute('aria-expanded', 'false');
     active.popup.classList.remove('is-open');
     panel.classList.remove('is-drilled-in');
     active = undefined;
   };
   const open = (branch: Branch, hover = false) => {
-    if (!inMenu() || active === branch) return;
+    if (active === branch || branch.trigger.disabled) return;
     close();
     const { trigger, popup } = branch;
-    const menu = panel.getBoundingClientRect();
-    const replace = !!branch.back && menu.right + popup.offsetWidth > innerWidth - 8;
+    const menu = inMenu() ? panel.getBoundingClientRect() : null;
+    const replace = !!menu && !!branch.back && menu.right + popup.offsetWidth > innerWidth - 8;
     if (replace && hover) return;
     active = branch;
     panel.classList.toggle('is-drilled-in', replace);
-    const row = trigger.getBoundingClientRect();
-    left = replace ? Math.max(8, Math.min(menu.left, innerWidth - popup.offsetWidth - 8)) : menu.right;
-    const list = popup.firstElementChild!;
-    const inset = list.clientTop + parseFloat(getComputedStyle(list).paddingTop);
-    top = Math.max(6, Math.min(replace ? menu.top : row.top - inset, innerHeight - popup.offsetHeight - 6));
-    popup.style.setProperty('--submenu-left', left + 'px');
-    popup.style.setProperty('--submenu-top', top + 'px');
-    popup.style.removeProperty('--submenu-reach');
+    if (menu) {
+      const row = trigger.getBoundingClientRect();
+      const left = replace ? Math.max(8, Math.min(menu.left, innerWidth - popup.offsetWidth - 8)) : menu.right;
+      const list = popup.firstElementChild!;
+      const inset = list.clientTop + parseFloat(getComputedStyle(list).paddingTop);
+      const top = Math.max(6, Math.min(replace ? menu.top : row.top - inset, innerHeight - popup.offsetHeight - 6));
+      popup.style.setProperty('--submenu-left', left + 'px');
+      popup.style.setProperty('--submenu-top', top + 'px');
+    }
     popup.classList.add('is-open');
     trigger.setAttribute('aria-expanded', 'true');
+    if (!replace) {
+      const peers = menu ? panel : trigger.closest<HTMLElement>('.mode-toolbar')!;
+      stopTracking = trackHoverMenu(trigger, popup, peers, close, { side: !!menu });
+    }
   };
   for (const branch of branches) {
     const { trigger, popup, back } = branch;
@@ -56,24 +64,30 @@ export function bindInsertMenu(panel: HTMLElement, branches: Branch[]) {
     trigger.setAttribute('aria-haspopup', 'true');
     popup.id = 'insert-' + trigger.dataset.action;
     trigger.setAttribute('aria-controls', popup.id);
-    // Bridge only the triangle between the pointer and the open submenu.
-    // Moving vertically out of the trigger closes it in the same event.
-    const bridge = (event: PointerEvent) => {
-      if (active !== branch || panel.classList.contains('is-drilled-in')) return;
-      popup.style.setProperty('--submenu-reach', Math.max(0, left - event.clientX - 1) + 'px');
-      popup.style.setProperty('--submenu-tip', (event.clientY - top) + 'px');
-    };
-    trigger.addEventListener('pointermove', bridge);
+    trigger.setAttribute('aria-expanded', 'false');
     trigger.addEventListener('pointerenter', event => {
+      if (event.buttons || event.pointerType === 'touch' || active?.popup.querySelector(':focus-visible')) return;
       open(branch, true);
-      bridge(event);
     });
     trigger.addEventListener('click', () => open(branch));
-    popup.firstElementChild?.addEventListener('pointerenter', () => popup.style.removeProperty('--submenu-reach'));
-    trigger.parentElement!.addEventListener('pointerleave', () => {
-      if (active === branch && !panel.classList.contains('is-drilled-in') && !popup.contains(document.activeElement)) close();
+    trigger.addEventListener('keydown', event => {
+      if (inMenu() || !['ArrowDown', 'Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+      open(branch);
+      items(popup).find(item => item !== back)?.focus({ preventScroll: true });
     });
   }
+  document.addEventListener('keydown', event => {
+    if (!active || inMenu() || event.key !== 'Escape' || event.isComposing) return;
+    const { trigger, popup } = active;
+    const restore = popup.contains(document.activeElement);
+    close();
+    if (restore) trigger.focus({ preventScroll: true });
+    event.preventDefault();
+  });
+  document.addEventListener('pointerdown', event => {
+    if (active && !inMenu() && !active.trigger.parentElement?.contains(event.target as Node)) close();
+  }, true);
   panel.addEventListener('scroll', close);
   panel.addEventListener('focusin', event => {
     if (active && !active.trigger.parentElement?.contains(event.target as Node)) close();

@@ -198,7 +198,23 @@ async function main(): Promise<void> {
       }));
       assert.ok(await page.$('[data-table-action="delete-row"]:disabled'));
       const insert = '[data-table-action="insert-row-below"]';
+      const branch = '[data-table-action=table-menu]';
+      const background = () => page.$eval(branch, el => getComputedStyle(el).backgroundColor);
+      const idle = await background();
+      await page.hover(branch);
+      assert.notEqual(await background(), idle);
+      const target = await page.$eval('.meo-table-submenu [data-table-action=delete-table]', el => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+      await page.mouse.move(target.x, target.y, { steps: 12 });
+      assert.ok(await page.$('.meo-table-submenu [data-table-action=delete-table]:hover'));
+      assert.equal(await background(), idle);
+      await page.mouse.move(850, 400);
+      assert.ok(await page.$('.meo-table-submenu'));
+      await page.hover(branch);
       await page.hover(insert);
+      assert.equal(await page.$('.meo-table-submenu'), null, 'A sibling command closes the flyout immediately');
       const hover = await page.$eval(insert, el => getComputedStyle(el).backgroundColor);
       await page.mouse.down();
       assert.notEqual(await page.$eval(insert, el => getComputedStyle(el).backgroundColor), hover);
@@ -212,7 +228,6 @@ async function main(): Promise<void> {
       await waitForFrames(page);
       await page.hover('tbody td:first-child');
       await page.click('.meo-edge-row');
-      const branch = '[data-table-action=table-menu]';
       await page.hover(branch);
       assert.equal(await page.$('.meo-table-submenu'), null, 'Hover cannot replace the menu under the pointer');
       await page.click(branch);

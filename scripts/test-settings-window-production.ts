@@ -876,8 +876,18 @@ try {
       return separator.matches('[role=separator]') && line.height === 1 && line.width > 0 &&
         previous.bottom < line.top && line.bottom < row.top && row.left === previous.left && row.height === previous.height;
     }), 'a horizontal separator divides the last insert command from the layout action');
+    const headingButton = '[data-action=heading]';
+    const headingBackground = () => page.$eval(headingButton, el => getComputedStyle(el).backgroundColor);
+    const idleHeading = await headingBackground();
     await page.hover('.is-insert-menu [data-action=heading]');
     await page.waitForSelector('.heading-dropdown-wrapper.is-open', { visible: true });
+    assert.notEqual(await headingBackground(), idleHeading);
+    await page.mouse.move(2, 650);
+    assert.equal(await headingBackground(), idleHeading);
+    assert.ok(await page.$('.heading-dropdown-wrapper.is-open'), 'Leaving both regions starts a grace period');
+    await page.hover(headingButton);
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.ok(await page.$('.heading-dropdown-wrapper.is-open'), 'Reentry cancels dismissal');
     const assertFlyout = async (selector: string, count: number) => {
       const result = await page.evaluate(selector => {
         const panel = document.querySelector('.is-insert-menu')!;
@@ -910,6 +920,7 @@ try {
       assert.ok(await page.$eval(selector, el => el.matches(':hover')), 'The submenu must stay open along a diagonal pointer path');
     };
     await moveDiagonally('.heading-dropdown-option[data-level="6"]');
+    assert.equal(await headingBackground(), idleHeading, 'Moving into the child clears only the parent highlight');
     await page.click('.heading-dropdown-option[data-level="6"]');
     assert.match((await editor()).text, /^###### 轻量编辑器/);
     await chord('z');
@@ -971,6 +982,21 @@ try {
     await page.click(fullToolbar);
     await assertFullToolbar();
     assert.ok(await page.$('.format-group [data-action=heading]'));
+    const fullIdle = await headingBackground();
+    await page.hover(headingButton);
+    assert.notEqual(await headingBackground(), fullIdle);
+    assert.ok(await page.$('.heading-dropdown-wrapper.is-open'));
+    await page.hover('.heading-dropdown-option[data-level="3"]');
+    assert.equal(await headingBackground(), fullIdle);
+    await page.hover('.format-group [data-action=table]');
+    assert.equal(await page.$('.heading-dropdown-wrapper.is-open'), null);
+    assert.ok(await page.$('.table-dropdown-wrapper.is-open'));
+    await page.mouse.move(2, 650);
+    assert.ok(await page.$('.table-dropdown-wrapper.is-open'));
+    await page.waitForSelector('.table-dropdown-wrapper.is-open', { hidden: true, timeout: 1000 });
+    await page.hover(headingButton);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$('.heading-dropdown-wrapper.is-open'), null);
     assert.equal((await editor()).position, beforeLayout.position);
     assert.equal((await editor()).text, source);
     await action('精简工具栏');

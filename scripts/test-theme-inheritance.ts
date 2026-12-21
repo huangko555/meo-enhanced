@@ -8,6 +8,7 @@ import githubDark from '@shikijs/themes/github-dark';
 import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
 import { createHighlighter } from 'shiki';
+import { defaultInputAssistance } from '../src/foundation/editingPreferences';
 
 const baseline = process.argv.includes('--baseline');
 const nativeGrammar = process.env.MEO_VSCODE_MARKDOWN_GRAMMAR;
@@ -148,6 +149,7 @@ try {
     await page.addScriptTag({ content: bundle });
     await page.evaluate(init => window.dispatchEvent(new MessageEvent('message', { data: init })), {
       type: 'init', documentId: 'file:///theme.md', text: markdown, version: 1, savedRevision: { version: 1, text: markdown }, diagnostics: [],
+      editingPreferences: { input: defaultInputAssistance, shortcuts: {}, toolbarLayout: 'full' },
       mode: 'live', uiLanguage: 'zh-CN', sourceLineNumbers: 'on', previewAppearance: 'auto', previewFontFamily: '', previewSourceColoring: false,
       previewShowComments: false, editorAppearance: 'manual' in profile ? profile.manual : 'auto', gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false,
       diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false,

@@ -220,13 +220,17 @@ try {
       .map(({ format, includeTableOfContents }) => [format, includeTableOfContents])
   ));
   assert.deepEqual(requests, options.map(option => [...option]));
+  const exportBackground = () => page.$eval('.preview-export-trigger', el => getComputedStyle(el).backgroundColor);
+  const idleExport = await exportBackground();
   const exportState = () => page.$eval('.preview-export-menu', menu => ({
     expanded: document.querySelector('.preview-export-trigger')!.getAttribute('aria-expanded'),
     opacity: getComputedStyle(menu).opacity, visibility: getComputedStyle(menu).visibility
   }));
   await page.hover('.preview-export-trigger');
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.preview-export-menu')!).opacity === '1');
+  assert.notEqual(await exportBackground(), idleExport);
   await page.mouse.move(4, 400);
+  assert.equal(await exportBackground(), idleExport, 'The trigger clears immediately during the close delay');
   assert.deepEqual(await exportState(), { expanded: 'true', opacity: '1', visibility: 'visible' }, 'Pointer exit preserves the interactive menu during the close delay');
   await page.hover('.preview-export-menu-action');
   await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 450)));

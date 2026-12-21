@@ -117,7 +117,7 @@ export async function testFeedbackVersionPopover(ownerPage: Page, script: string
       return timing.hiddenAt - timing.events.filter((event: any) => event.type === 'pointerleave'
         && (event.target.includes('more-tools-feedback-link') || event.target.includes('feedback-version-popover'))).at(-1).at;
     });
-    assert.ok(hideDelay >= 95 && hideDelay < 1000, `Dismissal allows 100ms to cross the gap (${hideDelay}ms)`);
+    assert.ok(hideDelay >= 195 && hideDelay < 1000, `Dismissal allows 200ms to cross the gap (${hideDelay}ms)`);
     assert.equal(await page.$eval('.feedback-version-popover', e => (e as HTMLElement).hidden), true);
     await page.hover('.more-tools-feedback-link');
     await page.waitForSelector('.feedback-version-popover:not([hidden])');
@@ -126,7 +126,7 @@ export async function testFeedbackVersionPopover(ownerPage: Page, script: string
       return { x: r.right, y: (anchor.top + anchor.bottom) / 2 };
     });
     await page.mouse.move(seam.x, seam.y, { steps: 5 });
-    await new Promise(resolve => setTimeout(resolve, 150));
+    await new Promise(resolve => setTimeout(resolve, 250));
     assert.equal(await page.$eval('.feedback-version-popover', e => (e as HTMLElement).hidden), false,
       'Crossing the pointer bridge cancels the pending dismissal');
     await page.hover('.feedback-version-copy');
@@ -248,6 +248,6 @@ export async function testFeedbackVersionPopover(ownerPage: Page, script: string
     assert.equal(await page.$('.feedback-version-popover'), null, 'Disposal removes the portal and releases its listeners');
     assert.deepEqual(errors, [], 'The feedback interaction has no browser errors');
     await page.close();
-    console.log(`Feedback versions ${language}/${appearance}: immediate reveal, 100ms dismissal, pointer bridge, copy/retry, late completion, keyboard, shared snapshot and narrow layout passed`);
+    console.log(`Feedback versions ${language}/${appearance}: immediate reveal, 200ms dismissal, pointer bridge, copy/retry, late completion, keyboard, shared snapshot and narrow layout passed`);
   }
 }

@@ -9,6 +9,7 @@ import { checkSettings } from './adapters/documentCheckSettings';
 import { createMarkdownlint } from './adapters/markdownlint';
 import { createDocumentCheck } from './adapters/documentCheck';
 import { bindInsertMenu } from './adapters/insertMenu';
+import { trackHoverMenu } from './adapters/hoverMenu';
 import { commandIcons, stateIcons } from './adapters/commandIcons';
 import { createQuickActions, type QuickAction } from './adapters/quickActions';
 import { TableLayouts } from './application/tableLayouts';
@@ -846,12 +847,6 @@ tableGrid.addEventListener('mouseleave', () => {
 });
 tableGrid.addEventListener('keydown', event => {
   if (!(event.target instanceof HTMLButtonElement)) return;
-  if (event.key === 'Escape' && !tableWrapper.closest('.is-insert-menu')) {
-    event.preventDefault();
-    tableWrapper.classList.add('is-dismissed');
-    tableBtn.focus();
-    return;
-  }
   const col = Number(event.target.dataset.col), row = Number(event.target.dataset.row);
   if (!['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
   if (event.key === 'ArrowLeft' && col === 1) return; // Let the parent menu return to its trigger.
@@ -863,18 +858,10 @@ tableGrid.addEventListener('keydown', event => {
     tableCells[(y - 1) * gridSize + x - 1].focus();
   }
 });
-// The full toolbar opens on hover. Release the area over the newly inserted table
-// immediately, even if the pointer hasn't moved since picking the size.
-tableBtn.addEventListener('pointerenter', () => tableWrapper.classList.remove('is-dismissed'));
-tableBtn.addEventListener('keydown', event => {
-  if (tableWrapper.closest('.is-insert-menu') || !['ArrowDown', 'Enter', ' '].includes(event.key)) return;
-  event.preventDefault();
-  tableCells[0].focus();
-});
 tableGrid.addEventListener('click', (event) => {
   const cell = (event.target as Element).closest<HTMLElement>('.table-grid-cell');
   if (!cell || !editor) return;
-  if (!tableWrapper.closest('.is-insert-menu')) tableWrapper.classList.add('is-dismissed');
+  insertMenu.close();
   editor.insertFormat('table', { cols: Number(cell.dataset.col), rows: Number(cell.dataset.row) });
   editor.focus();
 });
@@ -1211,13 +1198,11 @@ root.addEventListener('meo-manage-table-widths', event => {
 exportControl.className = 'preview-export-control';
 exportControl.append(exportButton, exportMenu);
 
-let exportMenuCloseTimer: number | null = null;
-const cancelExportMenuClose = (): void => {
-  if (exportMenuCloseTimer !== null) window.clearTimeout(exportMenuCloseTimer);
-  exportMenuCloseTimer = null;
-};
+let stopExportTracking: (() => void) | undefined;
 const setExportMenuExpanded = (expanded: boolean): void => {
-  cancelExportMenuClose();
+  if (expanded === !!stopExportTracking) return;
+  stopExportTracking?.();
+  stopExportTracking = expanded ? trackHoverMenu(exportButton, exportMenu, toolbar, dismissExportMenu) : undefined;
   exportControl.classList.toggle('is-expanded', expanded);
   exportButton.setAttribute('aria-expanded', expanded ? 'true' : 'false');
 };
@@ -1232,22 +1217,12 @@ const positionExportMenu = (): void => {
     exportMenu.style.left = `${viewportPadding - bounds.left}px`;
   }
 };
-exportControl.addEventListener('pointerenter', () => {
+exportControl.addEventListener('pointerenter', event => {
+  if (event.buttons || event.pointerType === 'touch') return;
   previewOptionsMenu.close();
   positionExportMenu();
   exportControl.classList.remove('is-dismissed');
   setExportMenuExpanded(true);
-});
-exportControl.addEventListener('pointerleave', () => {
-  exportControl.classList.remove('is-dismissed');
-  cancelExportMenuClose();
-  if (exportButton.getAttribute('aria-expanded') !== 'true') return;
-  // Keyboard navigation owns the open menu until focus moves away or Escape is pressed.
-  if (exportControl.contains(document.activeElement) && document.activeElement?.matches(':focus-visible')) return;
-  exportMenuCloseTimer = window.setTimeout(() => {
-    if (exportControl.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
-    setExportMenuExpanded(false);
-  }, 200);
 });
 exportControl.addEventListener('focusin', () => {
   previewOptionsMenu.close();
@@ -1763,7 +1738,7 @@ fullToolbarButton.addEventListener('click', () => {
   void changeDisplayPreference({ type: 'toolbarLayout', value: 'full' });
 });
 const setToolbarOverflowVisible = (visible: boolean): void => {
-  if (!visible) insertMenu.close();
+  if (!visible && !toolbarOverflowSection.hidden) insertMenu.close();
   toolbarOverflowSection.hidden = !visible;
   toolbarOverflowIndicator.setAttribute('aria-expanded', String(visible));
   toolbarOverflowIndicator.classList.toggle('is-active', visible);
@@ -1850,6 +1825,7 @@ const toolbarOverflowHomes = new Map<HTMLElement, Comment>();
 let toolbarOverflowLayoutKey = '';
 
 const restoreToolbarOverflowItems = (): void => {
+  insertMenu.close();
   fullToolbarSeparator.remove();
   fullToolbarButton.remove();
   for (const [item, home] of toolbarOverflowHomes) {
@@ -5711,6 +5687,7 @@ headingDropdown.addEventListener('click', (event) => {
   const option = (event.target as Element).closest('.heading-dropdown-option') as HTMLElement | null;
   if (!option || !editor) return;
   const level = parseInt(option.dataset.level ?? '', 10);
+  insertMenu.close();
   editor.insertFormat('heading', level);
   editor.focus();
 });

@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Copy, createElement, type IconNode } from 'lucide';
 import { tableCommandIcons } from '../adapters/tableCommandIcons';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
+import { trackHoverMenu } from '../adapters/hoverMenu';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { action, columnPriorityActions, tableWidthActions, headerApproach, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
@@ -376,16 +377,8 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         branch.setAttribute('aria-controls', child.id);
         submenu = { panel: child, trigger: branch, events: lifetime };
         if (!stacked) {
-          // Allow diagonal travel from the trigger to the lower commands.
-          let timer = 0;
-          const cancel = () => clearTimeout(timer);
-          const leave = () => { cancel(); timer = window.setTimeout(closeSubmenu, 220); };
-          const options = { signal: lifetime.signal };
-          for (const element of [branch, child]) {
-            element.addEventListener('pointerenter', cancel, options);
-            element.addEventListener('pointerleave', leave, options);
-          }
-          lifetime.signal.addEventListener('abort', cancel, { once: true });
+          const stop = trackHoverMenu(branch, child, actions, closeSubmenu, { side: true, keyboard: () => !!keyboardOwner });
+          lifetime.signal.addEventListener('abort', stop, { once: true });
         }
         if (keyboard) highlight(list.querySelector<HTMLButtonElement>('[data-table-action=copy-table]')!);
       };

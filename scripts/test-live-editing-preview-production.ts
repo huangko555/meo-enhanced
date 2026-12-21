@@ -46,7 +46,7 @@ async function checkTableInsertionPaint(atEnd: boolean, fromSlash: boolean, insi
   const expected = prefix + (insideInline ? inline + '\n\n' : '')
     + (fromSlash ? slashTable : toolbarTable).markdown + (insideInline ? '\n\n' + rest : '') + suffix;
   const page = await browser.newPage();
-  const host = await open(page, prefix + inline + rest + suffix, false, 'live', { scrollBeyondLastLine: true });
+  const host = await open(page, prefix + inline + rest + suffix, false, 'live', { scrollBeyondLastLine: true, toolbarLayout: 'full' });
   try {
     await page.setViewport({ width: 1200, height: 635 });
     await page.$eval('.editor-host .cm-content', (content, anchor) => {
@@ -225,6 +225,7 @@ async function insertAtScrollEnd(large: boolean, test = toolbarTable, nearViewpo
   const page = await browser.newPage();
   const host = await open(page, text, false, 'live', {
     scrollBeyondLastLine, uiLanguage: 'zh-CN', outlineVisible: tableBoundary === 'blank-exit',
+    toolbarLayout: 'full',
     saveClipboardImage: () => ({ path: 'test.png', fileName: 'test.png' }),
     resolveImageSrc: async () => {
       if (test.pasteImage) await Bun.sleep(650);

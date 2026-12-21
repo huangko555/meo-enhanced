@@ -10,6 +10,7 @@ import type { SavedImagePath } from '../src/protocol/clipboardImageSave';
 import { decodePreviewRenderRequest } from '../src/protocol/previewRender';
 import { openingMermaidHints, webviewPreloadModules } from '../src/extension/webviewResourceHints';
 import { readPreviewFixtureText } from './preview-render-fixture';
+import { defaultInputAssistance } from '../src/foundation/editingPreferences';
 
 // Keep production code splitting and Workers: an IIFE mounts the editor before
 // the background Preview captures its typography and cannot expose this race.
@@ -165,6 +166,7 @@ async function assertStablePaint(page: Page, clip: PaintClip | readonly PaintCli
 async function open(page: Page, text: string, coldPreview = false, initialMode: 'source' | 'live' | 'preview' = 'source',
   testOptions: { uiLanguage?: 'en' | 'zh-CN'; beforePreviewRender?: () => Promise<void>; outlineVisible?: boolean; latexDelimiters?: boolean;
     scrollBeyondLastLine?: boolean;
+    toolbarLayout?: 'full' | 'compact';
     headingFoldRestore?: readonly string[];
     readingPositionRestore?: { line: number; lineOffset: number };
     productionResourceLoading?: boolean;
@@ -215,6 +217,7 @@ async function open(page: Page, text: string, coldPreview = false, initialMode: 
         fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false,
         latexDelimiters: testOptions.latexDelimiters ?? false,
         scrollBeyondLastLine: testOptions.scrollBeyondLastLine,
+        editingPreferences: testOptions.toolbarLayout && { input: defaultInputAssistance, shortcuts: {}, toolbarLayout: testOptions.toolbarLayout },
         findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: testOptions.outlineVisible ?? false, outlineWidth: 260,
         headingFoldRestore: testOptions.headingFoldRestore,
         readingPositionRestore: testOptions.readingPositionRestore,
