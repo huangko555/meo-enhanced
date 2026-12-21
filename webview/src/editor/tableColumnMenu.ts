@@ -234,8 +234,12 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
     for (const root of new Set([document, doc])) {
       root.addEventListener('pointermove', e => {
         if (menu || marker.contains(e.target as Node)) return;
-        if (root === doc && e.clientY >= rect.top - headerApproach && e.clientY < rect.top
-          && e.clientX >= rect.left && e.clientX < rect.right) return;
+        // The pointer may cross from Preview into the toolbar above the frame.
+        // Measure both events against the visible marker in editor coordinates.
+        const x = e.clientX + (root === doc ? originX : 0);
+        const y = e.clientY + (root === doc ? originY : 0);
+        if (!e.buttons && e.pointerType !== 'touch' && y >= anchor - headerApproach && y < anchor
+          && x >= start && x < end) return;
         const target = e.target as Element;
         if (cell.contains(target)) return;
         // Preview hits the neighbouring header on the far half of a divider.

@@ -123,6 +123,27 @@ async function checkIcons(page: Page, panel = '.meo-edge-menu') {
   }
 }
 
+async function checkStickyColumnRetention(page: Page, selector = '.meo-edge-column.is-flush') {
+  const marker = (await page.waitForSelector(selector, { visible: true, timeout: 1500 }))!;
+  const box = (await marker.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  assert.ok(y > 24, 'Leave room above the editor for pointer overshoot');
+  await page.mouse.move(x, y);
+  // Preview retains its extra 4px hit area above the 10px handle.
+  for (const offset of [selector === '.meo-column-marker' ? 10 : 6, 16]) {
+    await page.mouse.move(x, y - offset, { steps: 3 });
+    await settle(page);
+    assert.ok(await marker.evaluate((button, x, y) => button.isConnected && !button.matches(':hover')
+      && !button.contains(document.elementFromPoint(x, y)), x, y - offset),
+    'Keep the same sticky handle visible above its hit area without intercepting the toolbar');
+  }
+  await page.mouse.move(x, y);
+  assert.ok(await marker.evaluate(button => button.matches(':hover')), 'Return directly to the handle');
+  await page.mouse.move(x, y - 24);
+  await settle(page);
+  assert.equal(await page.$('.meo-edge-column, .meo-column-marker'), null, 'Leaving the approach band releases the handle');
+}
+
 async function exerciseTableEdges(page: Page) {
   const table = ['| Alpha | Beta | Gamma |', '| --- | --- | --- |',
     '| a2 | b2 | c2 |', '| a1 | b1 | c1 |', '| a3 | b3 | c3 |'].join('\n');
@@ -508,6 +529,7 @@ async function exerciseTableEdges(page: Page) {
         before.depth + Number(before.text !== expected));
     }
   }
+  const toolbarSpace = await page.addStyleTag({ content: '#app { box-sizing: border-box; padding-top: 40px; }' });
   for (const large of [false, true]) {
     const sample = table + '\n| tail | b | c |'.repeat(large ? 1200 : 100);
     assert.equal(await page.evaluate(value => {
@@ -519,6 +541,8 @@ async function exerciseTableEdges(page: Page) {
     await page.$eval('.cm-scroller', el => { el.scrollTop = 480; });
     await page.waitForSelector('.meo-md-html-table-sticky-chrome.is-visible', { visible: true });
     const floatingHeader = '.meo-md-html-table-sticky-chrome.is-visible thead th:nth-child(2)';
+    await page.hover(floatingHeader);
+    await checkStickyColumnRetention(page);
     await page.hover(floatingHeader);
     await settle(page);
     assert.equal(await page.$('.meo-edge-row'), null, 'A floating header has no row action');
@@ -545,6 +569,7 @@ async function exerciseTableEdges(page: Page) {
     await checkInsertedCell(0, 2);
     assert.equal(await page.$('.meo-md-html-table-sticky-chrome.is-visible'), null, 'The editable header is exposed');
   }
+  await toolbarSpace.evaluate(style => style.remove());
   await start();
   await page.hover(selector + ' thead th:first-child');
   await settle(page);
@@ -1231,6 +1256,8 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     const stickyGrip = '.meo-md-html-table-sticky-chrome.is-visible th:last-child [data-table-resize-column]';
     await page.waitForSelector(stickyGrip, { visible: true, timeout: 2000 });
     await settle(page);
+    await page.hover('.meo-md-html-table-sticky-chrome.is-visible th:last-child');
+    await checkStickyColumnRetention(page);
     await openColumn(stickyGrip, true);
     assert.ok(await page.$eval(stickyGrip, handle => {
       const row = handle.closest('th')!.getBoundingClientRect();
@@ -1361,6 +1388,10 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       if (bottom < 0) {
         assert.equal(await page.$(marker), null, 'A fully scrolled-out Preview header has no floating trigger');
         continue;
+      }
+      if (bottom === 50) {
+        await checkStickyColumnRetention(page, marker);
+        await page.mouse.move(x, viewport.y + 15);
       }
       await clickMarker(x, y);
       const above = bottom > viewport.height;
