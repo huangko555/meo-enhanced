@@ -1241,9 +1241,16 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     const positions = (selector: string) => Array.from(panel.querySelectorAll(selector),
       node => Math.round(node.getBoundingClientRect().left - left));
     const create = panel.querySelector('[data-action="create-snapshot"]')!;
+    const browse = panel.querySelector('.changes-review-browse')!.getBoundingClientRect();
+    const off = panel.querySelector('[data-baseline="none"]')!;
     const label = document.createRange();
     label.selectNodeContents(create.lastChild!);
     return {
+      historyGap: off.getBoundingClientRect().top - browse.bottom,
+      divider: getComputedStyle(off.parentElement!).borderTopWidth,
+      documentDivider: getComputedStyle(off.nextElementSibling!).borderTopWidth,
+      snapshotGap: panel.querySelector('.snapshot-entries .split-button')!.getBoundingClientRect().top
+        - create.getBoundingClientRect().bottom,
       icons: positions('.changes-review-option > svg, .changes-review-option-icon, [data-action="create-snapshot"] svg'),
       actions: [...positions('.changes-review-browse span, .changes-review-option-label'),
         Math.round(label.getBoundingClientRect().left - left)],
@@ -1257,6 +1264,10 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     };
   });
   assert.deepEqual(columns.icons, [16, 16, 16]);
+  assert.equal(columns.historyGap, 9);
+  assert.equal(columns.divider, '1px');
+  assert.equal(columns.documentDivider, '1px');
+  assert.equal(columns.snapshotGap, 8);
   assert.deepEqual(columns.actions, [38, 38, 38]);
   assert.deepEqual(columns.headings, [16, 16, 16]);
   assert.deepEqual(columns.heights, [30, 30, 30]);
@@ -1269,6 +1280,13 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.ok(await page.$eval('.comparison-versions', el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth
     && el.getBoundingClientRect().bottom <= innerHeight), 'Expanded versions share a single bounded scroll area');
   await capture('snapshots');
+  await page.click('.snapshot-entries .changes-review-split-action');
+  assert.ok(await page.$eval('.snapshot-entries .split-button', row =>
+    getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)'
+    && getComputedStyle(row.querySelector('[aria-checked=false]')!).backgroundColor === 'rgba(0, 0, 0, 0)'),
+  'An unselected snapshot also highlights the full row during confirmation');
+  await capture('unselected-delete');
+  await page.keyboard.press('Escape');
   await page.click('.snapshot-entries .split-button-menu:nth-child(2) .changes-review-snapshot-select');
   assert.equal(await page.evaluate(() => (window as any).__sent.findLast((m: any) => m.action === 'select')?.updatedAt), 1797784995000);
   await page.evaluate(() => {
@@ -1299,8 +1317,65 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.mouse.move(10, 170);
   assert.deepEqual(await snapshotColors(), resting);
   await capture('split-rest');
-  await page.click('.snapshot-entries .changes-review-split-action');
-  assert.equal(await page.evaluate(() => (window as any).__sent.findLast((m: any) => m.action === 'delete')?.updatedAt), 1797784995000);
+  const remove = '.snapshot-entries .changes-review-split-action';
+  const confirmationBackground = () => page.$eval('.snapshot-entries .split-button', row => [
+    getComputedStyle(row).backgroundColor, getComputedStyle(row.querySelector('[aria-checked]')!).backgroundColor
+  ]);
+  const deletions = () => page.evaluate(() => (window as any).__sent.filter((m: any) => m.type === 'snapshotRequest'
+    && m.action === 'delete').map((m: any) => m.updatedAt));
+  const originalButton = await page.$eval(remove, el => el.getBoundingClientRect().toJSON());
+  const snapshotLayout = () => page.$$eval('.snapshot-entries .changes-review-snapshot-select :is(span, time, svg)',
+    nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+  const beforeConfirm = await snapshotLayout();
+  await page.click(remove);
+  assert.deepEqual(await deletions(), []);
+  assert.equal(await page.$eval(remove, el => el.textContent), zh ? '确认删除' : 'Delete?');
+  assert.deepEqual(await snapshotLayout(), beforeConfirm, 'Confirmation overlays the row without shifting any content');
+  assert.ok(await page.$eval(remove, (el, original) => {
+    const box = el.getBoundingClientRect();
+    const time = el.parentElement!.querySelector('time')!;
+    const check = el.parentElement!.querySelector('.changes-review-snapshot-select svg')!.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return el.getAttribute('data-emphasis') === 'danger' && style.position === 'absolute'
+      && style.borderRadius === '6px' && getComputedStyle(el, '::before').content === 'none'
+      && box.left < original.left && box.right < original.right && box.top > original.top && box.bottom < original.bottom
+      && box.left <= check.left && document.elementFromPoint(check.left + 5, check.top + 5) === el
+      && box.height >= 24 && time.getBoundingClientRect().right < box.left && el.scrollWidth <= el.clientWidth;
+  }, originalButton), 'Rounded confirmation floats inside the row without covering the timestamp');
+  assert.notEqual((await snapshotColors())[1], hovering[1]);
+  assert.deepEqual(await confirmationBackground(), [resting[0], resting[1]],
+    'The selected background covers the full row behind the floating button');
+  const warningText = await page.$eval(remove, el => getComputedStyle(el).color);
+  await capture('snapshot-delete');
+  await page.mouse.move(10, 170);
+  assert.equal(await page.$eval(remove, el => getComputedStyle(el).color), warningText,
+    'Hover must preserve the confirmation foreground');
+  const armedColor = (await snapshotColors())[1];
+  assert.notEqual(armedColor, resting[1]);
+  await page.hover('.snapshot-entries .changes-review-snapshot-select');
+  assert.equal((await snapshotColors())[1], armedColor, 'The adjacent choice must not override the warning color');
+  assert.deepEqual(await confirmationBackground(), [resting[0], resting[1]], 'Hover keeps the row background continuous');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.$(remove + ':focus svg'), 'Escape cancels inline and leaves the menu open');
+  await page.keyboard.press('Enter');
+  assert.ok(await page.$(remove + '[data-emphasis="danger"]'));
+  await page.keyboard.press('ArrowUp');
+  assert.ok(await page.$(remove + ' svg'), 'Moving focus cancels the pending deletion');
+  if (!large && zh) {
+    await page.click(remove);
+    await page.waitForSelector(remove + ' svg', { visible: true, timeout: 5000 });
+  }
+  assert.deepEqual(await deletions(), []);
+  await page.click(remove);
+  await page.click(remove);
+  assert.deepEqual(await deletions(), [1797784995000]);
+  await page.evaluate(() => {
+    const req = (window as any).__sent.findLast((m: any) => m.action === 'delete');
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
+      result: { ok: true, value: { snapshots: [] } } } }));
+  });
+  await page.waitForSelector('.snapshot-entries:empty');
+  assert.equal(await page.$eval('.snapshot-entries', list => getComputedStyle(list).marginTop), '0px');
   await page.keyboard.press('Escape');
   await page.setViewport({ width: 640, height: 550 });
   await page.click('.changes-review-trigger');

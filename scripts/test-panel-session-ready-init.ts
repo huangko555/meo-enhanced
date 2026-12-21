@@ -22,7 +22,6 @@ const document = createPanelSessionTestDocument(
   '# Preview startup\r\n\r\nBody'
 );
 const snapshotRoot = await mkdtemp(join(tmpdir(), 'meo-history-'));
-let confirmSnapshot = false;
 let warningCount = 0;
 const pageId = 'page_panel_ready';
 let emitSaveStateChange: () => void = () => undefined;
@@ -47,7 +46,7 @@ const mocked = createPanelSessionVscodeMock(document, {
   }
 });
 Object.assign(mocked.window, {
-  showWarningMessage: async (_: string, _opts: unknown, confirm: string) => { warningCount++; return confirmSnapshot ? confirm : undefined; },
+  showWarningMessage: async () => { warningCount++; },
   showErrorMessage: async () => undefined
 });
 Object.assign(mocked.ConfigurationTarget, { Workspace: 2, WorkspaceFolder: 3 });
@@ -301,9 +300,6 @@ try {
   assert.deepEqual(messages.find(m => m.requestId === 'confirmed')?.result, { ok: true, value: { snapshots: [] } });
   assert.equal(warningCount, warnings, 'Webview confirms restores without a second native prompt');
   assert.deepEqual(await files.list(), manual, 'Restore validation must not create a backup');
-  await controller.handleMessage({ type: 'snapshotRequest', action: 'delete', requestId: 'cancel-delete', updatedAt: older });
-  assert.deepEqual(await files.list(), manual, 'Cancel must not delete a snapshot');
-  confirmSnapshot = true;
   // Backups from earlier versions must remain readable.
   await files.save('recovery', check.text);
   const reopened = createDocumentSnapshots(snapshotRoot, key);
@@ -314,12 +310,13 @@ try {
   const beforeRemove = warningCount;
   await Promise.all([controller.handleMessage(remove), controller.handleMessage(remove)]);
   await controller.handleMessage(remove);
-  assert.equal(warningCount, beforeRemove + 1);
+  assert.equal(warningCount, beforeRemove, 'Deletion is confirmed inline without a native prompt');
   const replies = messages.filter(m => m.requestId === 'remove').map(m => decodeSnapshotResponse(m)?.result);
   assert.ok(replies[0]?.ok);
   assert.deepEqual(replies, [replies[0], replies[0], replies[0]]);
   assert.equal(messages.filter(m => m.type === 'fixedBaselineChanged').at(-1)?.pinned, false);
   assert.equal((await files.list()).length, 2);
+  assert.ok(!(await files.list()).some(item => item.updatedAt === older));
   for (let n = 0; n < 11; n++) await files.save('manual', 'draft ' + n);
   for (let n = 0; n < 4; n++) await files.save('recovery', 'restore ' + n);
   const kept = await reopened.list();

@@ -399,6 +399,8 @@ export type UiStrings = Readonly<{
   historyRestoreCopy: string;
   historyStale: string;
   deleteSnapshot: string;
+  confirmDeleteSnapshot: string;
+  deleteSnapshotWarning: string;
   captureSnapshot: string;
   yesterday: string;
   historyViewing: string;
@@ -701,6 +703,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historyCancel: 'Cancel', historyRestoreDirect: 'Restore directly', historyRestoreCopy: 'Save copy & restore…',
     historyStale: 'Document changed or unavailable. Reopen version history.',
     deleteSnapshot: 'Delete snapshot', captureSnapshot: 'New snapshot',
+    confirmDeleteSnapshot: 'Delete?', deleteSnapshotWarning: 'Deletion cannot be undone.',
     yesterday: 'Yesterday',
     historyViewing: 'Viewing',
     historyActivePane: 'Active',
@@ -1028,6 +1031,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historyCancel: '取消', historyRestoreDirect: '直接还原', historyRestoreCopy: '另存后还原…',
     historyStale: '文档已变化或不可编辑，请重新打开历史版本。',
     deleteSnapshot: '删除快照', captureSnapshot: '新建快照',
+    confirmDeleteSnapshot: '确认删除', deleteSnapshotWarning: '删除后无法撤销。',
     yesterday: '昨天',
     historyViewing: '正在查看',
     historyActivePane: '已激活',

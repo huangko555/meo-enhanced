@@ -40,9 +40,55 @@ export function createSnapshotSection(options: {
   panel.append(create, list, more);
   let items: SnapshotInfo[] = [];
   let generation = 0;
+  let cancelDeletion: (() => void) | undefined;
   const icon = (shape: typeof Camera) => createElement(shape, { width: 16, height: 16, 'aria-hidden': 'true' });
+  function deleteButton(item: SnapshotInfo, label: string, s: UiStrings) {
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'changes-review-split-action';
+    remove.setAttribute('role', 'menuitem');
+    remove.dataset.tooltipLiveUpdate = 'true';
+    const trash = icon(Trash2);
+    let timer: number;
+    function reset() {
+      window.clearTimeout(timer);
+      cancelDeletion = undefined;
+      delete remove.dataset.emphasis;
+      remove.dataset.tooltip = s.deleteSnapshot;
+      remove.setAttribute('aria-label', s.deleteSnapshot + ' · ' + label);
+      remove.replaceChildren(trash);
+    }
+    reset();
+    remove.addEventListener('click', () => {
+      if (cancelDeletion === reset) {
+        reset();
+        remove.disabled = true;
+        void load({ action: 'delete', updatedAt: item.updatedAt }).finally(() => { remove.disabled = false; });
+        return;
+      }
+      cancelDeletion?.();
+      remove.focus({ preventScroll: true });
+      remove.dataset.emphasis = 'danger';
+      remove.dataset.tooltip = s.deleteSnapshotWarning;
+      remove.setAttribute('aria-label', s.confirmDeleteSnapshot + ' · ' + label + ' · ' + s.deleteSnapshotWarning);
+      remove.replaceChildren(s.confirmDeleteSnapshot);
+      cancelDeletion = reset;
+      timer = window.setTimeout(reset, 3000);
+    });
+    remove.addEventListener('blur', () => { if (cancelDeletion === reset) reset(); });
+    remove.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && event.repeat) event.preventDefault();
+      if (event.key === 'Escape' && cancelDeletion === reset) {
+        event.preventDefault();
+        event.stopPropagation();
+        reset();
+      }
+    });
+    return remove;
+  }
   function render() {
     const s = options.strings();
+    cancelDeletion?.();
     list.replaceChildren();
     const visible = items.filter((item, i) => expanded || i < recentVersionLimit || item.updatedAt === options.selected());
     more.hidden = visible.length === items.length;
@@ -60,15 +106,7 @@ export function createSnapshotSection(options: {
         options.close();
         if (!checked) void options.request({ action: 'select', updatedAt: item.updatedAt });
       });
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'changes-review-split-action';
-      remove.setAttribute('role', 'menuitem');
-      remove.dataset.tooltip = s.deleteSnapshot;
-      remove.setAttribute('aria-label', s.deleteSnapshot + ' · ' + choose.textContent);
-      remove.append(icon(Trash2));
-      remove.addEventListener('click', () => void load({ action: 'delete', updatedAt: item.updatedAt }));
-      list.append(createSplitButton(choose, remove, 'menu'));
+      list.append(createSplitButton(choose, deleteButton(item, choose.textContent, s), 'menu'));
     }
     options.changed();
   }
@@ -95,7 +133,7 @@ export function createSnapshotSection(options: {
   }
   create.addEventListener('click', () => { options.close(); options.create(); });
   return {
-    panel, open, close() { generation++; list.replaceChildren(); },
+    panel, open, close() { generation++; cancelDeletion?.(); list.replaceChildren(); },
     selected: () => items.find(item => item.updatedAt === options.selected())
   };
 }

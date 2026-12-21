@@ -1573,7 +1573,11 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   line-height: 16px;
 }
 .comparison-versions .changes-review-option { padding-inline: var(--version-inset); }
-.comparison-versions .changes-review-browse { margin-bottom: 2px; }
+.changes-review-choices {
+  margin-top: 4px;
+  border-top: 1px solid var(--meo-ui-separator);
+  padding-top: 4px;
+}
 .changes-review-header[hidden] { display: none; }
 @media (min-width: 681px) {
   .comparison-versions .changes-review-header:not(.is-unavailable) { display: none; }
@@ -1602,6 +1606,11 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   font-size: 12px;
   line-height: 30px;
 }
+.snapshot-entries:has(> .split-button-menu) { margin-top: 8px; }
+.snapshot-entries .split-button-menu {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) 38px;
+}
 .snapshot-entries .changes-review-snapshot-select {
   padding-inline-end: 4px;
 }
@@ -1609,8 +1618,22 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   display: grid;
   place-items: center;
   height: 100%;
-  min-width: 38px;
+  min-width: 0;
+  font-size: 12px;
 }
+/* Keep the trash column reserved while confirmation floats above the row. */
+.snapshot-entries .changes-review-split-action[data-emphasis='danger'] {
+  position: absolute;
+  inset-block: 3px;
+  inset-inline-end: 2px;
+  height: auto;
+  min-height: 0;
+  min-width: 58px;
+  padding-inline: 5px;
+  border-radius: 6px;
+  line-height: 16px;
+}
+.snapshot-entries .changes-review-split-action[data-emphasis='danger']::before { content: none; }
 
 dialog.version-history {
   position: fixed;
@@ -9577,17 +9600,23 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   background-color: var(--meo-ui-surface-selected);
   color: var(--meo-ui-text-selected);
 }
-.split-button:has(> button:enabled:hover) > button:enabled:not(:hover) {
+.split-button:has(> button:enabled:hover) > button:enabled:not(:hover, [data-emphasis='danger']) {
   background-color: color-mix(in srgb, var(--meo-ui-surface-hover) 70%, transparent);
   color: var(--meo-ui-text);
   box-shadow: none;
 }
-.split-button > button:enabled:hover:not(:active) {
+.split-button > button:enabled:hover:not(:active, [data-emphasis='danger']) {
   background-color: color-mix(in srgb, var(--meo-ui-surface-pressed) 65%, var(--meo-ui-surface-hover));
   color: var(--meo-ui-text);
 }
 .split-button > button:enabled:active { background-color: var(--meo-ui-surface-pressed); }
 .split-button > button:enabled:focus-visible { outline: 1px solid var(--meo-ui-focus); outline-offset: -1px; }
+/* The floating confirmation leaves a single, uninterrupted row behind it. */
+.snapshot-entries .split-button-menu:has(> button[data-emphasis='danger']) {
+  background: var(--meo-ui-surface-hover);
+  &:has(> [aria-checked='true']) { background: var(--meo-ui-surface-selected); }
+  & > button[aria-checked]:enabled { background: transparent; }
+}
 .more-tools-option:disabled,
 .heading-dropdown-option:disabled,
 .preview-export-menu-action:disabled,
@@ -9996,8 +10025,9 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   .history-restore-dialog footer button { flex: 1 0 100%; }
 }
 
-/* Armed icon actions keep their original hit area while sharing confirmation colors. */
+/* Inline confirmations share the same danger colors as dialog actions. */
 :is(.settings-actions > button[data-emphasis='danger'], .meo-review footer button[data-emphasis='danger'],
+    .snapshot-entries .changes-review-split-action[data-emphasis='danger'],
     .format-button.is-discard-armed,
     .settings-shortcut-icon.is-delete-armed, .meo-edge-menu button.is-armed):enabled {
   color: var(--meo-ui-on-danger);

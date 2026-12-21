@@ -129,6 +129,7 @@ export function createChangesReviewControl(options: {
     return label;
   };
   const documents = document.createElement('div');
+  documents.className = 'changes-review-choices';
   const documentHeading = heading(), snapshotHeading = heading(), gitHeading = heading();
   const latest = document.createElement('div');
   function positionPicker() {

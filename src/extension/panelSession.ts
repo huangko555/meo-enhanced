@@ -1030,14 +1030,6 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   const handleSnapshot = createSnapshotRequestHandler(async raw => {
     const zh = getUiLanguage() === 'zh-CN';
     try {
-      if (raw.action === 'delete') {
-        const confirm = zh ? '删除快照' : 'Delete Snapshot';
-        const detail = zh ? '删除后无法撤销。' : 'Deletion cannot be undone.';
-        const title = confirm + ' · ' + new Date(raw.updatedAt).toLocaleString(zh ? 'zh-CN' : 'en');
-        if (await vscode.window.showWarningMessage(title, { modal: true, detail }, confirm) !== confirm || disposed) {
-          return { ok: true, value: { snapshots: [], cancelled: true } };
-        }
-      }
       const value: SnapshotValue = { snapshots: [] };
       await enqueue(async () => {
         if (disposed) return;
