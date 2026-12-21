@@ -32,7 +32,8 @@ import { isSupportedHtmlTag, isCustomHtmlTag } from '../../../src/shared/htmlPol
 import { createHtmlDocumentStyles, collectHtmlDocumentStyles, readHtmlDocumentStyles } from './htmlDocumentStyles';
 import { usesBackgroundMarkdownStructure } from '../editor/backgroundMarkdownStructure';
 import { resolveHtmlResources } from './htmlResources';
-import { rememberHtmlNativeContent, updateHtmlContentDom } from './htmlContentDom';
+import { rememberHtmlNativeContent, renderHtmlFragment, updateHtmlContentDom } from './htmlContentDom';
+import { latexDelimitersFacet } from '../editor/mathSyntaxPreference';
 import { isExternalDocumentPresentation } from '../editor/externalDocumentPresentation';
 import { scanHtmlTags, splitHtmlBlockFragments } from '../../../src/foundation/htmlSyntax';
 import { renderHtmlMarkdown } from '../../../src/shared/htmlMarkdown';
@@ -40,7 +41,7 @@ import { mapHtmlStyleUrls } from '../../../src/shared/htmlStyleResources';
 import { createOpenLinkButton } from './linkOpenButton';
 import { isPrimaryModifierPointerClick } from '../editor/linkGesture';
 import { currentSyntaxTree, resolvedSyntaxTree, resolvedSyntaxTreeAt, visitMarkdownBlocks } from './markdownSyntax';
-import { indexSourceRanges } from './sourceRangeIndex';
+import { indexOrderedSourceRanges, indexSourceRanges } from './sourceRangeIndex';
 import { getViewportController } from './viewportController';
 import { ImageWidget, disposeImagePresentations, resolveConfiguredImageSrc } from './images';
 import { getImagePresentationFactory } from '../editor/imagePresentation';
@@ -79,14 +80,15 @@ export interface HtmlEditingRange {
 // need the source, even if the same word occurs elsewhere in the preview.
 type HtmlTextHit = { text: string; offset: number; length: number; occurrence: number };
 const htmlTextHits = new WeakMap<EditorState['doc'], {
-  range: HtmlEditingRange; from: number; to: number; inline: boolean; hit: HtmlTextHit | null;
+  range: HtmlEditingRange; from: number; to: number; inline: boolean; latexDelimiters: boolean; hit: HtmlTextHit | null;
 }>();
 function htmlTextHit(state: EditorState, range: HtmlEditingRange, inline: boolean): HtmlTextHit | null {
   if (searchSelection(state) !== 'active') return null;
   const { from, to } = state.selection.main;
   if (from === to || from < range.from || to > range.to) return null;
   const cached = htmlTextHits.get(state.doc);
-  if (cached && cached.from === from && cached.to === to && cached.inline === inline
+  const latexDelimiters = state.facet(latexDelimitersFacet);
+  if (cached && cached.from === from && cached.to === to && cached.inline === inline && cached.latexDelimiters === latexDelimiters
     && cached.range.from === range.from && cached.range.to === range.to) return cached.hit;
   const source = state.sliceDoc(range.from, range.to);
   const occurrences = new Map<string, number>();
@@ -108,11 +110,13 @@ function htmlTextHit(state: EditorState, range: HtmlEditingRange, inline: boolea
   let hit = visit(parseDocument(source, { withStartIndices: true }).children);
   if (hit) {
     const template = document.createElement('template');
-    template.innerHTML = renderHtmlMarkdown(source, inline);
+    const fragment = renderHtmlFragment(source, inline, latexDelimiters);
+    template.innerHTML = fragment.html;
     sanitizeElementTree(template.content);
+    fragment.mountMath(template.content);
     if (!htmlHitNode(template.content, hit)) hit = null;
   }
-  htmlTextHits.set(state.doc, { range, from, to, inline, hit });
+  htmlTextHits.set(state.doc, { range, from, to, inline, latexDelimiters, hit });
   return hit;
 }
 
@@ -148,7 +152,7 @@ const renderableHtmlBlockCache = new WeakMap<EditorState['doc'], {
   tabSize: number;
   details: ReturnType<typeof getDetailsBlocks>;
   blocks: RenderableHtmlBlock[];
-  ends: number[];
+  index: ReturnType<typeof indexOrderedSourceRanges<RenderableHtmlBlock>>;
   styles: string | undefined;
 }>();
 
@@ -273,7 +277,13 @@ function selectedHtmlBlock(state: EditorState): HtmlEditingRange | undefined {
     if (!node.parent) break;
     node = node.parent;
   }
-  if (!html) return undefined;
+  if (!html) {
+    // A blank line inside a balanced HTML fragment can return the caret to
+    // Markdown syntax. Consult the existing index without starting a scan.
+    const cached = renderableHtmlBlockCache.get(state.doc);
+    if (!cached || cached.tree !== markdownStructureIdentity(tree) || cached.tabSize !== state.tabSize) return undefined;
+    return cached.index.between(head, head).find(block => head < block.to);
+  }
   const block = collectRenderableHtmlBlocks(state, tree).find(block => head >= block.from && head < block.to);
   if (block) return block;
   const details = getDetailsBlocks(state).find(block => head >= block.anchorFrom && head < block.anchorTo
@@ -396,20 +406,7 @@ export function collectRenderableHtmlBlocks(state: EditorState, tree: Tree = res
   const cached = renderableHtmlBlockCache.get(state.doc);
   if (cached && cached.tree === markdownStructureIdentity(tree) && cached.tabSize === state.tabSize
     && cached.details === details && cached.styles === styles) {
-    if (!scope) return cached.blocks;
-    let low = 0, high = cached.blocks.length;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if (cached.ends[middle]! < scope.from) low = middle + 1;
-      else high = middle;
-    }
-    const visible: RenderableHtmlBlock[] = [];
-    for (let index = low; index < cached.blocks.length; index++) {
-      const block = cached.blocks[index]!;
-      if (block.from > scope.to) break;
-      if (block.to >= scope.from) visible.push(block);
-    }
-    return visible;
+    return scope ? cached.index.between(scope.from, scope.to) : cached.blocks;
   }
   const blocks: RenderableHtmlBlock[] = [];
   let detailsByAnchor: Map<number, ReturnType<typeof getDetailsBlocks>[number]> | undefined;
@@ -518,9 +515,8 @@ export function collectRenderableHtmlBlocks(state: EditorState, tree: Tree = res
   }
   blocks.sort((left, right) => left.from - right.from);
   if (!scope) {
-    let maximum = 0;
-    const ends = blocks.map(block => maximum = Math.max(maximum, block.to));
-    renderableHtmlBlockCache.set(state.doc, { tree: markdownStructureIdentity(tree), tabSize: state.tabSize, details, blocks, ends, styles });
+    renderableHtmlBlockCache.set(state.doc, { tree: markdownStructureIdentity(tree), tabSize: state.tabSize,
+      details, blocks, index: indexOrderedSourceRanges(blocks), styles });
   }
   return blocks;
 }
@@ -682,7 +678,7 @@ class HtmlSourceActionsWidget extends UiLanguageSensitiveWidget {
 
 function annotateHtmlSourceLines(root: ParentNode, source: string, startLine: number): void {
   const openingTags = scanHtmlTags(source).filter((tag) => !tag.closing);
-  const elements = Array.from(root.querySelectorAll<HTMLElement>('*'));
+  const elements = Array.from(root.querySelectorAll<HTMLElement>(':not(.meo-md-math, .meo-md-math *)'));
   let tagCursor = 0;
   for (const element of elements) {
     const tagName = element.tagName.toLowerCase();
@@ -916,7 +912,7 @@ function createSanitizedHtml(
   sourceStartLine = 1
 ): DocumentFragment | null {
   const masked = maskHtmlComments(source);
-  const rendered = renderHtmlMarkdown(source, inline);
+  const { html: rendered, mountMath } = renderHtmlFragment(source, inline, view?.state.facet(latexDelimitersFacet) ?? false);
   const renderedMask = maskHtmlComments(rendered);
   if (!masked || !renderedMask || !isSupportedHtmlSource(renderedMask.source)) return null;
   const template = document.createElement('template');
@@ -928,6 +924,7 @@ function createSanitizedHtml(
   for (const element of template.content.querySelectorAll('[style], [data-meo-html-styled]')) {
     element.toggleAttribute('data-meo-html-styled', element.hasAttribute('style'));
   }
+  mountMath(template.content);
   rememberHtmlNativeContent(template.content);
   annotateHtmlSourceLines(template.content, masked.source, sourceStartLine);
   if (view && masked.comments.length) {
@@ -1023,7 +1020,7 @@ class HtmlBlockWidget extends UiLanguageSensitiveWidget {
     if (!range || range.from !== this.block.from || range.to - range.from > 32_768) return this;
     const source = state.doc.sliceString(range.from, range.to);
     if (source === this.block.source) return this;
-    const next = new HtmlBlockWidget({ ...this.block, source }, true);
+    const next = new HtmlBlockWidget({ ...this.block, source }, this.latexDelimiters, true);
     next.seedHeight(this);
     return next;
   }
@@ -1031,15 +1028,15 @@ class HtmlBlockWidget extends UiLanguageSensitiveWidget {
     const from = changes.mapPos(this.block.from, 1), to = changes.mapPos(this.block.to, -1);
     const startLine = state.doc.lineAt(from).number, endLine = state.doc.lineAt(Math.max(from, to - 1)).number;
     if (from === this.block.from && to === this.block.to && startLine === this.block.startLine && endLine === this.block.endLine) return this;
-    const next = new HtmlBlockWidget({ ...this.block, from, to, startLine, endLine }, this.editing);
+    const next = new HtmlBlockWidget({ ...this.block, from, to, startLine, endLine }, this.latexDelimiters, this.editing);
     next.seedHeight(this);
     return next;
   }
   private readonly height: RenderedBlockPreviewHeight;
 
-  constructor(readonly block: RenderableHtmlBlock, readonly editing = false, readonly hit: HtmlTextHit | null = null) {
+  constructor(readonly block: RenderableHtmlBlock, readonly latexDelimiters: boolean, readonly editing = false, readonly hit: HtmlTextHit | null = null) {
     super();
-    this.height = new RenderedBlockPreviewHeight(JSON.stringify(['html', block.source, block.detailsCollapsed]));
+    this.height = new RenderedBlockPreviewHeight(JSON.stringify(['html', block.source, block.detailsCollapsed, latexDelimiters]));
   }
 
   seedHeight(previous: HtmlBlockWidget): void {
@@ -1057,6 +1054,7 @@ class HtmlBlockWidget extends UiLanguageSensitiveWidget {
 
   eq(other: WidgetType): boolean {
     return other instanceof HtmlBlockWidget &&
+      other.latexDelimiters === this.latexDelimiters &&
       this.hasSameUiLanguageEpoch(other) &&
       other.block.startLine === this.block.startLine &&
       other.editing === this.editing &&
@@ -1170,7 +1168,7 @@ class HtmlBlockWidget extends UiLanguageSensitiveWidget {
     } else if (!this.editing) label?.remove();
     const current = root.querySelector<HTMLElement>(':scope > .meo-md-html-content')!;
     current.contentEditable = this.editing ? 'false' : 'true';
-    if (previous.block.source !== this.block.source) {
+    if (previous.block.source !== this.block.source || previous.latexDelimiters !== this.latexDelimiters) {
       const next = root.ownerDocument.createElement('div');
       const content = createSanitizedHtml(this.block.source, false, view.state.facet(uiLanguageFacet), view, this.block.from, this.block.startLine);
       if (content) next.append(content);
@@ -1328,14 +1326,15 @@ class InlineHtmlWidget extends UiLanguageSensitiveWidget {
   [mapLiveWidgetPositions](changes: ChangeDesc, state: EditorState): WidgetType {
     const from = changes.mapPos(this.from, 1);
     const startLine = state.doc.lineAt(from).number;
-    return from === this.from && startLine === this.startLine ? this : new InlineHtmlWidget(this.source, from, startLine);
+    return from === this.from && startLine === this.startLine ? this : new InlineHtmlWidget(this.source, from, startLine, this.latexDelimiters);
   }
-  constructor(readonly source: string, readonly from: number, readonly startLine: number, readonly hit: HtmlTextHit | null = null) {
+  constructor(readonly source: string, readonly from: number, readonly startLine: number, readonly latexDelimiters: boolean, readonly hit: HtmlTextHit | null = null) {
     super();
   }
 
   eq(other: WidgetType): boolean {
     return other instanceof InlineHtmlWidget &&
+      other.latexDelimiters === this.latexDelimiters &&
       this.hasSameUiLanguageEpoch(other) &&
       other.source === this.source && other.from === this.from && other.hit === this.hit;
   }
@@ -1420,7 +1419,7 @@ function addInlineHtmlDecorations(
       if (editing.has(candidate) && !hit) continue;
       const { from, to, source } = candidate;
       ranges.push(Decoration.replace({
-        widget: new InlineHtmlWidget(source, from, lineNo, hit),
+        widget: new InlineHtmlWidget(source, from, lineNo, state.facet(latexDelimitersFacet), hit),
         inclusive: false
       }).range(from, to));
       inlineRanges.push({ from, to });
@@ -1439,6 +1438,7 @@ export function addHtmlContentDecorations(
 ): RenderableHtmlBlock[] {
   const editingRange = getHtmlEditingRange(state);
   const blocks = collectRenderableHtmlBlocks(state, resolvedSyntaxTree(state), scope);
+  const latexDelimiters = state.facet(latexDelimitersFacet);
   const addSourceRange = (range: HtmlEditingRange, invalid = false, invisible = false, preview = false): void => {
     const startLine = state.doc.lineAt(Math.min(range.from, state.doc.length));
     const inclusiveEnd = range.to > range.from ? range.to - 1 : range.to;
@@ -1468,7 +1468,7 @@ export function addHtmlContentDecorations(
       addSourceRange(editingRange, false, false, block.visible);
       if (block.visible) {
         const followingLine = block.endLine < state.doc.lines ? state.doc.line(block.endLine + 1) : null;
-        ranges.push(Decoration.widget({ widget: new HtmlBlockWidget(block, true), block: true, side: followingLine ? -1 : 1 })
+        ranges.push(Decoration.widget({ widget: new HtmlBlockWidget(block, latexDelimiters, true), block: true, side: followingLine ? -1 : 1 })
           .range(followingLine?.from ?? state.doc.line(block.endLine).to));
       }
       continue;
@@ -1477,7 +1477,7 @@ export function addHtmlContentDecorations(
       addSourceRange(block, false, true);
       continue;
     }
-    const widget = new HtmlBlockWidget(block, false, htmlTextHit(state, block, false));
+    const widget = new HtmlBlockWidget(block, latexDelimiters, false, htmlTextHit(state, block, false));
     previous?.between(block.from, block.to, (_from, _to, decoration) => {
       if (decoration.spec.widget instanceof HtmlBlockWidget) {
         widget.seedHeight(decoration.spec.widget);
@@ -1498,7 +1498,7 @@ export function addHtmlContentDecorations(
       const followingLine = endLine.number < state.doc.lines ? state.doc.line(endLine.number + 1) : null;
       ranges.push(Decoration.widget({ widget: new HtmlBlockWidget({ ...editingRange, source,
         startLine: state.doc.lineAt(editingRange.from).number, endLine: endLine.number,
-        detailsCollapsed: null, visible: true }, true), block: true, side: followingLine ? -1 : 1 })
+        detailsCollapsed: null, visible: true }, latexDelimiters, true), block: true, side: followingLine ? -1 : 1 })
         .range(followingLine?.from ?? endLine.to));
     }
   }

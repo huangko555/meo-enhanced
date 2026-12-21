@@ -313,8 +313,7 @@ export function getLiveRenderedBlocks(
     && (!renderers || rendererRevision !== undefined)
     && sourceCached.htmlFrom === htmlEditingRange?.from) sourceBlocks = sourceCached.blocks;
   else {
-    sourceBlocks = discovered.blocks.filter(({ block, htmlFrom }) => block.kind !== 'html' || htmlEditingRange?.from !== htmlFrom)
-      .map(({ block }) => ({ ...block }));
+    const candidates = renderers ? [...discovered.blocks] : discovered.blocks;
     if (renderers) {
       // Availability has a separate receipt from the text/parse. Unversioned
       // integrations keep their conservative state-local projection.
@@ -322,9 +321,21 @@ export function getLiveRenderedBlocks(
         if (!renderers.supports(fence.language)) continue;
         const block = createRenderedBlock('mermaid', state.doc.lineAt(fence.start).number,
           state.doc.lineAt(Math.max(fence.start, fence.end - 1)).number, null);
-        if (block) sourceBlocks.push(block);
+        if (block) candidates.push({ block, htmlFrom: undefined });
       }
-      sourceBlocks.sort((a, b) => a.startLine - b.startLine || a.endLine - b.endLine);
+      candidates.sort(({ block: a }, { block: b }) => a.startLine - b.startLine || a.endLine - b.endLine);
+    }
+    // A balanced HTML fragment can span Markdown paragraphs. Its widget owns
+    // every nested block's lines, even when showing the fragment's source.
+    let htmlEnd = 0;
+    sourceBlocks = [];
+    for (const { block, htmlFrom } of candidates) {
+      if (block.startLine <= htmlEnd) continue;
+      if (block.kind === 'html') {
+        htmlEnd = block.endLine;
+        if (htmlEditingRange?.from === htmlFrom) continue;
+      }
+      sourceBlocks.push({ ...block });
     }
     cache.rendered.set(structure, { source: discovered.blocks, renderer: renderers,
       rendererRevision, htmlFrom: htmlEditingRange?.from, blocks: sourceBlocks });

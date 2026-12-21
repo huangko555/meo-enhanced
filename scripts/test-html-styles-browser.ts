@@ -13,6 +13,17 @@ import { htmlCompatibilityFixture, htmlCompatibilityImage, htmlCompatibilityDoub
 import { htmlStyleResourceFixture, checkHtmlStyleResources, resolveFixtureHtmlStyles } from './html-style-resources';
 
 const fixture = `Before witness.
+
+<span id="styled-math" style="color:#C0392B">Cross $90^\\circ$ here</span>
+
+<div id="styled-display">
+
+$$
+x^2
+$$
+
+</div>
+
 ${htmlCompatibilityFixture}
 ${htmlStyleResourceFixture}
 
@@ -80,6 +91,9 @@ export async function checkHtmlStyleRendering(): Promise<void> {
   const workerBuild = await Bun.build({entrypoints:['webview/src/markdownParseWorker.ts'],target:'browser',format:'iife'});
   assert.ok(workerBuild.success, workerBuild.logs.map(String).join('\n'));
   const workerBundle = await workerBuild.outputs[0]!.text();
+  const katexCss = fs.readFileSync('node_modules/katex/dist/katex.min.css', 'utf8').replace(/url\((fonts\/[^)]+\.woff2)\)/g,
+    (_, file) => `url(data:font/woff2;base64,${fs.readFileSync('node_modules/katex/dist/' + file).toString('base64')})`);
+  const katexHref = 'data:text/css;base64,' + Buffer.from(katexCss).toString('base64');
   fs.mkdirSync('.local/html-style-audit', {recursive:true});
   const browser = await launchTestBrowser();
   let failure: unknown;
@@ -100,6 +114,8 @@ export async function checkHtmlStyleRendering(): Promise<void> {
           // window; offscreen widgets are deliberately unmounted.
           await page.setViewport({width:1200,height:1800});
           await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
+          await page.addStyleTag({url:katexHref});
+          await page.evaluate(href => { document.body.dataset.meoKatexSrc = href; }, katexHref);
           await page.addStyleTag({path:'webview/src/styles.css'});
           await page.evaluate(code => {
             document.body.dataset.meoMarkdownWorkerSrc = URL.createObjectURL(new Blob([code], {type:'text/javascript'}));
@@ -225,6 +241,13 @@ export async function checkHtmlStyleRendering(): Promise<void> {
             'The production request must use the expected full or windowed Preview path');
           if (large && surface === 'live') assert.ok(await page.evaluate(() => (window as any).__htmlStyleWorkerBlocks > 0),
             'Optimized Live must receive its stylesheet through the real Markdown context worker');
+          assert.deepEqual(await page.evaluate(live => {
+            const doc = live ? document : document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+            const angle = doc.querySelector('#styled-math .katex');
+            const base = doc.querySelector('#styled-display .katex .mathnormal')!.getBoundingClientRect();
+            const exponent = doc.querySelector('#styled-display .katex .msupsub .mord')!.getBoundingClientRect();
+            return [angle && doc.defaultView!.getComputedStyle(angle).color, exponent.top < base.top && exponent.width > 0];
+          }, surface === 'live'), ['rgb(192, 57, 43)', true], `${surface}: authored inline color and nested superscript layout`);
           await page.waitForFunction(live => {
             const doc = live ? document : document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
             return ['styled-image','styled-ratio-image','compat-picture'].every(id => {

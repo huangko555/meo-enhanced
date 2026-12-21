@@ -496,6 +496,63 @@ async function resetHtmlEditor(page: Page, text: string): Promise<void> {
   await frames(page, 12);
 }
 
+async function checkHtmlMath(page: Page): Promise<void> {
+  const inline = [
+    'Cursor outside.',
+    '<span id="angle" style="color:#C0392B">Cross $90^\\circ$ here</span>',
+    '<font id="square" color="red">Font $x^2$ here</font>',
+    '<span id="only">$z$</span>',
+    '<span id="money">Price $5 and $6</span> <code id="literal">$y$</code>',
+    '<span id="custom" data-math-mode="inline" data-math-b64="eA==">Keep me</span>',
+    'Form <textarea id="literal-input">$x$</textarea> <select><option id="choice">$x$</option></select>',
+    '<span id="brackets">\\(a+b\\)</span>'
+  ];
+  const blocks = [
+    '<div id="display">\n\n$$\nx^2\n$$\n\nBlock \\(b+c\\)\n\n</div>',
+    '<details open><summary>Heading</summary>\n\n$$\ny^2\n$$\n\n</details>',
+    '<div id="raw">\n$$\nz^2\n$$\n</div>',
+    '<div id="nested">\n\n~~~mermaid\ngraph LR\nA --> B\n~~~\n\n~~~math\nx+y\n~~~\n\n</div>',
+    '$$\nw^2\n$$'
+  ];
+  for (const large of [false, true]) {
+    const text = [...inline, ...blocks, 'After.'].join('\n\n') + (large ? '\n\n' + 'padding text\n'.repeat(8100) : '');
+    await resetHtmlEditor(page, text);
+    await page.waitForSelector('.meo-md-html-content #angle');
+    const result = await page.evaluate(text => {
+      const { view } = (window as any).__htmlEditor, harness = (window as any).HtmlContentHarness;
+      const count = (selector: string) => view.dom.querySelectorAll(selector + ' .katex').length;
+      return {
+        large: harness.usesLargeDocumentDerivedWorkBudget(view.state),
+        blocks: harness.getLiveRenderedBlocks(view.state, { includeSelectedMath: true }).map((b: any) => b.kind),
+        formulas: ['#angle', '#square', '#only', '#display', 'details', '#nested', '.meo-md-math-fenced-display'].map(count),
+        color: getComputedStyle(view.dom.querySelector('#angle .katex') ?? view.dom.querySelector('#angle')).color,
+        literal: ['#money', '#literal', '#custom', '#literal-input', '#choice', '#brackets', '#raw'].map(
+          selector => view.dom.querySelector(selector)?.textContent.trim().replace(/\s+/g, ' ')),
+        source: view.state.doc.toString() === text
+      };
+    }, text);
+    assert.deepEqual(result, { large, blocks: ['html', 'html', 'html', 'html', 'math'],
+      formulas: [1, 1, 1, 1, 1, 1, 1], color: 'rgb(192, 57, 43)',
+      literal: ['Price $5 and $6', '$y$', 'Keep me', '$x$', '$x$', '(a+b)', '$$ z^2 $$'], source: true });
+    for (const enabled of [true, false]) {
+      await page.evaluate(value => (window as any).__htmlEditor.setLatexDelimiters(value), enabled);
+      await page.waitForFunction(value => {
+        const node = document.querySelector('#brackets');
+        return node && (value ? !!node.querySelector('.katex') : node.textContent === '(a+b)')
+          && document.querySelectorAll('#display .katex').length === (value ? 2 : 1);
+      }, {}, enabled);
+      assert.ok(await page.evaluate(text => (window as any).__htmlEditor.view.state.doc.toString() === text, text));
+    }
+    await select(page, '\nx^2\n', 2);
+    await page.waitForSelector('.meo-md-html-live-result #display .katex');
+    assert.ok(await page.evaluate(() => Array.from(document.querySelectorAll('.meo-md-html-source-range'))
+      .some(line => line.textContent === 'x^2')), 'Nested math edits belong to the enclosing HTML source');
+    await select(page, 'Cursor outside.');
+    await page.waitForSelector('.meo-md-html-live-result', { hidden: true });
+    assert.ok(await page.evaluate(text => (window as any).__htmlEditor.view.state.doc.toString() === text, text));
+  }
+}
+
 async function checkInlineHtmlLinkClick(page: Page): Promise<void> {
   const href = 'https://example.com/';
   const text = `First paragraph.\n\n<a href="${href}" title="A > B">HTML link label</a> · <kbd title="A > B">Ctrl</kbd>`;
@@ -827,7 +884,8 @@ async function checkHtmlEditingTools(page: Page): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  if (!['--format-only', '--expansion-only', '--pointer-only', '--selection-only', '--lifecycle-only', '--paste-only'].some(flag => process.argv.includes(flag))) await checkHtmlStyleRendering();
+  const mathOnly = process.argv.includes('--math-only');
+  if (!mathOnly && !['--format-only', '--expansion-only', '--pointer-only', '--selection-only', '--lifecycle-only', '--paste-only'].some(flag => process.argv.includes(flag))) await checkHtmlStyleRendering();
   if (process.argv.includes('--styles-only')) return;
   checkExport();
   const plain = '<div id="one" title="long title" style="color:red"><p>Hello <strong>world</strong>.</p></div>';
@@ -847,7 +905,7 @@ async function main(): Promise<void> {
   const browser = await launchTestBrowser();
   let primary: unknown;
   try {
-    if (!['--format-only', '--expansion-only', '--pointer-only', '--selection-only', '--paste-only'].some(flag => process.argv.includes(flag))) {
+    if (!mathOnly && !['--format-only', '--expansion-only', '--pointer-only', '--selection-only', '--paste-only'].some(flag => process.argv.includes(flag))) {
       await checkHtmlContentLifecycle(browser, fs.readFileSync(path.join(tempDir, 'bundle.js'), 'utf8'));
       if (process.argv.includes('--lifecycle-only')) return;
     }
@@ -858,6 +916,12 @@ async function main(): Promise<void> {
     await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><body class="vscode-light"><div id="app"></div></body>');
     await page.addStyleTag({ path: path.join(repoRoot, 'webview/src/styles.css') });
     await page.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
+    if (mathOnly || !process.argv.slice(2).some(arg => arg.endsWith('-only'))) {
+      await checkHtmlMath(page);
+      assert.deepEqual(errors, []);
+      console.log('HTML math and nested block ownership passed in ordinary and optimized documents.');
+      if (mathOnly) return;
+    }
     await checkInlineHtmlLinkClick(page);
     await resetHtmlEditor(page, source);
     assert.deepEqual(errors, [], 'Editor initialization');

@@ -15,6 +15,8 @@ export function installMathTransform(
     githubStyle?: boolean;
     deferDisplay?: boolean;
     output?: 'html' | 'mathml';
+    /** A reading surface can project parsed math without generating export markup. */
+    renderMath?: (content: string, mode: LatexMathMode, raw: string, env: any) => string;
   } = {}
 ): void {
   const lookingAhead = new WeakSet<object>();
@@ -73,7 +75,9 @@ export function installMathTransform(
     if (!math || math.to > state.posMax) return false;
     if (options.githubStyle && math.mode === 'display' && listInlineTokens.has(state.tokens)) return false;
     if (options.githubStyle && /\n[ \t]*\n/.test(math.raw)) return false;
-    if (!silent) {
+    if (!silent && options.renderMath) {
+      state.push('html_inline', '', 0).content = options.renderMath(math.content, math.mode, math.raw, state.env);
+    } else if (!silent) {
       const presentation = renderLatexMathPresentation(math.content, math.mode, options.deferDisplay, options.output);
       if (!presentation) return false;
       const node = state.push('html_inline', '', 0);
@@ -135,6 +139,7 @@ export function installMathTransform(
 
   md.renderer.rules.meo_math_block = (tokens, idx, _options, _env, self) => {
     const mathBlock = tokens[idx];
+    if (options.renderMath) return options.renderMath(mathBlock.content, 'display', mathBlock.meta.rawSource, _env) + '\n';
     const presentation = renderLatexMathPresentation(String(mathBlock.content ?? ''), 'display', options.deferDisplay, options.output);
     if (!presentation) {
       return `<pre>${md.utils.escapeHtml(String(mathBlock.meta?.rawSource ?? mathBlock.content))}</pre>\n`;

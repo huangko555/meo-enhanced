@@ -39,8 +39,13 @@ are outside this policy.
 CommonMark still owns HTML/Markdown boundaries: continuous block HTML keeps
 Markdown punctuation literal; blank lines can return content to Markdown
 parsing. Inline HTML participates in inline Markdown. MEO retains its existing
-literal HTML `code` rule. Source, selections and history always refer to the
-original Markdown, never serialized rendered DOM.
+literal HTML `code` rule. In Live and ordinary Preview, inline formulas inherit
+the surrounding HTML color and follow the document's LaTeX delimiter setting.
+For example, `<span style="color:red">$x^2$</span>` displays a red formula.
+Inside a `div` or `details`, put a blank line before and after a display formula
+to return to Markdown parsing. Live edits the enclosing HTML as one source block.
+Source, selections and history always refer to the original Markdown, never
+serialized rendered DOM.
 
 An explicit root closing tag also bounds a fragment whose children omit end
 tags. Live and Preview let their existing native parsing and sanitization repair

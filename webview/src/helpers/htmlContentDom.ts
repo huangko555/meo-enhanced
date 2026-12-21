@@ -1,5 +1,40 @@
 import morphdom from 'morphdom';
 import { preserveHtmlStyleResources } from './htmlResources';
+import { renderHtmlMarkdown } from '../../../src/shared/htmlMarkdown';
+import { createLatexMathElement, type LatexMathMode } from './math';
+
+/** Keep expressions outside authored markup. A per-render text token survives
+ * HTML parsing in native controls too, where element markers would be lost. */
+export function renderHtmlFragment(source: string, inline: boolean, latexDelimiters: boolean) {
+  const formulas: { content: string; mode: LatexMathMode; raw: string }[] = [];
+  let prefix = '';
+  const html = renderHtmlMarkdown(source, inline, latexDelimiters, (content, mode, raw) => {
+    if (!prefix) prefix = 'meo' + crypto.getRandomValues(new Uint32Array(4)).join('-') + ':';
+    return prefix + (formulas.push({ content, mode, raw }) - 1) + ';';
+  });
+  function mountMath(root: DocumentFragment): void {
+    if (!formulas.length) return;
+    const pattern = new RegExp(prefix + '(\\d+);', 'g');
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      if (node.data.includes(prefix)) nodes.push(node);
+    }
+    for (const node of nodes) {
+      const literal = node.parentElement?.closest('code, pre, textarea, select, option, svg, math');
+      const parts: (string | Node)[] = [];
+      let start = 0;
+      for (const match of node.data.matchAll(pattern)) {
+        const { content, mode, raw } = formulas[Number(match[1])]!;
+        parts.push(node.data.slice(start, match.index), literal ? raw : createLatexMathElement(content, mode) ?? raw);
+        start = match.index + match[0].length;
+      }
+      node.replaceWith(...parts, node.data.slice(start));
+    }
+  }
+  return { html, mountMath };
+}
 
 const authoredNativeContent = new WeakMap<Element, string>();
 const authoredDetailsOpen = new WeakMap<Element, boolean>();
