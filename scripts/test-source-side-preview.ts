@@ -731,7 +731,13 @@ async function assertFootnoteLinkedScroll(page: import('puppeteer-core').Page, b
         const block = view.lineBlockAt(view.state.doc.line(line).from);
         return (view.documentTop + block.top - view.scrollDOM.getBoundingClientRect().top) / view.scaleY - view.scrollDOM.clientHeight / 3;
       }, line);
-      if (Math.abs(delta) > 1) await page.mouse.wheel({ deltaY: delta });
+      if (Math.abs(delta) > 1) {
+        const previous = await page.$eval('.editor-host .cm-scroller', element => element.scrollTop);
+        await page.mouse.wheel({ deltaY: delta });
+        // Visibility alone can already be true before the compositor applies the wheel.
+        await page.waitForFunction(previous => document.querySelector('.editor-host .cm-scroller')!.scrollTop !== previous,
+          { timeout: 2000 }, previous);
+      }
       await page.waitForFunction(line => {
         const view = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
         const coords = view.coordsAtPos(view.state.doc.line(line).from + 10), bounds = view.scrollDOM.getBoundingClientRect();
@@ -764,6 +770,10 @@ async function assertFootnoteLinkedScroll(page: import('puppeteer-core').Page, b
     assert.equal(await page.$eval('.preview-frame', frame => Boolean((frame as HTMLIFrameElement).contentDocument!
       .querySelector('section.meo-preview-source-footnote'))), true, `${label}: side Preview has source-positioned definitions`);
     await clickSource(definitionLine + 12);
+    assert.equal(await page.$eval('.editor-host .cm-content', element => {
+      const view = (element as any).cmTile.root.view;
+      return view.state.doc.lineAt(view.state.selection.main.head).number;
+    }), definitionLine + 12, label + ': click targets the final definition line');
     await page.keyboard.press('End'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
     const afterKeys = await page.$eval('.editor-host .cm-content', element => {
       const view = (element as any).cmTile.root.view;

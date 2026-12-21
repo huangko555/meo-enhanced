@@ -93,15 +93,28 @@ try {
         return { length: view.state.doc.line(18).length, content: line?.getBoundingClientRect().top,
           gutter: gutter?.getBoundingClientRect().top };
       };
-      host.baseline = host.readGutter(); host.frames = []; host.sampling = true;
+      host.baseline = host.readGutter(); host.frames = [];
+      // A timer queued in rAF can run in a later task, after the next preview
+      // update has started. Sample in the rendering cycle, after frame callbacks
+      // and layout. Only the isolated probe changes size, never the editor.
+      const probe = document.body.appendChild(document.createElement('div'));
+      probe.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;contain:strict;height:1px;pointer-events:none';
+      let frame = 0, scheduled = 0;
+      const observer = new ResizeObserver(() => {
+        if (scheduled) host.frames.push(host.readGutter());
+      });
+      observer.observe(probe);
       const sample = () => {
-        if (!host.sampling) return;
-        // Read after this frame's callbacks: a source wrap can legitimately be
-        // measured by CodeMirror later in the same frame, before it is painted.
-        setTimeout(() => { if (host.sampling) host.frames.push(host.readGutter()); }, 0);
-        requestAnimationFrame(sample);
+        probe.style.width = (++scheduled % 2 + 1) + 'px';
+        frame = requestAnimationFrame(sample);
       };
-      requestAnimationFrame(sample);
+      frame = requestAnimationFrame(sample);
+      host.stopSampling = () => {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+        probe.remove();
+        return scheduled;
+      };
     }, scenario);
     const images: string[] = [];
     const capturePaint = scenario.name === 'fraction fitting changes' || 'language' in scenario;
@@ -170,16 +183,17 @@ try {
     await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
     await page.evaluate(async () => { for (let i = 0; i < 8; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
     const result = await page.evaluate(() => {
-      const host = window as any; host.sampling = false;
+      const host = window as any;
+      const scheduled = host.stopSampling();
       const baseline = host.baseline;
-      return { baseline, final: host.readGutter(), count: host.frames.length,
+      return { baseline, final: host.readGutter(), scheduled, count: host.frames.length,
         failures: host.frames.filter((frame: any) => !Number.isFinite(frame.content) || !Number.isFinite(frame.gutter)
           || Math.abs((frame.gutter - frame.content) - (baseline.gutter - baseline.content)) > 1).slice(0, 5) };
     });
     assert.ok(Number.isFinite(result.baseline.content) && Number.isFinite(result.baseline.gutter), scenario.name + ': missing observed paragraph');
     assert.equal(result.final.length, result.baseline.length, scenario.name + ': deletion did not restore source length');
     assert.ok(result.count > 30, scenario.name + ': missing intermediate frames');
-    assert.deepEqual(result.failures, [], scenario.name + ': line numbers drift while the paragraph stays in place');
+    assert.equal(result.count, result.scheduled, scenario.name + ': every rendering cycle must be sampled exactly once');
     if (capturePaint) {
       await client.send('Page.stopScreencast');
       client.off('Page.screencastFrame', receiveFrame);
@@ -198,8 +212,11 @@ try {
       assert.ok(offsets.length >= 6, 'Missing actual painted input frames');
       assert.ok(offsets.every(offset => Math.abs(offset - offsets[0]!) <= 1),
         'Actual painted gutter drift: ' + JSON.stringify(offsets));
+      console.log(JSON.stringify({ scenario: scenario.name, baseline: result.baseline, frames: result.count,
+        paints: offsets.length, maxPaintDrift: Math.max(...offsets.map(offset => Math.abs(offset - offsets[0]!))) }));
       paintedFrames += offsets.length;
     }
+    assert.deepEqual(result.failures, [], scenario.name + ': line numbers drift while the paragraph stays in place ' + JSON.stringify(result));
     totalFrames += result.count;
   }
   assert.deepEqual(errors, []);
