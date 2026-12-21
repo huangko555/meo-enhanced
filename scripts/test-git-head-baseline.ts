@@ -132,7 +132,9 @@ try {
   assert.ok(recent?.kind === 'page' && recent.more);
   assert.equal(recent.entries.length, 5);
   assert.equal(recent.entries[0]?.subject, 'revision 3');
-  assert.match(recent.entries[0]!.date, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/);
+  const commitDate = git('show', '-s', '--format=%cI', 'HEAD');
+  assert.equal(recent.entries[0]!.date, commitDate, 'history preserves the exact Git committer timestamp');
+  assert.match(commitDate, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)$/);
   assert.ok(!('path' in recent.entries[0]!));
   assert.equal((await select(capturedCommit))?.kind, 'error', 'only listed revisions may be read');
   const earlier = await list(5);
