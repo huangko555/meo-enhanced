@@ -54,7 +54,9 @@ Write, preview, and review complex Markdown in VS Code. Move freely between Live
 
 ## 在编辑器中审阅改动
 
-编辑时可对照最近保存的内容、本轮修改前的版本、手动快照或 Git 提交，查看增删标记。也可以并排比较两个版本，逐处审阅自己或 Agent 的改动。
+编辑时可对照最近保存的内容、本轮修改前的版本、手动快照或 Git 提交，查看增删标记。
+
+支持以源码或预览模式**查看历史版本**，也可并排比较两个版本，逐处审阅自己或 Agent 的改动。
 
 ![左栏是本轮修改前的项目交付计划，右栏是当前文档，增删内容分别以绿色和红色标出](docs/readme/zh-cn/change-review.png)
 
