@@ -35,19 +35,24 @@ export function trackHoverMenu(trigger: HTMLElement, panel: HTMLElement, peers: 
     else scheduleClose();
   }, { ...listener, capture: true });
 
-  // Only bridge the triangle from the last pointer position to the facing edge.
-  // A vertical move can still hit the neighbouring command immediately.
   const clearBridge = () => panel.style.removeProperty('--submenu-reach');
   if (options.side) {
-    let bounds: DOMRect | undefined;
+    let bounds: { panel: DOMRect; row: DOMRect } | undefined;
     trigger.addEventListener('pointerenter', () => { bounds = undefined; }, listener);
     trigger.addEventListener('pointermove', event => {
       if (event.buttons || event.pointerType === 'touch') return;
-      const rect = bounds ??= panel.getBoundingClientRect();
+      const { panel: rect, row } = bounds ??= { panel: panel.getBoundingClientRect(), row: trigger.getBoundingClientRect() };
       const right = event.clientX < rect.left;
       const reach = (right ? rect.left - event.clientX : event.clientX - rect.right) - 1;
       panel.style.setProperty('--submenu-reach', Math.max(0, reach) + 'px');
-      panel.style.setProperty('--submenu-tip', (event.clientY - rect.top) + 'px');
+      // Keep only the portions of the diagonal corridor above and below the row.
+      // Its transparent surface must never take hover or clicks from the trigger.
+      const top = Math.max(0, row.top - rect.top);
+      const bottom = Math.min(rect.height, row.bottom - rect.top);
+      const upper = top > 0 ? (event.clientY - row.top) / (event.clientY - rect.top) : 1;
+      const lower = bottom < rect.height ? (row.bottom - event.clientY) / (rect.bottom - event.clientY) : 1;
+      panel.style.setProperty('--submenu-clip', `polygon(100% 0, ${upper * 100}% ${top}px, 100% ${top}px,
+        100% ${bottom}px, ${lower * 100}% ${bottom}px, 100% 100%)`);
       panel.classList.toggle('opens-left', !right);
     }, listener);
     panel.addEventListener('pointerover', event => {

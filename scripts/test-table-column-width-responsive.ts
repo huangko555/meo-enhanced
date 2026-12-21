@@ -1876,6 +1876,13 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
           return rect.left >= 7 && rect.right <= innerWidth - 7 && rect.top >= 7 && rect.bottom <= innerHeight - 7
             && Math.abs(side === 'first' ? rect.left - parent.right : rect.right - parent.left) < 1;
         }, side), 'Submenu stays visible and opens against the available side');
+        const point = await page.$eval(branch, (el, side) => {
+          const r = el.getBoundingClientRect();
+          return { x: side === 'first' ? r.right - 12 : r.left + 12, y: r.top + r.height / 2 };
+        }, side);
+        await page.mouse.move(point.x, point.y, { steps: 8 });
+        assert.ok(await page.$(branch + ':hover'), 'The trigger stays highlighted when moving towards either side');
+        assert.ok(await page.$('[data-menu-edge=table]'));
         await page.keyboard.press('Escape');
         await page.screenshot({ path: path.resolve('tmp/table-column-' + language + '-' + side + '-' + theme + '.png') });
         await page.keyboard.press('Escape');

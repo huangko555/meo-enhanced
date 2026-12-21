@@ -203,6 +203,14 @@ async function main(): Promise<void> {
       const idle = await background();
       await page.hover(branch);
       assert.notEqual(await background(), idle);
+      const row = await page.$eval(branch, el => {
+        const r = el.getBoundingClientRect();
+        return { x: r.right - 18, y: r.top + r.height / 2 };
+      });
+      await page.mouse.move(row.x, row.y, { steps: 8 });
+      assert.ok(await page.$(branch + ':hover'), 'Moving across the trigger towards the flyout keeps the row under the pointer');
+      assert.notEqual(await background(), idle);
+      await page.hover(branch);
       const target = await page.$eval('.meo-table-submenu [data-table-action=delete-table]', el => {
         const r = el.getBoundingClientRect();
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };

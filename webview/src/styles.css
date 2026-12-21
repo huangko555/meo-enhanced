@@ -9889,7 +9889,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   position: absolute;
   inset: 0 100% 0 auto;
   width: var(--submenu-reach, 0px);
-  clip-path: polygon(0 var(--submenu-tip, 0px), 100% 0, 100% 100%);
+  clip-path: var(--submenu-clip, inset(100%));
 }
 :is(.meo-table-submenu, .feedback-version-popover).opens-left::before {
   inset: 0 auto 0 100%;
