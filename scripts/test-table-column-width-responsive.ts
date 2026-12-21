@@ -123,7 +123,7 @@ async function checkIcons(page: Page, panel = '.meo-edge-menu') {
   }
 }
 
-async function checkStickyColumnRetention(page: Page, selector = '.meo-edge-column.is-flush') {
+async function checkStickyColumnApproach(page: Page, selector = '.meo-edge-column.is-flush', neighbour?: string) {
   const marker = (await page.waitForSelector(selector, { visible: true, timeout: 1500 }))!;
   const box = (await marker.boundingBox())!;
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -142,6 +142,30 @@ async function checkStickyColumnRetention(page: Page, selector = '.meo-edge-colu
   await page.mouse.move(x, y - 24);
   await settle(page);
   assert.equal(await page.$('.meo-edge-column, .meo-column-marker'), null, 'Leaving the approach band releases the handle');
+  await page.mouse.move(x, y - 16);
+  await settle(page);
+  const revealed = await page.$(selector);
+  assert.ok(revealed, 'Approaching a pinned header from above reveals the column without visiting the header first');
+  assert.ok(await revealed.evaluate((button, x, y) => {
+    const rect = button.getBoundingClientRect();
+    return Math.abs(rect.left + rect.width / 2 - x) < 1 && !button.contains(document.elementFromPoint(x, y));
+  }, x, y - 16), 'Reveal the corresponding column without covering the toolbar');
+  if (neighbour) {
+    const nextX = await page.$eval(neighbour, el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left + rect.width / 2;
+    });
+    await page.mouse.move(nextX, y - 16);
+    await settle(page);
+    assert.ok(await page.$eval(selector, (button, nextX) => {
+      const rect = button.getBoundingClientRect();
+      return Math.abs(rect.left + rect.width / 2 - nextX) < 1;
+    }, nextX), 'Moving across the top margin follows the neighbouring column');
+    assert.equal(await page.$('.meo-edge-row'), null);
+  }
+  await page.mouse.move(x, y - 24);
+  await settle(page);
+  assert.equal(await page.$(selector), null);
 }
 
 async function exerciseTableEdges(page: Page) {
@@ -557,7 +581,7 @@ async function exerciseTableEdges(page: Page) {
     await page.waitForSelector('.meo-md-html-table-sticky-chrome.is-visible', { visible: true });
     const floatingHeader = '.meo-md-html-table-sticky-chrome.is-visible thead th:nth-child(2)';
     await page.hover(floatingHeader);
-    await checkStickyColumnRetention(page);
+    await checkStickyColumnApproach(page, undefined, '.meo-md-html-table-sticky-chrome.is-visible thead th:first-child');
     await page.hover(floatingHeader);
     await settle(page);
     assert.equal(await page.$('.meo-edge-row'), null, 'A floating header has no row action');
@@ -1299,7 +1323,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.waitForSelector(stickyGrip, { visible: true, timeout: 2000 });
     await settle(page);
     await page.hover('.meo-md-html-table-sticky-chrome.is-visible th:last-child');
-    await checkStickyColumnRetention(page);
+    await checkStickyColumnApproach(page);
     await openColumn(stickyGrip, true);
     assert.ok(await page.$eval(stickyGrip, handle => {
       const row = handle.closest('th')!.getBoundingClientRect();
@@ -1432,7 +1456,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
         continue;
       }
       if (bottom === 50) {
-        await checkStickyColumnRetention(page, marker);
+        await checkStickyColumnApproach(page, marker);
         await page.mouse.move(x, viewport.y + 15);
       }
       await clickMarker(x, y);

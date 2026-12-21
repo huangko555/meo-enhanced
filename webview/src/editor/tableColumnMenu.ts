@@ -115,6 +115,28 @@ export function tableWidthActions(layouts: TableLayouts | undefined, line: numbe
 }
 
 export const headerApproach = 20;
+const previewInset = 6;
+
+// Events above the scroller or Preview frame are delivered to the host.
+// Observe them once per viewport, without adding a hit target over the toolbar.
+export function trackHeaderAbove(viewport: HTMLElement, doc: Document, show: (cell: HTMLTableCellElement) => void) {
+  const move = (event: PointerEvent) => {
+    const target = event.target;
+    if (event.buttons || event.pointerType === 'touch' || !(target instanceof Element) || viewport.contains(target)
+      || target.closest('.meo-table-edge, .meo-column-marker, .meo-edge-menu, .meo-column-menu, [role="menu"]')) return;
+    const { clientX: x, clientY: y } = event;
+    const rect = viewport.getBoundingClientRect();
+    const frame = doc !== document;
+    const top = rect.top + viewport.clientTop;
+    if (x < rect.left || x >= rect.right || y >= top || y < top + (frame ? previewInset : 0) - headerApproach) return;
+    const hit = frame ? doc.elementFromPoint(x - rect.left - viewport.clientLeft, y + headerApproach - top)
+      : doc.elementFromPoint(x, y + headerApproach);
+    const cell = hit?.closest<HTMLTableCellElement>('thead th');
+    if (cell) show(cell);
+  };
+  document.addEventListener('pointermove', move, true);
+  return () => document.removeEventListener('pointermove', move, true);
+}
 
 // The trigger and popup live in the editor document, even over a sandboxed Preview.
 type ColumnHandle = { owner: HTMLElement; cell: HTMLTableCellElement; marker: HTMLButtonElement; close(): void };
@@ -125,14 +147,8 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
   resolve: (cell: HTMLTableCellElement) => HTMLTableElement | null) {
   const doc = owner.ownerDocument;
   const frame = doc === document ? null : doc.defaultView!.frameElement as HTMLElement | null;
-  const hover = (event: PointerEvent) => {
-    if (event.buttons || event.pointerType === 'touch') return;
-    const target = event.target as Element;
-    const cell = target.closest<HTMLTableCellElement>('thead th')
-      ?? (!target.closest('table, button') && doc.elementFromPoint(event.clientX, event.clientY + headerApproach)
-        ?.closest<HTMLTableCellElement>('thead th'));
-    if (!cell || opened?.cell === cell || shown?.cell === cell || cell.style.cursor === 'col-resize'
-      || target.closest('[data-table-resize-column]')) return;
+  const show = (cell: HTMLTableCellElement) => {
+    if (opened?.cell === cell || shown?.cell === cell || cell.style.cursor === 'col-resize') return;
     const table = resolve(cell);
     if (!table || !source.isCurrent()) return;
     const rect = cell.getBoundingClientRect();
@@ -145,7 +161,7 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
     const end = Math.min(window.innerWidth, originX + Math.min(rect.right, bounds?.right ?? rect.right));
     if (end <= start) return;
     const center = (start + end) / 2;
-    const anchor = originY + Math.max(rect.top, frame ? 6 : 0);
+    const anchor = originY + Math.max(rect.top, frame ? previewInset : 0);
     const index = cell.cellIndex;
     const marker = document.createElement('button');
     marker.type = 'button';
@@ -257,8 +273,19 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
     window.addEventListener('blur', close, options);
     document.body.append(marker);
   };
+  const hover = (event: PointerEvent) => {
+    if (event.buttons || event.pointerType === 'touch') return;
+    const target = event.target as Element;
+    if (target.closest('[data-table-resize-column]')) return;
+    const cell = target.closest<HTMLTableCellElement>('thead th')
+      ?? (!target.closest('table, button') && doc.elementFromPoint(event.clientX, event.clientY + headerApproach)
+        ?.closest<HTMLTableCellElement>('thead th'));
+    if (cell) show(cell);
+  };
+  const stopAbove = frame && trackHeaderAbove(frame, doc, show);
   owner.addEventListener('pointermove', hover, true);
   return () => {
+    stopAbove?.();
     owner.removeEventListener('pointermove', hover, true);
     if (shown?.owner === owner) shown.close();
     if (opened?.owner === owner) opened.close();

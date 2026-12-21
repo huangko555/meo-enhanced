@@ -4,7 +4,7 @@ import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { trackHoverMenu } from '../adapters/hoverMenu';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
-import { action, columnPriorityActions, tableWidthActions, headerApproach, menuIcon, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
+import { action, columnPriorityActions, tableWidthActions, headerApproach, trackHeaderAbove, menuIcon, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
 
 type Edge = 'column' | 'row';
 type State = {
@@ -153,19 +153,26 @@ function marker(edge: Edge) {
 }
 
 // Probe just beyond the pointer instead of placing hit boxes over text or
-// line numbers. One listener per scroller, independent of the table count.
+// line numbers. Share the listeners across all tables in a scroller.
 type Approach = (cell: HTMLTableCellElement) => void;
-const approaches = new WeakMap<HTMLElement, Map<Element, Approach>>();
+const approaches = new WeakMap<HTMLElement, { owners: Map<Element, Approach>; stopAbove(): void }>();
 function bindApproach(viewport: HTMLElement, shell: HTMLElement, show: Approach) {
-  let owners = approaches.get(viewport);
-  if (!owners) {
-    approaches.set(viewport, owners = new Map());
+  let binding = approaches.get(viewport);
+  if (!binding) {
+    const owners = new Map<Element, Approach>();
+    const stopAbove = trackHeaderAbove(viewport, document, cell => {
+      const shell = cell.closest('.meo-md-html-table-shell');
+      if (shell) owners.get(shell)?.(cell);
+    });
+    approaches.set(viewport, binding = { owners, stopAbove });
     viewport.addEventListener('pointermove', approachTable, true);
   }
+  const { owners, stopAbove } = binding;
   owners.set(shell, show);
   return () => {
     owners.delete(shell);
     if (!owners.size) {
+      stopAbove();
       viewport.removeEventListener('pointermove', approachTable, true);
       approaches.delete(viewport);
     }
@@ -175,7 +182,7 @@ function bindApproach(viewport: HTMLElement, shell: HTMLElement, show: Approach)
 function approachTable(event: PointerEvent) {
   if (event.buttons || event.pointerType === 'touch' || !(event.target instanceof Element)
     || event.target.closest('table, button, [data-table-resize-column]')) return;
-  const owners = approaches.get(event.currentTarget as HTMLElement);
+  const owners = approaches.get(event.currentTarget as HTMLElement)?.owners;
   const { clientX: x, clientY: y } = event;
   const left = 48;
   const probe = (dx: number, dy: number) => {
@@ -404,8 +411,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       overControls = !!inside(target);
       if (overControls || popup) return;
       if (hovered && !shell.contains(target)) {
-        // Above the scroller, approachTable no longer sees the pointer. Retain
-        // the visible column without extending its hit box over the toolbar.
+        // Keep the current column even when its own handle covers the probe.
         const band = controls.get('column')?.band;
         if (band && !event.buttons && event.pointerType !== 'touch' && hovered.tagName === 'TH'
           && event.clientY >= band.top - headerApproach && event.clientY < band.top
