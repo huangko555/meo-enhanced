@@ -94,38 +94,43 @@ export const createSelectionMenuController = (
     elements.menu.classList.remove('is-below');
   };
 
-  const topToolbarBottom = (): number => {
-    const toolbar = document.querySelector('.mode-toolbar');
-    if (!(toolbar instanceof HTMLElement)) {
-      return 0;
-    }
-
-    return toolbar.getBoundingClientRect().bottom;
-  };
-
   const update = (selectionState: SelectionMenuState | null): void => {
-    if (!isEnabled() || !selectionState?.visible) {
+    const editor = getEditor();
+    if (!editor || !isEnabled() || !selectionState?.visible) {
       hide();
       return;
     }
 
-    elements.menu.classList.add('is-visible');
     const margin = 8;
+    const anchorY = selectionState.anchorY ?? margin;
+    const anchorBottomY = selectionState.anchorBottomY ?? anchorY;
+    // The fixed menu is outside the scroller. Its anchor can stay mounted
+    // behind the toolbar or below the editor after scrolling.
+    const viewport: DOMRect = editor.view.scrollDOM.getBoundingClientRect();
+    const top = Math.max(0, viewport.top);
+    const bottom = Math.min(window.innerHeight, viewport.bottom);
+    if (bottom <= top || anchorBottomY <= top || anchorY >= bottom) {
+      hide();
+      return;
+    }
+
+    const menuHeight = elements.menu.offsetHeight;
+    const shouldPlaceBelow = anchorY - margin - menuHeight < top + margin;
+    const rawTop = shouldPlaceBelow ? anchorBottomY + margin : anchorY - margin;
+    if (shouldPlaceBelow && rawTop + menuHeight > bottom) {
+      hide();
+      return;
+    }
+
     const menuWidth = elements.menu.offsetWidth;
     const anchorX = selectionState.anchorX ?? 0;
     const rawLeft = selectionState.align === 'center' ? anchorX - (menuWidth / 2) : anchorX;
     const maxLeft = Math.max(margin, window.innerWidth - menuWidth - margin);
     const clampedLeft = Math.min(maxLeft, Math.max(margin, rawLeft));
-    const menuHeight = elements.menu.offsetHeight;
-    const anchorY = selectionState.anchorY ?? margin;
-    const anchorBottomY = selectionState.anchorBottomY ?? anchorY;
-    const gap = margin;
-    const aboveTop = anchorY - gap - menuHeight;
-    const shouldPlaceBelow = aboveTop < topToolbarBottom() + gap;
-    const rawTop = shouldPlaceBelow ? anchorBottomY + gap : anchorY - gap;
     elements.menu.style.left = `${clampedLeft}px`;
-    elements.menu.style.top = `${Math.max(margin, rawTop)}px`;
+    elements.menu.style.top = `${rawTop}px`;
     elements.menu.classList.toggle('is-below', shouldPlaceBelow);
+    elements.menu.classList.add('is-visible');
   };
 
   const handleAction = (action: string): void => {

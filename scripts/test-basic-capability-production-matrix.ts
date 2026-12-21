@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Browser, Frame, Page } from 'puppeteer-core';
 import { launchTestBrowser } from './browser-test-helpers';
+import { assessLargeDocument } from '../src/foundation/largeDocument';
 import type { SourceLineNumberMode } from '../src/protocol/readyInit';
 import { captureHistoryInteraction, assertHistoryRoundTrip, assertHistoryCoverage } from './history-interaction-contract';
 import { historyFormatCases, formattedHistoryRange } from './history-format-cases';
@@ -119,7 +120,7 @@ async function open(browser: Browser, text: string, mode: 'live' | 'source' | 'p
       toolbarOwnsNotice: !!root.querySelector('.mode-toolbar .editor-notice') };
   });
   assert.deepEqual(rootLayers, {
-    layers: ['mode-toolbar', 'editor-notice', 'editor-wrapper', 'preview-options-panel'],
+    layers: ['mode-toolbar', 'editor-notice', 'editor-wrapper', 'preview-options-panel meo-overlay-scroll'],
     noticeCount: 1, toolbarOwnsNotice: false
   }, 'Production notice must remain a root document-status layer between the toolbar and reading surface');
   if (mode !== 'preview') {
@@ -178,7 +179,57 @@ async function resolveMergeConflicts(browser: Browser): Promise<void> {
   }
 }
 
+async function selectionMenuViewport(browser: Browser): Promise<void> {
+  const prefix = 'Earlier paragraph.\n\n'.repeat(32);
+  for (const mode of ['live', 'source'] as const) for (const large of [false, true]) {
+    const text = prefix + target + '\n\n' + 'Later paragraph.\n\n'.repeat(large ? 4100 : 32);
+    assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+    const page = await open(browser, text, mode);
+    try {
+      await page.evaluate(at => {
+        const view = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
+        view.scrollDOM.scrollTop = view.lineBlockAt(at).top - view.scrollDOM.clientHeight / 2;
+      }, prefix.length);
+      await page.waitForFunction(needle => Array.from(document.querySelectorAll('.cm-line')).some(line =>
+        line.textContent?.includes(needle) && line.getBoundingClientRect().bottom <= innerHeight), {}, target);
+      await select(page);
+      for (const position of ['above', 'top', 'below', 'bottom'] as const) {
+        const state = await page.evaluate(async position => {
+          const view = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
+          const scroller = view.scrollDOM as HTMLElement;
+          const viewport = scroller.getBoundingClientRect();
+          const anchor = () => window.getSelection()!.getRangeAt(0).getBoundingClientRect();
+          const rect = anchor();
+          const delta = position === 'above' ? rect.bottom - viewport.top + 10
+            : position === 'below' ? rect.top - viewport.bottom - 10
+            : position === 'top' ? rect.top - viewport.top - 3 : rect.bottom - viewport.bottom + 3;
+          scroller.scrollTop += delta;
+          await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+          const menu = document.querySelector<HTMLElement>('.selection-inline-menu')!;
+          const style = getComputedStyle(menu);
+          const bounds = menu.getBoundingClientRect();
+          return {
+            text: window.getSelection()!.toString(),
+            inView: anchor().bottom > viewport.top && anchor().top < viewport.bottom,
+            visible: menu.classList.contains('is-visible'), opacity: style.opacity, pointer: style.pointerEvents,
+            fits: bounds.top >= viewport.top && bounds.bottom <= viewport.bottom
+          };
+        }, position);
+        const label = JSON.stringify({ mode, large, position, state });
+        const visible = position === 'top' || position === 'bottom';
+        assert.equal(state.text, target, label);
+        assert.equal(state.inView, visible, label);
+        assert.equal(state.visible, visible, label);
+        assert.equal(state.opacity, visible ? '1' : '0', label);
+        assert.equal(state.pointer, visible ? 'auto' : 'none', label);
+        if (visible) assert.ok(state.fits, label);
+      }
+    } finally { await page.close(); }
+  }
+}
+
 async function matrix(browser: Browser): Promise<void> {
+  await selectionMenuViewport(browser);
   const prefix = '# History witness\n\n';
   const receipts = ['source', 'live'].flatMap(mode => actions.map(([action]) => `inline ${mode}/${action}`));
   for (const mode of ['source', 'live'] as const) for (const [action, expected] of actions) {
