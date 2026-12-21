@@ -126,7 +126,12 @@ export function createPreviewBlockLayout(blocks: readonly PreviewDocumentBlock[]
       const visibleFrom = at(offset);
       const visibleTo = Math.min(blocks.length, at(offset + height) + 1);
       const from = Math.max(at(Math.max(0, offset - height)), visibleFrom - 16);
-      const to = Math.max(visibleTo, Math.min(blocks.length, at(offset + height * 2) + 1, from + 64));
+      let to = Math.max(visibleTo, Math.min(blocks.length, at(offset + height * 2) + 1, from + 64));
+      // A tall source fence can fill the entire overscan band before its
+      // diagram is ready. Keep the following paragraph as a real layout
+      // boundary across that replacement, within the same prefetch budget.
+      if (to < from + 64 && blocks[to - 1]?.kind === 'fence' && heights[to - 1]! >= height
+        && blocks[to]?.kind === 'paragraph_open' && heights[to]! <= height && !hidden?.[to]) to++;
       return { from, to };
     }
   };

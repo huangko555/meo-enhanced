@@ -421,6 +421,16 @@ for (const preset of ['default', 'github-readme'] as const) {
 }
 
 {
+  const blocks = Array.from({ length: 20 }, (_, index) => ({ index, sourceLine: index + 1,
+    sourceEndLine: index + 1, kind: index === 4 ? 'fence' : 'paragraph_open', sourceCharacters: 20 }));
+  const layout = createPreviewBlockLayout(blocks, { width: 800, fontSize: 16, lineHeight: 24 });
+  layout.measure(4, 1125);
+  assert.equal(layout.window(0, 600).to, 6, 'Keep the first real paragraph after a viewport-sized fence mounted');
+  layout.measure(5, 1300);
+  assert.equal(layout.window(0, 600).to, 5, 'Do not prefetch a second oversized block');
+}
+
+{
   const blocks = Array.from({ length: 5000 }, (_, index) => ({ index, sourceLine: index + 1,
     sourceEndLine: index + 1, kind: 'paragraph_open', sourceCharacters: 20 }));
   const layout = createPreviewBlockLayout(blocks, { width: 800, fontSize: 16, lineHeight: 24 });

@@ -202,7 +202,7 @@ try {
         const before = result.samples[firstReadyIndex - 1], after = result.samples[firstReadyIndex];
         if (before.witness === null) {
           assert.ok(large && mode !== 'live' && !before.visible && before.svgHeight > 0 && Number.isFinite(before.trailingEdge),
-            'Only a previously rendered offscreen graph may precede a virtualized paragraph');
+            'Only a previously rendered offscreen graph may precede a virtualized paragraph: ' + JSON.stringify({ before, after }));
           assert.ok(Math.abs(before.boxHeight - after.boxHeight) <= 2, 'Entering a window must retain the rendered graph height');
         }
         assert.ok(Number.isFinite(after.witness) && Math.abs(after.witness - (before.witness ?? before.trailingEdge)) <= 2,
