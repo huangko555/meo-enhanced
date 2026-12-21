@@ -3,6 +3,13 @@
 This changelog retains the release history of the original Markdown Editor
 Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
+## 0.4.16
+
+- Live mode now renders LaTeX inside inline HTML and keeps the surrounding text color. Fixed an editor startup failure when an HTML block contains a display formula.
+- Select a table size anywhere in the picker, including the margins and the size label, from either the toolbar or the overflow menu.
+- Version menus now separate commands from version choices and give comparison labels less visual emphasis.
+- Document comparisons now match whole lines and preserve whitespace differences. Comparisons against a pinned Git revision and those that exceed the foreground time budget run in the background.
+
 ## 0.4.15
 
 - Browse Git revisions and saved snapshots, compare two versions side by side, and restore a version or save a separate copy. You can keep a copy of your current draft before restoring.
