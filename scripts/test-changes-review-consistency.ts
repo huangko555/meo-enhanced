@@ -1312,7 +1312,20 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   const resting = await snapshotColors();
   assert.notEqual(resting[0], 'rgba(0, 0, 0, 0)');
   assert.equal(resting[1], 'rgba(0, 0, 0, 0)', 'Selection alone leaves delete unpainted');
-  await page.hover('.snapshot-entries .changes-review-split-action');
+  const remove = '.snapshot-entries .changes-review-split-action';
+  const assertDeleteHint = async () => {
+    await page.waitForSelector('.meo-tooltip.is-visible', { visible: true, timeout: 2000 });
+    assert.ok(await page.$eval(remove, button => {
+      const hint = document.querySelector<HTMLElement>('.meo-tooltip.is-visible')!;
+      const anchor = button.getBoundingClientRect();
+      const box = hint.getBoundingClientRect();
+      return hint.dataset.side === 'top' && Math.abs(anchor.top - box.bottom - 6) < 1
+        && box.left < anchor.right && box.right > anchor.left && box.left >= 0 && box.right <= innerWidth
+        && hint.querySelector('.meo-tooltip-text')?.textContent === button.getAttribute('data-tooltip');
+    }), 'The snapshot hint follows the delete button just above it, inside the viewport');
+  };
+  await page.hover(remove);
+  await assertDeleteHint();
   const hovering = await snapshotColors();
   assert.notEqual(hovering[0], resting[0]);
   assert.notEqual(hovering[1], resting[1]);
@@ -1321,7 +1334,6 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.mouse.move(10, 170);
   assert.deepEqual(await snapshotColors(), resting);
   await capture('split-rest');
-  const remove = '.snapshot-entries .changes-review-split-action';
   const confirmationBackground = () => page.$eval('.snapshot-entries .split-button', row => [
     getComputedStyle(row).backgroundColor, getComputedStyle(row.querySelector('[aria-checked]')!).backgroundColor
   ]);
@@ -1350,6 +1362,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.deepEqual(await confirmationBackground(), [resting[0], resting[1]],
     'The selected background covers the full row behind the floating button');
   const warningText = await page.$eval(remove, el => getComputedStyle(el).color);
+  await assertDeleteHint();
   await capture('snapshot-delete');
   await page.mouse.move(10, 170);
   assert.equal(await page.$eval(remove, el => getComputedStyle(el).color), warningText,
@@ -1366,7 +1379,11 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.keyboard.press('ArrowUp');
   assert.ok(await page.$(remove + ' svg'), 'Moving focus cancels the pending deletion');
   if (!large && zh) {
+    await page.setViewport({ width: 420, height: 550 });
+    await waitForFrames(page);
     await page.click(remove);
+    await assertDeleteHint();
+    await capture('snapshot-delete-narrow');
     await page.waitForSelector(remove + ' svg', { visible: true, timeout: 5000 });
   }
   assert.deepEqual(await deletions(), []);

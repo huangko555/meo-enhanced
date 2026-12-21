@@ -47,6 +47,7 @@ export function createSnapshotSection(options: {
     remove.type = 'button';
     remove.className = 'changes-review-split-action';
     remove.setAttribute('role', 'menuitem');
+    remove.dataset.tooltipPlacement = 'top';
     remove.dataset.tooltipLiveUpdate = 'true';
     const trash = icon(Trash2);
     let timer: number;
