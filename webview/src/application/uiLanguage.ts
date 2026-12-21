@@ -431,6 +431,7 @@ export type UiStrings = Readonly<{
   openingDocumentsSettings: string;
   interfaceSettings: string;
   followGitHead: string;
+  historyLatestCommit: string;
   moreVersions: string;
   retryGitHistory: string;
   untitledCommit: string;
@@ -722,6 +723,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     compareWithVersion: 'Compare Against', displaySettings: 'Display Settings', editorSettings: 'Editor Settings',
     quickSettings: 'Quick settings', allSettings: 'All settings',
     documentSettings: 'Document settings', openingDocumentsSettings: 'When opening documents', interfaceSettings: 'Interface settings',
+    historyLatestCommit: 'Latest file commit when history opened',
     followGitHead: 'Follow the latest commit', moreVersions: 'Show more', retryGitHistory: 'Retry', untitledCommit: 'Untitled commit',
     manualSnapshot: 'Manual Snapshot',
     disableComparison: 'Turn Off Comparison',
@@ -1048,6 +1050,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     compareWithVersion: '比较方式', displaySettings: '显示设置', editorSettings: '编辑器设置',
     quickSettings: '快速设置', allSettings: '全部设置',
     documentSettings: '文档设置', openingDocumentsSettings: '打开文档时', interfaceSettings: '界面设置',
+    historyLatestCommit: '打开历史页时此文件的最新提交',
     followGitHead: '有新提交时自动跟随', moreVersions: '显示更多', retryGitHistory: '重试', untitledCommit: '无标题提交',
     manualSnapshot: '手动快照',
     disableComparison: '关闭比较',

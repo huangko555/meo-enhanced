@@ -8,7 +8,7 @@ import type { RequestResult } from '../../../src/protocol/requestResult';
 import type { DocumentCopyResult } from '../../../src/protocol/documentCopy';
 import { createReviewDialog, reviewButton } from './reviewDialog';
 import { versionTime } from '../application/versionTime';
-import { appendVersionLabel, snapshotLabel, snapshotOption, snapshotTime, versionLines } from './versionOption';
+import { appendVersionLabel, recentVersionLimit, snapshotLabel, snapshotOption, snapshotTime, versionLines } from './versionOption';
 import { createRequestPrefix } from './requestIdentity';
 import { alignDropdown, createToolbarDropdownTrigger } from './toolbarDropdown';
 
@@ -25,6 +25,7 @@ type Version = {
   date?: number | string;
   text?: string;
   snapshot?: SnapshotInfo;
+  unlistedCommit?: boolean;
 };
 type Request = DocumentVersionsRequest | GitHistoryRequest | { type: 'closeGitHistory' };
 
@@ -229,7 +230,12 @@ export function createVersionHistory(options: {
   list.setAttribute('role', 'listbox');
   list.id = 'version-history-options';
   menu.append(list);
-  const more = button(menu, 'preview-dropdown-option preview-dropdown-footer version-history-more', () => loadPage(offset));
+  const footerClass = 'preview-dropdown-option preview-dropdown-footer';
+  const more = button(menu, footerClass + ' version-history-more', () => {
+    expandedCommits = true;
+    if (hiddenCommit) reveal(hiddenCommit);
+    else loadPage(offset);
+  });
   const status = document.createElement('div');
   status.className = 'version-history-status';
   status.setAttribute('role', 'status');
@@ -252,6 +258,11 @@ export function createVersionHistory(options: {
     ? v.label() + ' · ' + snapshotTime(v.snapshot, strings()) : v.label();
   let localId: string | undefined;
   let gitRequest: GitHistoryRequest | undefined;
+  // Only the first history page identifies the tip. A pinned older commit may precede it.
+  let recentCommits: string[] = [];
+  let expandedSnapshots = false;
+  let expandedCommits = false;
+  let hiddenCommit: Version | undefined;
   let offset = 0;
   let hasMore = false;
   let retry = false;
@@ -273,9 +284,13 @@ export function createVersionHistory(options: {
   }
 
   function toggleMenu(open: boolean, trigger = selector) {
-    if (selector !== trigger) {
+    const changed = selector !== trigger;
+    if (changed) {
       selector.setAttribute('aria-expanded', 'false');
       selector = trigger;
+    }
+    if (open && (changed || expandedSnapshots || expandedCommits)) {
+      expandedSnapshots = expandedCommits = false;
       render();
     }
     menu.hidden = !open;
@@ -289,6 +304,11 @@ export function createVersionHistory(options: {
     position();
     menu.scrollTop = 0;
     (list.querySelector<HTMLButtonElement>('[aria-selected=true]') ?? list.querySelector('button:not(:disabled)'))?.focus();
+  }
+
+  function reveal(first: Version) {
+    render();
+    list.querySelector<HTMLButtonElement>('[data-version="' + first.key + '"]')?.focus();
   }
 
   function render() {
@@ -321,18 +341,13 @@ export function createVersionHistory(options: {
     status.dataset.tooltipKind = 'fulltext';
     list.replaceChildren();
     let focus: HTMLButtonElement | undefined;
-    let previousGroup = '';
-    for (const version of versions) {
-      const isCommit = version.key.startsWith('git:');
-      const group = isCommit ? s.historyCommits
-        : version.snapshot ? s.historySnapshots : s.historyDocument;
-      if (group !== previousGroup) {
-        previousGroup = group;
-        const section = document.createElement('div');
-        section.className = 'changes-review-section-label';
-        section.textContent = group;
-        list.append(section);
-      }
+    const section = (title: string) => {
+      const heading = document.createElement('div');
+      heading.className = 'changes-review-section-label';
+      heading.textContent = title;
+      list.append(heading);
+    };
+    const addOption = (version: Version, latest = false) => {
       const row = button(list, 'preview-dropdown-option', () => {
         toggleMenu(false);
         initialGit = false;
@@ -348,21 +363,58 @@ export function createVersionHistory(options: {
         }
         selector.focus({ preventScroll: true });
       });
-      row.dataset.version = version.key;
+      row.dataset.version = latest ? 'latest' : version.key;
       row.setAttribute('role', 'option');
       row.disabled = (choosingTarget ? selected : target) === version;
-      row.setAttribute('aria-selected', String((choosingTarget ? target : selected) === version));
-      if (version.snapshot) {
+      // The shortcut and concrete commit share one identity and one selection mark.
+      row.setAttribute('aria-selected', String(!latest && (choosingTarget ? target : selected) === version));
+      if (latest) {
+        appendVersionLabel(row, s.gitHead, s.historyLatestCommit);
+      } else if (version.snapshot) {
         row.append(snapshotOption(version.snapshot, s));
-      } else if (isCommit) {
+      } else if (version.key.startsWith('git:')) {
         row.append(versionLines(version.label(), version.detail?.(), version.date, s));
       } else {
         const time = versionTime(version.date, s.yesterday).full;
         appendVersionLabel(row, version.label(), [version.detail?.(), time].filter(Boolean).join(' · '));
       }
-      if (key === version.key) focus = row;
+      if (key === row.dataset.version) focus = row;
+    };
+
+    const addRecent = (group: Version[], expanded: boolean, recent: (v: Version, index: number) => boolean) => {
+      let firstHidden: Version | undefined;
+      group.forEach((v, index) => {
+        if (expanded || recent(v, index) || v === selected || v === target) addOption(v);
+        else firstHidden ??= v;
+      });
+      return firstHidden;
+    };
+    const snapshots = versions.filter(v => v.snapshot);
+    const commits = versions.filter(v => v.key.startsWith('git:'));
+    const documents = versions.filter(v => !v.snapshot && !v.key.startsWith('git:'));
+    if (documents.length) {
+      section(s.historyDocument);
+      for (const version of documents) addOption(version);
     }
-    more.hidden = !hasMore && !retry && gitRequest?.action !== 'list';
+    if (snapshots.length) {
+      section(s.historySnapshots);
+      const hidden = addRecent(snapshots, expandedSnapshots, (_, index) => index < recentVersionLimit);
+      if (hidden) {
+        const expand = button(list, footerClass + ' version-snapshots-more', () => {
+          expandedSnapshots = true;
+          reveal(hidden);
+        });
+        expand.textContent = s.moreVersions;
+      }
+    }
+    hiddenCommit = undefined;
+    if (commits.length) {
+      section(s.historyCommits);
+      const latest = commits.find(v => v.key === recentCommits[0]);
+      if (latest) addOption(latest, true);
+      hiddenCommit = addRecent(commits, expandedCommits, v => recentCommits.includes(v.key));
+    }
+    more.hidden = !hiddenCommit && !hasMore && !retry && gitRequest?.action !== 'list';
     more.disabled = !!gitRequest;
     more.textContent = gitRequest?.action === 'list' ? s.loading : retry ? s.retryGitHistory : s.moreVersions;
     position();
@@ -383,6 +435,8 @@ export function createVersionHistory(options: {
     if (!target && base.control.parentElement !== toolbar) compare.before(base.control);
     // Release offscreen bodies that can be fetched again from Git or local storage.
     for (const version of versions) {
+      // The host can only re-read a pinned commit after returning its history page.
+      if (version.unlistedCommit) continue;
       if ((version.key.startsWith('snapshot:') || version.key.startsWith('git:')) && version !== selected && version !== target) version.text = undefined;
     }
     const missing = [selected, target].find(version => version && version.text === undefined);
@@ -438,10 +492,12 @@ export function createVersionHistory(options: {
     const pinned = versions.find(v => v.key === key);
     if (pinned) {
       // Move the pinned row to its actual position once its page arrives.
+      pinned.unlistedCommit = false;
       versions.splice(versions.indexOf(pinned), 1);
       versions.push(pinned);
     } else {
-      versions.push({ key, label: () => entry.subject || strings().untitledCommit, detail: () => entry.author, date: entry.date, text });
+      versions.push({ key, label: () => entry.subject || strings().untitledCommit, detail: () => entry.author, date: entry.date,
+        text, unlistedCommit: text !== undefined });
     }
   }
 
@@ -492,6 +548,7 @@ export function createVersionHistory(options: {
     const request = gitRequest;
     gitRequest = undefined;
     if (message.kind === 'page') {
+      if (!offset) recentCommits = message.entries.slice(0, recentVersionLimit).map(entry => 'git:' + entry.oid);
       offset += message.entries.length;
       hasMore = message.more;
       message.entries.forEach(entry => addCommit(entry));
@@ -536,6 +593,8 @@ export function createVersionHistory(options: {
     markSide('base');
     dialog.classList.remove('is-comparing');
     versions = [];
+    hiddenCommit = undefined;
+    recentCommits = [];
     list.replaceChildren();
     if (restore) options.returnToEditor();
   }

@@ -250,6 +250,7 @@ async function assertDocumentPresentation(browser: Browser, mode: 'source' | 'li
     assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), observed.text,
       'opening Git history must preserve ordinary and optimized editor contents');
     await assertVersionHistory(page, observed.text, large, mode);
+    await assertPinnedHistory(page);
     console.log(`Changes summary typing passed: ${mode}, ${large ? 'optimized/Worker' : 'ordinary/synchronous'}.`);
   } finally { await page.close(); }
 }
@@ -325,6 +326,45 @@ async function assertPreviewHistory(page: Page, large: boolean) {
   console.log('Full Preview history roundtrip passed: ' + (large ? 'large' : 'ordinary'));
 }
 
+async function assertPinnedHistory(page: Page) {
+  await page.evaluate(() => {
+    const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+    send({ type: 'fixedBaselineChanged', pinned: false, active: false });
+    send({ type: 'diffBaselineModeChanged', mode: 'git-head' });
+    send({ type: 'gitBaselineChanged', version: 1, payload: {
+      available: true, tracked: true, mode: 'git-head', generation: 9, headOid: 'e'.repeat(40),
+      baseText: 'Pinned body', commit: { subject: 'Pinned', author: 'fixture', date: '2026-11-01' }
+    } });
+  });
+  await page.click('.changes-review-trigger');
+  await page.click('[data-action="view-history"]');
+  await page.evaluate(() => {
+    const out = (window as any).__sent;
+    const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+    send({ type: 'documentVersionsResult', requestId: out.findLast((m: any) => m.type === 'documentVersionsRequest').requestId,
+      saved: null, beforeEdits: null, snapshot: null });
+    send({ type: 'gitHistoryResult', requestId: out.findLast((m: any) => m.type === 'gitHistoryRequest').requestId,
+      kind: 'page', more: true, entries: ['a', 'b', 'c'].map(id =>
+        ({ oid: id.repeat(40), subject: id, author: 'fixture', date: '2026-12-01' })) });
+  });
+  await page.click('.version-history-select');
+  assert.ok(await page.$('[data-version^="git:e"][aria-selected=true]'));
+  await page.click('[data-version="latest"]');
+  const lastRead = () => page.evaluate(() => (window as any).__sent.findLast((m: any) => m.action === 'read'));
+  const read = await lastRead();
+  assert.equal(read.oid, 'a'.repeat(40), 'The pinned row does not determine the latest file commit');
+  await page.evaluate(requestId => window.dispatchEvent(new MessageEvent('message', { data: {
+    type: 'gitHistoryResult', requestId, kind: 'text', text: 'Newest body'
+  } })), read.requestId);
+  await page.click('.version-history-select');
+  await page.click('.version-history-more');
+  await page.click('[data-version^="git:e"]');
+  assert.equal((await lastRead()).requestId, read.requestId, 'Git cannot re-read the pin before its history page arrives');
+  if (await page.$('.version-history[data-mode="preview"]')) await page.click('.version-history .mode-button[data-mode="source"]');
+  await page.waitForFunction(() => document.querySelector('.version-history-body .cm-content')?.textContent === 'Pinned body');
+  await page.click('.version-history-back');
+}
+
 async function assertVersionHistory(page: Page, text: string, large: boolean, mode: string) {
   const pageErrors: string[] = [];
   page.on('pageerror', err => pageErrors.push(String(err)));
@@ -356,7 +396,8 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
       snapshot: { text: 'Captured snapshot', updatedAt: new Date().setDate(new Date().getDate() - 1) } });
     send({ type: 'gitHistoryResult', requestId: list.requestId, kind: 'page', more: true, entries: [
       { subject: '补充离线阅读说明和阅读进度同步规则', author: '示例作者', date: '2026-12-01T11:30:00+08:00', oid: 'a'.repeat(40) },
-      { subject: 'Earlier draft of the offline reading guide with examples for large documents', author: 'fixture', date: '2026-11-29', oid: 'b'.repeat(40) }
+      { subject: 'Earlier draft of the offline reading guide with examples for large documents', author: 'fixture', date: '2026-11-29', oid: 'b'.repeat(40) },
+      ...['d', 'e', 'f'].map(id => ({ subject: 'Earlier ' + id, author: 'fixture', date: '2026-11-28', oid: id.repeat(40) }))
     ] });
     const read = out.at(-1);
     if (read?.action !== 'read') throw new Error('History must inspect Git without selecting a new baseline');
@@ -525,6 +566,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.equal(await page.$eval('.version-history-toolbar [data-action="find"]', el => getComputedStyle(el).backgroundColor), hover);
   await page.click(add);
   assert.ok(await page.$('[data-version^="git:a"]:disabled'));
+  assert.ok(await page.$('[data-version="latest"]:disabled'), 'The latest shortcut cannot compare a commit with itself');
   await page.keyboard.press('Escape');
   assert.equal(await page.$('.version-history.is-comparing'), null);
   await page.click(add);
@@ -721,7 +763,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   };
   const single = [16, '13px', 30];
   const double = [16, '13px', 44, 16, '11px'];
-  assert.deepEqual(await page.$eval(historyMenu, versionMetrics), [single, single, single, single, double, double]);
+  assert.deepEqual(await page.$eval(historyMenu, versionMetrics), [single, single, single, single, single, double, double, double]);
   assert.ok(await page.$eval(historyMenu, menu => {
     const rows = Array.from(menu.querySelectorAll('[data-version]'));
     return rows.every(row => row.matches('[data-version^="git:"]') ? row.querySelector('small')?.textContent
@@ -899,7 +941,8 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.click(rightBar + ' .history-close');
   assert.equal(await page.$eval(surface, e => e.textContent), 'Captured snapshot');
   await page.click('.version-history-select');
-  await page.click('[data-version^="git:a"]');
+  assert.equal(await page.$eval('[data-version="latest"]', row => row.textContent), zh ? '最新提交' : 'Latest commit');
+  await page.click('[data-version="latest"]');
   await page.evaluate(() => {
     const read = (window as any).__sent.findLast((m: any) => m.action === 'read');
     if (read.oid !== 'a'.repeat(40)) throw new Error('Expected a new read for the previously closed commit');
@@ -938,18 +981,28 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.equal(await page.$eval('.version-history-menu [aria-selected=true] small span', e => e.textContent), '示例作者');
   assert.match(await page.$eval('.version-history-menu [aria-selected=true] time', e => e.textContent!), /^2026-\d{2}-\d{2} \d{2}:\d{2}$/);
   assert.equal(await page.$eval('.version-history-locked', e => e.getAttribute('data-tooltip')), zh ? '只读' : 'Read-only');
+  assert.equal(await page.$$eval('[data-version^="git:"]', rows => rows.length), 3);
+  assert.equal(await page.$$eval('.version-history-menu [aria-selected=true]', rows => rows.length), 1);
+  const gitRequests = () => page.evaluate(() => (window as any).__sent.filter((m: any) => m.type === 'gitHistoryRequest').length);
+  const requestCount = await gitRequests();
+  await page.click('.version-history-more');
+  assert.equal(await page.$$eval('[data-version^="git:"]', rows => rows.length), 5);
+  assert.equal(await gitRequests(), requestCount);
+  assert.ok(await page.$('[data-version^="git:e"]:focus'));
   await page.click('.version-history-more');
   await page.evaluate(() => {
     const request = (window as any).__sent.at(-1);
-    if (request.action !== 'list' || request.offset !== 2) throw new Error('Missing next history page');
+    if (request.action !== 'list' || request.offset !== 5) throw new Error('Missing next history page');
     window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'gitHistoryResult', requestId: request.requestId, kind: 'page', more: false,
       entries: [{ subject: 'First commit', author: 'fixture', date: '2025-02-02', oid: 'c'.repeat(40) }]
     }}));
   });
   assert.ok(await page.$('[data-version^="git:c"]'));
-  await page.click('[data-version^="git:b"]');
+  await page.click('[data-version^="git:c"]');
   await page.click('.version-history-select');
+  assert.ok(await page.$('[data-version^="git:c"][aria-selected=true]'), 'An older selection remains visible after reopening');
+  assert.equal(await page.$$eval('[data-version^="git:"]', rows => rows.length), 4);
   await page.click('[data-version="manual"]');
   await page.evaluate(() => {
     const read = (window as any).__sent.findLast((m: any) => m.action === 'read');
@@ -1017,13 +1070,20 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
       kind: 'error', reason: 'not-repo' } }));
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'documentVersionsResult', requestId: req.requestId,
       saved: null, beforeEdits: null, snapshot: null,
-      snapshots: [{ kind: 'recovery', updatedAt: 12345 }, { kind: 'manual', updatedAt: 12344 }] } }));
+      snapshots: [{ kind: 'recovery', updatedAt: 12345 }, ...[12344, 12343, 12342, 12341].map(updatedAt => ({ kind: 'manual', updatedAt }))] } }));
     const read = out.findLast((m: any) => m.type === 'snapshotRequest');
     if (read.action !== 'read' || read.updatedAt !== 12345) throw new Error('Expected lazy recovery snapshot read');
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: read.requestId,
       result: { ok: true, value: { text: 'Recovered content', snapshots: [] } } } }));
   });
   await page.waitForSelector('.version-history-toolbar .history-restore:enabled');
+  await page.click('.version-history-select');
+  assert.equal(await page.$('[data-version="latest"]'), null, 'No latest shortcut without Git history');
+  assert.equal(await page.$$eval('.version-history-menu .version-snapshot', rows => rows.length), 3);
+  await page.click('.version-snapshots-more');
+  assert.equal(await page.$$eval('.version-history-menu .version-snapshot', rows => rows.length), 5);
+  assert.ok(await page.$('[data-version="snapshot:12342"]:focus'));
+  await page.keyboard.press('Escape');
   await page.click('.version-history-toolbar .history-restore');
   const beforeRestore = await copies();
   await page.click(mode === 'source' ? directRestore : copyRestore);
@@ -1074,7 +1134,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.equal(await page.$eval('.comparison-versions', panel => panel.getBoundingClientRect().width), historyMenuWidth);
   assert.deepEqual(await page.$$eval('.changes-review-trigger .comparison-prefix, .changes-review-header-separator',
     nodes => nodes.map(node => node.getBoundingClientRect().width ? node.textContent?.trim() : null)),
-    zh ? ['对比', '对比'] : ['vs.', 'vs.']);
+    zh ? ['对比', null] : ['vs.', null]);
   assert.ok(await page.$$eval('.snapshot-entries .version-snapshot', labels => labels.length === 3 && labels.every(label => {
     const name = label.querySelector('span')!;
     const time = label.querySelector('time')!;
@@ -1317,6 +1377,13 @@ async function main(): Promise<void> {
       '.changes-review-option-info, .changes-review-option-tooltip, .changes-review-control [title]'
     ).length);
     if (hoverHintCount !== 0) throw new Error(`Changes menu still has hover hints: ${hoverHintCount}`);
+    assert.ok(await page.$eval('.changes-review-panel', panel => {
+      const entry = panel.querySelector('[data-action="view-history"]')!.getBoundingClientRect();
+      return !panel.querySelector('.changes-review-header')!.getClientRects().length
+        && entry.top === panel.getBoundingClientRect().top + 4;
+    }), 'Wide menus start with View Version History and no empty summary space');
+    await page.setViewport({ width: 680, height: 520, deviceScaleFactor: 1 });
+    await waitForFrames(page);
     const changesMenuGeometry = await page.evaluate(() => {
       const panel = document.querySelector<HTMLElement>('.changes-review-panel')!;
       const header = panel.querySelector<HTMLElement>('.changes-review-header')!;
@@ -1345,6 +1412,8 @@ async function main(): Promise<void> {
     });
     assert.deepEqual(changesMenuGeometry, { firstCommand: true, noToggle: true, inset: 4, height: '1px',
       ordered: true, fullWidth: true, centered: true, selectable: 'none', font: true, bounded: true });
+    await page.setViewport({ width: 900, height: 520, deviceScaleFactor: 1 });
+    await waitForFrames(page);
     await page.click('.changes-review-trigger');
     await page.click('.more-tools-wrapper > button');
     const settingsMenuGeometry = await page.evaluate(() => {
@@ -1486,8 +1555,11 @@ async function main(): Promise<void> {
       }
       await page.hover('.changes-review-trigger');
       assert.deepEqual(await readCounts(), idle, `${appearance}: trigger hover preserves count colors`);
+      await page.setViewport({ width: 680, height: 520, deviceScaleFactor: 1 });
       await page.hover('.changes-review-header');
       assert.deepEqual(await readCounts(), idle, `${appearance}: menu hover preserves count colors`);
+      await page.setViewport({ width: 1400, height: 520, deviceScaleFactor: 1 });
+      await waitForFrames(page);
       const readMenuState = (selector: string) => page.$eval(selector, element => {
         const style = getComputedStyle(element);
         return {

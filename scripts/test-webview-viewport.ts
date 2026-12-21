@@ -561,7 +561,7 @@ async function main() {
       checked: 'true',
       label: '不比较',
       headerText: '不比较',
-      headerHeight: 36,
+      headerHeight: 0,
       headerPadding: ['2px', '3px'],
       versionOptions: 6,
       panelWidth: 312,
@@ -601,11 +601,12 @@ async function main() {
     await waitForFrames(page, 2);
     const unavailableSavedBaseline = await page.evaluate(() => ({
       trigger: document.querySelector('.changes-review-trigger .changes-review-counts')?.textContent,
-      header: document.querySelector('.changes-review-header')?.textContent
+      header: document.querySelector<HTMLElement>('.changes-review-header')?.textContent,
+      visible: !!document.querySelector('.changes-review-header')?.getClientRects().length
     }));
     if (JSON.stringify(unavailableSavedBaseline) !== JSON.stringify({
       trigger: '无法比较',
-      header: '无法比较·文件过大'
+      header: '无法比较·文件过大', visible: true
     })) {
       throw new Error(`Unavailable Saved File baseline looked like no changes: ${JSON.stringify(unavailableSavedBaseline)}`);
     }
@@ -728,12 +729,13 @@ async function main() {
       throw new Error(`Bold heading host update was not applied: ${JSON.stringify(restoredBoldHeadingSetting)}`);
     }
     await page.click('.settings-close');
+    await page.setViewport({ width: 680, height: 520, deviceScaleFactor: 1 });
     const readRecentSaveHeader = () => page.evaluate(() => {
       const header = document.querySelector<HTMLElement>('.changes-review-header')!;
       const baseline = header.querySelector<HTMLElement>('.changes-review-header-baseline')!;
       return {
         text: header.textContent,
-        clipped: header.scrollWidth > header.clientWidth || baseline.scrollWidth > baseline.clientWidth
+        clipped: !header.clientWidth || header.scrollWidth > header.clientWidth || baseline.scrollWidth > baseline.clientWidth
       };
     });
     // Settings closes transient menus; observe the accepted visible comparison surface.
@@ -1430,8 +1432,6 @@ async function main() {
       ));
       const firstContent = rows[0]?.querySelector<HTMLElement>('.meo-git-diff-original-content');
       const currentContent = document.querySelector<HTMLElement>('.editor-host .cm-content');
-      const reviewCounts = Array.from(document.querySelectorAll<HTMLElement>('.changes-review-count'));
-      const reviewCountSigns = Array.from(document.querySelectorAll<HTMLElement>('.changes-review-count-sign'));
       return {
         rowCount: rows.length,
         numberCount: numbers.length,
@@ -1439,13 +1439,7 @@ async function main() {
         firstContent: firstContent?.textContent,
         oldContentEditable: rows[0]?.getAttribute('contenteditable'),
         oldContentUserSelect: firstContent ? getComputedStyle(firstContent).userSelect : null,
-        currentContentEditable: currentContent?.getAttribute('contenteditable'),
-        reviewCountStyles: reviewCounts.map((count) => ({
-          fontSize: getComputedStyle(count).fontSize,
-          fontWeight: getComputedStyle(count).fontWeight,
-          inHeader: Boolean(count.closest('.changes-review-header'))
-        })),
-        reviewCountSignTransforms: reviewCountSigns.map((sign) => getComputedStyle(sign).transform)
+        currentContentEditable: currentContent?.getAttribute('contenteditable')
       };
     });
     if (
@@ -1455,16 +1449,27 @@ async function main() {
       sourceDiffDetails.firstContent !== 'removed baseline line 1' ||
       sourceDiffDetails.oldContentEditable !== 'false' ||
       sourceDiffDetails.oldContentUserSelect !== 'none' ||
-      sourceDiffDetails.currentContentEditable !== 'true' ||
-      sourceDiffDetails.reviewCountStyles.length < 2 ||
-      sourceDiffDetails.reviewCountStyles.some(({ fontSize, fontWeight, inHeader }) =>
-        fontSize !== (inHeader ? '12px' : '13px') || fontWeight !== '600'
-      ) ||
-      sourceDiffDetails.reviewCountSignTransforms.length < 2 ||
-      sourceDiffDetails.reviewCountSignTransforms.some((transform) => transform === 'none')
+      sourceDiffDetails.currentContentEditable !== 'true'
     ) {
       throw new Error(`Source diff detail rendering regressed: ${JSON.stringify(sourceDiffDetails)}`);
     }
+    // Only rendered signs have a computed translation. Check each layout while visible.
+    for (const width of [900, 680]) {
+      await page.setViewport({ width, height: 520, deviceScaleFactor: 1 });
+      await waitForFrames(page, 2);
+      const counts = await page.$$eval('.changes-review-count', nodes =>
+        nodes.filter(node => node.getClientRects().length).map(node => ({
+          inHeader: !!node.closest('.changes-review-header'),
+          fontSize: getComputedStyle(node).fontSize,
+          fontWeight: getComputedStyle(node).fontWeight,
+          transform: getComputedStyle(node.querySelector('.changes-review-count-sign')!).transform
+        })));
+      if (counts.length !== 1 || counts.some(count => count.inHeader !== (width === 680)
+        || count.fontSize !== (count.inHeader ? '12px' : '13px') || count.fontWeight !== '600' || count.transform === 'none')) {
+        throw new Error('Unexpected visible comparison counts at ' + width + ': ' + JSON.stringify(counts));
+      }
+    }
+    await page.setViewport({ width: 900, height: 520, deviceScaleFactor: 1 });
     await page.click('.more-tools-wrapper > button');
     await page.click('[data-toggle="before-content"]');
     await selectEditableMode(page, 'live');

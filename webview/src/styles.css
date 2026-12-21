@@ -1561,7 +1561,7 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   padding-block: 4px;
   overscroll-behavior: contain;
 }
-.comparison-versions .changes-review-header { padding-inline: var(--version-gutter); }
+.comparison-versions .changes-review-header { padding-inline: var(--version-gutter); margin-bottom: 4px; }
 :is(.comparison-versions, .version-history-menu) .changes-review-section-label {
   margin-top: 4px;
   padding: 6px var(--version-gutter) 2px;
@@ -1574,7 +1574,11 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   line-height: 16px;
 }
 .comparison-versions .changes-review-option { padding-inline: var(--version-inset); }
-.comparison-versions .changes-review-browse { margin-block: 4px 2px; }
+.comparison-versions .changes-review-browse { margin-bottom: 2px; }
+.changes-review-header[hidden] { display: none; }
+@media (min-width: 681px) {
+  .comparison-versions .changes-review-header:not(.is-unavailable) { display: none; }
+}
 .comparison-versions :is(.changes-review-browse, [data-action='create-snapshot']) {
   padding-inline: var(--version-gutter);
   gap: 6px;

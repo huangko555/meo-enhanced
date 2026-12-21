@@ -356,6 +356,8 @@ export function createChangesReviewControl(options: {
     if (state.mode === 'preview') closePicker();
     if (picker.hidden) return;
 
+    header.hidden = !state.markersVisible;
+    header.classList.toggle('is-unavailable', comparisonUnavailable);
     const headerCounts = document.createElement('span');
     headerCounts.className = 'changes-review-counts';
     let headerSummary: string;
