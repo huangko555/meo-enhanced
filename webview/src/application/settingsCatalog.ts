@@ -45,7 +45,7 @@ export const appearanceCatalog = [
   { id: 'danger', title: ['危险', 'Danger'], description: ['用于错误提示和危险操作的文字及图标。', 'Text and icons for errors and destructive actions.'], keywords: ['危险 错误 状态 高级', 'danger error status advanced'], advanced: true }
 ] as const;
 export const previewPresetSearchKeywords = {
-  list: ['预览 预设 自定义 内置 启用 显示 隐藏 Preview presets custom built-in enable show hide'],
+  list: ['预览 预设 自定义 内置 启用 显示 隐藏 导出预设 Preview presets custom built-in enable show hide export preset'],
   import: ['预览 预设 导入 更新 文件夹 ID Preview presets import update folder'],
   guide: ['预览 预设 制作 指南 帮助 示例 GitHub Preview presets creation guide help authoring examples']
 } as const;

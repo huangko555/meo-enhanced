@@ -46,12 +46,11 @@ Open the [frontmatter display example](examples/frontmatter.md) and switch betwe
 
 ## Manage presets
 
-- Built-in presets are always enabled and cannot be removed.
-- Check a custom preset to show it in Preview's menu. Unchecking hides the entry but keeps its files. Open previews using that preset return to Default; enabling it again does not switch the preview.
+- Default is always visible. Unchecking another preset hides it from the menu and switches previews using it back to Default.
 - Each information icon shares the Preview toolbar component and shows only the description and necessary error details. Relevant differences belong in the description. Management does not mark the currently selected preset.
-- Each custom row has **Export** and **Remove** icons after the information icon. Confirm removal in the small popover below the icon.
+- **Export preset** saves the configuration and CSS in a new folder. Built-in presets export as editable copies with `-copy` appended to the ID. Custom presets keep their IDs. Only custom presets can be removed.
 - Import copies validated configuration and referenced CSS without moving the originals. Updates preserve visibility; new imports are enabled.
-- **Creation guide** opens the Chinese or English GitHub guide in your browser, following the current MEO interface language. Guides and examples live in this repository and are excluded from the extension package. Imported presets work offline; the small configuration Schema remains bundled for offline completion and validation.
+- **Creation guide** opens the GitHub guide in your interface language. Preset export, import, and configuration validation work offline.
 
 ## Configuration file
 

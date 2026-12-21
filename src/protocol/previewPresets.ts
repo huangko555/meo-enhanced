@@ -28,8 +28,7 @@ export function decodePreviewPresetRequest(value: unknown): PreviewPresetRequest
   if (item.action === 'import' || item.action === 'guide') return { ...common, action: item.action };
   if (!('preset' in item) || !isPreviewPresetId(item.preset)) return null;
   if (item.action === 'setEnabled') return item.preset !== 'default' && typeof item.enabled === 'boolean' ? { ...common, action: item.action, preset: item.preset, enabled: item.enabled } : null;
-  if (!item.preset.startsWith('user:')) return null;
-  if (item.action === 'export' || item.action === 'remove') return { ...common, action: item.action, preset: item.preset };
+  if (item.action === 'export' || (item.action === 'remove' && item.preset.startsWith('user:'))) return { ...common, action: item.action, preset: item.preset };
   return null;
 }
 

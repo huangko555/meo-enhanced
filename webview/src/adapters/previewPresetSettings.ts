@@ -130,25 +130,26 @@ export function createPreviewPresetSettings(options: {
           infoSignature = signature; info.present(preset, language, errors);
         };
         presentInfo(); infos.set(info, presentInfo); row.append(info.element);
+        const addAction = (action: 'export' | 'remove', caption: string, icon: typeof Download) => {
+          const control = button('', 'settings-button settings-subtle settings-preset-button settings-preset-icon');
+          presenters.push(() => { control.disabled = pending; });
+          control.setAttribute('aria-label', `${preset.name[language]} · ${caption}`); control.dataset.tooltip = caption;
+          control.append(createElement(icon, { width: 15, height: 15, 'aria-hidden': 'true' }));
+          control.dataset.presetAction = action;
+          row.append(control);
+          return control;
+        };
+        const exportButton = addAction('export', t(language, '导出预设', 'Export preset'), Download);
+        exportButton.addEventListener('click', () => void perform({ action: 'export', preset: preset.id, language }));
         let disposeRemoval: (() => void) | undefined;
         if (!builtIn) {
-          for (const action of ['export', 'remove'] as const) {
-            const caption = action === 'export' ? t(language, '导出', 'Export') : t(language, '移除', 'Remove');
-            const control = button('', 'settings-button settings-subtle settings-preset-button settings-preset-icon');
-            presenters.push(() => { control.disabled = pending; });
-            control.setAttribute('aria-label', `${preset.name[language]} · ${caption}`); control.dataset.tooltip = caption;
-            control.append(createElement(action === 'export' ? Download : Trash2, { width: 15, height: 15, 'aria-hidden': 'true' }));
-            control.dataset.presetAction = action;
-            if (action === 'remove') {
-              disposeRemoval = bindSettingsConfirmation(control, {
-                id: 'settings-preset-remove-confirmation', language, confirmLabel: caption,
-                message: () => t(language, `移除预设“${preset.name[language]}”？`, `Remove preset “${preset.name[language]}”?`)
-                  + (options.getActivePreset() === preset.id ? t(language, '移除后将切换到默认预设。', ' Preview will switch to Default.') : ''),
-                run: () => void perform({ action, preset: preset.id, language })
-              });
-            } else control.addEventListener('click', () => void perform({ action, preset: preset.id, language }));
-            row.append(control);
-          }
+          const caption = t(language, '移除', 'Remove');
+          disposeRemoval = bindSettingsConfirmation(addAction('remove', caption, Trash2), {
+            id: 'settings-preset-remove-confirmation', language, confirmLabel: caption,
+            message: () => t(language, `移除预设“${preset.name[language]}”？`, `Remove preset “${preset.name[language]}”?`)
+              + (options.getActivePreset() === preset.id ? t(language, '移除后将切换到默认预设。', ' Preview will switch to Default.') : ''),
+            run: () => void perform({ action: 'remove', preset: preset.id, language })
+          });
         }
         for (const presenter of presenters) valuePresenters.add(presenter);
         rows.set(preset.id, { element: row, signature: rowSignature(preset, language), dispose() {

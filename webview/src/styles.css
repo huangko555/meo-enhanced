@@ -8924,6 +8924,7 @@ textarea.settings-shortcut-field-input { resize: vertical; font-family: var(--me
 .settings-preset-info.has-error { color: var(--meo-ui-danger); }
 .settings-preset-button { flex: 0 0 auto; height: 28px; min-height: 28px; padding: 0 8px; }
 .settings-preset-icon { width: 28px; padding: 0; border: 0; }
+.settings-preset-row > [data-preset-action="export"]:last-child { margin-inline-end: 32px; } /* Reserve the Remove column. */
 .settings-preset-button:hover:not(:disabled) { color: var(--meo-ui-text); }
 .settings-preset-row[data-preset-action] { flex-wrap: nowrap; }
 .settings-preset-row[data-preset-action] > .settings-item-text { flex-basis: 0; }

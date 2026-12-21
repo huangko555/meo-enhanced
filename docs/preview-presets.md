@@ -103,7 +103,7 @@ CSS 通过 `github-readme/styles.js` 和 `reading/styles.js` 的 Bun 文本导�
 
 管理列表按预设 ID 更新：勾选只更新控件状态，添加和移除只增删对应行，更新只替换内容变化的行，诊断信息在原有信息气泡中更新。导入、指南按钮及导航保留；只有切换语言、标签、搜索条件或可见分区变化时重建页面。被移除或替换行的气泡和状态回调同时释放。
 
-指南与示例集中在仓库根目录 `preview-presets/`，排除在 VSIX 之外。制作指南使用面板的实际语言打开 GitHub；配置 Schema 保留在包内，已有预设可离线使用。
+所有预设都可离线导出。内置预设使用随扩展提供的五套可编辑模板，导出时为 ID 添加 `-copy`，中英文名称分别添加“副本”和“Copy”。自定义预设导出时保留原 ID 和名称。导出不改变预设列表或当前选择。制作指南按面板语言打开 GitHub，指南和其他教学示例不随扩展分发。
 
 `preview-presets/examples/` 提供五套内置风格的标准文件夹：`default`、`github-readme`、`newsprint`、`whitey`、`obsidian-minimal`，以及原有的教学示例。每个文件夹包含可直接导入的 `preset.jsonc` 与全部引用 CSS。默认和 GitHub 使用相应的 `base`，默认示例的 `common.css` 同步两种主题的隔行底色和行内代码描边。三个阅读预设包含独立的公共 CSS 与主题 CSS。内置配置含 renderer 等专用字段，示例按自定义 Schema 编写。导入后是自定义副本，基础配色与 Markdown 支持遵循自定义预设规则。
 

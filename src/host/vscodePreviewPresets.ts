@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
 import { createPreviewPresetLibrary } from './customPreviewPresets';
 import { createVscodePreviewPresetStorage, PreviewPresetPackageError, readVscodePreviewPresetFolder, writeVscodePreviewPresetPackage } from './vscodePreviewPresetStorage';
-import { isPreviewPresetId, type PreviewPresetId } from '../foundation/previewPresets';
+import { getPreviewPreset, isPreviewPresetId, type PreviewPresetId } from '../foundation/previewPresets';
 import { decodeDisabledPreviewPresets, type PreviewPresetAction, type PreviewPresetResult } from '../protocol/previewPresets';
 
 export async function createVscodePreviewPresets(context: vscode.ExtensionContext) {
@@ -64,18 +64,28 @@ export async function createVscodePreviewPresets(context: vscode.ExtensionContex
       await saveDisabled(next);
       return { changed: true };
     }
-    if (!request.preset.startsWith('user:')) throw new Error('Built-in presets cannot be exported or removed.');
-    const preset = library.get(request.preset);
-    if (!preset) throw new Error('Preview preset is unavailable.');
+    const id = request.preset;
+    if (!isAvailable(id)) throw new Error('Preview preset is unavailable.');
     if (request.action === 'remove') {
+      if (!id.startsWith('user:')) throw new Error('Built-in presets cannot be removed.');
       // The Webview confirms removal before sending this action.
-      await library.remove(preset.id);
-      if (disabled.includes(preset.id)) await saveDisabled(disabled.filter(id => id !== preset.id));
+      await library.remove(id);
+      if (disabled.includes(id)) await saveDisabled(disabled.filter(other => other !== id));
       return { changed: true };
     }
     const target = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, title: zh ? '选择预设导出目录' : 'Select preset export folder' });
     if (!target?.[0]) return { changed: false };
-    const stored = library.files(preset.id)!;
+    let stored = library.files(id);
+    if (!id.startsWith('user:')) {
+      // Built-in renderer settings cannot be imported. Use the matching editable template.
+      const template = await readVscodePreviewPresetFolder(vscode.Uri.joinPath(context.extensionUri, 'preview-presets', 'examples', id));
+      const name = getPreviewPreset(id).name;
+      stored = {
+        files: template.files,
+        manifest: { ...template.manifest, id: `${id}-copy`, name: { 'zh-CN': `${name['zh-CN']} 副本`, en: `${name.en} Copy` } }
+      };
+    }
+    if (!stored) throw new Error('Preview preset is unavailable.');
     const destination = vscode.Uri.joinPath(target[0], `${stored.manifest.id}-${randomUUID().slice(0, 8)}`);
     await writeVscodePreviewPresetPackage(destination, stored);
     void vscode.window.showInformationMessage(zh ? `预设文件已导出：${destination.fsPath}` : `Preset files exported: ${destination.fsPath}`);

@@ -129,7 +129,22 @@ try {
   for (const id of ['default', 'github-readme', 'newsprint', 'whitey', 'obsidian-minimal']) {
     assert.deepEqual(await page.$eval(`[data-preset="${id}"] input`, el => ({ checked: (el as HTMLInputElement).checked, disabled: (el as HTMLInputElement).disabled })), { checked: true, disabled: id === 'default' });
     assert.equal(await page.$(`[data-preset="${id}"] [data-preset-action="remove"]`), null, 'Built-ins do not expose removal');
+    assert.equal(await page.$eval(`[data-preset="${id}"] [data-preset-action="export"]`, el => (el as HTMLElement).dataset.tooltip), '导出预设');
   }
+  const checkColumns = async () => {
+    const positions = await page.$$eval('.settings-preset-row[data-preset]', rows => rows.map(row =>
+      ['.settings-preset-info', '[data-preset-action="export"]'].map(selector => row.querySelector(selector)!.getBoundingClientRect().left)));
+    assert.ok(positions.length > 5 && positions.every(([info, button]) => info < button && info === positions[0][0] && button === positions[0][1]), 'Built-in and custom actions align');
+  };
+  await checkColumns();
+  await page.focus('[data-preset="default"] .settings-preset-info');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), '默认 · 导出预设');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('[data-preset="default"] [data-preset-action="export"]')!.disabled);
+  const exported = actions.at(-1);
+  assert.ok(exported?.action === 'export' && exported.preset === 'default');
+  assert.equal(await page.$eval('.preview-frame', el => (el as HTMLIFrameElement).contentDocument!.documentElement.dataset.meoPreviewPreset), preset.id);
   assert.equal(await page.$eval('[data-preset="whitey"] input', el => el.getAttribute('aria-description')), null);
   const waitForFallbackHint = () => page.waitForFunction(() =>
     document.querySelector('.settings-window .meo-tooltip.is-visible')?.textContent?.includes('隐藏后将切换到默认预设'));
@@ -183,7 +198,7 @@ try {
   assert.equal(await page.$eval(`[data-preset="${preset.id}"] input`, el => (el as HTMLInputElement).checked), true, 'A rejected save restores the authoritative checkbox value');
   await page.click('.settings-close');
   await choose(page, 'whitey'); await choose(sibling, 'whitey');
-  await page.bringToFront(); await page.click('.preview-preset-dropdown'); await page.click('.preview-dropdown-footer');
+  await page.bringToFront(); await page.click('.preview-preset-dropdown'); await page.click('.preview-preset-dropdown-panel .preview-dropdown-footer');
   await page.click('[data-preset="whitey"] input');
   await waitForVisibility('whitey');
   for (const target of [page, sibling]) await target.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.documentElement.dataset.meoPreviewPreset === 'default');
@@ -203,7 +218,7 @@ try {
   }
   assert.equal(await page.$eval('.preview-frame', el => (el as HTMLIFrameElement).contentDocument!.documentElement.dataset.meoPreviewPreset), 'default', 'Showing a built-in does not select it');
   await page.click('.settings-close'); await choose(page, 'whitey'); await choose(page, 'default');
-  await page.click('.preview-preset-dropdown'); await page.click('.preview-dropdown-footer');
+  await page.click('.preview-preset-dropdown'); await page.click('.preview-preset-dropdown-panel .preview-dropdown-footer');
   await fileOperation('import', [], 'cancel');
   await fileOperation('import');
   await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[data-preset="user:imported-notes"] input')?.checked && !document.querySelector<HTMLInputElement>('[data-preset="user:imported-notes"] input')?.disabled);
@@ -267,6 +282,8 @@ try {
   assert.equal(await page.$$eval('.settings-preset-row[data-preset]', els => els.length), 1);
   assert.equal(await page.$eval('.settings-tab[data-tab="presets"] .settings-tab-badge', el => el.textContent), '1');
   await page.click('.settings-search-clear'); await page.setViewport({ width: 360, height: 780 });
+  await checkColumns();
+  assert.equal(await page.$eval('[data-preset="whitey"] [data-preset-action="export"]', el => el.getAttribute('aria-label')), 'Whitey · Export preset');
   const bounds = await page.$eval('.settings-window', el => ({ width: el.clientWidth, scrollWidth: el.scrollWidth, right: el.getBoundingClientRect().right }));
   assert.ok(bounds.scrollWidth <= bounds.width && bounds.right <= 360, 'Management fits a narrow window');
   await page.screenshot({ path: 'tmp/preset-management/03-en-light-narrow.png' });

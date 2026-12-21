@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { mock } from 'bun:test';
 
@@ -206,6 +207,8 @@ dialogs.push(undefined);
 assert.deepEqual(await owner.perform({ action: 'import', language: 'en' }), { changed: false });
 dialogs.push(undefined);
 assert.deepEqual(await owner.perform({ action: 'export', preset: original.id, language: 'en' }), { changed: false });
+dialogs.push(undefined);
+assert.deepEqual(await owner.perform({ action: 'export', preset: 'default', language: 'en' }), { changed: false });
 for (const [language, filename] of [['zh-CN', 'README.zh-CN.md'], ['en', 'README.md']] as const) {
   assert.deepEqual(await owner.perform({ action: 'guide', language }), { changed: false });
   assert.equal(external.at(-1), `https://github.com/huangko555/meo-enhanced/blob/main/preview-presets/${filename}`);
@@ -238,6 +241,28 @@ await owner.perform({ action: 'setEnabled', preset: original.id, enabled: true, 
 assert.deepEqual(owner.disabled(), []);
 
 const exportRoot = TestUri.file('tmp/preset-share');
+for (const preset of ['default', ...hideableBuiltIns] as const) {
+  const template = TestUri.joinPath(extensionUri, 'preview-presets', 'examples', preset);
+  const example = path.resolve('preview-presets/examples', preset);
+  for (const filename of readdirSync(example)) put(TestUri.joinPath(template, filename), readFileSync(path.join(example, filename), 'utf8'));
+  const target = TestUri.file('tmp/share-' + preset);
+  const before = owner.list();
+  dialogs.push([target]);
+  assert.deepEqual(await owner.perform({ action: 'export', preset, language: 'zh-CN' }), { changed: false });
+  assert.deepEqual(owner.list(), before, 'Export does not install or change a preset');
+  const file = [...entries.keys()].find(file => file.startsWith(target.fsPath + path.sep) && path.basename(file) === 'preset.jsonc')!;
+  const folder = TestUri.file(path.dirname(file));
+  const copy = JSON.parse(text(TestUri.file(file)));
+  assert.equal(copy.id, preset + '-copy');
+  assert.match(copy.name['zh-CN'], /副本$/);
+  assert.match(copy.name.en, / Copy$/);
+  for (const filename of readdirSync(example).filter(name => name.endsWith('.css'))) {
+    assert.equal(text(TestUri.joinPath(folder, filename)), text(TestUri.joinPath(template, filename)));
+  }
+  dialogs.push([folder]);
+  assert.deepEqual(await owner.perform({ action: 'import', language: 'zh-CN' }), { changed: true, importedName: copy.name['zh-CN'] });
+  assert.ok(owner.get(`user:${preset}-copy`)?.custom);
+}
 dialogs.push([exportRoot]);
 assert.deepEqual(await owner.perform({ action: 'export', preset: original.id, language: 'zh-CN' }), { changed: false });
 const exportedManifest = [...entries.keys()].find(file => file.startsWith(exportRoot.fsPath + path.sep) && path.basename(file) === 'preset.jsonc')!;

@@ -26,6 +26,9 @@ releases/**
 tests/**
 docs/**
 preview-presets/**
+!preview-presets/examples/{default,whitey,obsidian-minimal}/{preset.jsonc,common.css,light.css,dark.css}
+!preview-presets/examples/github-readme/{preset.jsonc,light.css,dark.css}
+!preview-presets/examples/newsprint/{preset.jsonc,common.css,light.css}
 assets/**
 artifacts/**
 .local/**

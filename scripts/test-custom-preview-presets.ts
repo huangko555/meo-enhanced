@@ -42,7 +42,12 @@ for (const id of hideableBuiltIns) {
   assert.equal(decodePreviewPresetsChanged({ type: 'previewPresetsChanged', presets: library.list(), disabled: [id], selected: id }), null, 'A hidden built-in cannot become selected');
   for (const enabled of [false, true]) assert.ok(decodePreviewPresetRequest({ type: 'previewPresetRequest', requestId: 'test', action: 'setEnabled', preset: id, enabled, language: 'en' }));
 }
-for (const id of ['default', ...hideableBuiltIns]) for (const action of ['remove', 'export']) assert.equal(decodePreviewPresetRequest({ type: 'previewPresetRequest', requestId: 'test', action, preset: id, language: 'en' }), null);
+for (const preset of ['default', ...hideableBuiltIns]) {
+  const request = { type: 'previewPresetRequest', requestId: 'test', action: 'export', preset, language: 'en' };
+  assert.deepEqual(decodePreviewPresetRequest(request), request);
+  assert.equal(decodePreviewPresetRequest({ ...request, action: 'remove' }), null);
+}
+assert.equal(decodePreviewPresetRequest({ type: 'previewPresetRequest', requestId: 'test', action: 'export', preset: '../default', language: 'en' }), null);
 assert.equal(decodePreviewPresetRequest({ type: 'previewPresetRequest', requestId: 'test', action: 'setEnabled', preset: 'default', enabled: false, language: 'en' }), null);
 const allHidden = [...hideableBuiltIns, ...Array.from({ length: 100 }, (_, index) => `user:test-${index}`)];
 assert.deepEqual(decodeDisabledPreviewPresets(allHidden), allHidden, 'Hiding built-ins does not consume the 100 custom-preset slots');

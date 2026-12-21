@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import JSZip from 'jszip';
+import { previewPresets } from '../src/foundation/previewPresets';
+import { parsePreviewPresetJsonc } from '../src/host/customPreviewPresets';
 import { assertPackageTextIsPublic } from './vsix-privacy';
 
 const repoRoot = resolve(import.meta.dir, '..');
@@ -168,6 +170,21 @@ if (!files.some((path) => path.startsWith('webview/dist/katex/fonts/'))) {
   throw new Error('VSIX listing must contain KaTeX fonts');
 }
 
+// Only the five offline export templates belong in the extension, never the whole catalog.
+const presetFiles = new Set<string>();
+for (const { id } of previewPresets) {
+  const root = `preview-presets/examples/${id}/`;
+  const manifest = parsePreviewPresetJsonc(readFileSync(resolve(repoRoot, root, 'preset.jsonc'), 'utf8'));
+  if (manifest.id !== id) throw new Error(`Mismatched preset template: ${id}`);
+  for (const name of ['preset.jsonc', manifest.styles?.common, manifest.themes.light?.css, manifest.themes.dark?.css]) {
+    if (!name) continue;
+    const path = root + name;
+    if (!included.has(path) || !(await readIncludedFile(path)).equals(readFileSync(resolve(repoRoot, path)))) {
+      throw new Error(`Missing or outdated preset template file: ${path}`);
+    }
+    presetFiles.add(path);
+  }
+}
 const forbiddenPrefixes = [
   'artifacts/',
   '.agents/',
@@ -182,13 +199,13 @@ const forbiddenPrefixes = [
   'src/',
   'tests/',
   'docs/',
-  'preview-presets/',
   'webview/src/'
 ];
 const forbiddenFile = /(?:^|\/)(?:\.env(?:\..*)?|AGENTS\.md|CLAUDE\.md|credentials[^/]*\.json|secrets?\.[^/]+|id_(?:rsa|ed25519)[^/]*)$/i;
 for (const path of files) {
   if (
     forbiddenPrefixes.some((prefix) => path.startsWith(prefix))
+    || (path.startsWith('preview-presets/') && !presetFiles.has(path))
     || forbiddenFile.test(path)
     || /\.(?:map|pem|key|p12|pfx|ts|vsix)$/i.test(path)
   ) {
