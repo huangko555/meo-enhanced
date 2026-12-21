@@ -1,7 +1,7 @@
 import { createElement, MoveHorizontal, RotateCcw, X, type IconNode } from 'lucide';
 import type { ColumnWidth } from '../../../src/foundation/tableLayouts';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
-import { withColumnPriority, type TableLayouts } from '../application/tableLayouts';
+import type { TableLayouts } from '../application/tableLayouts';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 
 export const menuIcon = (icon: IconNode) => createElement(icon, {
@@ -78,29 +78,23 @@ export function columnPriorityActions(layouts: TableLayouts | undefined, line: n
   language: UiLanguage, run: (apply: () => void) => void) {
   const zh = language === 'zh-CN';
   if (!layouts) return [];
-  const matches = layouts.columnTargets(line, first);
+  const matches = layouts.columnTargets(line, first, last);
   if (!matches.length) return [];
-  const columns = layouts.get(line) ?? matches[0].table.headers.map(() => 'auto' as const);
+  const columns = layouts.get(line);
+  const enable = !prioritized(columns, first, last);
+  const apply = (all: boolean) => run(() => layouts.applyPriority(matches[0], enable, all));
   if (first === last) {
-    const enable = columns[first] !== 'expand';
-    return priorityButtons(language, enable, matches.length, all => run(() => {
-      layouts.applyPriority(matches[0], enable, all);
-    }));
+    return priorityButtons(language, enable, matches.length, apply);
   } else {
-    const enable = !prioritized(columns, first, last);
     const label = enable
       ? zh ? '优先展开所选列' : 'Prioritize selected columns'
       : zh ? '取消所选列优先展开' : 'Remove priority from selected columns';
-    const priority = action(label, () => run(() => {
-      let next = [...columns];
-      for (let i = first; i <= last; i++) next = withColumnPriority(next, i, enable);
-      layouts.applyChanges(new Map([[line, next]]));
-    }));
+    const priority = action(label, () => apply(false));
     priority.dataset.widthAction = 'priority';
     if (!enable) showPriority(priority, language, 'all');
     else {
       priority.prepend(menuIcon(MoveHorizontal));
-      if (columns.slice(first, last + 1).includes('expand')) showPriority(priority, language, 'some');
+      if (columns?.slice(first, last + 1).includes('expand')) showPriority(priority, language, 'some');
     }
     return [priority];
   }

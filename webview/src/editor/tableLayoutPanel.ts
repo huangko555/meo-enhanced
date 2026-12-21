@@ -170,7 +170,7 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
       const targets = new Map((all ? matches : matches.slice(0, 1)).map(target => [target.table.line, target.index]));
       for (const entry of previews.values()) {
         const i = targets.get(entry.line);
-        if (i !== undefined) change(entry, withColumnPriority(entry.columns, i, enable, entry.base), false);
+        if (i !== undefined) change(entry, withColumnPriority(entry.columns, i, i, enable, entry.base), false);
       }
       refresh();
     }));

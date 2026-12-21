@@ -717,6 +717,27 @@ async function exerciseTableEdges(page: Page) {
   await edge('column');
   assert.equal(await page.$eval(selectedPriority + ' .meo-column-status', status => status.textContent), 'Prioritized');
   await page.keyboard.press('Escape');
+  for (const large of [false, true]) {
+    const original = table + (large ? '\n| a4 | b4 | c4 |'.repeat(1200) : '');
+    assert.equal(await page.evaluate(value => {
+      (window as any).editor.destroy();
+      return (window as any).mount(value);
+    }, original), large);
+    await settle(page);
+    assert.equal(await page.$eval(selector, el => el.hasAttribute('data-meo-table-windowed')), large);
+    await select();
+    for (const expected of [['expand', 'expand', 'auto'], undefined]) {
+      await edge('column');
+      await page.click(selectedPriority);
+      await settle(page);
+      assert.deepEqual(await layoutColumns(), expected);
+      assert.equal(await text(), original);
+      assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), 4);
+    }
+    await page.evaluate(() => (window as any).layouts.undo());
+    await settle(page);
+    assert.deepEqual(await layoutColumns(), ['expand', 'expand', 'auto'], 'A single undo restores both priorities');
+  }
   await start();
   await select();
   await edge('row');
