@@ -43,7 +43,7 @@ Write, preview, and review complex Markdown in VS Code. Move freely between Live
 ## 表格、图表与公式
 
 - **表格**　可直接编辑单元格、框选复制、移动行列和按列排序。长表格支持浮动表头。
-- **列宽**　可拖动调整，也可优先展开多张表格中的同名列。导出时可沿用列宽设置，无需改动 Markdown。[列宽与导出示例](docs/table-column-widths.md)
+- **列宽与优先展示**　可手动调整列宽，也可为重要列优先分配空间。预览和导出 HTML、PDF、Word 时均可沿用这些设置。[跨表设置同名列示例](docs/table-column-widths.md)
 - **Mermaid 与 LaTeX**　编辑源码时实时预览图表和公式，支持图表全屏缩放、公式补全与格式化。
 - **代码块与 HTML**　支持语法高亮、长代码折叠，以及 HTML 原位编辑、预览与格式化。
 - **图片与附件**　支持粘贴图片自动保存、全屏看图和定位原文，可集中整理本地附件并更新相对路径。[图片与附件设置](docs/image-storage.md)
