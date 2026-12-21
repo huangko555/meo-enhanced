@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
+import { defaultInputAssistance } from '../src/foundation/editingPreferences';
 import { installBrowserTimeoutClock } from './browser-timeout-clock';
 import { testBrowserTimeoutClock } from './test-browser-timeout-clock';
 import type { Browser, Page } from 'puppeteer-core';
@@ -41,7 +42,7 @@ const init = (pageId: string, mode: 'live' | 'source', documentText = text) => (
   vscodeTheme: null
 });
 
-async function open(browser: Browser, mode: 'live' | 'source', documentText = text, stubMermaid = false): Promise<Page> {
+async function open(browser: Browser, mode: 'live' | 'source', documentText = text, stubMermaid = false, fullToolbar = false): Promise<Page> {
   const page = await browser.newPage();
   await page.setViewport({ width: 1000, height: 700, deviceScaleFactor: 1 });
   await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}#app{display:flex;flex-direction:column}</style><button id="outside">outside</button><div id="app"><div class="mode-toolbar meo-preload-toolbar"></div><div class="editor-wrapper meo-preload-editor-shell"><div class="editor-host"></div></div></div>');
@@ -65,7 +66,9 @@ async function open(browser: Browser, mode: 'live' | 'source', documentText = te
   const pageId = await page.evaluate(() => (window as any).__hostPageId as string);
   await page.evaluate((message) => {
     window.dispatchEvent(new MessageEvent('message', { data: message }));
-  }, init(pageId, mode, documentText));
+  }, { ...init(pageId, mode, documentText), ...(fullToolbar ? {
+    editingPreferences: { input: defaultInputAssistance, shortcuts: {}, toolbarLayout: 'full' }
+  } : {}) });
   await page.waitForSelector('.editor-wrapper:not(.meo-preload-editor-shell) .cm-content');
     await page.waitForFunction(() => !document.querySelector<HTMLElement>('.editor-host')!.inert
       && document.querySelector<HTMLElement>('.editor-loading')?.hidden !== false);
@@ -105,7 +108,7 @@ async function moveCaretOffscreen(page: Page, mode: 'live' | 'source'): Promise<
 }
 
 async function runMode(browser: Browser, mode: 'live' | 'source'): Promise<void> {
-  const page = await open(browser, mode);
+  const page = await open(browser, mode, text, false, true);
   try {
     await moveCaretOffscreen(page, mode);
     await page.click('[data-action="bulletList"]');
@@ -399,8 +402,17 @@ async function runAltFocusPolicy(browser: Browser, mode: 'live' | 'source'): Pro
     await page.keyboard.down('Alt');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.up('Alt');
+    const bound = await page.evaluate(() => (window as any).__forwardedKeys);
+    assert.ok(!bound.some((key: any) => key.type === 'keydown' && key.key === 'ArrowRight' && key.alt),
+      mode + ' bound syntax navigation leaked to Host');
+
+    // Use an unassigned chord to exercise forwarding independently of syntax navigation.
+    await reset();
+    await page.keyboard.down('Alt');
+    await page.keyboard.press('F8');
+    await page.keyboard.up('Alt');
     const chord = await page.evaluate(() => (window as any).__forwardedKeys);
-    assert.ok(chord.some((key: any) => key.type === 'keydown' && key.key === 'ArrowRight' && key.alt),
+    assert.ok(chord.some((key: any) => key.type === 'keydown' && key.key === 'F8' && key.alt),
       mode + ' Alt combination did not reach Host');
     assert.ok(chord.some((key: any) => key.type === 'keyup' && key.key === 'Alt'),
       mode + ' Alt combination left the Host modifier pressed');

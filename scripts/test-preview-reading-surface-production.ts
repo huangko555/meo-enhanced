@@ -1332,25 +1332,18 @@ async function main(): Promise<void> {
           probe.remove();
           return value;
         })(),
-        selectedBackground: (() => {
+        triggerBorder: triggerStyle.borderTopColor,
+        focusBorder: (() => {
           const probe = document.createElement('span');
-          probe.style.backgroundColor = 'var(--meo-ui-surface-selected)';
+          probe.style.borderColor = 'var(--meo-ui-focus)';
           document.body.append(probe);
-          const value = getComputedStyle(probe).backgroundColor;
+          const value = getComputedStyle(probe).borderTopColor;
           probe.remove();
           return value;
         })(),
         floatingShadow: (() => {
           const probe = document.createElement('span');
           probe.style.boxShadow = 'var(--meo-ui-shadow)';
-          document.body.append(probe);
-          const value = getComputedStyle(probe).boxShadow;
-          probe.remove();
-          return value;
-        })(),
-        selectedShadow: (() => {
-          const probe = document.createElement('span');
-          probe.style.boxShadow = 'inset 0 0 0 1px var(--meo-ui-selection-border)';
           document.body.append(probe);
           const value = getComputedStyle(probe).boxShadow;
           probe.remove();
@@ -1369,14 +1362,14 @@ async function main(): Promise<void> {
       'Font options and their gaps fit without a scrollbar when the viewport has enough space');
     assert.equal(collapsedFontStyle.background, dropdownThemeContract.fieldBackground,
       'Collapsed Preview font trigger must use the shared field surface');
-    assert.equal(dropdownThemeContract.triggerBackground, dropdownThemeContract.selectedBackground,
-      'Expanded Preview font trigger must use the shared selected surface');
-    assert.equal(dropdownThemeContract.triggerShadow, dropdownThemeContract.selectedShadow,
-      'The open Preview font trigger must use the shared selected border');
+    assert.equal(dropdownThemeContract.triggerBackground, dropdownThemeContract.fieldBackground,
+      'Expanded Preview font trigger keeps the shared field surface');
+    assert.equal(dropdownThemeContract.triggerBorder, dropdownThemeContract.focusBorder,
+      'The open Preview font trigger uses the shared focus border');
+    assert.equal(dropdownThemeContract.triggerShadow, 'none');
     assert.equal(dropdownThemeContract.panelShadow, dropdownThemeContract.floatingShadow,
       'Preview font popup must share the floating surface shadow');
-    assert.equal(dropdownThemeContract.panelRadius, dropdownThemeContract.exportMenuRadius,
-      'Preview font dropdown and export menu share the same popup corners');
+    assert.equal(dropdownThemeContract.exportMenuRadius, 12, 'Export actions use the command menu radius');
     assert.deepEqual({
       controlAppearance: dropdownThemeContract.controlAppearance,
       panelAppearance: dropdownThemeContract.panelAppearance,
@@ -1387,7 +1380,7 @@ async function main(): Promise<void> {
       controlAppearance: 'light',
       panelAppearance: 'light',
       panelHidden: false,
-      panelRadius: 10,
+      panelRadius: 9,
       triggerShadow: 'none'
     }, 'Preview dropdown popup must keep its rounded native UI surface and shadow');
     await page.keyboard.press('Escape');

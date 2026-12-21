@@ -4207,8 +4207,8 @@ try {
       assert.equal(await page.$('[data-action="liveStrongColoring"]'), null);
       await page.click('.more-tools-wrapper > .format-button');
       assert.deepEqual(await page.$$eval('.more-tools-panel [role="menuitemcheckbox"]', nodes => nodes
-        .filter(node => node.getClientRects().length).map(node => (node as HTMLElement).dataset.action)),
-        ['sourceLineNumbers', 'longCodeBlockFolding', 'contentMaxWidth', 'latexDelimiters']);
+        .filter(node => node.getClientRects().length).map(node => (node as HTMLElement).dataset.action ?? (node as HTMLElement).dataset.toggle)),
+        ['sourceLineNumbers', 'before-content', 'longCodeBlockFolding', 'contentMaxWidth', 'latexDelimiters']);
       assert.equal(await page.$eval('.more-tools-panel', node => node.getAttribute('aria-label')), '快速设置');
       assert.equal(await page.evaluate(() => {
         const h = (window as any).EditingSettingsHarness;
@@ -4540,9 +4540,9 @@ try {
   await page.waitForSelector('.cm-editor.meo-mode-source');
   await page.click('.more-tools-wrapper > .format-button');
   assert.equal(await page.$eval('.more-tools-panel', element => element.getBoundingClientRect().width), 288);
-  assert.equal(await page.$$eval('.more-tools-panel .more-tools-option', elements => elements.filter(e => e.getClientRects().length).length), 7);
+  assert.equal(await page.$$eval('.more-tools-panel .more-tools-option', elements => elements.filter(e => e.getClientRects().length).length), 8);
   assert.deepEqual(await page.$$eval('.more-tools-panel [role="menuitemcheckbox"]', elements => elements
-    .filter(e => e.getClientRects().length).map(e => (e as HTMLElement).dataset.action)), ['sourceLineNumbers', 'longCodeBlockFolding', 'contentMaxWidth', 'latexDelimiters']);
+    .filter(e => e.getClientRects().length).map(e => (e as HTMLElement).dataset.action ?? (e as HTMLElement).dataset.toggle)), ['sourceLineNumbers', 'before-content', 'longCodeBlockFolding', 'contentMaxWidth', 'latexDelimiters']);
   assert.deepEqual(await page.$eval('.more-tools-panel', panel => [
     panel.getAttribute('aria-label'), panel.querySelector('.more-tools-settings-button')?.textContent,
     panel.querySelector('.more-tools-separator[aria-label]')?.getAttribute('aria-label')

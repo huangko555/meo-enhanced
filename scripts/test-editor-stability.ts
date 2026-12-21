@@ -538,7 +538,7 @@ async function main() {
       input.placeholder = 'Line';
       document.body.appendChild(input);
       const borderProbe = document.createElement('span');
-      borderProbe.style.borderColor = 'var(--meo-ui-border-control)';
+      borderProbe.style.borderColor = 'var(--meo-ui-border-float)';
       document.body.appendChild(borderProbe);
       const style = getComputedStyle(input);
       const result = {

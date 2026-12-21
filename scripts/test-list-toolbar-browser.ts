@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { launchTestBrowser } from './browser-test-helpers';
+import { defaultInputAssistance } from '../src/foundation/editingPreferences';
 
 const build = await Bun.build({ entrypoints: ['scripts/test-list-toolbar-entry.ts'], target: 'browser', format: 'iife' });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
@@ -18,9 +19,10 @@ try {
       await page.addScriptTag({ content: 'window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(){}})' });
       await page.addScriptTag({ content: await build.outputs[0].text() });
       const initialText = 'probe warmup';
-      await page.evaluate(({ mode, text }) => window.dispatchEvent(new MessageEvent('message', { data: {
+      await page.evaluate(({ mode, text, input }) => window.dispatchEvent(new MessageEvent('message', { data: {
+        editingPreferences: { input, shortcuts: {}, toolbarLayout: 'full' },
         type: 'init', documentId: 'file:///list-toolbar.md', text, version: 1, savedRevision: { version: 1, text }, diagnostics: [], mode, uiLanguage: 'en', sourceLineNumbers: 'on', editorAppearance: 'light', previewAppearance: 'auto', previewFontFamily: '', previewSourceColoring: true, gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null
-      } })), { mode, text: initialText });
+      } })), { mode, text: initialText, input: defaultInputAssistance });
       await page.waitForFunction(mode => document.querySelector<HTMLElement>('.editor-root')?.dataset.mode === mode && !!document.querySelector('.editor-host > .cm-editor .cm-content'), {}, mode);
       const settle = () => page.evaluate(async () => {
         await document.fonts.ready;

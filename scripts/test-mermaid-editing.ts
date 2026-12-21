@@ -410,7 +410,7 @@ try {
       await page.$eval('#app', app => (app as HTMLElement).style.cssText = 'margin-top:38px;height:calc(100% - 38px)');
       await page.setViewport({ width, height });
       await frames(12);
-      await page.$eval('.meo-mermaid-preview-controls button', button => {
+      await page.$eval('.meo-mermaid-preview-controls [data-action="zoom-in"]', button => {
         for (let i = 0; i < 10; i++) (button as HTMLButtonElement).click();
       });
       await page.mouse.move(250, 400);
