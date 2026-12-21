@@ -121,6 +121,56 @@ async function main(): Promise<void> {
         ['""', 'col-resize']);
       await page.click('tbody td .meo-md-html-table-cell-preview');
       await page.waitForSelector('.meo-edge-row');
+      await page.waitForSelector('.meo-edge-column');
+      const handles = await page.$$('.meo-table-edge');
+      assert.equal(handles.length, 2);
+      const checkHandles = async (pressed: boolean) => {
+        await waitForFrames(page, 2);
+        for (const handle of handles) {
+          assert.ok(await handle.evaluate((button, held) => {
+            const r = button.getBoundingClientRect();
+            const style = getComputedStyle(button);
+            return button.isConnected && r.width > 0 && r.height > 0 && style.visibility === 'visible'
+              && style.opacity !== '0' && (style.pointerEvents === 'none') === held;
+          }, pressed), 'Keep the same visible handles through a cell press, passive only while held');
+        }
+      };
+      await page.hover('textarea:focus');
+      await page.mouse.down();
+      await checkHandles(true);
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('blur'));
+        window.dispatchEvent(new Event('focus'));
+      });
+      await checkHandles(true);
+      await page.mouse.up();
+      await checkHandles(false);
+      for (const end of ['pointermove', 'pointercancel', 'lostpointercapture']) {
+        await page.evaluate(() => window.addEventListener('pointerdown', event => {
+          (window as any).pressedPointer = event.pointerId;
+        }, { capture: true, once: true }));
+        await page.mouse.down();
+        await checkHandles(true);
+        await page.$eval('textarea:focus', (input, type) => {
+          input.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, pointerId: (window as any).pressedPointer, pointerType: 'mouse', buttons: 0
+          }));
+        }, end);
+        await checkHandles(false);
+        await page.mouse.up();
+      }
+      const input = await page.$eval('textarea:focus', el => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left + 1, right: r.right - 1, y: r.top + r.height / 2 };
+      });
+      await page.mouse.move(input.left, input.y);
+      await page.mouse.down();
+      await page.mouse.move(input.right, input.y, { steps: 5 });
+      await checkHandles(true);
+      await page.mouse.up();
+      await checkHandles(false);
+      assert.ok(await page.$eval('textarea:focus', el => (el as HTMLTextAreaElement).selectionEnd >
+        (el as HTMLTextAreaElement).selectionStart), 'Dragging in the active cell selects text');
       await page.evaluate(() => {
         const cell = document.activeElement as HTMLTextAreaElement;
         cell.setSelectionRange(0, 2, 'backward');

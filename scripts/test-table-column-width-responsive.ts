@@ -174,13 +174,28 @@ async function exerciseTableEdges(page: Page) {
     await page.click(cmd(name));
     await settle(page);
   };
+  const observeHandles = () => page.evaluate(() => {
+    const buttons = Array.from(document.querySelectorAll<HTMLElement>('.meo-table-edge'));
+    (window as any).heldHandles = buttons;
+    return buttons.length;
+  });
+  const checkHeldHandles = async () => {
+    await settle(page);
+    assert.ok(await page.evaluate(() => {
+      const buttons: HTMLElement[] = (window as any).heldHandles;
+      return buttons.length === document.querySelectorAll('.meo-table-edge').length && buttons.every(button =>
+        button.isConnected && button.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+        && getComputedStyle(button).pointerEvents === 'none');
+    }), 'Selection retains the visible handles without intercepting the drag');
+  };
   const select = async () => {
     const a = (await (await page.$(body(1, 0)))!.boundingBox())!;
     const b = (await (await page.$(body(2, 1)))!.boundingBox())!;
     await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await observeHandles();
     await page.mouse.down();
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 5 });
-    assert.equal(await page.$('.meo-table-edge'), null, 'Hide controls while dragging a selection');
+    await checkHeldHandles();
     await page.mouse.up();
     await page.mouse.move(5, 300);
     await settle(page);
@@ -606,8 +621,10 @@ async function exerciseTableEdges(page: Page) {
   await page.click(body(2, 0));
   await settle(page);
   await page.mouse.move(firstLetter.x, firstLetter.y);
+  assert.equal(await observeHandles(), 2, 'Editing a cell shows both handles before a text drag');
   await page.mouse.down();
   await page.mouse.move(firstLetter.end, firstLetter.y, { steps: 5 });
+  await checkHeldHandles();
   await page.mouse.up();
   await settle(page);
   assert.deepEqual(await selection(), [0, 1], 'Drag from before the first character');
@@ -725,6 +742,10 @@ async function exerciseTableEdges(page: Page) {
     }, original), large);
     await settle(page);
     assert.equal(await page.$eval(selector, el => el.hasAttribute('data-meo-table-windowed')), large);
+    // Start the range in a rendered cell. The active textarea owns native text drags.
+    await page.click(body(2, 2));
+    await settle(page);
+    assert.equal(await observeHandles(), 2);
     await select();
     for (const expected of [['expand', 'expand', 'auto'], undefined]) {
       await edge('column');

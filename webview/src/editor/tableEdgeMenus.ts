@@ -216,7 +216,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   let activeItem: HTMLButtonElement | undefined;
   let tracking: AbortController | undefined;
   let frame = 0;
-  let held = false;
+  let heldPointer: number | undefined;
   const refresh = () => {
     if (frame || lifetime.signal.aborted || (!tracking && !hovered &&
       !shell.matches('.is-interacting, :focus-within'))) return;
@@ -481,7 +481,11 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     tracking.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
   function project() {
-    if (held || !source.isCurrent()) { reset(); return; }
+    if (!source.isCurrent()) { reset(); return; }
+    // Focus and the selection can both be transient until the pointer is released.
+    if (heldPointer !== undefined) return;
+    // The table still uses elementFromPoint during pointerup, after window capture.
+    for (const { button } of controls.values()) button.style.removeProperty('pointer-events');
     const state = commands.state();
     if (!hovered?.isConnected) hovered = null;
     if (!popup && !state.active && !hovered) {
@@ -572,7 +576,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     at(scope, left, (y1 + y2) / 2, name);
   }
   const unbindApproach = bindApproach(viewport, shell, cell => {
-    if (held || hovered === cell) return;
+    if (heldPointer !== undefined || hovered === cell) return;
     hovered = cell;
     refresh();
   });
@@ -603,19 +607,34 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     hovered = cell;
     project();
   }, options);
+  const release = (event: PointerEvent) => {
+    // Window activation can briefly blur mid-press. Re-entry with no buttons
+    // is the reliable signal when the release happened outside the Webview.
+    if (event.type === 'pointermove' && event.buttons !== 0) return;
+    if (event.pointerId !== heldPointer && !(event.type === 'pointerdown' && event.isPrimary)) return;
+    heldPointer = undefined;
+    window.removeEventListener('pointerdown', release, true);
+    window.removeEventListener('pointermove', release, true);
+    window.removeEventListener('pointerup', release, true);
+    window.removeEventListener('pointercancel', release, true);
+    table.removeEventListener('lostpointercapture', release, true);
+    refresh();
+  };
   shell.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.target === shell || event.target === wrap) return;
-    held = true;
+    if (heldPointer !== undefined && heldPointer !== event.pointerId) return;
+    heldPointer = event.pointerId;
     hovered = null;
-    reset();
-    const release = () => {
-      held = false;
-      window.removeEventListener('pointerup', release, true);
-      window.removeEventListener('pointercancel', release, true);
-      refresh();
-    };
+    const target = event.target as Element;
+    if (table.contains(target) && target.closest('td, th') && !target.closest('[data-table-resize-column]')) {
+      // Leave the handles painted, but let selection hit testing reach cells underneath.
+      for (const { button } of controls.values()) button.style.pointerEvents = 'none';
+    } else reset();
+    window.addEventListener('pointerdown', release, options);
+    window.addEventListener('pointermove', release, options);
     window.addEventListener('pointerup', release, options);
     window.addEventListener('pointercancel', release, options);
+    table.addEventListener('lostpointercapture', release, options);
   }, options);
   shell.addEventListener('focusin', refresh, options);
   shell.addEventListener('focusout', refresh, options);
