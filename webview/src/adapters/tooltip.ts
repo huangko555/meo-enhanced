@@ -274,8 +274,10 @@ export function createTooltip(anchor: HTMLElement, options: {
     const menus = [...doc.querySelectorAll<HTMLElement>(menuSelector)].filter(element => painted(element));
     const requested = options.placement ?? anchor.dataset.tooltipPlacement;
     const placement = requested === 'top' || requested === 'bottom' || requested === 'left' || requested === 'right' ? requested : undefined;
-    const list = dialogSide ?? (!placement && !point && content.kind === 'fulltext'
-      ? anchor.closest('.outline-sidebar, .meo-input-suggestions, .version-history-menu')?.getBoundingClientRect() : undefined);
+    const list = dialogSide ?? (!placement && !point && (content.kind === 'fulltext' || content.kind === 'description')
+      ? anchor.closest(content.kind === 'fulltext'
+        ? '.outline-sidebar, .meo-input-suggestions, .version-history-menu, .comparison-versions'
+        : '.version-history-menu, .comparison-versions')?.getBoundingClientRect() : undefined);
     // Explicit menu-item hints belong to the small control, not its containing menu.
     const obstacles: Bounds[] = menus.filter(menu => (!placement && !point) || !menu.contains(anchor)).map(menu => menu.getBoundingClientRect());
     const menuOwner = anchor.closest('.heading-wrapper, .table-wrapper, .preview-export-control, .preview-select-control, .changes-review-control, [data-hover-menu]') ?? anchor.parentElement;

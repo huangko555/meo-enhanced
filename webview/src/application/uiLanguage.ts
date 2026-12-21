@@ -389,9 +389,7 @@ export type UiStrings = Readonly<{
   historyAtOpen: string;
   historySaved: string;
   historyBefore: string;
-  historySnapshotInfo: string;
   recoverySnapshot: string;
-  recoverySnapshotInfo: string;
   historySaveAs: string;
   historyRestore: string;
   historyRestoreTitle: string;
@@ -694,8 +692,8 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     versionHistory: 'Version History', viewHistory: 'View Version History…', returnToEditor: 'Back to editor',
     historyDocument: 'Document', historySnapshots: 'Snapshots', historyCommits: 'Git commits',
     historyAtOpen: 'When history opened, including unsaved edits',
-    historySaved: 'Saved on disk', historyBefore: 'Saved before these edits', historySnapshotInfo: 'Captured draft',
-    recoverySnapshot: 'Before restore', recoverySnapshotInfo: 'Draft backup',
+    historySaved: 'Saved on disk', historyBefore: 'Saved before these edits',
+    recoverySnapshot: 'Before restore',
     historySaveAs: 'Save this version as…', historyRestore: 'Restore to current document',
     historyRestoreTitle: 'Restore this version?',
     historyRestoreNote: 'Restoring replaces the current document, including unsaved edits. Save a copy first to keep it.',
@@ -1020,8 +1018,8 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     versionHistory: '历史版本', viewHistory: '查看历史版本…', returnToEditor: '返回编辑',
     historyDocument: '文档', historySnapshots: '快照', historyCommits: 'Git 提交',
     historyAtOpen: '进入历史版本时的正文，包含未保存的修改',
-    historySaved: '磁盘上的已保存内容', historyBefore: '本轮修改前保存的内容', historySnapshotInfo: '创建时的内容',
-    recoverySnapshot: '恢复前快照', recoverySnapshotInfo: '恢复前的内容',
+    historySaved: '磁盘上的已保存内容', historyBefore: '本轮修改前保存的内容',
+    recoverySnapshot: '恢复前快照',
     historySaveAs: '将此版本另存为…', historyRestore: '还原到当前文档',
     historyRestoreTitle: '还原到此版本？',
     historyRestoreNote: '还原会替换当前内容，包括未保存的修改。若要保留，请先另存当前文档。',

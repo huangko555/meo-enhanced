@@ -708,19 +708,35 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await assertActiveSide('target');
   await page.click('.version-history-select[data-side="base"]');
   const historyMenu = '.version-history-menu';
+  const versionMetrics = (panel: Element) => {
+    const left = panel.getBoundingClientRect().left;
+    const offset = (el: Element) => Math.round(el.getBoundingClientRect().left - left);
+    return Array.from(panel.querySelectorAll('.version-history-label, .version-history-lines'), content => {
+      const title = content.querySelector('span') ?? content;
+      const detail = content.querySelector('small');
+      const row = content.closest('button')!;
+      return [offset(title), getComputedStyle(title).fontSize, row.getBoundingClientRect().height,
+        ...(detail ? [offset(detail), getComputedStyle(detail).fontSize] : [])];
+    });
+  };
+  const single = [16, '13px', 30];
+  const double = [16, '13px', 44, 16, '11px'];
+  assert.deepEqual(await page.$eval(historyMenu, versionMetrics), [single, single, single, single, double, double]);
   assert.ok(await page.$eval(historyMenu, menu => {
     const rows = Array.from(menu.querySelectorAll('[data-version]'));
-    return rows.every(row => row.clientHeight === rows[0]!.clientHeight && row.querySelector('small')?.textContent)
+    return rows.every(row => row.matches('[data-version^="git:"]') ? row.querySelector('small')?.textContent
+      : !row.querySelector('small') && (row.querySelector('time')?.textContent || row.getAttribute('data-tooltip')))
       && getComputedStyle(menu.querySelector('.changes-review-section-label')!).color !== getComputedStyle(rows[0]!).color;
-  }), 'All versions must show their details before selection, under subdued group labels');
+  }), 'Only individual commits use a second line, including before selection');
   const truncated = '[data-version^="git:b"] .version-history-lines > span';
   await page.hover(truncated);
   const hint = '.version-history .meo-tooltip.is-visible[data-side=right]';
   await page.waitForSelector(hint, { visible: true, timeout: 3000 });
   assert.equal(await page.$eval(hint + ' .meo-tooltip-text', el => el.textContent),
     await page.$eval(truncated, el => el.textContent), 'Show only the truncated text alongside its menu');
-  await page.hover('[data-version="current"] .version-history-lines > span');
-  await page.waitForSelector(hint, { hidden: true });
+  await page.hover('[data-version="current-edit"] .version-history-label');
+  await page.waitForFunction(selector => / · \d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(
+    document.querySelector(selector + ' .meo-tooltip-text')?.textContent ?? ''), { timeout: 3000 }, hint);
   await page.keyboard.press('Escape');
   await assertActiveSide('base');
   await page.click('.version-history-select[data-side="target"]');
@@ -907,18 +923,18 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   });
   assert.equal(historyMenuWidth, 312);
   await capture('picker');
-  assert.ok(await page.$eval('.version-history-menu [data-version="current"] small span',
-    text => text.scrollWidth <= text.clientWidth), 'Explain unsaved edits without truncation');
+  assert.match(await page.$eval('.version-history-menu [data-version="current"]', row => row.getAttribute('data-tooltip')!),
+    zh ? /未保存的修改/ : /unsaved edits/);
   const menu = await page.$eval('.version-history-menu', list => ({
     groups: Array.from(list.querySelectorAll('.changes-review-section-label'), e => e.textContent),
     versions: Array.from(list.querySelectorAll<HTMLElement>('[data-version]'), e => e.dataset.version),
     snapshotTime: list.querySelector('[data-version="manual"] time')?.textContent,
-    unknownTime: list.querySelector('[data-version="recent-save"] time')?.textContent
+    beforeHint: list.querySelector('[data-version="recent-save"]')?.getAttribute('data-tooltip')
   }));
   assert.deepEqual(menu.groups, mode === 'live' ? ['文档', '快照', 'Git 提交'] : ['Document', 'Snapshots', 'Git commits']);
   assert.deepEqual(menu.versions.slice(0, 4), ['current', 'current-edit', 'recent-save', 'manual']);
   assert.match(menu.snapshotTime!, zh ? /^昨天 \d{2}:\d{2}:\d{2}$/ : /^Yesterday \d{2}:\d{2}:\d{2}$/);
-  assert.equal(menu.unknownTime, undefined);
+  assert.equal(menu.beforeHint, zh ? '本轮修改前保存的内容' : 'Saved before these edits');
   assert.equal(await page.$eval('.version-history-menu [aria-selected=true] small span', e => e.textContent), '示例作者');
   assert.match(await page.$eval('.version-history-menu [aria-selected=true] time', e => e.textContent!), /^2026-\d{2}-\d{2} \d{2}:\d{2}$/);
   assert.equal(await page.$eval('.version-history-locked', e => e.getAttribute('data-tooltip')), zh ? '只读' : 'Read-only');
@@ -1056,16 +1072,19 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.waitForSelector('.snapshot-entries time');
   await capture('versions');
   assert.equal(await page.$eval('.comparison-versions', panel => panel.getBoundingClientRect().width), historyMenuWidth);
-  assert.ok(await page.$$eval('.snapshot-entries small span', labels => labels.every(label => label.scrollWidth <= label.clientWidth)),
-    'Snapshot descriptions fit alongside the full date');
   assert.deepEqual(await page.$$eval('.changes-review-trigger .comparison-prefix, .changes-review-header-separator',
     nodes => nodes.map(node => node.getBoundingClientRect().width ? node.textContent?.trim() : null)),
     zh ? ['对比', '对比'] : ['vs.', 'vs.']);
-  assert.ok(await page.$$eval('.snapshot-entries time', times => times.every(time => {
-    const row = time.closest('.changes-review-snapshot-select')!;
-    return time.getBoundingClientRect().right <= row.getBoundingClientRect().right
-      && time.getBoundingClientRect().height <= 16;
-  })), 'Timestamps fit beside the snapshot actions');
+  assert.ok(await page.$$eval('.snapshot-entries .version-snapshot', labels => labels.length === 3 && labels.every(label => {
+    const name = label.querySelector('span')!;
+    const time = label.querySelector('time')!;
+    const titleBox = name.getBoundingClientRect();
+    const timeBox = time.getBoundingClientRect();
+    return !label.querySelector('small') && name.scrollWidth <= name.clientWidth
+      && titleBox.right + 7 <= timeBox.left && timeBox.right <= label.getBoundingClientRect().right + 0.5
+      && Math.abs(titleBox.top + titleBox.height / 2 - timeBox.top - timeBox.height / 2) < 1
+      && /\d{2}:\d{2}:\d{2}$/.test(time.textContent!);
+  })), 'Snapshot names and second-resolution times share a row beside the actions');
   const columns = await page.$eval('.comparison-versions', panel => {
     const left = panel.getBoundingClientRect().left;
     const positions = (selector: string) => Array.from(panel.querySelectorAll(selector),
@@ -1075,23 +1094,23 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     label.selectNodeContents(create.lastChild!);
     return {
       icons: positions('.changes-review-option > svg, .changes-review-option-icon, [data-action="create-snapshot"] svg'),
-      titles: [...positions('.changes-review-browse span, .changes-review-option-label, .version-history-lines > span'),
+      actions: [...positions('.changes-review-browse span, .changes-review-option-label'),
         Math.round(label.getBoundingClientRect().left - left)],
-      details: positions('.version-history-lines small'),
       headings: Array.from(panel.querySelectorAll('.changes-review-section-label'), heading => {
         const text = document.createRange();
         text.selectNodeContents(heading);
         return Math.round(text.getBoundingClientRect().left - left);
       }),
-      heights: Array.from(panel.querySelectorAll('.changes-review-option, [data-action="create-snapshot"]'),
+      heights: Array.from(panel.querySelectorAll('.changes-review-browse, [data-baseline="none"], [data-action="create-snapshot"]'),
         node => node.getBoundingClientRect().height)
     };
   });
-  assert.deepEqual(columns.icons, Array(6).fill(16));
-  assert.deepEqual(columns.titles, Array(12).fill(38));
-  assert.deepEqual(columns.details, Array(6).fill(38));
+  assert.deepEqual(columns.icons, [16, 16, 16]);
+  assert.deepEqual(columns.actions, [38, 38, 38]);
   assert.deepEqual(columns.headings, [16, 16, 16]);
-  assert.deepEqual(columns.heights, Array(6).fill(30));
+  assert.deepEqual(columns.heights, [30, 30, 30]);
+  assert.deepEqual(await page.$eval('.comparison-versions', versionMetrics),
+    [single, single, single, single, single, single, double, double, double]);
   assert.equal(await page.$$eval('.snapshot-entries time', rows => rows.length), 3);
   await page.click('.snapshot-panel .preview-dropdown-footer');
   const stamps = await page.$$eval('.snapshot-entries time', rows => rows.map(el => el.textContent));
@@ -1514,7 +1533,7 @@ async function main(): Promise<void> {
           assert.ok(contrast(state.background, idle.backgrounds[1]!) > contrast(settingsHover.background, idle.backgrounds[1]!),
             appearance + ': hovered split half needs stronger contrast than standard hover for ' + selector);
           assert.equal(state.background, hoverStates[2]!.state.background);
-          assert.equal(state.height, '44px');
+          assert.equal(state.height, '30px');
         } else {
           assert.equal(state.background, settingsHover.background);
           assert.equal(state.color, settingsHover.color);

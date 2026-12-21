@@ -9,10 +9,6 @@ export function snapshotLabel(item: SnapshotInfo, s: UiStrings) {
   return item.kind === 'manual' ? s.manualSnapshot : s.recoverySnapshot;
 }
 
-export function snapshotDetail(item: SnapshotInfo, s: UiStrings) {
-  return item.kind === 'manual' ? s.historySnapshotInfo : s.recoverySnapshotInfo;
-}
-
 function menuText(text: string) {
   const line = document.createElement('span');
   line.textContent = line.dataset.tooltip = text;
@@ -20,14 +16,37 @@ function menuText(text: string) {
   return line;
 }
 
-export function snapshotTime(item: SnapshotInfo, s: UiStrings) {
+export function snapshotTime(item: SnapshotInfo, s: UiStrings, compact = false) {
   const { short, full } = versionTime(item.updatedAt, s.yesterday);
   const clock = full.slice(-5) + ':' + String(new Date(item.updatedAt).getSeconds()).padStart(2, '0');
+  if (compact && short.includes(':')) return clock;
   return (short === s.yesterday ? s.yesterday : full.slice(0, 10)) + ' ' + clock;
 }
 
+export function snapshotOption(item: SnapshotInfo, s: UiStrings) {
+  const label = document.createElement('span');
+  label.className = 'version-history-label version-snapshot';
+  const time = document.createElement('time');
+  time.dateTime = new Date(item.updatedAt).toISOString();
+  time.textContent = snapshotTime(item, s, true);
+  label.append(menuText(snapshotLabel(item, s)), ' ', time);
+  return label;
+}
+
+export function appendVersionLabel(row: HTMLButtonElement, title: string, detail?: string) {
+  const label = document.createElement('span');
+  label.className = 'version-history-label';
+  label.textContent = title;
+  row.append(label);
+  if (detail) {
+    row.dataset.tooltip = detail;
+    row.dataset.tooltipKind = 'description';
+    row.setAttribute('aria-description', detail);
+  }
+}
+
 export function versionLines(title: string, description: string | undefined, date: string | number | undefined,
-  s: UiStrings, snapshot?: SnapshotInfo) {
+  s: UiStrings) {
   const lines = document.createElement('span');
   lines.className = 'version-history-lines';
   const info = document.createElement('small');
@@ -37,8 +56,7 @@ export function versionLines(title: string, description: string | undefined, dat
     const time = document.createElement('time');
     if (typeof date === 'string') time.dateTime = date;
     else if (date !== undefined) time.dateTime = new Date(date).toISOString();
-    time.textContent = snapshot ? snapshotTime(snapshot, s)
-      : timestamp.short === s.yesterday ? s.yesterday + ' ' + timestamp.full.slice(-5) : timestamp.full;
+    time.textContent = timestamp.short === s.yesterday ? s.yesterday + ' ' + timestamp.full.slice(-5) : timestamp.full;
     info.append(time);
   }
   lines.append(menuText(title), info);

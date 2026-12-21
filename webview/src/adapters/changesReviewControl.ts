@@ -1,12 +1,9 @@
 import {
-  FileClock,
   Check,
   ChevronDown,
   CircleAlert,
   EyeOff,
   Diff,
-  GitCommitHorizontal,
-  Save,
   createElement
 } from 'lucide';
 import type { GitBaselinePayload, GitHistoryResult } from '../../../src/protocol/git';
@@ -24,7 +21,7 @@ import {
 } from '../application/uiLanguage';
 import type { SnapshotAction, SnapshotValue } from '../../../src/protocol/documentVersions';
 import type { RequestResult } from '../../../src/protocol/requestResult';
-import { positionVersionDropdown, snapshotLabel, snapshotTime } from './versionOption';
+import { appendVersionLabel, positionVersionDropdown, snapshotLabel, snapshotTime } from './versionOption';
 import { versionTime } from '../application/versionTime';
 import { overlayScrollbar } from './overlayScrollbar';
 import { createGitCommitSection, type GitHistoryIntent } from './gitCommitDropdown';
@@ -254,7 +251,7 @@ export function createChangesReviewControl(options: {
   const createRadioOption = (
     baseline: ChangesReviewBaseline | 'none',
     label: string,
-    iconData: Parameters<typeof createElement>[0],
+    detail?: string,
     warning = false
   ): HTMLButtonElement => {
     const button = document.createElement('button');
@@ -266,12 +263,17 @@ export function createChangesReviewControl(options: {
       : baseline === 'none';
     button.classList.toggle('is-selected', selected);
     button.setAttribute('aria-checked', selected ? 'true' : 'false');
-    const icon = document.createElement('span');
-    icon.className = 'changes-review-option-icon';
-    appendIcon(icon, iconData);
-    const text = document.createElement('span');
-    text.className = 'changes-review-option-label';
-    text.textContent = label;
+    if (baseline === 'none') {
+      const icon = document.createElement('span');
+      icon.className = 'changes-review-option-icon';
+      appendIcon(icon, EyeOff);
+      const text = document.createElement('span');
+      text.className = 'changes-review-option-label';
+      text.textContent = label;
+      button.append(icon, text);
+    } else {
+      appendVersionLabel(button, label, detail);
+    }
     const check = document.createElement('span');
     check.className = 'changes-review-check';
     if (warning) {
@@ -280,7 +282,7 @@ export function createChangesReviewControl(options: {
     } else if (selected) {
       appendIcon(check, Check, 14);
     }
-    button.append(icon, text, check);
+    button.append(check);
     return button;
   };
 
@@ -292,16 +294,15 @@ export function createChangesReviewControl(options: {
     gitHeading.textContent = s.historyCommits;
     const focus = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.baseline : undefined;
     documents.replaceChildren(
-      createRadioOption('none', s.disableComparison, EyeOff),
+      createRadioOption('none', s.disableComparison),
       documentHeading,
-      createRadioOption('current-edit', s.currentEdits, Save),
-      createRadioOption('recent-save', s.recentSave, FileClock)
+      createRadioOption('current-edit', s.currentEdits, s.historySaved),
+      createRadioOption('recent-save', s.recentSave, s.historyBefore)
     );
     const status = state.baseline === 'git-head' ? gitHeadDisplayStatus() : null;
-    const head = createRadioOption('git-head', status ? s.gitHead + ' · ' + s.gitHeadStatus(status) : s.gitHead,
-      GitCommitHorizontal, state.markersVisible && !!status && gitHeadUnavailable());
-    head.dataset.tooltip = s.followGitHead;
-    latest.replaceChildren(head);
+    latest.replaceChildren(createRadioOption('git-head', status ? s.gitHead + ' · ' + s.gitHeadStatus(status) : s.gitHead,
+      s.followGitHead,
+      state.markersVisible && !!status && gitHeadUnavailable()));
     if (focus) picker.querySelector<HTMLButtonElement>('[data-baseline="' + focus + '"]')?.focus({ preventScroll: true });
   }
 
@@ -340,7 +341,7 @@ export function createChangesReviewControl(options: {
     if (state.markersVisible && state.baseline === 'manual' && state.snapshotUpdatedAt) {
       const item = snapshots.selected() ?? { kind: 'manual' as const, updatedAt: state.snapshotUpdatedAt };
       const time = snapshotTime(item, value);
-      title = versionTime(item.updatedAt, value.yesterday).short.includes(':') ? time.slice(-8) : time;
+      title = snapshotTime(item, value, true);
       hint = snapshotLabel(item, value) + ' · ' + time;
     } else if (commit && state.markersVisible) {
       hint = [title, commit.author + ' · ' + versionTime(commit.date, value.yesterday).full].join('\n');

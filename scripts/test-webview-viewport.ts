@@ -579,10 +579,13 @@ async function main() {
       throw new Error(`Change marker setting did not reflect host state: ${JSON.stringify(inactiveMarkerSetting)}`);
     }
     const documentChoices = await page.$$eval('.comparison-versions [data-baseline]', buttons => buttons.map(el => ({
-      label: el.textContent, checked: el.getAttribute('aria-checked'), icon: !!el.querySelector('.changes-review-option-icon svg'),
+      label: el.querySelector('.changes-review-option-label, .version-history-label')?.textContent,
+      detail: el.getAttribute('data-tooltip'),
+      checked: el.getAttribute('aria-checked'), icon: !!el.querySelector('.changes-review-option-icon svg'),
       clipped: el.scrollWidth > el.clientWidth
     })));
-    if (documentChoices.some(item => item.clipped || !item.icon)
+    if (documentChoices.some((item, i) => item.clipped || item.icon !== (i === 0))
+      || documentChoices.map(item => item.detail).join('|') !== '|磁盘上的已保存内容|本轮修改前保存的内容|有新提交时自动跟随'
       || documentChoices.map(item => item.label).join('|') !== '关闭比较|最近保存版本|本轮修改前版本|最新提交'
       || documentChoices.map(item => item.checked).join(',') !== 'true,false,false,false') {
       throw new Error('Unexpected version choices ' + JSON.stringify(documentChoices));
@@ -637,7 +640,7 @@ async function main() {
     await waitForFrames(page, 2);
     await page.click('.changes-review-trigger');
     const englishReviewMenu = await page.evaluate(() => {
-      const labels = Array.from(document.querySelectorAll<HTMLElement>('.changes-review-panel .changes-review-option-label'));
+      const labels = Array.from(document.querySelectorAll<HTMLElement>('.changes-review-panel [data-baseline] :is(.changes-review-option-label, .version-history-label)'));
       const header = document.querySelector<HTMLElement>('.changes-review-header')!;
       const headerBaseline = header.querySelector<HTMLElement>('.changes-review-header-baseline')!;
       return {
@@ -775,7 +778,7 @@ async function main() {
         type: 'gitHistoryResult', kind: 'page', requestId: request.requestId, entries, more: offset === 0
       } }));
       if (panel.querySelectorAll('[role="option"]').length !== (offset ? 7 : 3)
-        || panel.querySelector('[aria-selected="true"]') || panel.querySelector('[data-baseline="git-head"]')?.textContent !== '最新提交'
+        || panel.querySelector('[aria-selected="true"]') || panel.querySelector('[data-baseline="git-head"] .version-history-label')?.textContent !== '最新提交'
         || panel.textContent?.includes('a123bcde') || panel.scrollWidth > panel.clientWidth
         || panel.offsetWidth < 300 || panel.offsetWidth > 312
         || panel.getBoundingClientRect().right > innerWidth - 7) throw new Error('Git history layout or labels are incorrect');
@@ -912,7 +915,7 @@ async function main() {
     const unavailableGitBaseline = await page.evaluate(() => {
       const button = document.querySelector<HTMLButtonElement>('[data-baseline="git-head"]')!;
       return {
-        label: button.querySelector('.changes-review-option-label')?.textContent,
+        label: button.querySelector('.version-history-label')?.textContent,
         checked: button.getAttribute('aria-checked'),
         ariaDisabled: button.getAttribute('aria-disabled'),
         disabled: button.disabled,
@@ -966,7 +969,7 @@ async function main() {
             payload: { ...payload, mode: 'git-head', generation: 0 }
           }}));
           const panel = document.querySelector<HTMLElement>('.comparison-versions')!;
-          const optionLabel = panel.querySelector<HTMLElement>('[data-baseline="git-head"] .changes-review-option-label')!;
+          const optionLabel = panel.querySelector<HTMLElement>('[data-baseline="git-head"] .version-history-label')!;
           const header = document.querySelector<HTMLElement>('.changes-review-header')!;
           const headerBaseline = document.querySelector<HTMLElement>('.changes-review-header-baseline')!;
           return {

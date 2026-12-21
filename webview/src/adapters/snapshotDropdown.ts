@@ -3,7 +3,7 @@ import type { SnapshotAction, SnapshotInfo, SnapshotValue } from '../../../src/p
 import type { RequestResult } from '../../../src/protocol/requestResult';
 import type { UiStrings } from '../application/uiLanguage';
 import { createSplitButton } from './splitButton';
-import { snapshotDetail, snapshotLabel, recentVersionLimit, versionLines } from './versionOption';
+import { recentVersionLimit, snapshotOption } from './versionOption';
 
 const cameraPlus: typeof Camera = [
   ...Camera.filter(([shape]) => shape !== 'circle'),
@@ -54,7 +54,7 @@ export function createSnapshotSection(options: {
       choose.setAttribute('role', 'menuitemradio');
       const checked = options.selected() === item.updatedAt;
       choose.setAttribute('aria-checked', String(checked));
-      choose.append(versionLines(snapshotLabel(item, s), snapshotDetail(item, s), item.updatedAt, s, item));
+      choose.append(snapshotOption(item, s));
       if (checked) choose.append(icon(Check));
       choose.addEventListener('click', () => {
         options.close();

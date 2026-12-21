@@ -1554,25 +1554,21 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   .changes-review-trigger .comparison-name { display: none; }
 }
 .preview-dropdown-panel:is(.comparison-versions, .version-history-menu) {
-  width: min(312px, calc(100vw - 16px));
-}
-.comparison-versions {
-  padding-block: 4px;
-  overscroll-behavior: contain;
-  /* Commands span the panel. Choices already have a 4px inset on each side. */
+  /* Choices have a 4px inset. Align their text with the full-width group headings. */
   --version-gutter: 16px;
   --version-inset: calc(var(--version-gutter) - 4px);
-  --version-label-inset: calc(var(--version-inset) + 16px + 6px);
+  width: min(312px, calc(100vw - 16px));
+  padding-block: 4px;
+  overscroll-behavior: contain;
 }
-.comparison-versions :is(.changes-review-header, .changes-review-section-label) {
-  padding-inline: var(--version-gutter);
-}
-.comparison-versions .changes-review-section-label {
+.comparison-versions .changes-review-header { padding-inline: var(--version-gutter); }
+:is(.comparison-versions, .version-history-menu) .changes-review-section-label {
   margin-top: 4px;
-  padding-block: 6px 2px;
+  padding: 6px var(--version-gutter) 2px;
   border-top: 1px solid var(--meo-ui-separator);
 }
-.comparison-versions :is(.changes-review-option, .preview-dropdown-option) {
+.version-history-menu .changes-review-section-label:first-child { border: 0; margin-top: 0; padding-top: 0; }
+.comparison-versions :is(.changes-review-option, [data-action='create-snapshot']) {
   min-height: 30px;
   font-size: 12px;
   line-height: 16px;
@@ -1583,33 +1579,34 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   padding-inline: var(--version-gutter);
   gap: 6px;
 }
-.comparison-versions .preview-dropdown-footer { justify-content: center; }
-.comparison-versions .preview-dropdown-footer[hidden] { display: none; }
-.comparison-versions .preview-dropdown-footer:disabled { cursor: default; color: var(--meo-ui-text-muted); }
-.comparison-versions :is(.changes-review-snapshot-select, .preview-dropdown-option[role='option']) {
-  padding-inline-start: var(--version-label-inset);
-  height: 44px;
-  line-height: 16px;
+:is(.comparison-versions, .version-history-menu) .preview-dropdown-footer {
+  justify-content: center;
+  min-height: 30px;
+  font-size: 12px;
 }
+:is(.comparison-versions, .version-history-menu) .preview-dropdown-footer[hidden] { display: none; }
+:is(.comparison-versions, .version-history-menu) .preview-dropdown-footer:disabled { cursor: default; color: var(--meo-ui-text-muted); }
+:is(.comparison-versions, .version-history-menu) button:has(> :is(.version-history-label, .version-history-lines)) {
+  grid-template-columns: minmax(0, 1fr) 14px;
+  padding-inline-start: var(--version-inset);
+  height: 30px;
+  font-size: 13px;
+  line-height: 18px;
+}
+:is(.comparison-versions, .version-history-menu) button:has(> .version-history-lines) { height: 44px; }
 .snapshot-entries {
   text-align: center;
   font-size: 12px;
   line-height: 30px;
 }
 .snapshot-entries .changes-review-snapshot-select {
-  grid-template-columns: minmax(0, 1fr) 14px;
   padding-inline-end: 4px;
 }
-.snapshot-entries .version-history-lines { display: block; overflow: hidden; }
 .snapshot-entries .changes-review-split-action {
   display: grid;
   place-items: center;
   height: 100%;
   min-width: 38px;
-}
-[data-baseline='git-head'] .changes-review-option-label {
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 dialog.version-history {
@@ -1669,13 +1666,29 @@ dialog.version-history {
 .version-history-control .version-history-select { min-width: 0; max-width: 100%; gap: 6px; }
 .version-history-select .preview-toolbar-dropdown-value { flex: 1; text-align: left; }
 .version-history-select[aria-expanded='false'] .preview-select-label { color: var(--meo-ui-text-placeholder); }
-.version-history-menu .changes-review-section-label:first-child { border: 0; margin-top: 0; padding-top: 0; }
-.version-history-lines { min-width: 0; flex: 1; }
+.version-history-lines { display: block; min-width: 0; flex: 1; overflow: hidden; }
+.version-history-label,
+.version-snapshot > span,
 .version-history-lines span {
   display: block;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
+}
+.version-history-label.version-snapshot {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.version-snapshot time {
+  flex: none;
+  color: var(--meo-ui-text-muted-on-raised);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
 }
 .version-history-lines small {
   display: flex;
@@ -1687,13 +1700,6 @@ dialog.version-history {
 }
 .version-history-lines time { flex: none; font-variant-numeric: tabular-nums; }
 .version-history-lines span + time::before { content: '·'; margin-inline: 5px; }
-.version-history-menu .changes-review-section-label {
-  margin-top: 5px;
-  padding: 6px 16px 2px;
-  border-top: 1px solid var(--meo-ui-separator);
-}
-.version-history-more { justify-content: center; }
-.version-history-more[hidden] { display: none; }
 .version-history .version-history-body { position: relative; inset: auto; flex: 1; }
 .version-history .meo-source-format-btn { display: none; }
 .version-history .find-row { grid-template-columns: minmax(0, var(--find-input-width)) repeat(6, 24px); }

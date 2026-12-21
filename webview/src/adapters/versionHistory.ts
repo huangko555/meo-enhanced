@@ -7,7 +7,8 @@ import type { SnapshotAction, SnapshotInfo, SnapshotValue } from '../../../src/p
 import type { RequestResult } from '../../../src/protocol/requestResult';
 import type { DocumentCopyResult } from '../../../src/protocol/documentCopy';
 import { createReviewDialog, reviewButton } from './reviewDialog';
-import { snapshotDetail, snapshotLabel, snapshotTime, versionLines } from './versionOption';
+import { versionTime } from '../application/versionTime';
+import { appendVersionLabel, snapshotLabel, snapshotOption, snapshotTime, versionLines } from './versionOption';
 import { createRequestPrefix } from './requestIdentity';
 import { alignDropdown, createToolbarDropdownTrigger } from './toolbarDropdown';
 
@@ -228,7 +229,7 @@ export function createVersionHistory(options: {
   list.setAttribute('role', 'listbox');
   list.id = 'version-history-options';
   menu.append(list);
-  const more = button(menu, 'preview-dropdown-option version-history-more', () => loadPage(offset));
+  const more = button(menu, 'preview-dropdown-option preview-dropdown-footer version-history-more', () => loadPage(offset));
   const status = document.createElement('div');
   status.className = 'version-history-status';
   status.setAttribute('role', 'status');
@@ -322,7 +323,8 @@ export function createVersionHistory(options: {
     let focus: HTMLButtonElement | undefined;
     let previousGroup = '';
     for (const version of versions) {
-      const group = version.key.startsWith('git:') ? s.historyCommits
+      const isCommit = version.key.startsWith('git:');
+      const group = isCommit ? s.historyCommits
         : version.snapshot ? s.historySnapshots : s.historyDocument;
       if (group !== previousGroup) {
         previousGroup = group;
@@ -350,7 +352,14 @@ export function createVersionHistory(options: {
       row.setAttribute('role', 'option');
       row.disabled = (choosingTarget ? selected : target) === version;
       row.setAttribute('aria-selected', String((choosingTarget ? target : selected) === version));
-      row.append(versionLines(version.label(), version.detail?.(), version.date, s, version.snapshot));
+      if (version.snapshot) {
+        row.append(snapshotOption(version.snapshot, s));
+      } else if (isCommit) {
+        row.append(versionLines(version.label(), version.detail?.(), version.date, s));
+      } else {
+        const time = versionTime(version.date, s.yesterday).full;
+        appendVersionLabel(row, version.label(), [version.detail?.(), time].filter(Boolean).join(' · '));
+      }
       if (key === version.key) focus = row;
     }
     more.hidden = !hasMore && !retry && gitRequest?.action !== 'list';
@@ -473,8 +482,7 @@ export function createVersionHistory(options: {
       for (const item of items) {
         const active = pinned?.updatedAt === item.updatedAt;
         local.push({ key: active ? 'manual' : 'snapshot:' + item.updatedAt, snapshot: item,
-          label: () => snapshotLabel(item, strings()), detail: () => snapshotDetail(item, strings()),
-          text: active ? pinned.text : undefined, date: item.updatedAt });
+          label: () => snapshotLabel(item, strings()), text: active ? pinned.text : undefined });
       }
       versions.splice(1, 0, ...local);
       return chooseInitial();
