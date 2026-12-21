@@ -6,7 +6,11 @@ const actualMath = path.resolve('webview/src/helpers/math.ts').replaceAll('\\', 
 const build = await Bun.build({
   entrypoints: ['scripts/test-rendered-block-discovery-entry.ts'], target: 'browser', format: 'iife',
   plugins: [{ name: 'math-discovery-work', setup(builder) {
-    builder.onResolve({ filter: /(?:^|\/)math$/ }, () => ({ path: 'math-work', namespace: 'math-work' }));
+    builder.onResolve({ filter: /(?:^|\/)math$/ }, ({ importer, path: specifier }) => {
+      // HTML rendering also imports src/export/math. Count only Webview scans.
+      if (path.resolve(path.dirname(importer), specifier + '.ts').replaceAll('\\', '/') !== actualMath) return;
+      return { path: 'math-work', namespace: 'math-work' };
+    });
     builder.onLoad({ filter: /.*/, namespace: 'math-work' }, () => ({ loader: 'js', contents: `
       export * from ${JSON.stringify(actualMath)};
       import { collectLatexMathRanges as actual } from ${JSON.stringify(actualMath)};
