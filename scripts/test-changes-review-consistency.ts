@@ -557,6 +557,13 @@ async function assertPinnedHistory(page: Page) {
 }
 
 async function assertVersionHistory(page: Page, text: string, large: boolean, mode: string) {
+  const assertCommandGap = async (options: string, command: string) => {
+    const gap = await page.evaluate((options, command) => {
+      const last = Array.from(document.querySelectorAll(options)).at(-1)!;
+      return document.querySelector(command)!.getBoundingClientRect().top - last.getBoundingClientRect().bottom;
+    }, options, command);
+    assert.equal(gap, 4, `Spacing between ${options} and ${command}`);
+  };
   const pageErrors: string[] = [];
   page.on('pageerror', err => pageErrors.push(String(err)));
   const selection = await page.evaluate(() => (window as any).__viewportTestView().state.selection.toJSON());
@@ -1190,6 +1197,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.equal(await page.$$eval('.version-history-menu [aria-selected=true]', rows => rows.length), 1);
   const gitRequests = () => page.evaluate(() => (window as any).__sent.filter((m: any) => m.type === 'gitHistoryRequest').length);
   const requestCount = await gitRequests();
+  await assertCommandGap('.version-history-menu [data-version^="git:"]', '.version-history-more');
   await page.click('.version-history-more');
   assert.equal(await page.$$eval('[data-version^="git:"]', rows => rows.length), 5);
   assert.equal(await gitRequests(), requestCount);
@@ -1285,6 +1293,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.click('.version-history-select');
   assert.equal(await page.$('[data-version="latest"]'), null, 'No latest shortcut without Git history');
   assert.equal(await page.$$eval('.version-history-menu .version-snapshot', rows => rows.length), 3);
+  await assertCommandGap('.version-history-menu [data-version]', '.version-snapshots-more');
   await page.click('.version-snapshots-more');
   assert.equal(await page.$$eval('.version-history-menu .version-snapshot', rows => rows.length), 5);
   assert.ok(await page.$('[data-version="snapshot:12342"]:focus'));
@@ -1345,6 +1354,11 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.deepEqual(await page.$$eval('.changes-review-trigger .comparison-prefix, .changes-review-header-separator',
     nodes => nodes.map(node => node.getBoundingClientRect().width ? node.textContent?.trim() : null)),
     zh ? ['对比', null] : ['vs.', null]);
+  assert.ok(await page.$eval('.changes-review-trigger', trigger => {
+    const prefix = getComputedStyle(trigger.querySelector('.comparison-prefix')!);
+    const name = getComputedStyle(trigger.querySelector('.comparison-name')!);
+    return parseFloat(prefix.fontSize) < parseFloat(name.fontSize) && prefix.color !== name.color;
+  }), 'The comparison prefix is smaller and visually distinct from the version name');
   assert.ok(await page.$$eval('.snapshot-entries .version-snapshot', labels => labels.length === 3 && labels.every(label => {
     const name = label.querySelector('span')!;
     const time = label.querySelector('time')!;
@@ -1386,7 +1400,9 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.equal(columns.historyGap, 4);
   assert.equal(columns.divider, '1px');
   assert.deepEqual(columns.documentChoices, [null, 'none', 'current-edit', 'recent-save']);
-  assert.equal(columns.snapshotGap, 8);
+  assert.equal(columns.snapshotGap, columns.historyGap);
+  await assertCommandGap('.snapshot-entries .split-button', '.snapshot-panel .preview-dropdown-footer');
+  await assertCommandGap('.git-history-panel [role=option]', '.git-history-panel .preview-dropdown-footer');
   assert.deepEqual(columns.actions, [38, 38]);
   assert.deepEqual(columns.headings, [16, 16, 16]);
   assert.deepEqual(columns.heights, [30, 30, 30]);
@@ -1394,6 +1410,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     [single, single, single, single, single, single, single, double, double, double]);
   assert.equal(await page.$$eval('.snapshot-entries time', rows => rows.length), 3);
   await page.click('.snapshot-panel .preview-dropdown-footer');
+  await assertCommandGap('.snapshot-entries .split-button', '.snapshot-panel + .changes-review-section-label');
   const stamps = await page.$$eval('.snapshot-entries time', rows => rows.map(el => el.textContent));
   assert.equal(new Set(stamps).size, 8, 'Snapshots seconds apart remain distinguishable');
   assert.ok(await page.$eval('.comparison-versions', el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth
@@ -1855,6 +1872,10 @@ async function main(): Promise<void> {
       await waitForFrames(page);
       assert.equal(await page.$eval('html', element => (element as HTMLElement).dataset.editorAppearance), appearance);
       await page.click('.changes-review-trigger');
+      if (process.env.MEO_TEST_SCREENSHOTS) {
+        fs.mkdirSync(process.env.MEO_TEST_SCREENSHOTS, { recursive: true });
+        await page.screenshot({ path: path.join(process.env.MEO_TEST_SCREENSHOTS, `comparison-${appearance}.png`) });
+      }
       const readCounts = () => page.evaluate(() => {
         const role = (name: string) => {
           const probe = document.createElement('span'); probe.style.color = `var(--meo-ui-${name})`; document.body.append(probe);
