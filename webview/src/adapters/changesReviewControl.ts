@@ -2,7 +2,6 @@ import {
   Check,
   ChevronDown,
   CircleAlert,
-  EyeOff,
   Diff,
   createElement
 } from 'lucide';
@@ -129,7 +128,6 @@ export function createChangesReviewControl(options: {
     return label;
   };
   const documents = document.createElement('div');
-  documents.className = 'changes-review-choices';
   const documentHeading = heading(), snapshotHeading = heading(), gitHeading = heading();
   const latest = document.createElement('div');
   function positionPicker() {
@@ -264,17 +262,7 @@ export function createChangesReviewControl(options: {
       : baseline === 'none';
     button.classList.toggle('is-selected', selected);
     button.setAttribute('aria-checked', selected ? 'true' : 'false');
-    if (baseline === 'none') {
-      const icon = document.createElement('span');
-      icon.className = 'changes-review-option-icon';
-      appendIcon(icon, EyeOff);
-      const text = document.createElement('span');
-      text.className = 'changes-review-option-label';
-      text.textContent = label;
-      button.append(icon, text);
-    } else {
-      appendVersionLabel(button, label, detail);
-    }
+    appendVersionLabel(button, label, detail);
     const check = document.createElement('span');
     check.className = 'changes-review-check';
     if (warning) {
@@ -290,13 +278,13 @@ export function createChangesReviewControl(options: {
   function renderPicker() {
     const s = strings();
     picker.setAttribute('aria-label', s.compareWithVersion);
-    documentHeading.textContent = s.historyDocument;
-    snapshotHeading.textContent = s.historySnapshots;
-    gitHeading.textContent = s.historyCommits;
+    documentHeading.textContent = s.compareWithDocument;
+    snapshotHeading.textContent = s.compareWithSnapshot;
+    gitHeading.textContent = s.compareWithCommit;
     const focus = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.baseline : undefined;
     documents.replaceChildren(
-      createRadioOption('none', s.disableComparison),
       documentHeading,
+      createRadioOption('none', s.noComparison),
       createRadioOption('current-edit', s.currentEdits, s.historySaved),
       createRadioOption('recent-save', s.recentSave, s.historyBefore)
     );

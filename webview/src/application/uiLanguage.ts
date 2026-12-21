@@ -425,6 +425,9 @@ export type UiStrings = Readonly<{
   historyUnavailable: string;
   gitHead: string;
   compareWithVersion: string;
+  compareWithDocument: string;
+  compareWithSnapshot: string;
+  compareWithCommit: string;
   displaySettings: string;
   editorSettings: string;
   quickSettings: string;
@@ -439,7 +442,6 @@ export type UiStrings = Readonly<{
   untitledCommit: string;
   gitHeadStatus: (status: GitHeadDisplayStatus) => string;
   manualSnapshot: string;
-  disableComparison: string;
   showChangeLocations: string;
   showBeforeChangeContent: string;
   noChanges: string;
@@ -729,7 +731,9 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historyLatestCommit: 'Latest file commit when history opened',
     followGitHead: 'Follow the latest commit', moreVersions: 'Show more', retryGitHistory: 'Retry', untitledCommit: 'Untitled commit',
     manualSnapshot: 'Manual Snapshot',
-    disableComparison: 'Turn Off Comparison',
+    compareWithDocument: 'Compare with a document version',
+    compareWithSnapshot: 'Compare with a snapshot',
+    compareWithCommit: 'Compare with a Git commit',
     gitHeadStatus: (status: GitHeadDisplayStatus) => ({
       'git-unavailable': 'Git Unavailable',
       'not-repo': 'Not a Git Repo',
@@ -1057,7 +1061,9 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     historyLatestCommit: '打开历史页时此文件的最新提交',
     followGitHead: '有新提交时自动跟随', moreVersions: '显示更多', retryGitHistory: '重试', untitledCommit: '无标题提交',
     manualSnapshot: '手动快照',
-    disableComparison: '关闭比较',
+    compareWithDocument: '与文档版本比较',
+    compareWithSnapshot: '与快照比较',
+    compareWithCommit: '与 Git 提交比较',
     gitHeadStatus: (status: GitHeadDisplayStatus) => ({
       'git-unavailable': 'Git 不可用',
       'not-repo': '非 Git 仓库',

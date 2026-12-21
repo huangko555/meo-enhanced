@@ -101,7 +101,7 @@ export function createGitCommitSection(
   return {
     panel, close, select,
     open() {
-      list.setAttribute('aria-label', strings().historyCommits);
+      list.setAttribute('aria-label', strings().compareWithCommit);
       load();
     },
     accept(message: GitHistoryResult) {

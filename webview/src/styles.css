@@ -1475,7 +1475,6 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
 
 .changes-review-trigger-icon,
 .changes-review-chevron,
-.changes-review-option-icon,
 .changes-review-check {
   display: inline-flex;
   align-items: center;
@@ -1573,11 +1572,6 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   line-height: 16px;
 }
 .comparison-versions .changes-review-option { padding-inline: var(--version-inset); }
-.changes-review-choices {
-  margin-top: 4px;
-  border-top: 1px solid var(--meo-ui-separator);
-  padding-top: 4px;
-}
 .changes-review-header[hidden] { display: none; }
 @media (min-width: 681px) {
   .comparison-versions .changes-review-header:not(.is-unavailable) { display: none; }
@@ -2004,23 +1998,15 @@ dialog.version-history {
   outline: none;
 }
 
-.changes-review-option-label {
-  min-width: 0;
-  overflow: visible;
-  white-space: nowrap;
-}
-
 .changes-review-option:disabled {
   color: var(--meo-ui-text-disabled, var(--meo-ui-text-muted));
   cursor: default;
 }
 
-.changes-review-option:disabled .changes-review-option-icon,
 .changes-review-option:disabled .changes-review-check {
   color: currentColor;
 }
 
-.changes-review-option-icon,
 .changes-review-check {
   color: var(--meo-ui-text);
 }
@@ -9553,7 +9539,6 @@ body .cm-tooltip.meo-hex-color-adjustment,
 .preview-select-control .preview-select-label,
 .preview-preset-dropdown .preview-select-label,
 .preview-toolbar-dropdown-chevron { color: var(--meo-ui-text-muted); }
-.changes-review-option-icon,
 .changes-review-check:not(.is-warning) { color: inherit; }
 .more-tools-option-info,
 .find-status,

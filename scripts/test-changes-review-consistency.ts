@@ -1200,7 +1200,10 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.click('.changes-review-trigger');
   assert.ok(await page.$('.changes-review-panel .snapshot-entries'));
   await page.waitForSelector('.comparison-versions:not([hidden])');
-  assert.deepEqual(await page.$$eval('.comparison-versions .changes-review-section-label', nodes => nodes.map(n => n.textContent)), menu.groups);
+  const comparisonGroups = zh ? ['与文档版本比较', '与快照比较', '与 Git 提交比较']
+    : ['Compare with a document version', 'Compare with a snapshot', 'Compare with a Git commit'];
+  assert.deepEqual(await page.$$eval('.comparison-versions .changes-review-section-label', nodes =>
+    nodes.map(n => n.textContent)), comparisonGroups);
   await page.evaluate(() => {
     const req = (window as any).__sent.findLast((m: any) => m.type === 'snapshotRequest');
     if (req.action !== 'list') throw new Error('Opening comparison must only fetch snapshot metadata');
@@ -1211,7 +1214,8 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
       result: { ok: true, value: { snapshots } } } }));
   });
   await page.waitForSelector('.snapshot-entries');
-  assert.equal(await page.$eval('.snapshot-panel', el => el.getAttribute('aria-label')), menu.groups[1]);
+  assert.equal(await page.$eval('.snapshot-panel', el => el.getAttribute('aria-label')), comparisonGroups[1]);
+  assert.equal(await page.$eval('.git-history-panel [role=listbox]', el => el.getAttribute('aria-label')), comparisonGroups[2]);
   await page.evaluate(() => {
     const req = (window as any).__sent.findLast((m: any) => m.type === 'gitHistoryRequest');
     window.dispatchEvent(new MessageEvent('message', { data: {
@@ -1242,17 +1246,17 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
       node => Math.round(node.getBoundingClientRect().left - left));
     const create = panel.querySelector('[data-action="create-snapshot"]')!;
     const browse = panel.querySelector('.changes-review-browse')!.getBoundingClientRect();
-    const off = panel.querySelector('[data-baseline="none"]')!;
+    const heading = panel.querySelector('.changes-review-section-label')!;
     const label = document.createRange();
     label.selectNodeContents(create.lastChild!);
     return {
-      historyGap: off.getBoundingClientRect().top - browse.bottom,
-      divider: getComputedStyle(off.parentElement!).borderTopWidth,
-      documentDivider: getComputedStyle(off.nextElementSibling!).borderTopWidth,
+      historyGap: heading.getBoundingClientRect().top - browse.bottom,
+      divider: getComputedStyle(heading).borderTopWidth,
+      documentChoices: Array.from(heading.parentElement!.children, item => item.getAttribute('data-baseline')),
       snapshotGap: panel.querySelector('.snapshot-entries .split-button')!.getBoundingClientRect().top
         - create.getBoundingClientRect().bottom,
-      icons: positions('.changes-review-option > svg, .changes-review-option-icon, [data-action="create-snapshot"] svg'),
-      actions: [...positions('.changes-review-browse span, .changes-review-option-label'),
+      icons: positions('.changes-review-option > svg, [data-action="create-snapshot"] svg'),
+      actions: [...positions('.changes-review-browse span'),
         Math.round(label.getBoundingClientRect().left - left)],
       headings: Array.from(panel.querySelectorAll('.changes-review-section-label'), heading => {
         const text = document.createRange();
@@ -1263,16 +1267,16 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
         node => node.getBoundingClientRect().height)
     };
   });
-  assert.deepEqual(columns.icons, [16, 16, 16]);
-  assert.equal(columns.historyGap, 9);
+  assert.deepEqual(columns.icons, [16, 16]);
+  assert.equal(columns.historyGap, 4);
   assert.equal(columns.divider, '1px');
-  assert.equal(columns.documentDivider, '1px');
+  assert.deepEqual(columns.documentChoices, [null, 'none', 'current-edit', 'recent-save']);
   assert.equal(columns.snapshotGap, 8);
-  assert.deepEqual(columns.actions, [38, 38, 38]);
+  assert.deepEqual(columns.actions, [38, 38]);
   assert.deepEqual(columns.headings, [16, 16, 16]);
   assert.deepEqual(columns.heights, [30, 30, 30]);
   assert.deepEqual(await page.$eval('.comparison-versions', versionMetrics),
-    [single, single, single, single, single, single, double, double, double]);
+    [single, single, single, single, single, single, single, double, double, double]);
   assert.equal(await page.$$eval('.snapshot-entries time', rows => rows.length), 3);
   await page.click('.snapshot-panel .preview-dropdown-footer');
   const stamps = await page.$$eval('.snapshot-entries time', rows => rows.map(el => el.textContent));

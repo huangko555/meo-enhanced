@@ -126,7 +126,7 @@ export function createSnapshotSection(options: {
     expanded = false;
     more.hidden = true;
     const s = options.strings();
-    panel.setAttribute('aria-label', s.historySnapshots);
+    panel.setAttribute('aria-label', s.compareWithSnapshot);
     create.replaceChildren(icon(cameraPlus), s.captureSnapshot);
     list.textContent = s.loading;
     void load({ action: 'list' });
