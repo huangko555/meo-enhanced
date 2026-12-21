@@ -13,6 +13,7 @@ import { appendVersionLabel, createVersionDropdownPositioner, newestCommitFirst,
   snapshotLabel, snapshotOption, snapshotTime, versionLines } from './versionOption';
 import { overlayScrollbar } from './overlayScrollbar';
 import { createRequestPrefix } from './requestIdentity';
+import { createGitHistoryRequests } from './gitHistoryRequests';
 import { createToolbarDropdownTrigger } from './toolbarDropdown';
 
 type RestoreChoice = 'direct' | 'copy';
@@ -258,7 +259,9 @@ export function createVersionHistory(options: {
   const displayName = (v: Version) => v.snapshot
     ? v.label() + ' · ' + snapshotTime(v.snapshot, strings()) : v.label();
   let localId: string | undefined;
-  let gitRequest: GitHistoryRequest | undefined;
+  const historyRequests = createGitHistoryRequests(request => finishGit(request, {
+    type: 'gitHistoryResult', kind: 'error', reason: 'error', requestId: request.requestId
+  }));
   // Git identifies the file tip independently of displayed timestamps.
   let latestCommit: string | undefined;
   let expandedSnapshots = false;
@@ -268,7 +271,6 @@ export function createVersionHistory(options: {
   let hasMore = false;
   let retry = false;
   let localTimer: number | undefined;
-  let gitTimer: number | undefined;
   let problem: 'historyUnavailable' | 'historyEmpty' | 'loading' | undefined;
 
   const placeMenu = createVersionDropdownPositioner(menu);
@@ -419,6 +421,7 @@ export function createVersionHistory(options: {
       const recent = commits.filter(v => !v.unlistedCommit).slice(0, recentVersionLimit);
       hiddenCommit = addRecent(commits, expandedCommits, v => recent.includes(v));
     }
+    const gitRequest = historyRequests.pending;
     more.hidden = !hiddenCommit && !hasMore && !retry && gitRequest?.action !== 'list';
     more.disabled = !!gitRequest;
     more.textContent = gitRequest?.action === 'list' ? s.loading : retry ? s.retryGitHistory : s.moreVersions;
@@ -469,24 +472,20 @@ export function createVersionHistory(options: {
         return render();
       }
       const oid = missing.key.slice(4);
+      const gitRequest = historyRequests.pending;
       // The host advances its page cursor before the reply arrives. Consume that reply
       // before starting a read so rapid selection cannot lose a page.
       if (gitRequest?.action === 'list' || (gitRequest?.action === 'read' && gitRequest.oid === oid)) return render();
       return requestGit({ type: 'gitHistoryRequest', requestId: createRequestPrefix(), action: 'read', oid });
     }
-    if (gitRequest?.action === 'read') {
-      window.clearTimeout(gitTimer);
-      gitRequest = undefined;
-    }
+    if (historyRequests.pending?.action === 'read') historyRequests.cancel();
     problem = selected.readFailed || target?.readFailed ? 'historyUnavailable' : undefined;
     view?.show(selected, target, activeSide === 'target');
     render();
   }
 
   function requestGit(request: GitHistoryRequest) {
-    window.clearTimeout(gitTimer);
-    gitRequest = request;
-    gitTimer = window.setTimeout(() => accept({ type: 'gitHistoryResult', kind: 'error', reason: 'error', requestId: request.requestId }), 15000);
+    historyRequests.start(request);
     render();
     options.send(request);
   }
@@ -516,13 +515,13 @@ export function createVersionHistory(options: {
     const git = versions.find(v => v.key.startsWith('git:') && v.text !== undefined)
       ?? versions.find(v => v.key.startsWith('git:'));
     const choice = preferred === 'git-head' ? git : versions.find(v => v.key === preferred && (v.key !== 'current-edit' || v.text !== current.text));
-    if (!choice && preferred === 'git-head' && gitRequest) return render();
+    if (!choice && preferred === 'git-head' && historyRequests.pending) return render();
     const alternative = choice ?? versions.find(v => v.text !== current.text);
     if (alternative) {
       initialGit = !choice && alternative.key.startsWith('git:') && alternative.text === undefined;
       return select(alternative);
     }
-    if (gitRequest) return render();
+    if (historyRequests.pending) return render();
     select(current);
     if (versions.every(v => v.key === 'current' || v.key === 'current-edit')) problem = 'historyEmpty';
     render();
@@ -553,10 +552,11 @@ export function createVersionHistory(options: {
       versions.splice(1, 0, ...local);
       return chooseInitial();
     }
-    if (message.requestId !== gitRequest?.requestId) return;
-    window.clearTimeout(gitTimer);
-    const request = gitRequest;
-    gitRequest = undefined;
+    const request = historyRequests.accept(message);
+    if (request) finishGit(request, message);
+  }
+
+  function finishGit(request: GitHistoryRequest, message: GitHistoryResult) {
     if (message.kind === 'page') {
       if (!offset && message.entries.length) latestCommit = 'git:' + message.entries[0].oid;
       offset += message.entries.length;
@@ -594,13 +594,13 @@ export function createVersionHistory(options: {
     cancelRestore?.();
     toggleMenu(false);
     window.clearTimeout(localTimer);
-    window.clearTimeout(gitTimer);
+    historyRequests.cancel();
     window.removeEventListener('resize', resize);
     options.send({ type: 'closeGitHistory' });
     view?.close();
     dialog.close();
     dialog.remove();
-    selected = target = reading = localId = gitRequest = undefined;
+    selected = target = reading = localId = undefined;
     busy = false;
     actionError = '';
     compare.after(left.save, left.restore);

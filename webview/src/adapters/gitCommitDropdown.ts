@@ -2,6 +2,7 @@ import type { GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../..
 import type { UiStrings } from '../application/uiLanguage';
 import { newestCommitFirst, recentVersionLimit, versionLines } from './versionOption';
 import { createRequestPrefix } from './requestIdentity';
+import { createGitHistoryRequests } from './gitHistoryRequests';
 
 export type GitHistoryIntent = GitHistoryRequest | { type: 'closeGitHistory' };
 
@@ -25,9 +26,13 @@ export function createGitCommitSection(
   let collapsed = true;
   let hasHidden = false;
   let more = false;
-  let pending: GitHistoryRequest | undefined;
-  let timer: number | undefined;
   let failure: Extract<GitHistoryResult, { kind: 'error' }>['reason'] | undefined;
+  const git = createGitHistoryRequests(() => {
+    failure = 'error';
+    send({ type: 'closeGitHistory' });
+    clearList();
+    updateFooter();
+  });
 
   function clearList() {
     list.replaceChildren();
@@ -39,14 +44,14 @@ export function createGitCommitSection(
   }
 
   function close() {
-    window.clearTimeout(timer);
-    pending = undefined;
+    git.cancel();
     clearList();
     failure = undefined;
     send({ type: 'closeGitHistory' });
   }
 
   const updateFooter = () => {
+    const { pending } = git;
     const text = strings();
     footer.hidden = !pending && !failure && !more && !hasHidden && rows.size > 0;
     footer.disabled = !!pending || (!more && !failure && !hasHidden);
@@ -56,18 +61,11 @@ export function createGitCommitSection(
   };
 
   const request = (message: GitHistoryRequest) => {
+    const { pending } = git;
     // A slow history lookup must never block switching back to the latest commit.
     if (pending && (pending.action === 'select' || message.action !== 'select')) return;
-    window.clearTimeout(timer);
-    pending = message;
+    git.start(message);
     failure = undefined;
-    timer = window.setTimeout(() => {
-      pending = undefined;
-      failure = 'error';
-      send({ type: 'closeGitHistory' });
-      clearList();
-      updateFooter();
-    }, 15000);
     if (message.action === 'select') footer.disabled = true;
     else updateFooter();
     send(message);
@@ -129,9 +127,7 @@ export function createGitCommitSection(
       load();
     },
     accept(message: GitHistoryResult) {
-      if (message.requestId !== pending?.requestId || message.kind === 'text') return;
-      window.clearTimeout(timer);
-      pending = undefined;
+      if (message.kind === 'text' || !git.accept(message)) return;
       if (message.kind === 'selected') return closePicker();
       if (message.kind === 'error') {
         failure = message.reason;

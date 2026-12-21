@@ -395,15 +395,43 @@ async function assertConcurrentHistory(page: Page) {
 
   await page.click('.changes-review-trigger');
   await page.click('[data-action="view-history"]');
+  const closed = await lastGit();
+  await page.click('.version-history-back');
+  await page.click('.changes-review-trigger');
+  // Capture just the next Git deadline. Keep all rendering and local version timers real.
+  await page.evaluate(() => {
+    const schedule = window.setTimeout;
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+      if (delay === 15000 && typeof handler === 'function') {
+        window.setTimeout = schedule;
+        (window as any).__expireGit = handler;
+        return 0;
+      }
+      return schedule(handler, delay, ...args);
+    }) as typeof window.setTimeout;
+  });
+  await page.click('[data-action="view-history"]');
+  const timedOut = await lastGit();
+  assert.notEqual(timedOut.requestId, closed.requestId);
+  await reply(closed.requestId, { kind: 'page', more: false, entries: [entry('e')] });
+  await reply(timedOut.requestId, { kind: 'selected' });
   await page.evaluate(() => {
     const req = (window as any).__hostMessages.findLast((m: any) => m.type === 'documentVersionsRequest');
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'documentVersionsResult', requestId: req.requestId,
       saved: null, beforeEdits: null, snapshot: null } }));
+    (window as any).__expireGit();
+    delete (window as any).__expireGit;
   });
-  await reply((await lastGit()).requestId, { kind: 'error', reason: 'error' });
   await page.click('.version-history-select');
   await page.click('.version-history-more');
+  const retryPage = await lastGit();
+  assert.notEqual(retryPage.requestId, timedOut.requestId);
+  assert.equal(retryPage.offset, 0);
+  await reply(timedOut.requestId, { kind: 'page', more: false, entries: [entry('d')] });
+  await reply(retryPage.requestId, { kind: 'error', reason: 'error' });
+  await page.click('.version-history-more');
   await reply((await lastGit()).requestId, { kind: 'page', more: false, entries: [entry('a')] });
+  assert.equal(await page.$('[data-version^="git:e"], [data-version^="git:d"]'), null, 'Ignore closed and expired pages');
   assert.ok(await page.$('[data-version="latest"]'));
   assert.ok(await page.$('.version-history-status[hidden]'), 'Successful retry clears the empty-history notice');
   await page.keyboard.press('Escape');
@@ -435,6 +463,13 @@ async function assertPinnedHistory(page: Page) {
   await page.click(trigger);
   const left = await menuLeft();
   const initialWidth = await page.$eval(trigger, el => el.getBoundingClientRect().width);
+  await page.evaluate(() => {
+    const req = (window as any).__sent.findLast((m: any) => m.type === 'gitHistoryRequest');
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'gitHistoryResult', requestId: req.requestId, kind: 'selected'
+    } }));
+  });
+  assert.ok(await page.$(footer + ':disabled'), 'An unrelated selection result cannot finish a list request');
   await reply(['a', 'b', 'c', 'd', 'e'], 0, true);
   const first = commits + ':first-child';
   const hint = '.meo-tooltip.is-visible .meo-tooltip-text';
