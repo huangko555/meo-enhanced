@@ -9,10 +9,11 @@ import type { RequestResult } from '../../../src/protocol/requestResult';
 import type { DocumentCopyResult } from '../../../src/protocol/documentCopy';
 import { createReviewDialog, reviewButton } from './reviewDialog';
 import { versionTime } from '../application/versionTime';
-import { appendVersionLabel, recentVersionLimit, snapshotLabel, snapshotOption, snapshotTime, versionLines } from './versionOption';
+import { appendVersionLabel, createVersionDropdownPositioner, newestCommitFirst, recentVersionLimit,
+  snapshotLabel, snapshotOption, snapshotTime, versionLines } from './versionOption';
 import { overlayScrollbar } from './overlayScrollbar';
 import { createRequestPrefix } from './requestIdentity';
-import { alignDropdown, createToolbarDropdownTrigger } from './toolbarDropdown';
+import { createToolbarDropdownTrigger } from './toolbarDropdown';
 
 type RestoreChoice = 'direct' | 'copy';
 type Version = {
@@ -257,8 +258,8 @@ export function createVersionHistory(options: {
     ? v.label() + ' · ' + snapshotTime(v.snapshot, strings()) : v.label();
   let localId: string | undefined;
   let gitRequest: GitHistoryRequest | undefined;
-  // Only the first history page identifies the tip. A pinned older commit may precede it.
-  let recentCommits: string[] = [];
+  // Git identifies the file tip independently of displayed timestamps.
+  let latestCommit: string | undefined;
   let expandedSnapshots = false;
   let expandedCommits = false;
   let hiddenCommit: Version | undefined;
@@ -269,12 +270,9 @@ export function createVersionHistory(options: {
   let gitTimer: number | undefined;
   let problem: 'historyUnavailable' | 'historyEmpty' | 'loading' | undefined;
 
+  const placeMenu = createVersionDropdownPositioner(menu);
   const position = () => {
-    if (menu.hidden) return;
-    const bounds = selector.getBoundingClientRect();
-    alignDropdown(menu, bounds);
-    menu.style.top = bounds.bottom + 4 + 'px';
-    menu.style.maxHeight = Math.max(0, window.innerHeight - bounds.bottom - 12) + 'px';
+    if (!menu.hidden) placeMenu(selector.getBoundingClientRect());
   };
 
   function resize() {
@@ -284,6 +282,7 @@ export function createVersionHistory(options: {
 
   function toggleMenu(open: boolean, trigger = selector) {
     const changed = selector !== trigger;
+    if (!open || changed) placeMenu();
     if (changed) {
       selector.setAttribute('aria-expanded', 'false');
       selector = trigger;
@@ -391,7 +390,8 @@ export function createVersionHistory(options: {
       return firstHidden;
     };
     const snapshots = versions.filter(v => v.snapshot);
-    const commits = versions.filter(v => v.key.startsWith('git:'));
+    const commits = versions.filter(v => v.key.startsWith('git:')).sort((a, b) =>
+      newestCommitFirst(a, b) || Number(!!a.unlistedCommit) - Number(!!b.unlistedCommit));
     const documents = versions.filter(v => !v.snapshot && !v.key.startsWith('git:'));
     if (documents.length) {
       section(s.historyDocument);
@@ -411,9 +411,10 @@ export function createVersionHistory(options: {
     hiddenCommit = undefined;
     if (commits.length) {
       section(s.historyCommits);
-      const latest = commits.find(v => v.key === recentCommits[0]);
+      const latest = commits.find(v => v.key === latestCommit);
       if (latest) addOption(latest, true);
-      hiddenCommit = addRecent(commits, expandedCommits, v => recentCommits.includes(v.key));
+      const recent = commits.filter(v => !v.unlistedCommit).slice(0, recentVersionLimit);
+      hiddenCommit = addRecent(commits, expandedCommits, v => recent.includes(v));
     }
     more.hidden = !hiddenCommit && !hasMore && !retry && gitRequest?.action !== 'list';
     more.disabled = !!gitRequest;
@@ -538,7 +539,8 @@ export function createVersionHistory(options: {
       const items = [...(message.snapshots ?? [])];
       const pinned = message.snapshot;
       if (pinned && !items.some(item => item.updatedAt === pinned.updatedAt)) {
-        items.unshift({ kind: 'manual', updatedAt: pinned.updatedAt });
+        items.push({ kind: 'manual', updatedAt: pinned.updatedAt });
+        items.sort((a, b) => b.updatedAt - a.updatedAt);
       }
       for (const item of items) {
         const active = pinned?.updatedAt === item.updatedAt;
@@ -553,7 +555,7 @@ export function createVersionHistory(options: {
     const request = gitRequest;
     gitRequest = undefined;
     if (message.kind === 'page') {
-      if (!offset) recentCommits = message.entries.slice(0, recentVersionLimit).map(entry => 'git:' + entry.oid);
+      if (!offset && message.entries.length) latestCommit = 'git:' + message.entries[0].oid;
       offset += message.entries.length;
       hasMore = message.more;
       message.entries.forEach(entry => addCommit(entry));
@@ -605,7 +607,7 @@ export function createVersionHistory(options: {
     dialog.classList.remove('is-comparing');
     versions = [];
     hiddenCommit = undefined;
-    recentCommits = [];
+    latestCommit = undefined;
     list.replaceChildren();
     if (restore) options.returnToEditor();
   }

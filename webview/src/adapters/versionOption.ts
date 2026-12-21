@@ -5,6 +5,11 @@ import type { SnapshotInfo } from '../../../src/protocol/documentVersions';
 
 export const recentVersionLimit = 3;
 
+export function newestCommitFirst(a: { date?: string | number }, b: { date?: string | number }) {
+  const stamp = (date?: string | number) => typeof date === 'number' ? date : Date.parse(date ?? '') || 0;
+  return stamp(b.date) - stamp(a.date);
+}
+
 export function snapshotLabel(item: SnapshotInfo, s: UiStrings) {
   return item.kind === 'manual' ? s.manualSnapshot : s.recoverySnapshot;
 }
@@ -63,11 +68,19 @@ export function versionLines(title: string, description: string | undefined, dat
   return lines;
 }
 
-export function positionVersionDropdown(panel: HTMLElement, bounds: DOMRectReadOnly) {
-  const below = window.innerHeight - bounds.bottom - 12;
-  const above = bounds.top - 12;
-  panel.style.maxHeight = Math.max(above, below, 0) + 'px';
-  alignDropdown(panel, bounds);
-  const up = panel.offsetHeight > below && above > below;
-  panel.style.top = (up ? bounds.top - panel.offsetHeight - 4 : bounds.bottom + 4) + 'px';
+export function createVersionDropdownPositioner(panel: HTMLElement) {
+  let alignedWidth: number | undefined;
+  return (bounds?: DOMRectReadOnly) => {
+    if (!bounds) { alignedWidth = undefined; return; }
+    // The trigger can resize while a selection or a diff is still being resolved.
+    if (alignedWidth !== window.innerWidth) {
+      alignDropdown(panel, bounds);
+      alignedWidth = window.innerWidth;
+    }
+    const below = window.innerHeight - bounds.bottom - 12;
+    const above = bounds.top - 12;
+    panel.style.maxHeight = Math.max(above, below, 0) + 'px';
+    const up = above > below && panel.offsetHeight > below;
+    panel.style.top = (up ? bounds.top - panel.offsetHeight - 4 : bounds.bottom + 4) + 'px';
+  };
 }

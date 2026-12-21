@@ -410,16 +410,71 @@ async function assertConcurrentHistory(page: Page) {
 }
 
 async function assertPinnedHistory(page: Page) {
+  await page.setViewport({ width: 1180, height: 820 });
+  const trigger = '.changes-review-trigger';
+  const footer = '.git-history-panel .preview-dropdown-footer';
+  const commits = '.git-history-panel [role=option]';
+  const menuLeft = () => page.$eval('.comparison-versions:not([hidden])', el => el.getBoundingClientRect().left);
+  const subjects = () => page.$$eval(commits + ' .version-history-lines > span', nodes => nodes.map(n => n.textContent));
+  const reply = (ids: string[], offset = 0) => page.evaluate(({ ids, offset }) => {
+    const req = (window as any).__sent.findLast((m: any) => m.type === 'gitHistoryRequest');
+    if (req.action !== 'list' || req.offset !== offset) throw Error('Selected commit must not change the page offset');
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'gitHistoryResult', requestId: req.requestId, kind: 'page', more: !offset,
+      entries: ids.map(id => ({ oid: id.repeat(40), subject: id === 'e' ? 'Pinned' : id, author: 'fixture',
+        date: id === 'e' ? '2026-11-01' : id === 'f' ? '2026-10-01' : '2026-12-01' }))
+    } }));
+  }, { ids, offset });
   await page.evaluate(() => {
     const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
     send({ type: 'fixedBaselineChanged', pinned: false, active: false });
+    send({ type: 'gitChangesGutterChanged', enabled: false });
+  });
+  await page.click(trigger);
+  const left = await menuLeft();
+  const initialWidth = await page.$eval(trigger, el => el.getBoundingClientRect().width);
+  await reply(['a', 'b', 'c', 'd', 'e']);
+  await page.click(footer);
+  await page.click(commits + ':nth-child(5)');
+  await page.evaluate(() => {
+    const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
     send({ type: 'diffBaselineModeChanged', mode: 'git-head' });
+    send({ type: 'gitChangesGutterChanged', enabled: true });
+  });
+  await waitForFrames(page, 2);
+  assert.equal(await menuLeft(), left);
+  await page.evaluate(() => {
+    const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
     send({ type: 'gitBaselineChanged', version: 1, payload: {
       available: true, tracked: true, mode: 'git-head', generation: 9, headOid: 'e'.repeat(40),
       baseText: 'Pinned body', commit: { subject: 'Pinned', author: 'fixture', date: '2026-11-01' }
     } });
   });
-  await page.click('.changes-review-trigger');
+  await waitForFrames(page, 2);
+  assert.notEqual(await page.$eval(trigger, el => el.getBoundingClientRect().width), initialWidth);
+  assert.equal(await menuLeft(), left, 'The menu stays put while the button changes width');
+  await page.evaluate(() => {
+    const req = (window as any).__sent.findLast((m: any) => m.type === 'gitHistoryRequest');
+    if (req.action !== 'select' || req.oid !== 'e'.repeat(40)) throw Error('Wrong commit');
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'gitHistoryResult', requestId: req.requestId, kind: 'selected'
+    } }));
+  });
+  await page.hover(trigger);
+  await page.waitForSelector('.meo-tooltip.is-visible', { timeout: 3000 });
+  assert.deepEqual(await page.$eval('.meo-tooltip.is-visible', el => [
+    el.querySelector('.meo-tooltip-text')?.textContent, el.classList.contains('meo-tooltip--wrap')
+  ]), ['Pinned\nfixture · 2026-11-01', true]);
+  await page.click(trigger);
+  assert.notEqual(await menuLeft(), left, 'Reopening aligns to the new trigger');
+  await reply(['a', 'b', 'c', 'd']);
+  assert.deepEqual(await subjects(), ['a', 'b', 'c', 'Pinned']);
+  await page.click(footer);
+  assert.deepEqual(await subjects(), ['a', 'b', 'c', 'd', 'Pinned']);
+  await page.click(footer);
+  await reply(['e', 'f'], 4);
+  assert.deepEqual(await subjects(), ['a', 'b', 'c', 'd', 'Pinned', 'f']);
+  assert.equal(await page.$$eval(commits + '[aria-selected=true]', rows => rows.length), 1);
   await page.click('[data-action="view-history"]');
   await page.evaluate(() => {
     const out = (window as any).__sent;
@@ -432,6 +487,8 @@ async function assertPinnedHistory(page: Page) {
   });
   await page.click('.version-history-select');
   assert.ok(await page.$('[data-version^="git:e"][aria-selected=true]'));
+  assert.deepEqual(await page.$$eval('[data-version^="git:"]', rows =>
+    rows.map(row => row.getAttribute('data-version')![4])), ['a', 'b', 'c', 'e']);
   await page.click('[data-version="latest"]');
   const lastRead = () => page.evaluate(() => (window as any).__sent.findLast((m: any) => m.action === 'read'));
   const read = await lastRead();
@@ -1204,7 +1261,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     : ['Compare with a document version', 'Compare with a snapshot', 'Compare with a Git commit'];
   assert.deepEqual(await page.$$eval('.comparison-versions .changes-review-section-label', nodes =>
     nodes.map(n => n.textContent)), comparisonGroups);
-  await page.evaluate(() => {
+  const replySnapshots = () => page.evaluate(() => {
     const req = (window as any).__sent.findLast((m: any) => m.type === 'snapshotRequest');
     if (req.action !== 'list') throw new Error('Opening comparison must only fetch snapshot metadata');
     const snapshots = Array.from({ length: 8 }, (_, i) => ({
@@ -1213,6 +1270,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'snapshotResult', requestId: req.requestId,
       result: { ok: true, value: { snapshots } } } }));
   });
+  await replySnapshots();
   await page.waitForSelector('.snapshot-entries');
   assert.equal(await page.$eval('.snapshot-panel', el => el.getAttribute('aria-label')), comparisonGroups[1]);
   assert.equal(await page.$eval('.git-history-panel [role=listbox]', el => el.getAttribute('aria-label')), comparisonGroups[2]);
@@ -1291,6 +1349,31 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   'An unselected snapshot also highlights the full row during confirmation');
   await capture('unselected-delete');
   await page.keyboard.press('Escape');
+  await page.click('.snapshot-entries .split-button-menu:nth-child(7) .changes-review-snapshot-select');
+  await page.evaluate(() => {
+    const req = (window as any).__sent.findLast((m: any) => m.type === 'snapshotRequest');
+    if (req.action !== 'select' || req.updatedAt !== 1797784970000) throw Error('Expected the seventh snapshot');
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'fixedBaselineChanged', active: true, pinned: true, updatedAt: req.updatedAt
+    } }));
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'snapshotResult', requestId: req.requestId, result: { ok: true, value: { snapshots: [] } }
+    } }));
+  });
+  await page.click('.changes-review-trigger');
+  const snapshotOrder = () => page.$$eval('.snapshot-entries time', times =>
+    times.map(t => 1 + (1797785000000 - Date.parse(t.getAttribute('datetime')!)) / 5000));
+  assert.deepEqual(await snapshotOrder(), [1, 2, 3, 7]);
+  const selectedSnapshot = await page.$('.snapshot-entries [aria-checked=true]');
+  assert.ok(selectedSnapshot);
+  const gitTop = () => page.$eval('[data-baseline=git-head]', row => row.getBoundingClientRect().top);
+  const beforeRefresh = await gitTop();
+  await replySnapshots();
+  await waitForFrames(page, 2);
+  assert.equal(await gitTop(), beforeRefresh, 'Refreshing unchanged snapshots must not move the Git section');
+  assert.ok(await selectedSnapshot.evaluate(row => row.isConnected), 'Refreshing keeps the active snapshot row');
+  await page.click('.snapshot-panel .preview-dropdown-footer');
+  assert.deepEqual(await snapshotOrder(), [1, 2, 3, 4, 5, 6, 7, 8]);
   await page.click('.snapshot-entries .split-button-menu:nth-child(2) .changes-review-snapshot-select');
   assert.equal(await page.evaluate(() => (window as any).__sent.findLast((m: any) => m.action === 'select')?.updatedAt), 1797784995000);
   await page.evaluate(() => {

@@ -38,7 +38,8 @@ export function createSnapshotSection(options: {
     list.querySelectorAll<HTMLButtonElement>('.changes-review-snapshot-select')[recentVersionLimit]?.focus();
   });
   panel.append(create, list, more);
-  let items: SnapshotInfo[] = [];
+  let items: SnapshotInfo[] | undefined;
+  let renderedSelection: number | null = null;
   let generation = 0;
   let cancelDeletion: (() => void) | undefined;
   const icon = (shape: typeof Camera) => createElement(shape, { width: 16, height: 16, 'aria-hidden': 'true' });
@@ -88,10 +89,12 @@ export function createSnapshotSection(options: {
     return remove;
   }
   function render() {
+    if (!items) return;
     const s = options.strings();
     cancelDeletion?.();
     list.replaceChildren();
-    const visible = items.filter((item, i) => expanded || i < recentVersionLimit || item.updatedAt === options.selected());
+    renderedSelection = options.selected();
+    const visible = items.filter((item, i) => expanded || i < recentVersionLimit || item.updatedAt === renderedSelection);
     more.hidden = visible.length === items.length;
     more.textContent = s.moreVersions;
     for (const item of visible) {
@@ -99,7 +102,7 @@ export function createSnapshotSection(options: {
       choose.type = 'button';
       choose.className = 'changes-review-snapshot-select';
       choose.setAttribute('role', 'menuitemradio');
-      const checked = options.selected() === item.updatedAt;
+      const checked = renderedSelection === item.updatedAt;
       choose.setAttribute('aria-checked', String(checked));
       choose.append(snapshotOption(item, s));
       if (checked) choose.append(icon(Check));
@@ -116,9 +119,17 @@ export function createSnapshotSection(options: {
     const result = await options.request(action);
     if (generation !== id) return;
     if (!result.ok) {
-      if (action.action === 'list') list.textContent = options.strings().historyUnavailable;
+      if (action.action === 'list') {
+        items = undefined;
+        more.hidden = true;
+        list.textContent = options.strings().historyUnavailable;
+        options.changed();
+      }
     } else if (!result.value.cancelled) {
-      items = result.value.snapshots;
+      const next = result.value.snapshots;
+      if (action.action === 'list' && renderedSelection === options.selected() && items?.length === next.length &&
+        items.every((item, i) => item.updatedAt === next[i].updatedAt && item.kind === next[i].kind)) return;
+      items = next;
       render();
       if (action.action === 'delete') create.focus({ preventScroll: true });
     }
@@ -129,12 +140,14 @@ export function createSnapshotSection(options: {
     const s = options.strings();
     panel.setAttribute('aria-label', s.compareWithSnapshot);
     create.replaceChildren(icon(cameraPlus), s.captureSnapshot);
-    list.textContent = s.loading;
+    // Reopening should not collapse the snapshot group and move Git rows under the pointer.
+    if (items) render();
+    else list.textContent = s.loading;
     void load({ action: 'list' });
   }
   create.addEventListener('click', () => { options.close(); options.create(); });
   return {
     panel, open, close() { generation++; cancelDeletion?.(); list.replaceChildren(); },
-    selected: () => items.find(item => item.updatedAt === options.selected())
+    selected: () => items?.find(item => item.updatedAt === options.selected())
   };
 }

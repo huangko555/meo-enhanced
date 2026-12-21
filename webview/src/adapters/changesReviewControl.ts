@@ -20,7 +20,7 @@ import {
 } from '../application/uiLanguage';
 import type { SnapshotAction, SnapshotValue } from '../../../src/protocol/documentVersions';
 import type { RequestResult } from '../../../src/protocol/requestResult';
-import { appendVersionLabel, positionVersionDropdown, snapshotLabel, snapshotTime } from './versionOption';
+import { appendVersionLabel, createVersionDropdownPositioner, snapshotLabel, snapshotTime } from './versionOption';
 import { versionTime } from '../application/versionTime';
 import { overlayScrollbar } from './overlayScrollbar';
 import { createGitCommitSection, type GitHistoryIntent } from './gitCommitDropdown';
@@ -65,6 +65,7 @@ export function createChangesReviewControl(options: {
   trigger.className = 'changes-review-trigger';
   trigger.setAttribute('aria-haspopup', 'menu');
   trigger.setAttribute('aria-expanded', 'false');
+  trigger.dataset.tooltipKind = 'description';
   const triggerIcon = document.createElement('span');
   triggerIcon.className = 'changes-review-trigger-icon';
   appendIcon(triggerIcon, Diff, 16);
@@ -130,11 +131,12 @@ export function createChangesReviewControl(options: {
   const documents = document.createElement('div');
   const documentHeading = heading(), snapshotHeading = heading(), gitHeading = heading();
   const latest = document.createElement('div');
+  const position = createVersionDropdownPositioner(picker);
   function positionPicker() {
     if (picker.hidden) return;
     const bounds = trigger.getBoundingClientRect();
     if (!bounds.width) closePicker();
-    else positionVersionDropdown(picker, bounds);
+    else position(bounds);
   }
   const history = createGitCommitSection(strings,
     () => state.markersVisible && state.baseline === 'git-head' && state.gitBaseline?.commit && state.gitBaseline.headOid
@@ -180,6 +182,7 @@ export function createChangesReviewControl(options: {
   function closePicker(focus = false) {
     if (picker.hidden) return;
     picker.hidden = true;
+    position();
     trigger.setAttribute('aria-expanded', 'false');
     snapshots.close();
     history.close();
@@ -333,14 +336,15 @@ export function createChangesReviewControl(options: {
       title = snapshotTime(item, value, true);
       hint = snapshotLabel(item, value) + ' · ' + time;
     } else if (commit && state.markersVisible) {
-      hint = [title, commit.author + ' · ' + versionTime(commit.date, value.yesterday).full].join('\n');
+      const detail = [commit.author, versionTime(commit.date, value.yesterday).full].filter(Boolean).join(' · ');
+      hint = [title, detail].filter(Boolean).join('\n');
     }
     if (prefix.textContent !== value.comparisonPrefix) prefix.textContent = value.comparisonPrefix;
     prefix.hidden = !state.markersVisible || comparisonUnavailable;
     if (name.textContent !== title) name.textContent = title;
     const label = state.markersVisible ? value.changesComparedWith(accessibleSummary, hint) : value.noComparison;
     trigger.setAttribute('aria-label', label);
-    trigger.dataset.tooltip = label;
+    trigger.dataset.tooltip = hint;
     trigger.toggleAttribute('data-comparison-off', !state.markersVisible);
     if (state.mode === 'preview') closePicker();
     if (picker.hidden) return;

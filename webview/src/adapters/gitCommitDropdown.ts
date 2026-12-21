@@ -1,6 +1,6 @@
 import type { GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../../../src/protocol/git';
 import type { UiStrings } from '../application/uiLanguage';
-import { recentVersionLimit, versionLines } from './versionOption';
+import { newestCommitFirst, recentVersionLimit, versionLines } from './versionOption';
 import { createRequestPrefix } from './requestIdentity';
 
 export type GitHistoryIntent = GitHistoryRequest | { type: 'closeGitHistory' };
@@ -20,30 +20,38 @@ export function createGitCommitSection(
   footer.type = 'button';
   footer.className = 'preview-dropdown-option preview-dropdown-footer';
   panel.append(list, footer);
-  let remaining: GitHistoryEntry[] = [];
-  let count = 0;
+  const entries: GitHistoryEntry[] = [];
+  const rows = new Map<string, HTMLButtonElement>();
+  let collapsed = true;
+  let hasHidden = false;
   let more = false;
   let pending: GitHistoryRequest | undefined;
   let timer: number | undefined;
   let failure: Extract<GitHistoryResult, { kind: 'error' }>['reason'] | undefined;
 
+  function clearList() {
+    list.replaceChildren();
+    entries.length = 0;
+    rows.clear();
+    collapsed = true;
+    hasHidden = false;
+    more = false;
+  }
+
   function close() {
     window.clearTimeout(timer);
     pending = undefined;
-    list.replaceChildren();
-    count = 0;
-    remaining = [];
-    more = false;
+    clearList();
     failure = undefined;
     send({ type: 'closeGitHistory' });
   }
 
   const updateFooter = () => {
     const text = strings();
-    footer.hidden = !pending && !failure && !more && !remaining.length && count > 0;
-    footer.disabled = !!pending || (!more && !failure && !remaining.length);
+    footer.hidden = !pending && !failure && !more && !hasHidden && rows.size > 0;
+    footer.disabled = !!pending || (!more && !failure && !hasHidden);
     footer.textContent = pending ? text.loading : failure ? text.gitHeadStatus(failure) + ' · ' + text.retryGitHistory
-      : more || remaining.length ? text.moreVersions : text.gitHeadStatus('no-commits');
+      : more || hasHidden ? text.moreVersions : text.gitHeadStatus('no-commits');
     position();
   };
 
@@ -57,15 +65,14 @@ export function createGitCommitSection(
       pending = undefined;
       failure = 'error';
       send({ type: 'closeGitHistory' });
-      count = 0;
-      list.replaceChildren();
-      remaining = [];
+      clearList();
       updateFooter();
     }, 15000);
-    updateFooter();
+    if (message.action === 'select') footer.disabled = true;
+    else updateFooter();
     send(message);
   };
-  const load = () => request({ type: 'gitHistoryRequest', requestId: createRequestPrefix(), action: 'list', offset: count });
+  const load = () => request({ type: 'gitHistoryRequest', requestId: createRequestPrefix(), action: 'list', offset: entries.length });
 
   const select = (oid: string | null) =>
     request({ type: 'gitHistoryRequest', requestId: createRequestPrefix(), action: 'select', oid });
@@ -81,22 +88,38 @@ export function createGitCommitSection(
       if (entry.oid === selected()?.oid) closePicker();
       else select(entry.oid);
     });
-    list.append(option);
+    rows.set(entry.oid, option);
     return option;
   };
 
-  footer.addEventListener('click', () => {
-    if (failure) {
-      count = 0;
-      remaining = [];
-      list.replaceChildren();
+  function showEntries() {
+    const pin = selected();
+    // The selected commit can be on a later page. It never advances the Git cursor.
+    const visible = entries.filter((entry, index) => !collapsed || index < recentVersionLimit || entry.oid === pin?.oid);
+    hasHidden = visible.length < entries.length;
+    if (pin && !visible.some(entry => entry.oid === pin.oid)) {
+      visible.push(pin);
+      visible.sort(newestCommitFirst);
     }
-    if (remaining.length) {
-      const [first] = remaining.map(addOption);
-      remaining = [];
-      updateFooter();
-      first?.focus();
-    } else load();
+    let firstNew: HTMLButtonElement | undefined;
+    for (const [index, entry] of visible.entries()) {
+      let row = rows.get(entry.oid);
+      if (!row) {
+        row = addOption(entry);
+        firstNew ??= row;
+      }
+      const current = list.children.item(index);
+      if (current !== row) list.insertBefore(row, current);
+    }
+    updateFooter();
+    return firstNew;
+  }
+
+  footer.addEventListener('click', () => {
+    if (failure) clearList();
+    if (!hasHidden) return load();
+    collapsed = false;
+    showEntries()?.focus();
   });
   return {
     panel, close, select,
@@ -114,19 +137,15 @@ export function createGitCommitSection(
         updateFooter();
         return;
       }
-      const append = count > 0;
-      count += message.entries.length;
+      const append = entries.length > 0;
+      if (append) collapsed = false;
+      entries.push(...message.entries);
+      entries.sort(newestCommitFirst);
       more = message.more;
-      const pin = selected();
-      const entries = message.entries.filter(entry => entry.oid !== pin?.oid);
-      if (!append && pin && !message.entries.slice(0, recentVersionLimit).some(entry => entry.oid === pin.oid)) addOption(pin);
-      const shown = append ? entries : message.entries.slice(0, recentVersionLimit);
-      if (!append) remaining = message.entries.slice(recentVersionLimit).filter(entry => entry.oid !== pin?.oid);
-      const added = shown.map(addOption);
-      updateFooter();
-      if (append && added[0]) {
-        added[0].focus({ preventScroll: true });
-        added[0].scrollIntoView({ block: 'nearest' });
+      const first = showEntries();
+      if (append && first) {
+        first.focus({ preventScroll: true });
+        first.scrollIntoView({ block: 'nearest' });
       }
     }
   };
