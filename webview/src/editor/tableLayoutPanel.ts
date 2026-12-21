@@ -1,5 +1,5 @@
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
-import { ChevronDown, RotateCcw, X, createElement } from 'lucide';
+import { ChevronDown, LocateFixed, RotateCcw, X, createElement } from 'lucide';
 import { planAutomaticTableWidths } from '../../../src/foundation/automaticTableWidths';
 import { createTableColumnWidthSamples } from '../../../src/foundation/tableColumnWidthSamples';
 import type { ColumnWidth, TableSizing } from '../../../src/foundation/tableLayouts';
@@ -78,14 +78,15 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
   const resetAll = node('button', 'settings-button settings-subtle', t('重置所有表格列宽', 'Reset all widths'));
   resetAll.prepend(resetIcon());
   const cancel = button(t('取消', 'Cancel'), () => dialog.close());
-  const apply = button(t('应用', 'Apply'), () => {
+  const finish = (line?: number) => {
     if (readText() !== text) {
       description.textContent = t('文档已更改，请关闭并重新打开此窗口。', 'The document changed. Close and reopen this dialog.');
       return;
     }
-    layouts.applyChanges(changes, widths);
-    dialog.close();
-  }, 'settings-button meo-layout-apply');
+    if (changes.size) layouts.applyChanges(changes, widths);
+    dialog.close(line?.toString() ?? '');
+  };
+  const apply = button(t('应用', 'Apply'), () => finish(), 'settings-button meo-layout-apply');
   const actions = node('div', 'meo-layout-footer-actions');
   actions.append(cancel, apply);
   footer.append(resetAll, actions);
@@ -250,6 +251,18 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
     };
     previews.set(table, item);
     const ordinal = t('表格 ', 'Table ') + (number + 1);
+    const locate = node('button', 'settings-button settings-subtle meo-layout-locate');
+    locate.type = 'button';
+    locate.dataset.tooltip = t('定位到' + ordinal, 'Go to ' + ordinal);
+    locate.setAttribute('aria-label', locate.dataset.tooltip);
+    locate.append(createElement(LocateFixed, { width: 16, height: 16, 'aria-hidden': 'true' }));
+    bindSettingsConfirmation(locate, {
+      id: 'meo-locate-table-' + line, language, emphasis: 'primary',
+      needsConfirmation: () => changes.size > 0,
+      message: () => t('应用所有更改并定位到' + ordinal + '？', 'Apply all changes and go to ' + ordinal + '?'),
+      confirmLabel: t('应用并定位', 'Apply and go'),
+      run: () => finish(line)
+    });
     item.reset.append(resetIcon());
     item.reset.setAttribute('aria-label', t('重置' + ordinal + ' 的列宽', 'Reset column widths for ' + ordinal));
     item.reset.dataset.tooltip = t('重置列宽，恢复自动分配并取消优先展开', 'Reset to automatic column widths and remove priorities');
@@ -324,7 +337,7 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
     };
     grid.append(table, edge);
     wrapper.append(grid);
-    caption.append(item.reset);
+    caption.append(locate, item.reset);
     section.append(caption, wrapper);
     const remaining = rowCount - body.rows.length;
     if (remaining > 0) {

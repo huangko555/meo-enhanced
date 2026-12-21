@@ -1183,6 +1183,11 @@ async function manageTableWidths(targetLine?: number) {
     resolveImage: async (src, signal) => markdown.validateLink(src) ? resolveImageSrc(src, signal) : null
   }, targetLine);
   dialog?.addEventListener('close', () => {
+    if (dialog.returnValue) {
+      if (getActiveEditorMode() === 'preview') previewController.focus();
+      void revealDocumentLine(Number(dialog.returnValue));
+      return;
+    }
     // The exporting menu and the table popup have already closed. Native
     // dialog focus restoration can leave the document body as the only target.
     if (document.activeElement !== document.body) return;
@@ -3289,15 +3294,17 @@ const presentDocumentText = async (
   return true;
 };
 
+async function revealDocumentLine(line: number) {
+  if (getActiveEditorMode() === 'preview') await previewController.revealSourcePosition(line, () => getActiveEditorMode() === 'preview', 'navigation');
+  else editor?.scrollToLine(line, 'upper');
+}
+
 const workspaceDocumentsTransport = createWorkspaceDocumentsTransport(message => vscode.postMessage(message));
 const documentOperationResponder = createDocumentOperationResponder({
   post: message => vscode.postMessage(message), idle: () => documentSessionAdapter.whenIdle(),
   read: () => editor?.getText() ?? pendingInitialText,
   edit: operation => { if (!editor) throw new Error('Editor is not ready'); editor.applyContributedEdit(operation); },
-  reveal: async line => {
-    if (getActiveEditorMode() === 'preview') await previewController.revealSourcePosition(line, () => getActiveEditorMode() === 'preview', 'navigation');
-    else editor?.scrollToLine(line, 'upper');
-  }
+  reveal: revealDocumentLine
 });
 const documentStatistics = createDocumentStatisticsReporter(() => {
   if (startupLoadingPresentation.pending) return null;

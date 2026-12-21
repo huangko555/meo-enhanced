@@ -85,12 +85,13 @@ async function checkIcons(page: Page, panel = '.meo-edge-menu') {
     const range = document.createRange();
     range.selectNodeContents(text);
     return { action: button.getAttribute('data-table-action'),
+      widthIcon: button.matches('[data-width-action=reset]') || /^(Remove priority|取消)/.test(button.textContent ?? ''),
       count: button.querySelectorAll('svg').length, icon: icon?.getAttribute('aria-hidden'),
       rightInset: icon && button.getBoundingClientRect().right - icon.getBoundingClientRect().right,
       width: icon?.getBoundingClientRect().width, iconX: icon?.getBoundingClientRect().left, x: range.getBoundingClientRect().left };
   }));
   for (const item of items) {
-    const illustrated = !!item.action;
+    const illustrated = !!item.action || item.widthIcon;
     assert.equal(item.count, illustrated ? 1 : 0, JSON.stringify(item));
     assert.equal(item.icon, illustrated ? 'true' : undefined, JSON.stringify(item));
     if (illustrated) assert.equal(item.width, 16);
@@ -775,7 +776,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     `<table id="html-many"><thead><tr>${labels.map(label => `<th>${label}</th>`).join('')}</tr></thead><tbody><tr>${labels.map(() => '<td>内容</td>').join('')}</tr></tbody></table>`
   ].join('\n');
   let checked = 0;
-  for (const theme of ['dark', 'light'] as const) {
+  async function openDocument(text: string, theme: 'dark' | 'light') {
     const page = await browser.newPage();
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(String(error)));
@@ -809,6 +810,71 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       vscodeTheme: { name: 'fixture', type: theme, colors: {}, tokenColors: [] }
     } })), { text, theme });
     await page.waitForSelector(selector);
+    return { page, errors };
+  }
+  for (const large of [false, true]) {
+    const first = '| ID | Notes |\n| --- | --- |\n| a | First |';
+    const second = '| ID | Notes |\n| --- | --- |\n| b | Second |';
+    const documentText = [first, 'Paragraph.\n\n'.repeat(large ? 4100 : 60), second, 'End.\n\n'.repeat(24)].join('\n\n');
+    const line = documentText.slice(0, documentText.indexOf(second)).split('\n').length;
+    const { page, errors } = await openDocument(documentText, large ? 'light' : 'dark');
+    await page.setViewport({ width: 900, height: 580 });
+    if (large) await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'uiLanguageChanged', uiLanguage: 'zh-CN', uiLanguagePreference: 'zh-CN', automaticUiLanguage: 'en'
+    } })));
+    const open = async () => {
+      await page.click('[data-action="quickActions"]');
+      await page.locator('.meo-quick-actions[open] input').fill(large ? '调整表格列宽' : 'Adjust table column widths');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.meo-table-layout[open]');
+      await settle(page);
+    };
+    const locate = '.meo-layout-locate';
+    const last = '.meo-layout-list section:last-child ' + locate;
+    await open();
+    assert.deepEqual(await page.$$eval(locate, buttons => buttons.map(b => b.getAttribute('aria-label'))),
+      large ? ['定位到表格 1', '定位到表格 2'] : ['Go to Table 1', 'Go to Table 2']);
+    await page.click(last);
+    await page.waitForSelector('.meo-md-html-table-shell[data-meo-rendered-block-start-line="' + line + '"] th textarea:focus', { timeout: 5000 });
+    assert.ok(await page.$eval('th textarea:focus', el => el.getBoundingClientRect().top > 0 && el.getBoundingClientRect().bottom <= innerHeight));
+    await page.click('button[data-mode="source"]');
+    await settle(page);
+    await open();
+    await page.focus(locate);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.closest('.cm-editor') &&
+      document.querySelector('.cm-activeLine')?.textContent?.includes('ID') &&
+      document.querySelector('.cm-scroller')!.scrollTop < 50, { timeout: 5000 });
+    await page.click('button[data-mode="preview"]');
+    await page.waitForFunction(() => !!document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('table'));
+    await open();
+    await page.click(last);
+    await page.waitForFunction(line => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+      const table = doc.querySelector('table[data-source-line="' + line + '"]');
+      const box = table?.getBoundingClientRect();
+      return box && box.top >= 0 && box.top < doc.documentElement.clientHeight && doc.hasFocus();
+    }, { timeout: 5000 }, line);
+    assert.ok(await page.evaluate(() => !(window as any).__tableMessages.some((m: any) =>
+      m.type === 'tableLayoutsChanged' || m.type === 'saveDocumentRevision')), 'Navigation alone never changes widths or saves text');
+    await open();
+    await page.click('.meo-layout-header');
+    await page.click('.meo-layout-actions [data-width-action=priority]');
+    await page.click(locate);
+    await page.screenshot({ path: path.resolve('tmp/table-apply-locate-' + (large ? 'zh' : 'en') + '.png') });
+    await page.keyboard.press('Escape');
+    assert.ok(await page.$('.meo-table-layout[open] .meo-layout-header.is-priority'), 'Cancel keeps pending changes');
+    await page.click(locate);
+    await page.click('.settings-confirm-popover [data-emphasis=primary]');
+    await page.waitForFunction(() => !document.querySelector('dialog.meo-table-layout')
+      && (window as any).__tableMessages.some((m: any) => m.type === 'tableLayoutsChanged' && m.state.layouts[0]?.columns[0] === 'expand')
+      && document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.scrollingElement!.scrollTop < 50, { timeout: 5000 });
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log('Table location passed: ' + (large ? 'large' : 'ordinary'));
+  }
+  for (const theme of ['dark', 'light'] as const) {
+    const { page, errors } = await openDocument(text, theme);
     const seen = new Map<string, number[]>();
     const outlierSurfaces = new Set<string>();
     const check = async (surface: string, stage: string) => {
@@ -1048,8 +1114,15 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
         assert.equal(await page.$eval(menu + ' [data-width-action=manage]', el => el.textContent),
           language === 'zh-CN' ? '调整表格列宽…' : 'Adjust table column widths…');
         if (live) assert.equal(await page.$eval(branch, el => el.textContent), language === 'zh-CN' ? '整表操作' : 'Table actions');
-        if (await page.$('[data-width-action=reset]')) assert.equal(await page.$eval('[data-width-action=reset]', el => el.textContent),
-          language === 'zh-CN' ? '重置整表列宽' : 'Reset all widths in this table');
+        if (await page.$('[data-width-action=reset]')) {
+          assert.equal(await page.$eval('[data-width-action=reset]', el => el.textContent),
+            language === 'zh-CN' ? '重置整表列宽' : 'Reset all widths in this table');
+          assert.ok(await page.$('[data-width-action=reset]:has(> svg) + [data-width-action=manage]'));
+          if (!live) {
+            assert.ok(await page.$('[data-width-action=priority] > svg[aria-hidden=true]'));
+            await page.screenshot({ path: path.resolve('tmp/table-priority-' + language + '-' + theme + '.png') });
+          }
+        }
       }
       if (live) await page.keyboard.press('Escape');
     };
@@ -1122,7 +1195,8 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.hover(branch);
     await page.waitForSelector('[data-menu-edge=table]', { visible: true, timeout: 1500 });
     assert.deepEqual(await page.$$eval('[data-menu-edge=table] [data-width-action]', items => items.map(el => el.textContent)),
-      ['Adjust table column widths…', 'Reset all widths in this table']);
+      ['Reset all widths in this table', 'Adjust table column widths…']);
+    await checkIcons(page, '[data-menu-edge=table]');
     await page.screenshot({ path: path.resolve('tmp/table-column-menu-' + theme + '.png') });
     await page.hover(marker);
     const activePoint = await page.$eval(marker, el => {
@@ -1452,6 +1526,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.equal(await page.$eval('#meo-layout-heading', title => title.textContent), 'Adjust table column widths');
     const firstHeader = '.meo-layout-list section:first-child th:first-child button';
     assert.equal(await page.$$eval('.meo-layout-list section', items => items.length), 8);
+    assert.equal(await page.$$eval('.meo-layout-caption .meo-layout-locate:enabled', items => items.length), 8);
     assert.equal(await page.$('.meo-layout-list section[aria-current]'), null, 'Export entry starts at the document level');
     assert.equal(await page.$$eval('.meo-layout-section', headings =>
       headings.filter(heading => heading.textContent === 'Compact sample').length), 1, 'Do not repeat a shared chapter title');
@@ -1474,7 +1549,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.ok(Math.abs(firstSampleDrag.width - resized.width - 12) < 2, 'The manager accepts a second drag in place');
     assert.equal(await page.$('.meo-layout-actions'), null, 'A divider drag does not open the header menu');
     await page.mouse.click(resized.x + resized.width - 1, y, { count: 2 });
-    assert.equal(await page.$eval('.meo-layout-list section:first-child .meo-layout-caption button', button => (button as HTMLButtonElement).disabled), true);
+    assert.equal(await page.$eval('.meo-layout-list section:first-child .meo-layout-caption button:last-child', button => (button as HTMLButtonElement).disabled), true);
     await page.click(firstHeader);
     assert.equal(await page.$('.is-priority'), null, 'Inspecting a header does not toggle it');
     assert.equal(await page.$$eval('.meo-layout-actions button', items => items.length), 2);
@@ -1484,6 +1559,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.equal(await page.$eval('.meo-layout-actions [data-width-action=priority] .meo-column-status', el => el.textContent),
       'Prioritized', 'Use pending panel changes');
     assert.equal(await page.$('.meo-layout-actions [data-width-action=matching] .meo-column-status'), null);
+    assert.equal(await page.$$eval('.meo-layout-actions [data-width-action] > svg', items => items.length), 2);
     await page.click('.meo-layout-actions [data-width-action=priority]');
     await page.click(firstHeader);
     await page.click('.meo-layout-actions button:last-child');
@@ -1593,7 +1669,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       return button.clientHeight === th.clientHeight && getComputedStyle(button).boxShadow !== 'none';
     }));
     assert.deepEqual(highlights, [true, true], 'Both priority highlights must fill their header cells');
-    await page.click(last + ' .meo-layout-caption button');
+    await page.click(last + ' .meo-layout-caption button:last-child');
     assert.equal(await page.$eval(last + ' .meo-layout-image', image => image.textContent), '', 'Loaded thumbnails replace the fallback text');
     const styles = await page.$eval(last, section => {
       const code = getComputedStyle(section.querySelector('code')!);

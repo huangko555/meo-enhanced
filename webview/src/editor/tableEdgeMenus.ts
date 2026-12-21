@@ -1,10 +1,10 @@
-import { ChevronLeft, ChevronRight, Copy, createElement, type IconNode } from 'lucide';
+import { ChevronLeft, ChevronRight, Copy } from 'lucide';
 import { tableCommandIcons } from '../adapters/tableCommandIcons';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { trackHoverMenu } from '../adapters/hoverMenu';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
-import { action, columnPriorityActions, tableWidthActions, headerApproach, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
+import { action, columnPriorityActions, tableWidthActions, headerApproach, menuIcon, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
 
 type Edge = 'column' | 'row';
 type State = {
@@ -41,10 +41,6 @@ function scopeFor(edge: Edge, index: number, state: State): Scope {
   } };
 }
 
-const menuIcon = (icon: IconNode) => createElement(icon, {
-  width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true'
-});
-
 function populateTable(actions: HTMLElement, target: TableCommandTarget, commands: Commands,
   source: ColumnMenuSource, table: HTMLTableElement, line: number, language: UiLanguage,
   run: (apply: () => void) => void, signal: AbortSignal) {
@@ -58,8 +54,7 @@ function populateTable(actions: HTMLElement, target: TableCommandTarget, command
   const widths = tableWidthActions(source.layouts, line, language, table, run);
   if (widths) {
     divider();
-    actions.append(widths.manage);
-    if (widths.reset) actions.append(widths.reset);
+    actions.append(...widths);
   }
   divider();
   const remove = action(s.deleteTable, () => {

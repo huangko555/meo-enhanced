@@ -7,6 +7,8 @@ export function bindSettingsConfirmation(anchor: HTMLButtonElement, options: {
   language: UiLanguage;
   message(): string;
   confirmLabel: string;
+  needsConfirmation?(): boolean;
+  emphasis?: 'primary' | 'danger';
   run(): void;
 }) {
   let dismiss: ((restoreFocus?: boolean) => void) | undefined;
@@ -14,6 +16,7 @@ export function bindSettingsConfirmation(anchor: HTMLButtonElement, options: {
   anchor.setAttribute('aria-expanded', 'false');
   const toggle = () => {
     if (dismiss) { dismiss(true); return; }
+    if (options.needsConfirmation && !options.needsConfirmation()) { options.run(); return; }
     const owner = anchor.closest('dialog') ?? document.body;
     const popover = document.createElement('div');
     popover.className = 'settings-confirm-popover';
@@ -31,7 +34,7 @@ export function bindSettingsConfirmation(anchor: HTMLButtonElement, options: {
     cancel.className = confirm.className = 'settings-button';
     cancel.textContent = settingsText(options.language, '取消', 'Cancel');
     confirm.textContent = options.confirmLabel;
-    confirm.dataset.emphasis = 'danger';
+    confirm.dataset.emphasis = options.emphasis ?? 'danger';
     actions.append(cancel, confirm);
     popover.append(title, actions);
     owner.append(popover);

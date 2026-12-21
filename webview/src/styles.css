@@ -10599,6 +10599,11 @@ dialog.meo-table-layout {
   color: var(--meo-ui-text-muted-on-raised);
   font-size: 12px;
 }
+.meo-layout-actions:not(.meo-edge-menu, .meo-table-submenu):has(button[data-width-action] > svg) {
+  & button[data-width-action] { gap: 8px; }
+  & button[data-width-action] > svg { flex: none; pointer-events: none; }
+  & button[data-width-action]:not(:has(> svg))::before { content: ''; flex: 0 0 16px; }
+}
 .meo-column-marker, .meo-table-edge, .meo-layout-marker-sample {
   width: 26px; height: 10px; border-radius: 4px;
   background: var(--meo-semantic-tableBorder, var(--meo-ui-separator)); color: var(--meo-ui-text);
@@ -10673,6 +10678,7 @@ dialog.meo-table-layout {
   max-height: calc(100dvh - 26px); color: var(--meo-ui-text);
   font: 13px/1.5 var(--vscode-font-family, system-ui);
   & > .meo-column-actions { overflow-y: auto; }
+  &:has([data-width-action='matching'] > svg) { max-width: calc(100vw - 26px); }
   &.meo-table-submenu { overflow: visible; }
   & hr { margin: 6px 0; border: 0; border-top: 1px solid var(--meo-ui-separator); }
 }

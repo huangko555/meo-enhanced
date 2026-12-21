@@ -1,7 +1,12 @@
+import { createElement, RotateCcw, X, type IconNode } from 'lucide';
 import type { ColumnWidth } from '../../../src/foundation/tableLayouts';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { withColumnPriority, type TableLayouts } from '../application/tableLayouts';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
+
+export const menuIcon = (icon: IconNode) => createElement(icon, {
+  width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true'
+});
 
 export function action(label: string, run: () => void) {
   const button = document.createElement('button');
@@ -12,6 +17,7 @@ export function action(label: string, run: () => void) {
 }
 
 function showPriority(button: HTMLButtonElement, language: UiLanguage, state: 'all' | 'some') {
+  if (state === 'all') button.prepend(menuIcon(X));
   const status = document.createElement('span');
   status.className = 'meo-column-status';
   const zh = language === 'zh-CN';
@@ -32,6 +38,7 @@ export function priorityButtons(language: UiLanguage, enable: boolean, count: nu
       : zh ? '取消同名列优先' : 'Remove priority from matching columns',
     () => apply(true));
     batch.dataset.widthAction = 'matching';
+    if (!enable) batch.prepend(menuIcon(X));
     const total = document.createElement('span');
     total.className = 'meo-column-count';
     total.textContent = zh ? `共 ${count} 列` : `${count} total`;
@@ -98,10 +105,11 @@ export function tableWidthActions(layouts: TableLayouts | undefined, line: numbe
     anchor.dispatchEvent(new CustomEvent('meo-manage-table-widths', { bubbles: true, detail: { line } }));
   }));
   manage.dataset.widthAction = 'manage';
-  if (!layouts.get(line)) return { manage };
+  if (!layouts.get(line)) return [manage];
   const reset = action(language === 'zh-CN' ? '重置整表列宽' : 'Reset all widths in this table', () => run(() => layouts.resetTable(line)));
   reset.dataset.widthAction = 'reset';
-  return { manage, reset };
+  reset.prepend(menuIcon(RotateCcw));
+  return [reset, manage];
 }
 
 export const headerApproach = 20;
@@ -184,9 +192,7 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       const priority = columnPriorityActions(layouts, line, index, index, lang, run);
       const widths = tableWidthActions(layouts, line, lang, frame ?? table, run);
       if (!priority.length || !widths) { close(); return; }
-      actions.append(...priority);
-      if (widths.reset) actions.append(widths.reset);
-      actions.append(widths.manage);
+      actions.append(...priority, ...widths);
       menu.replaceChildren(actions);
       menu.onmousedown = e => e.preventDefault();
       if (!menu.isConnected) document.body.append(menu);
