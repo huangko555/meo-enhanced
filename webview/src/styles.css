@@ -2440,7 +2440,7 @@ html[data-meo-ui-contrast='high'] .table-grid { --grid-blue: var(--meo-ui-focus)
   .table-grid-cell, .table-grid-header { border: 1px solid ButtonText; }
   .table-grid::after { outline: 2px solid Highlight; outline-offset: -2px; }
 }
-.table-grid-cell { cursor: pointer; }
+.table-dropdown, .table-grid-cell { cursor: pointer; }
 .table-dropdown-back { display: none; }
 .table-size-label {
   font: 13px/18px var(--vscode-font-family, system-ui);

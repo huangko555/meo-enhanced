@@ -938,6 +938,30 @@ try {
     assert.ok((await editor()).text.includes(emptyMarkdownTable(9, 8)!));
     await chord('z');
     assert.equal((await editor()).text, source);
+    await page.click('.toolbar-overflow-indicator');
+    await page.hover('.is-insert-menu [data-action=table]');
+    await page.waitForSelector('.table-dropdown-wrapper.is-open', { visible: true });
+    const edge = await page.$eval('.table-dropdown', panel => {
+      const grid = panel.querySelector('.table-grid')!.getBoundingClientRect();
+      const cell = panel.querySelector('[data-row="3"][data-col="5"]')!.getBoundingClientRect();
+      const label = panel.querySelector('.table-size-label')!.getBoundingClientRect();
+      return { left: grid.left - 5, right: grid.right + 5, top: grid.top - 5,
+        x: cell.left + cell.width / 2, y: cell.top + cell.height / 2, bottom: label.top + label.height / 2 };
+    });
+    for (const [x, y, size] of [
+      [edge.left, edge.y, '4 行 × 1 列'], [edge.right, edge.y, '4 行 × 9 列'],
+      [edge.x, edge.top, '2 行 × 5 列'], [edge.right, edge.bottom, '9 行 × 9 列'],
+      [edge.x, edge.bottom, '9 行 × 5 列']
+    ] as const) {
+      await page.mouse.move(x, y);
+      assert.equal(await page.$eval('.table-size-label', el => el.textContent), size);
+    }
+    await capture('table-panel-edge');
+    await page.mouse.click(edge.x, edge.bottom);
+    assert.ok(await page.$('.toolbar-overflow-panel[hidden]'));
+    assert.ok((await editor()).text.includes(emptyMarkdownTable(5, 8)!));
+    await chord('z');
+    assert.equal((await editor()).text, source);
     await page.focus('.toolbar-overflow-indicator');
     await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowRight');
     assert.ok(await page.$('.heading-dropdown-option:focus'));

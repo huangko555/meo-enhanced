@@ -835,16 +835,27 @@ const updateTableGridHighlight = (hoveredCol: number, hoveredRow: number) => {
 };
 updateTableGridHighlight(1, 1);
 
-function highlightTableCell(event: Event) {
-  const cell = (event.target as Element).closest<HTMLElement>('.table-grid-cell');
-  if (cell) updateTableGridHighlight(Number(cell.dataset.col), Number(cell.dataset.row));
+function tableCellAt(event: MouseEvent) {
+  const target = event.target as Element;
+  if (tableBack.contains(target)) return;
+  const cell = target.closest<HTMLButtonElement>('.table-grid-cell');
+  if (cell) return cell;
+  // Project the header, padding and size label onto the nearest data cell.
+  const first = tableCells[0].getBoundingClientRect();
+  const col = Math.max(0, Math.min(gridSize - 1, Math.floor((event.clientX - first.left) / first.width)));
+  const row = Math.max(0, Math.min(gridSize - 2, Math.floor((event.clientY - first.top) / first.height)));
+  return tableCells[row * gridSize + col];
 }
-tableGrid.addEventListener('mouseover', highlightTableCell);
-tableGrid.addEventListener('focusin', highlightTableCell);
-tableGrid.addEventListener('mouseleave', () => {
-  const cell = tableGrid.querySelector<HTMLElement>(':focus');
-  updateTableGridHighlight(Number(cell?.dataset.col ?? 1), Number(cell?.dataset.row ?? 1));
+function highlightTableCell(cell: HTMLElement | null) {
+  const col = Number(cell?.dataset.col ?? 1), row = Number(cell?.dataset.row ?? 1);
+  if (col !== selectedTableCols || row !== selectedTableRows) updateTableGridHighlight(col, row);
+}
+tableDropdown.addEventListener('mousemove', event => {
+  const cell = tableCellAt(event);
+  if (cell) highlightTableCell(cell);
 });
+tableGrid.addEventListener('focusin', event => highlightTableCell(event.target as HTMLElement));
+tableDropdown.addEventListener('mouseleave', () => highlightTableCell(tableGrid.querySelector(':focus')));
 tableGrid.addEventListener('keydown', event => {
   if (!(event.target instanceof HTMLButtonElement)) return;
   const col = Number(event.target.dataset.col), row = Number(event.target.dataset.row);
@@ -858,8 +869,8 @@ tableGrid.addEventListener('keydown', event => {
     tableCells[(y - 1) * gridSize + x - 1].focus();
   }
 });
-tableGrid.addEventListener('click', (event) => {
-  const cell = (event.target as Element).closest<HTMLElement>('.table-grid-cell');
+tableDropdown.addEventListener('click', event => {
+  const cell = tableCellAt(event);
   if (!cell || !editor) return;
   insertMenu.close();
   editor.insertFormat('table', { cols: Number(cell.dataset.col), rows: Number(cell.dataset.row) });
@@ -1756,7 +1767,7 @@ const setToolbarOverflowVisible = (visible: boolean): void => {
 };
 toolbarOverflowSection.addEventListener('click', event => {
   if (root.dataset.mode === 'preview' || !(event.target instanceof Element)) return;
-  const choice = event.target.closest('button, .table-grid-cell, .heading-dropdown-option');
+  const choice = event.target.closest('button, .table-dropdown, .heading-dropdown-option');
   if (choice && choice !== headingBtn && choice !== tableBtn) setToolbarOverflowVisible(false);
 });
 toolbarOverflowIndicator.addEventListener('click', event => {
