@@ -417,15 +417,16 @@ async function assertPinnedHistory(page: Page) {
   const commits = '.git-history-panel [role=option]';
   const menuLeft = () => page.$eval('.comparison-versions:not([hidden])', el => el.getBoundingClientRect().left);
   const subjects = () => page.$$eval(commits + ' .version-history-lines > span', nodes => nodes.map(n => n.textContent));
-  const reply = (ids: string[], offset = 0) => page.evaluate(({ ids, offset }) => {
+  const reply = (ids: string[], offset = 0, longRows = false) => page.evaluate(({ ids, offset, longRows }) => {
     const req = (window as any).__sent.findLast((m: any) => m.type === 'gitHistoryRequest');
     if (req.action !== 'list' || req.offset !== offset) throw Error('Selected commit must not change the page offset');
     window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'gitHistoryResult', requestId: req.requestId, kind: 'page', more: !offset,
-      entries: ids.map(id => ({ oid: id.repeat(40), subject: id === 'e' ? 'Pinned' : id, author: 'fixture',
+      entries: ids.map(id => ({ oid: id.repeat(40), subject: longRows && id === 'a' ? 'Long commit title '.repeat(6).trim() : id === 'e' ? 'Pinned' : id,
+        author: longRows && id === 'b' ? 'Long author '.repeat(6).trim() : 'fixture',
         date: id === 'e' ? '2026-11-01' : id === 'f' ? '2026-10-01' : '2026-12-01' }))
     } }));
-  }, { ids, offset });
+  }, { ids, offset, longRows });
   await page.evaluate(() => {
     const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
     send({ type: 'fixedBaselineChanged', pinned: false, active: false });
@@ -434,7 +435,21 @@ async function assertPinnedHistory(page: Page) {
   await page.click(trigger);
   const left = await menuLeft();
   const initialWidth = await page.$eval(trigger, el => el.getBoundingClientRect().width);
-  await reply(['a', 'b', 'c', 'd', 'e']);
+  await reply(['a', 'b', 'c', 'd', 'e'], 0, true);
+  const first = commits + ':first-child';
+  const hint = '.meo-tooltip.is-visible .meo-tooltip-text';
+  await page.hover(first + ' time');
+  await page.waitForSelector(hint, { visible: true, timeout: 2000 });
+  const original = (await page.$(hint))!;
+  assert.equal(await original.evaluate(el => el.textContent), 'Long commit title '.repeat(6).trim());
+  for (const part of [' > span', ' small span', ' time']) {
+    await page.hover(first + ' .version-history-lines' + part);
+    assert.ok(await original.evaluate(el => el.isConnected && !!el.closest('.is-visible')), 'The whole commit row shares one hint');
+  }
+  await page.hover(commits + ':nth-child(2) .version-history-lines > span');
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'Long author '.repeat(6).trim(), { timeout: 2000 }, hint);
+  await page.hover(commits + ':nth-child(3)');
+  assert.equal(await page.$(hint), null, 'Fully visible commits need no hint');
   await page.click(footer);
   await page.click(commits + ':nth-child(5)');
   await page.evaluate(() => {
@@ -926,6 +941,9 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.waitForSelector(hint, { visible: true, timeout: 3000 });
   assert.equal(await page.$eval(hint + ' .meo-tooltip-text', el => el.textContent),
     await page.$eval(truncated, el => el.textContent), 'Show only the truncated text alongside its menu');
+  await page.hover('[data-version^="git:b"] time');
+  assert.equal(await page.$eval(hint + ' .meo-tooltip-text', el => el.textContent),
+    await page.$eval(truncated, el => el.textContent), 'Moving to the date retains the clipped subject');
   await page.hover('[data-version="current-edit"] .version-history-label');
   await page.waitForFunction(selector => / · \d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(
     document.querySelector(selector + ' .meo-tooltip-text')?.textContent ?? ''), { timeout: 3000 }, hint);

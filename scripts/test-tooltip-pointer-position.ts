@@ -201,6 +201,21 @@ try {
     await move(short.x, short.y);
     await surface.evaluate(() => new Promise(resolve => setTimeout(resolve, 250)));
     assert.equal(await surface.$('.meo-tooltip.is-visible, .meo-tooltip.is-pending'), null, 'fitting list text does not show a full-text hint');
+    await move(0, 0);
+    await surface.$eval('#fulltext-list', list => {
+      list.className = 'preview-dropdown-panel comparison-versions';
+      Object.assign((list as HTMLElement).style, { top: '8px', height: 'calc(100vh - 16px)', width: 'calc(100vw - 248px)', maxWidth: 'none' });
+      const row = list.firstElementChild as HTMLElement;
+      row.dataset.tooltipGroup = '';
+      row.style.marginTop = '100px';
+    });
+    await surface.hover('#list-label');
+    await surface.waitForSelector('.meo-tooltip.is-visible', { timeout: 1500 });
+    const grouped = await hint();
+    assert.equal(grouped.text, await surface.$$eval('#fulltext-list [data-tooltip-group] [data-tooltip]', fields =>
+      fields.map(field => field.textContent).join('\n')), 'Reveal both clipped fields in reading order');
+    assert.equal(grouped.side, 'right', 'Wrap full text beside a tall menu when the default width cannot fit');
+    assert.ok(grouped.inside && grouped.right - grouped.left <= 230);
     console.log(`Tooltip positioning: ${theme}, ${language}, iframe=${nested}: pointer, edges, keyboard, menus, component API and list full text passed`);
     await page.close();
   }

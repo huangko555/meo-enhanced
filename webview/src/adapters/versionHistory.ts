@@ -74,6 +74,7 @@ export function createVersionHistory(options: {
     const caption = document.createElement('span');
     caption.className = 'preview-select-label';
     const { trigger, value } = createToolbarDropdownTrigger('version-history-select');
+    trigger.dataset.tooltipGroup = '';
     trigger.dataset.side = side;
     trigger.setAttribute('aria-controls', 'version-history-options');
     trigger.addEventListener('click', () => toggleMenu(menu.hidden || selector !== trigger, trigger));
@@ -371,8 +372,10 @@ export function createVersionHistory(options: {
       if (latest) {
         appendVersionLabel(row, s.gitHead, s.historyLatestCommit);
       } else if (version.snapshot) {
+        row.dataset.tooltipGroup = '';
         row.append(snapshotOption(version.snapshot, s));
       } else if (version.key.startsWith('git:')) {
+        row.dataset.tooltipGroup = '';
         row.append(versionLines(version.label(), version.detail?.(), version.date, s));
       } else {
         const time = versionTime(version.date, s.yesterday).full;

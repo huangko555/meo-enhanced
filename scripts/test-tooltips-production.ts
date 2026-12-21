@@ -42,7 +42,7 @@ try {
   const text = '# Tooltip fixture\n\n[Encoded anchor](#%E5%AE%89%E8%A3%85%E8%AF%B4%E6%98%8E)\n\nParagraph one.\n\nParagraph two.\n\nParagraph three.\n\n```mermaid\ngraph TD\nA-->B\n```\n\n$$\nx^2\n$$\n\n| Name | Value |\n| --- | --- |\n| A | B |\n\nAfter table.\n\n[Reference](https://example.com \"Link explanation\").';
   await page.evaluate(text => {
     const g = window as any;
-    const preferences = { input: { ...g.EditingSettingsHarness.defaultInputAssistance }, shortcuts: {} };
+    const preferences = { toolbarLayout: 'full', input: { ...g.EditingSettingsHarness.defaultInputAssistance }, shortcuts: {} };
     window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'init', documentId: 'file:///tooltips.md', text, version: 1,
       savedRevision: { version: 1, text }, diagnostics: [], mode: 'live', uiLanguage: 'en',
@@ -212,7 +212,7 @@ try {
     const g = window as any;
     window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'editingPreferencesChanged', revision,
-      preferences: { input: { ...g.EditingSettingsHarness.defaultInputAssistance }, shortcuts }
+      preferences: { toolbarLayout: 'full', input: { ...g.EditingSettingsHarness.defaultInputAssistance }, shortcuts }
     } }));
   }, { shortcuts, revision: ++shortcutRevision });
   const tableHintKey = () => page.$eval(menuButton, element =>

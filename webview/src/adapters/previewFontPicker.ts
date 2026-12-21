@@ -114,6 +114,7 @@ export function createPreviewFontPicker(controlClass: string, labelText: string,
       const option = document.createElement('button'); option.type = 'button'; option.tabIndex = -1;
       option.id = `${id}-${index}`; option.className = 'preview-dropdown-option'; option.dataset.value = native.value; option.setAttribute('role', 'option');
       const name = document.createElement('span'); name.className = 'preview-font-option-name'; name.textContent = native.textContent;
+      option.dataset.tooltipGroup = '';
       name.dataset.tooltip = native.textContent ?? ''; name.dataset.tooltipKind = 'fulltext';
       option.append(name);
       if (native.dataset.missing === 'true') { const note = document.createElement('span'); note.className = 'preview-font-missing'; note.textContent = labels.missing; name.append(note); }

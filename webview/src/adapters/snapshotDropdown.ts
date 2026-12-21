@@ -101,6 +101,7 @@ export function createSnapshotSection(options: {
       const choose = document.createElement('button');
       choose.type = 'button';
       choose.className = 'changes-review-snapshot-select';
+      choose.dataset.tooltipGroup = '';
       choose.setAttribute('role', 'menuitemradio');
       const checked = renderedSelection === item.updatedAt;
       choose.setAttribute('aria-checked', String(checked));

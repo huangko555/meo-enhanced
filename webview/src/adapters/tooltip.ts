@@ -236,9 +236,15 @@ export function createTooltip(anchor: HTMLElement, options: {
     tooltip.classList.toggle('meo-tooltip--wrap', content.kind === 'fulltext' || content.kind === 'description' || content.kind === 'link');
     tooltip.classList.toggle('meo-tooltip--link', content.kind === 'link');
     if (content.shortcut && ((content.kind && content.kind !== 'hint') || /[\r\n]/.test(content.text))) { reportConflict(); return; }
+    const requested = options.placement ?? anchor.dataset.tooltipPlacement;
+    const placement = requested === 'top' || requested === 'bottom' || requested === 'left' || requested === 'right' ? requested : undefined;
+    const list = dialogSide ?? (!placement && !point && (content.kind === 'fulltext' || content.kind === 'description')
+      ? anchor.closest(content.kind === 'fulltext'
+        ? '.outline-sidebar, .meo-input-suggestions, .version-history-menu, .comparison-versions, .preview-font-picker'
+        : '.version-history-menu, .comparison-versions')?.getBoundingClientRect() : undefined);
     let hint = tooltip.getBoundingClientRect();
-    if (dialogSide) {
-      const available = Math.floor(Math.max(area.right - dialogSide.right, dialogSide.left - area.left) - gap);
+    if (list) {
+      const available = Math.floor(Math.max(area.right - list.right, list.left - area.left) - gap);
       // Wrap into a usable side column, but avoid a tall sliver in narrow editors.
       if (available >= 200 && available < hint.width) {
         tooltip.style.maxWidth = available + 'px';
@@ -272,12 +278,6 @@ export function createTooltip(anchor: HTMLElement, options: {
       }
     }
     const menus = [...doc.querySelectorAll<HTMLElement>(menuSelector)].filter(element => painted(element));
-    const requested = options.placement ?? anchor.dataset.tooltipPlacement;
-    const placement = requested === 'top' || requested === 'bottom' || requested === 'left' || requested === 'right' ? requested : undefined;
-    const list = dialogSide ?? (!placement && !point && (content.kind === 'fulltext' || content.kind === 'description')
-      ? anchor.closest(content.kind === 'fulltext'
-        ? '.outline-sidebar, .meo-input-suggestions, .version-history-menu, .comparison-versions'
-        : '.version-history-menu, .comparison-versions')?.getBoundingClientRect() : undefined);
     // Explicit menu-item hints belong to the small control, not its containing menu.
     const obstacles: Bounds[] = menus.filter(menu => (!placement && !point) || !menu.contains(anchor)).map(menu => menu.getBoundingClientRect());
     const menuOwner = anchor.closest('.heading-wrapper, .table-wrapper, .preview-export-control, .preview-select-control, .changes-review-control, [data-hover-menu]') ?? anchor.parentElement;
@@ -516,6 +516,7 @@ export function createTooltip(anchor: HTMLElement, options: {
  * data-tooltip-positioning="element|pointer|dialog-side" (element by default),
  * and data-tooltip-live-update="true" for stateful controls.
  * Explicit placement uses the control's own anchor. Full-text reveals only clipped text.
+ * A data-tooltip-group control shares one hint across its fulltext fields and padding.
  * Generated controls supply metadata; links show their destination and any authored title.
  * Bootstrap supplies editableLinkHrefAtPoint for editor-owned text and cell drafts;
  * it resolves only pointer/key/input interactions, without committing an edit.
@@ -556,8 +557,14 @@ export function bindTooltips(root: HTMLElement, options: {
     }
   }
 
+  const clipped = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
   function contentFor(element: HTMLElement, editableHref?: string): TooltipContent | null {
     if (element.matches(ignored) || element.closest('[inert], .is-insert-menu')) return null;
+    if (element.hasAttribute('data-tooltip-group')) {
+      const fields = element.querySelectorAll<HTMLElement>('[data-tooltip-kind="fulltext"]');
+      const text = [...fields].filter(clipped).map(field => field.dataset.tooltip).filter(Boolean).join('\n');
+      return text ? { text, kind: 'fulltext' } : null;
+    }
     const live = element.closest('.cm-editor.meo-mode-live');
     const linkButton = element.hasAttribute('data-tooltip-link-href');
     // An authored title on an image or formatted label must retain its owning
@@ -581,7 +588,7 @@ export function bindTooltips(root: HTMLElement, options: {
     const kind = href ? 'link' : element.dataset.tooltipKind;
     prepare(element);
     const key = element.dataset.tooltipShortcut;
-    if (kind === 'fulltext' && element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1) return null;
+    if (kind === 'fulltext' && !clipped(element)) return null;
     if (key && (kind === 'fulltext' || kind === 'description' || kind === 'link' || /[\r\n]/.test(text))) {
       if (!conflicts.has(element)) { conflicts.add(element); console.warn('[MEO tooltip] Full-text / multiline content with a shortcut needs review.', { text, shortcut: key, element }); }
       return null;
@@ -605,7 +612,8 @@ export function bindTooltips(root: HTMLElement, options: {
     if (target.closest('.meo-block-menu')) return null;
     if (target.closest('.meo-md-link-marker, .meo-md-link-marker-active, .meo-md-link-label-bracket, .meo-md-link-label-bracket-active')) return null;
     if (target.closest('.meo-md-html-table-sticky-header .meo-md-html-table-column-resize-handle')) return null;
-    let element = target.closest<HTMLElement>('[data-tooltip], [title], [data-meo-link-href], [data-meo-preview-href], a[href]');
+    let element = target.closest<HTMLElement>('[data-tooltip-group], [data-tooltip], [title], [data-meo-link-href], [data-meo-preview-href], a[href]');
+    if (element?.dataset.tooltipKind === 'fulltext') element = element.closest<HTMLElement>('[data-tooltip-group]') ?? element;
     for (let parent = element?.parentElement; parent; parent = parent.parentElement) {
       if (ownedAnchors.get(parent) === 'manual') return null;
     }

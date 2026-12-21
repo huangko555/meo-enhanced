@@ -81,6 +81,7 @@ export function createGitCommitSection(
     const option = document.createElement('button');
     option.type = 'button';
     option.className = 'preview-dropdown-option';
+    option.dataset.tooltipGroup = '';
     option.setAttribute('role', 'option');
     option.setAttribute('aria-selected', String(entry.oid === selected()?.oid));
     option.append(versionLines(entry.subject || strings().untitledCommit, entry.author, entry.date, strings()));

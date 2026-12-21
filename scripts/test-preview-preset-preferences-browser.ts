@@ -11,11 +11,13 @@ const bundle = await build.outputs[0]!.text();
 const text = '# Preset memory\n\nInline `npm install` and 中文 `路径`\n\n```typescript\nconst value = 42;\n```\n\n<!-- memory comment -->';
 let fontRequests = 0;
 let fontFailure = false;
+const longFamily = 'Sample Sans Condensed Extended Extra Light Italic';
 const fonts = [
   { family: 'Arial', aliases: [] }, { family: 'Georgia', aliases: [] }, { family: 'Consolas', aliases: [] },
   { family: 'Microsoft YaHei', aliases: ['微软雅黑'], localizedFamilies: { 'zh-CN': '微软雅黑' } },
   { family: 'SimSun', aliases: [], localizedFamilies: { 'zh-CN': '宋体' } },
   { family: 'Example JP', aliases: ['漢字名'] },
+  { family: longFamily, aliases: [] },
   ...Array.from({ length: 220 }, (_, index) => ({ family: `Example Font ${String(index).padStart(3, '0')}`, aliases: index === 50 ? ['示例字体'] : [] }))
 ];
 let selected: string | undefined;
@@ -135,16 +137,24 @@ try {
       const selected = panel.querySelector('[aria-selected=true]')!;
       const hovered = panel.querySelector('[aria-selected=false]:hover')!;
       const color = (el: Element) => getComputedStyle(el).backgroundColor;
-      const trigger = getComputedStyle(document.querySelector('.preview-width-dropdown')!);
+      const trigger = document.querySelector('.preview-width-dropdown')!;
       const siblings = document.querySelectorAll('.preview-options-panel .preview-toolbar-dropdown');
-      return [...siblings].every(el => getComputedStyle(el).borderRadius === '8px'
-          && getComputedStyle(el).border === trigger.border)
+      const probe = document.createElement('span');
+      trigger.append(probe);
+      probe.style.border = '1px solid var(--meo-ui-border-float)';
+      const closed = getComputedStyle(probe).border;
+      probe.style.borderColor = 'var(--meo-ui-focus)';
+      const open = getComputedStyle(probe).border;
+      probe.remove();
+      return open !== closed && trigger.getAttribute('aria-expanded') === 'true'
+        && [...siblings].every(el => getComputedStyle(el).borderRadius === '8px'
+          && getComputedStyle(el).border === (el === trigger ? open : closed))
         && color(selected) !== color(hovered) && [selected, hovered].every(el =>
           color(el) !== 'rgba(0, 0, 0, 0)' && getComputedStyle(el).outlineStyle === 'none'
           && getComputedStyle(el).borderRadius === '5px'
           && Math.abs(el.getBoundingClientRect().left - panel.getBoundingClientRect().left - 4) < .5
           && Math.abs(panel.getBoundingClientRect().right - el.getBoundingClientRect().right - 4) < .5);
-    }), 'Selector frames match and selected and hovered rows have distinct inset, rounded backgrounds');
+    }), 'Only the expanded selector has a focus border and selected and hovered rows have distinct inset, rounded backgrounds');
     await page.keyboard.press('Escape');
     await page.click('.preview-options-trigger');
   };
@@ -235,6 +245,12 @@ try {
     assert.equal(await fontPage.$eval(`${popup} .preview-font-refresh`, el => el.textContent), 'Refresh');
     assert.deepEqual(await fontPage.$$eval(`${popup} .preview-font-search-row .preview-font-action`, els => els.map(el => el.getAttribute('aria-label'))), ['Reset font', 'Refresh font list'], 'Compact search actions retain their full accessible names');
     assert.equal(await fontPage.$eval(`${popup} [data-value="Missing Font"] .preview-font-missing`, el => el.textContent), 'Not found in the font list');
+    const longOption = `${popup} [data-value="${longFamily}"]`;
+    await fontPage.$eval(longOption, el => el.scrollIntoView({ block: 'center' }));
+    const fontBox = (await (await fontPage.$(longOption))!.boundingBox())!;
+    await fontPage.mouse.move(fontBox.x + 4, fontBox.y + fontBox.height / 2);
+    await fontPage.waitForFunction(name => document.querySelector('.meo-tooltip.is-visible .meo-tooltip-text')?.textContent === name,
+      { timeout: 2000 }, longFamily);
     await fontPage.type(search, '不存在的字体');
     assert.equal(await fontPage.$eval(`${popup} .preview-font-reset`, el => (el as HTMLElement).offsetHeight > 0), true);
     assert.equal(await fontPage.$$eval(`${popup} .preview-font-results button`, els => els.length), 0);
