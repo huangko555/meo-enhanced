@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDiffBaselineProtocolAdapter } from '../src/host/diffBaselineProtocolAdapter';
+import { decodeDocumentVersionsResult, decodeSnapshotResponse } from '../src/protocol/documentVersions';
 import { createDocumentSnapshots } from '../src/host/documentSnapshots';
 import { createOpeningTextReceiver, decodeInitMessage } from '../src/protocol/readyInit';
 import { decodePreviewRenderRequest } from '../src/protocol/previewRender';
@@ -254,7 +255,22 @@ try {
   const files = createDocumentSnapshots(snapshotRoot, key);
   const original = { text: document.text, version: document.version, dirty: document.isDirty };
   const draft = 'Unsaved editor draft\nincluding the latest input';
-  await controller.handleMessage({ type: 'snapshotRequest', action: 'create', requestId: 'first', text: draft });
+  const create = { type: 'snapshotRequest', action: 'create', requestId: 'first', text: draft } as const;
+  await Promise.all([
+    controller.handleMessage(create),
+    controller.handleMessage({ type: 'snapshotRequest', action: 'list', requestId: 'list-after-create' }),
+    controller.handleMessage({ type: 'documentVersionsRequest', requestId: 'history-after-create' }),
+    controller.handleMessage(create)
+  ]);
+  const created = decodeSnapshotResponse(messages.find(m => m.requestId === 'first'))?.result;
+  assert.ok(created?.ok);
+  assert.equal(created.value.snapshots.length, 1);
+  assert.deepEqual(messages.find(m => m.requestId === 'list-after-create')?.result, created, 'List follows pending creation');
+  assert.equal(decodeDocumentVersionsResult(messages.find(m => m.requestId === 'history-after-create'))?.snapshot?.text, draft, 'History follows pending creation');
+  await controller.handleMessage(create);
+  assert.deepEqual(messages.filter(m => m.requestId === 'first').map(m => m.result), [created, created, created]);
+  await controller.handleMessage({ ...create, text: 'another draft' });
+  assert.equal(decodeSnapshotResponse(messages.at(-1))?.result.ok, false, 'Conflicting reuse of a mutation ID is rejected');
   await controller.handleMessage({ type: 'snapshotRequest', action: 'create', requestId: 'second', text: '' });
   assert.deepEqual({ text: document.text, version: document.version, dirty: document.isDirty }, original);
   await controller.handleMessage({ type: 'documentVersionsRequest', requestId: 'after-snapshots' });
@@ -294,7 +310,14 @@ try {
   assert.equal((await reopened.list())[0]?.kind, 'recovery');
   assert.equal(await reopened.read((await reopened.list())[0]!), check.text);
   assert.deepEqual(await createDocumentSnapshots(snapshotRoot, key + '.different').list(), []);
-  await controller.handleMessage({ type: 'snapshotRequest', action: 'delete', requestId: 'remove', updatedAt: older });
+  const remove = { type: 'snapshotRequest', action: 'delete', requestId: 'remove', updatedAt: older } as const;
+  const beforeRemove = warningCount;
+  await Promise.all([controller.handleMessage(remove), controller.handleMessage(remove)]);
+  await controller.handleMessage(remove);
+  assert.equal(warningCount, beforeRemove + 1);
+  const replies = messages.filter(m => m.requestId === 'remove').map(m => decodeSnapshotResponse(m)?.result);
+  assert.ok(replies[0]?.ok);
+  assert.deepEqual(replies, [replies[0], replies[0], replies[0]]);
   assert.equal(messages.filter(m => m.type === 'fixedBaselineChanged').at(-1)?.pinned, false);
   assert.equal((await files.list()).length, 2);
   for (let n = 0; n < 11; n++) await files.save('manual', 'draft ' + n);
@@ -304,6 +327,22 @@ try {
   assert.equal(kept.filter(item => item.kind === 'recovery').length, 3);
   assert.equal(await reopened.read(kept[0]!), 'restore 3');
   assert.equal(await reopened.read(kept.at(-1)!), 'draft 1');
+
+  // Multiple editors of the same file can snapshot different drafts within one clock tick.
+  const concurrent = createDocumentSnapshots(snapshotRoot, key + '.concurrent');
+  const now = Date.now;
+  try {
+    Date.now = () => 1797800000000;
+    const drafts = Array.from({ length: 8 }, (_, i) => 'draft ' + i);
+    const snapshots = await Promise.all(drafts.map(text =>
+      createDocumentSnapshots(snapshotRoot, key + '.concurrent').save('manual', text)));
+    assert.equal(new Set(snapshots.map(item => item.updatedAt)).size, drafts.length, 'Concurrent snapshots must have distinct IDs');
+    assert.deepEqual(await Promise.all(snapshots.map(item => concurrent.read(item))), drafts);
+    await Promise.all(drafts.map(text => concurrent.save('manual', 'extra ' + text)));
+    assert.equal((await concurrent.list()).length, 10, 'Concurrent saves must honor retention');
+  } finally {
+    Date.now = now;
+  }
 } finally {
   await rm(snapshotRoot, { recursive: true, force: true });
 }

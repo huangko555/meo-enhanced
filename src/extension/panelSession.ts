@@ -123,7 +123,7 @@ import { readVscodeImageStorage } from '../host/vscodeImageStorage';
 import { saveClipboardImageFile } from '../host/clipboardImageSave';
 import type { DocumentRevisionDto, DocumentRevisionResolution } from '../protocol/documentSession';
 import type { DocumentVersionsResult, SnapshotResponse, SnapshotValue } from '../protocol/documentVersions';
-import { createDocumentSnapshots } from '../host/documentSnapshots';
+import { createDocumentSnapshots, createSnapshotRequestHandler } from '../host/documentSnapshots';
 import type { HostEditorEvent } from '../protocol/hostEditorEvents';
 import type { DiagnosticsChangedEvent, SerializedDiagnostic } from '../protocol/diagnostics';
 import { decodeWebviewToHostMessage, type WebviewToHostMessage } from '../protocol/messages';
@@ -1027,6 +1027,59 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     })
   );
 
+  const handleSnapshot = createSnapshotRequestHandler(async raw => {
+    const zh = getUiLanguage() === 'zh-CN';
+    try {
+      if (raw.action === 'delete') {
+        const confirm = zh ? '删除快照' : 'Delete Snapshot';
+        const detail = zh ? '删除后无法撤销。' : 'Deletion cannot be undone.';
+        const title = confirm + ' · ' + new Date(raw.updatedAt).toLocaleString(zh ? 'zh-CN' : 'en');
+        if (await vscode.window.showWarningMessage(title, { modal: true, detail }, confirm) !== confirm || disposed) {
+          return { ok: true, value: { snapshots: [], cancelled: true } };
+        }
+      }
+      const value: SnapshotValue = { snapshots: [] };
+      await enqueue(async () => {
+        if (disposed) return;
+        if (raw.action === 'list') {
+          value.snapshots = await snapshots.list();
+          return;
+        }
+        if (raw.action === 'create') {
+          // The click-time draft may be ahead of the host document and the saved revision.
+          const item = await snapshots.save('manual', raw.text);
+          savedRevisionTracker.pinSnapshot(raw.text, item.updatedAt);
+          await diffBaselineSelection.setFixed(true);
+        } else if (raw.action === 'validateRestore') {
+          if (normalizeDocumentText(document.getText()) !== raw.text) {
+            throw new Error('stale-revision');
+          }
+          return;
+        } else {
+          const item = (await snapshots.list()).find(entry => entry.updatedAt === raw.updatedAt);
+          if (!item) throw new Error('missing snapshot');
+          if (raw.action === 'delete') {
+            await snapshots.remove(item);
+            if (savedRevisionTracker.getPinnedBaselineUpdatedAt() === item.updatedAt) await diffBaselineSelection.releaseFixed();
+          } else {
+            const text = await snapshots.read(item);
+            if (raw.action === 'select') {
+              savedRevisionTracker.pinSnapshot(text, item.updatedAt);
+              await diffBaselineSelection.setFixed(true);
+            } else value.text = text;
+          }
+        }
+        if (raw.action !== 'read') value.snapshots = await snapshots.list();
+      });
+      return { ok: true, value };
+    } catch (error) {
+      const stale = error instanceof Error && error.message === 'stale-revision';
+      const message = stale ? (zh ? '文档已更改，请重新打开历史版本。' : 'Document changed. Reopen version history.') : snapshotError();
+      if (!disposed && !stale) void vscode.window.showErrorMessage(message);
+      return { ok: false, error: { code: stale ? 'stale-revision' : 'operation-failed', message } };
+    }
+  }, () => getUiLanguage() === 'zh-CN' ? '快照请求编号冲突，请重试。' : 'Conflicting snapshot request. Try again.');
+
   const handleMessage = async (raw: WebviewToHostMessage): Promise<void> => {
     if (disposed) {
       return;
@@ -1134,79 +1187,31 @@ export function createPanelSessionController(params: PanelSessionControllerParam
           .update(GIT_DIFF_DETAILS_VISIBLE_SETTING_KEY, raw.visible, vscode.ConfigurationTarget.Global);
         return;
       case 'snapshotRequest': {
-        const zh = getUiLanguage() === 'zh-CN';
-        const respond = (result: SnapshotResponse['result']) =>
-          postToWebview({ type: 'snapshotResult', requestId: raw.requestId, result } satisfies SnapshotResponse);
-        const cancel = () => respond({ ok: true, value: { snapshots: [], cancelled: true } });
-        try {
-          if (raw.action === 'delete') {
-            const confirm = zh ? '删除快照' : 'Delete Snapshot';
-            const detail = zh ? '删除后无法撤销。' : 'Deletion cannot be undone.';
-            const title = confirm + ' · ' + new Date(raw.updatedAt).toLocaleString(zh ? 'zh-CN' : 'en');
-            if (await vscode.window.showWarningMessage(title, { modal: true, detail }, confirm) !== confirm || disposed) {
-              if (!disposed) await cancel();
-              return;
-            }
-          }
-          const value: SnapshotValue = { snapshots: [] };
-          if (raw.action === 'list') value.snapshots = await snapshots.list();
-          else await enqueue(async () => {
-            if (disposed) return;
-            if (raw.action === 'create') {
-              // The click-time draft may be ahead of the host document and the saved revision.
-              const item = await snapshots.save('manual', raw.text);
-              savedRevisionTracker.pinSnapshot(raw.text, item.updatedAt);
-              await diffBaselineSelection.setFixed(true);
-            } else if (raw.action === 'validateRestore') {
-              if (normalizeDocumentText(document.getText()) !== raw.text) {
-                throw new Error('stale-revision');
-              }
-              return;
-            } else {
-              const item = (await snapshots.list()).find(entry => entry.updatedAt === raw.updatedAt);
-              if (!item) throw new Error('missing snapshot');
-              if (raw.action === 'delete') {
-                await snapshots.remove(item);
-                if (savedRevisionTracker.getPinnedBaselineUpdatedAt() === item.updatedAt) await diffBaselineSelection.releaseFixed();
-              } else {
-                const text = await snapshots.read(item);
-                if (raw.action === 'select') {
-                  savedRevisionTracker.pinSnapshot(text, item.updatedAt);
-                  await diffBaselineSelection.setFixed(true);
-                } else value.text = text;
-              }
-            }
-            if (raw.action !== 'read') value.snapshots = await snapshots.list();
-          });
-          if (!disposed) await respond({ ok: true, value });
-        } catch (error) {
-          const stale = error instanceof Error && error.message === 'stale-revision';
-          const message = stale ? (zh ? '文档已更改，请重新打开历史版本。' : 'Document changed. Reopen version history.') : snapshotError();
-          if (!disposed) {
-            if (!stale) void vscode.window.showErrorMessage(message);
-            await respond({ ok: false, error: { code: stale ? 'stale-revision' : 'operation-failed', message } });
-          }
-        }
+        const result = await handleSnapshot(raw);
+        if (!disposed) await postToWebview({ type: 'snapshotResult', requestId: raw.requestId, result } satisfies SnapshotResponse);
         return;
       }
       case 'documentVersionsRequest': {
-        await refreshSavedRevisionNow();
-        if (disposed) return;
-        const saved = savedRevisionLifecycle.getUnavailableReason() ? null : savedRevisionTracker.getCurrentEditBaseline();
-        const before = savedRevisionTracker.getRecentSaveBaseline();
-        const items = await snapshots?.list().catch(() => {
-          void vscode.window.showErrorMessage(snapshotError());
-          return [];
+        await enqueue(async () => {
+          if (disposed) return;
+          await refreshSavedRevisionNow();
+          if (disposed) return;
+          const saved = savedRevisionLifecycle.getUnavailableReason() ? null : savedRevisionTracker.getCurrentEditBaseline();
+          const before = savedRevisionTracker.getRecentSaveBaseline();
+          const items = await snapshots?.list().catch(() => {
+            void vscode.window.showErrorMessage(snapshotError());
+            return [];
+          });
+          const pinned = savedRevisionTracker.getPinnedBaseline();
+          const updatedAt = savedRevisionTracker.getPinnedBaselineUpdatedAt();
+          await postToWebview({
+            type: 'documentVersionsResult', requestId: raw.requestId,
+            ...(items?.length ? { snapshots: items } : {}),
+            saved: saved && { text: normalizeDocumentText(saved.text), modifiedAt: saved.modifiedAt },
+            beforeEdits: before && { text: normalizeDocumentText(before.text), modifiedAt: before.modifiedAt },
+            snapshot: pinned && updatedAt !== null ? { text: normalizeDocumentText(pinned.text), updatedAt } : null
+          } satisfies DocumentVersionsResult);
         });
-        const pinned = savedRevisionTracker.getPinnedBaseline();
-        const updatedAt = savedRevisionTracker.getPinnedBaselineUpdatedAt();
-        await postToWebview({
-          type: 'documentVersionsResult', requestId: raw.requestId,
-          ...(items?.length ? { snapshots: items } : {}),
-          saved: saved && { text: normalizeDocumentText(saved.text), modifiedAt: saved.modifiedAt },
-          beforeEdits: before && { text: normalizeDocumentText(before.text), modifiedAt: before.modifiedAt },
-          snapshot: pinned && updatedAt !== null ? { text: normalizeDocumentText(pinned.text), updatedAt } : null
-        } satisfies DocumentVersionsResult);
         return;
       }
       case 'closeGitHistory':
