@@ -8,6 +8,15 @@ function assertEqual(actual: unknown, expected: unknown, label: string): void {
   }
 }
 
+// A complete rewrite of one Markdown line must not pay for a character diff.
+const rewritten = compareDocuments('start\n' + 'a'.repeat(20000) + '\nend',
+  'start\n' + 'b'.repeat(20000) + '\nend');
+assertEqual([rewritten.hitTimeout, rewritten.failed], [false, false], 'long replacement completes within the worker budget');
+assertEqual(rewritten.lineChanges, [
+  { line: 2, kind: 'modified', baselineFromLine: 2, baselineToLine: 2 }
+], 'a long replacement retains its exact line range');
+assertEqual(Array.from(rewritten.currentToBaselineLine), [0, 1, 2, 3], 'preserve both anchors around a long replacement');
+
 const middleDeletion = compareDocuments(
   'first\nremoved one\nremoved two\nlast',
   'first\nlast'

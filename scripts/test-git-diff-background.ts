@@ -288,6 +288,36 @@ try {
   assert.equal(ordinary.summary.status, 'ready', 'small documents must keep immediate summaries');
   assert.equal(ordinary.creates, 0, 'small documents must not create a worker');
   assert.equal(ordinary.comparisons, 1);
+  for (const pinned of [true, false]) {
+    const start = await page.evaluate(pinned => {
+      const scope = window as any, api = scope.__liveHistory;
+      const editor = scope.__editor = api.create({ parent: document.getElementById('editor'),
+        text: 'start\n' + 'b'.repeat(20000) + '\nend', initialMode: 'source', initialGitGutter: true, onApplyChanges() {} });
+      const requests = scope.__workerRequests, comparisons = scope.__mainDiffComputations;
+      const now = Date.now;
+      // Exhaust only the foreground budget. The real worker has its own clock.
+      let clock = now();
+      if (!pinned) Date.now = () => clock += 100;
+      try {
+        editor.setGitBaseline({ available: true, tracked: true, mode: 'git-head', headOid: 'a'.repeat(40),
+          ...(pinned ? { commit: { subject: 'Earlier', date: '2026-12-01', author: 'fixture' } } : {}),
+          baseText: 'start\n' + 'a'.repeat(20000) + '\nend' });
+      } finally { Date.now = now; }
+      return { requests, comparisons: scope.__mainDiffComputations - comparisons, large: api.largeBudget(editor),
+        summary: api.gitSummary(editor) };
+    }, pinned);
+    assert.equal(start.large, false);
+    assert.equal(start.comparisons, pinned ? 0 : 1, 'Only an ordinary unpinned comparison may attempt synchronous work');
+    assert.equal(start.summary.status, 'pending', 'An expired foreground budget hands off without publishing failure');
+    await ready();
+    assert.deepEqual(await summary(), { status: 'ready', added: 1, deleted: 1 });
+    assert.deepEqual(await page.evaluate(() => {
+      const scope = window as any;
+      const line = scope.__liveHistory.originalBlocks(scope.__editor)[0].lines[0];
+      scope.__editor.destroy();
+      return [scope.__workerRequests, line.number, line.text === 'a'.repeat(20000)];
+    }), [start.requests + 1, 2, true], 'One worker request restores the exact original line');
+  }
   const growth = await page.evaluate(() => {
     const scope = window as any;
     const editor = scope.__liveHistory.create({ parent: document.getElementById('editor'), text: 'small\n',

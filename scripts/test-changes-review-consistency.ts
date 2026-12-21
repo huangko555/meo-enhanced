@@ -391,6 +391,11 @@ async function assertConcurrentHistory(page: Page) {
   assert.deepEqual(await readCounts(), ['+0', '−2'], 'An empty file adds no phantom editor line');
   await page.click('.version-history-set-base');
   assert.deepEqual(await readCounts(), ['+2', '−0'], 'Swapping an empty file reverses the counts');
+  await choose('base', 'git:a');
+  await reply((await lastGit()).requestId, { kind: 'text', text: 'start\n' + 'a'.repeat(20000) + '\nend' });
+  await choose('target', 'git:b');
+  await reply((await lastGit()).requestId, { kind: 'text', text: 'start\n' + 'b'.repeat(20000) + '\nend' });
+  assert.deepEqual(await readCounts(), ['+1', '−1'], 'Two historical revisions with a rewritten long line compare in the worker');
   await page.click('.version-history-back');
 
   await page.click('.changes-review-trigger');

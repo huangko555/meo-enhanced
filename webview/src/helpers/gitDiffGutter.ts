@@ -47,6 +47,7 @@ interface BaselineSnapshot {
   mode?: 'current-edit' | 'recent-save' | 'git-head' | 'fixed';
   generation?: number;
   headOid?: string | null;
+  pinnedCommit?: boolean;
   reason?: Exclude<ChangesReviewUnavailableReason, 'timeout'>;
 }
 
@@ -70,6 +71,7 @@ function normalizeBaselineSnapshot(snapshot: any): BaselineSnapshot {
       ? snapshot.mode
       : 'git-head',
     headOid: typeof snapshot.headOid === 'string' ? snapshot.headOid : snapshot.headOid === null ? null : undefined,
+    pinnedCommit: !!snapshot.commit,
     baseText,
     baseLines: typeof baseText === 'string' ? splitDiffLines(baseText) : null,
     reason: typeof snapshot.reason === 'string' ? snapshot.reason : undefined
@@ -183,9 +185,17 @@ function needsBackgroundComparison(state: EditorState, baseline: BaselineSnapsho
     || state.doc.length > MAX_DIFF_TEXT_CHARS || baseline.baseText.length > MAX_DIFF_TEXT_CHARS) return false;
   // A paste can grow a small Source editor before its idle assessment runs. A
   // large baseline also costs work when the current document has become small.
-  return usesLargeDocumentDerivedWorkBudget(state)
+  return !!baseline.pinnedCommit || usesLargeDocumentDerivedWorkBudget(state)
     || exceedsLargeDocumentTextBudget(state.doc.length, state.doc.lines)
     || exceedsLargeDocumentTextBudget(baseline.baseText.length, baseline.baseLines?.length ?? 1);
+}
+
+function awaitingBackgroundComparison(state: EditorState, baseline: BaselineSnapshot): boolean {
+  const flags: GitDiffLineFlags | null = state.field(gitDiffLineFlagsField);
+  if (!isCurrentComparison(state, flags)) return needsBackgroundComparison(state, baseline);
+  // A synchronous timeout owns a pending result. A missing baseline is also
+  // pending, but has no text to send. Never retry a completed worker failure.
+  return flags?.[comparisonStatus]?.status === 'pending' && baseline.available && baseline.baseText !== null;
 }
 
 function lineFlagsWithStatus(
@@ -428,6 +438,7 @@ function buildDiffLineFlags(state: EditorState, baseline: BaselineSnapshot | nul
     maxComputationTimeMs: MAX_DIFF_COMPUTATION_TIME_MS
   }) : computed;
   if (!result) return lineFlagsWithStatus(0, 'unavailable', 'error');
+  if (computed === undefined && result.hitTimeout) return lineFlagsWithStatus(0, 'pending');
   if (result.hitTimeout || result.failed) {
     return lineFlagsWithStatus(0, 'unavailable', result.hitTimeout ? 'timeout' : 'error');
   }
@@ -729,7 +740,7 @@ const backgroundDiffPlugin = ViewPlugin.fromClass(class {
     requestLiveInputDerivedWorkOnFrame(this.view, this.publishKey, () => {
       if (this.disposed || owner !== this.attempted || owner.doc !== this.view.state.doc
         || owner.baseline !== this.view.state.field(gitBaselineField)
-        || !needsBackgroundComparison(this.view.state, owner.baseline)) return;
+        || !awaitingBackgroundComparison(this.view.state, owner.baseline)) return;
       this.view.dispatch({ effects: acceptBackgroundDiff.of({ ...owner, result }) });
     });
   });
@@ -741,14 +752,12 @@ const backgroundDiffPlugin = ViewPlugin.fromClass(class {
   private schedule(): void {
     const state = this.view.state;
     const baseline = state.field(gitBaselineField);
-    if (!needsBackgroundComparison(state, baseline)
-      || isCurrentComparison(state, state.field(gitDiffLineFlagsField))) return;
+    if (!awaitingBackgroundComparison(state, baseline)) return;
     requestLiveInputDerivedWorkOnFrame(this.view, this.requestKey, () => {
       if (this.disposed) return;
       const current = this.view.state;
       const currentBaseline = current.field(gitBaselineField);
-      if (!needsBackgroundComparison(current, currentBaseline)
-        || isCurrentComparison(current, current.field(gitDiffLineFlagsField))
+      if (!awaitingBackgroundComparison(current, currentBaseline)
         || (this.attempted?.doc === current.doc && this.attempted.baseline === currentBaseline)) return;
       this.attempted = { doc: current.doc, baseline: currentBaseline };
       this.computation.request(currentBaseline.baseText!, readDocumentTextProjection(current.doc));
@@ -758,7 +767,7 @@ const backgroundDiffPlugin = ViewPlugin.fromClass(class {
   update(update: ViewUpdate): void {
     if (this.attempted && (this.attempted.doc !== update.state.doc
       || this.attempted.baseline !== update.state.field(gitBaselineField)
-      || !needsBackgroundComparison(update.state, this.attempted.baseline))) {
+      || !awaitingBackgroundComparison(update.state, this.attempted.baseline))) {
       this.computation.cancel();
       this.attempted = undefined;
     }

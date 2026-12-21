@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Page } from 'puppeteer-core';
 import { launchTestBrowser } from './browser-test-helpers';
+import { installGitDiffWorker } from './git-diff-worker-fixture';
 import { darkBuiltInVisuals } from '../src/shared/builtInVisualBaseline';
 
 const repoRoot = path.resolve(import.meta.dir, '..');
@@ -241,6 +242,7 @@ async function main() {
         }
       };
     ` });
+    await installGitDiffWorker(page);
     await page.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
 
     const preInitFrames = await page.evaluate(async () => {
@@ -809,7 +811,7 @@ async function main() {
         commit: { author: 'fixture', date: '2026-12-01', subject: 'Example revision' }
       } });
     }, initialText);
-    await waitForFrames(page, 2);
+    await page.waitForFunction(() => (window as any).__viewportTestGitDiffSummary().status === 'ready');
     const historyRow = await page.$eval('.changes-review-trigger', el => {
       const button = el as HTMLElement;
       return button.dataset.tooltip?.includes('Example revision') && button.querySelector('.comparison-name')?.textContent === 'Example revision'

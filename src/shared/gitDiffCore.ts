@@ -1,4 +1,4 @@
-import { DefaultLinesDiffComputer } from 'vscode-diff';
+import { LcsDiff, type IDiffChange } from 'vscode-diff';
 import type { DocumentDiff } from '../foundation/documentDiff';
 export type { DocumentDiff, DocumentLineChange, DeletedGap } from '../foundation/documentDiff';
 
@@ -7,7 +7,6 @@ export type DiffComputeOptions = {
 };
 
 const DEFAULT_MAX_COMPUTATION_TIME_MS = 1000;
-const diffComputer = new DefaultLinesDiffComputer();
 
 export function normalizeDiffLine(lineText: string): string {
   return lineText.endsWith('\r') ? lineText.slice(0, -1) : lineText;
@@ -59,69 +58,52 @@ function emptyDocumentDiff(currentLineCount: number, hitTimeout = false, failed 
   };
 }
 
-function computeLineDiff(
-  baseLines: string[],
-  currentLines: string[],
-  options: DiffComputeOptions
-) {
-  return diffComputer.computeDiff(baseLines, currentLines, {
-    ignoreTrimWhitespace: false,
-    computeMoves: false,
-    maxComputationTimeMs: options.maxComputationTimeMs ?? DEFAULT_MAX_COMPUTATION_TIME_MS
-  });
-}
-
 function buildDocumentDiffFromChanges(
   baseLines: string[],
   currentLines: string[],
-  changes: ReturnType<DefaultLinesDiffComputer['computeDiff']>['changes'],
-  hitTimeout: boolean
+  changes: IDiffChange[]
 ): DocumentDiff {
-  const result = emptyDocumentDiff(currentLines.length, hitTimeout);
+  const result = emptyDocumentDiff(currentLines.length);
   let baselineCursor = 1;
   let currentCursor = 1;
 
   for (const change of changes) {
-    const original = change.original;
-    const modified = change.modified;
-    const unchangedCount = Math.min(
-      original.startLineNumber - baselineCursor,
-      modified.startLineNumber - currentCursor
-    );
+    // LcsDiff reports zero-based offsets. Editor lines and mappings start at one.
+    const { originalStart, originalLength, modifiedStart, modifiedLength } = change;
+    const unchangedCount = originalStart + 1 - baselineCursor;
     for (let offset = 0; offset < unchangedCount; offset += 1) {
       result.currentToBaselineLine[currentCursor + offset] = baselineCursor + offset;
     }
 
-    if (original.isEmpty) {
-      for (let line = modified.startLineNumber; line < modified.endLineNumberExclusive; line += 1) {
+    if (!originalLength) {
+      for (let line = modifiedStart + 1; line <= modifiedStart + modifiedLength; line += 1) {
         result.lineChanges.push({ line, kind: 'added' });
       }
-    } else if (modified.isEmpty) {
+    } else if (!modifiedLength) {
       result.deletedGaps.push({
-        boundary: Math.max(0, modified.startLineNumber - 1),
-        baselineFromLine: original.startLineNumber,
-        baselineToLine: original.endLineNumberExclusive - 1
+        boundary: modifiedStart,
+        baselineFromLine: originalStart + 1,
+        baselineToLine: originalStart + originalLength
       });
     } else {
-      const baselineFromLine = original.startLineNumber;
-      const baselineToLine = original.endLineNumberExclusive - 1;
-      const pairedLineCount = Math.min(original.length, modified.length);
-      for (let offset = 0; offset < modified.length; offset += 1) {
-        const line = modified.startLineNumber + offset;
+      const baselineFromLine = originalStart + 1;
+      const baselineToLine = originalStart + originalLength;
+      for (let offset = 0; offset < modifiedLength; offset += 1) {
+        const line = modifiedStart + 1 + offset;
         result.lineChanges.push({
           line,
           kind: 'modified',
           baselineFromLine,
           baselineToLine
         });
-        if (offset < pairedLineCount) {
-          result.currentToBaselineLine[line] = original.startLineNumber + offset;
+        if (offset < originalLength) {
+          result.currentToBaselineLine[line] = baselineFromLine + offset;
         }
       }
     }
 
-    baselineCursor = original.endLineNumberExclusive;
-    currentCursor = modified.endLineNumberExclusive;
+    baselineCursor = originalStart + originalLength + 1;
+    currentCursor = modifiedStart + modifiedLength + 1;
   }
 
   const trailingUnchangedCount = Math.min(
@@ -158,8 +140,15 @@ export function compareDocuments(
     return result;
   }
   try {
-    const diff = computeLineDiff(baseLines, currentLines, options);
-    return buildDocumentDiffFromChanges(baseLines, currentLines, diff.changes, diff.hitTimeout);
+    // Both the gutter and history panes consume whole lines. Character refinement
+    // can exhaust the entire budget on a single rewritten paragraph.
+    const budget = options.maxComputationTimeMs ?? DEFAULT_MAX_COMPUTATION_TIME_MS;
+    const deadline = budget === 0 ? Infinity : Date.now() + budget;
+    const withinBudget = () => Date.now() < deadline;
+    const diff = new LcsDiff({ getElements: () => baseLines }, { getElements: () => currentLines }, withinBudget);
+    const { changes, quitEarly } = diff.ComputeDiff(true);
+    if (quitEarly || !withinBudget()) return emptyDocumentDiff(currentLines.length, true);
+    return buildDocumentDiffFromChanges(baseLines, currentLines, changes);
   } catch {
     // A diff failure must not destabilize the editor transaction that requested it.
     return emptyDocumentDiff(currentLines.length, false, true);
