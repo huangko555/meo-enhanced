@@ -659,10 +659,10 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.equal(await page.$$eval(surface + '[contenteditable=false]', nodes => nodes.length), 2);
   assert.equal(await page.$('.version-history .mode-group:not([hidden])'), null);
   assert.equal(await page.$eval('.version-history-exit', button => button.getAttribute('aria-label')), zh ? '退出比较' : 'Exit comparison');
-  assert.ok(await page.$('.version-history-exit svg circle + path[d="m15 9-6 6"] + path[d="m9 9 6 6"]'),
-    'Exit comparison uses a circled close icon');
-  assert.equal(await page.$$eval('.history-close svg:not(:has(circle))', nodes => nodes.length), 2,
-    'Closing an individual pane retains a plain close icon');
+  const closeIcons = await page.$$eval('.version-history-exit svg, .history-close svg', icons =>
+    icons.map(svg => Array.from(svg.children, child => child.getAttribute('d'))));
+  assert.deepEqual(closeIcons, Array(3).fill(['M18 6 6 18', 'm6 6 12 12']),
+    'Exit comparison and both pane controls share the same plain close icon');
   assert.equal(await page.$$eval('.history-pane-toolbar .history-restore svg path[d="M2 15h10"]', nodes => nodes.length), 2,
     'Both panes use the arrow entering a document for restore');
   assert.deepEqual(await pickerLabels(),

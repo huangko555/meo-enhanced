@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowLeftRight, LockKeyhole, X, createElement } from 'lucide';
+import { ArrowLeft, ArrowLeftRight, LockKeyhole, createElement } from 'lucide';
 import { historyIcons } from './commandIcons';
 import type { DocumentVersionsRequest, DocumentVersionsResult } from '../../../src/protocol/documentVersions';
 import type { GitBaselinePayload, GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../../../src/protocol/git';
@@ -195,14 +195,14 @@ export function createVersionHistory(options: {
     const s = strings();
     for (const [item, shape, label, compact] of [
       [back, ArrowLeft, s.returnToEditor, window.innerWidth <= (target ? 940 : 820)],
-      [exitComparison, historyIcons.exitComparison, s.historyExitComparison, window.innerWidth <= 820],
+      [exitComparison, historyIcons.close, s.historyExitComparison, window.innerWidth <= 820],
       [compare, ArrowLeftRight, s.historyCompare, window.innerWidth <= 480],
       [left.save, null, s.historySaveAs, true],
       [right.save, null, s.historySaveAs, true],
       [left.restore, historyIcons.restore, s.historyRestore, true],
       [right.restore, historyIcons.restore, s.historyRestore, true],
-      [closeBase, X, s.historyCloseBase, true],
-      [closeTarget, X, s.historyCloseTarget, true],
+      [closeBase, historyIcons.close, s.historyCloseBase, true],
+      [closeTarget, historyIcons.close, s.historyCloseTarget, true],
       [locked, LockKeyhole, s.historyReadOnly, window.innerWidth <= 660]
     ] as const) {
       if (item.getAttribute('aria-label') === label && item.hasAttribute('data-tooltip') === compact) continue;
