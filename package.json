@@ -1001,6 +1001,7 @@
     "test:block-inner-history": "bun scripts/test-block-inner-history.ts",
     "test:rendered-block-history-stress": "bun scripts/test-rendered-block-history-stress.ts",
     "test:html-break-rendering": "bun scripts/test-html-break-rendering.ts",
+    "test:html-math": "bun scripts/test-html-math.ts",
     "test:editor-stability": "bun scripts/test-editor-stability.ts",
     "test:highlight": "bun scripts/test-highlight.ts && bun scripts/test-preview-code-highlight-layout.ts && bun scripts/test-highlight-typing.ts",
     "test:changes-review": "bun scripts/test-changes-review.ts && bun scripts/test-git-diff-background.ts",

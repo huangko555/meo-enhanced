@@ -32,6 +32,7 @@ import { isSupportedHtmlTag, isCustomHtmlTag } from '../../../src/shared/htmlPol
 import { createHtmlDocumentStyles, collectHtmlDocumentStyles, readHtmlDocumentStyles } from './htmlDocumentStyles';
 import { usesBackgroundMarkdownStructure } from '../editor/backgroundMarkdownStructure';
 import { resolveHtmlResources } from './htmlResources';
+import { createLatexMathElement } from './math';
 import { rememberHtmlNativeContent, updateHtmlContentDom } from './htmlContentDom';
 import { isExternalDocumentPresentation } from '../editor/externalDocumentPresentation';
 import { scanHtmlTags, splitHtmlBlockFragments } from '../../../src/foundation/htmlSyntax';
@@ -228,7 +229,7 @@ function htmlHasVisibleContent(source: string, styled = false): boolean {
     style.display = display;
     const children = node.children.map(child => paint(child, color, textSize, visibility, style, direction));
     const media = ['img', 'hr', 'br', 'table', 'li', 'svg', 'audio', 'video', 'input', 'button', 'select', 'textarea', 'meter', 'progress'].includes(node.name)
-      || styled && Boolean(node.attribs.class?.trim());
+      || styled && Boolean(node.attribs.class?.trim()) || 'data-math-mode' in node.attribs;
     const borders = ['top', 'right', 'bottom', 'left'].map(side => {
       const kind = style[`border-${side}-style`]?.toLowerCase() ?? 'none';
       const width = style[`border-${side}-width`] ?? 'medium';
@@ -907,6 +908,23 @@ function enhanceImages(
   }
 }
 
+/** Replace the parser's inert math markers with rendered formulas. The markup is
+ * generated here from the formula text, never copied from authored HTML. */
+function renderHtmlMathPlaceholders(root: ParentNode): void {
+  for (const marker of Array.from(root.querySelectorAll<HTMLElement>('[data-math-mode]'))) {
+    const mode = marker.getAttribute('data-math-mode') === 'display' ? 'display' : 'inline';
+    try {
+      const binary = atob(marker.getAttribute('data-math-b64') ?? '');
+      const content = new TextDecoder().decode(Uint8Array.from(binary, character => character.charCodeAt(0)));
+      const math = createLatexMathElement(content, mode);
+      if (math) marker.replaceWith(math);
+      else marker.replaceWith(document.createTextNode(content));
+    } catch {
+      marker.remove();
+    }
+  }
+}
+
 function createSanitizedHtml(
   source: string,
   inline: boolean,
@@ -922,6 +940,7 @@ function createSanitizedHtml(
   const template = document.createElement('template');
   template.innerHTML = rendered;
   sanitizeElementTree(template.content);
+  renderHtmlMathPlaceholders(template.content);
   // Color inheritance depends on authored HTML, not the virtual editor's
   // changing inline styles. A [style] ancestor selector invalidates the entire
   // reading viewport whenever CodeMirror adjusts its virtual padding.

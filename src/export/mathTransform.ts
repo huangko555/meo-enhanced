@@ -2,9 +2,21 @@ import MarkdownIt from 'markdown-it';
 import { findFencedDisplayMathEnd, parseLatexMathAt, renderLatexMathPresentation, type LatexMathMode } from './math';
 import { mathFenceBodyRange } from '../shared/mathFence';
 
+function utf8ToBase64(content: string): string {
+  // The Webview HTML reading path shares this transform and has no Buffer global.
+  if (typeof Buffer !== 'undefined') return Buffer.from(content, 'utf8').toString('base64');
+  let binary = '';
+  for (const byte of new TextEncoder().encode(content)) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function mathPlaceholder(content: string, mode: LatexMathMode): string {
+  return `<span data-math-mode="${mode}" data-math-b64="${utf8ToBase64(content)}"></span>`;
+}
+
 function mathSourceAttribute(content: string, mode: LatexMathMode): string {
   // KaTeX's display HTML does not retain the expression needed by Preview copy.
-  return mode === 'display' ? ` data-source-b64="${Buffer.from(content, 'utf8').toString('base64')}"` : '';
+  return mode === 'display' ? ` data-source-b64="${utf8ToBase64(content)}"` : '';
 }
 
 export function installMathTransform(
@@ -15,6 +27,8 @@ export function installMathTransform(
     githubStyle?: boolean;
     deferDisplay?: boolean;
     output?: 'html' | 'mathml';
+    /** Emit an inert marker; the caller renders it after its own sanitization. */
+    placeholder?: boolean;
   } = {}
 ): void {
   const lookingAhead = new WeakSet<object>();
@@ -74,6 +88,12 @@ export function installMathTransform(
     if (options.githubStyle && math.mode === 'display' && listInlineTokens.has(state.tokens)) return false;
     if (options.githubStyle && /\n[ \t]*\n/.test(math.raw)) return false;
     if (!silent) {
+      if (options.placeholder) {
+        if (!renderLatexMathPresentation(math.content, math.mode)) return false;
+        state.push('html_inline', '', 0).content = mathPlaceholder(math.content, math.mode);
+        state.pos = math.to;
+        return true;
+      }
       const presentation = renderLatexMathPresentation(math.content, math.mode, options.deferDisplay, options.output);
       if (!presentation) return false;
       const node = state.push('html_inline', '', 0);
