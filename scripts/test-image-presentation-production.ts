@@ -351,7 +351,7 @@ async function main(): Promise<void> {
         (window as any).__imageHoverEditor = editor;
       }, large);
       for (const [alt, expected, compact = false] of [
-        ['Short', 'below'], ['Regular', 'inside'], ['Narrow', 'above'], ['Linked table image', 'above'], ['Narrow', 'above', true]
+        ['Short', 'below'], ['Regular', 'inside'], ['Narrow', 'above'], ['Linked table image', 'below'], ['Narrow', 'above', true]
       ] as const) {
         await page.mouse.move(1, 1);
         if (compact) {
@@ -383,7 +383,8 @@ async function main(): Promise<void> {
           const buttons = Array.from(toolbar.querySelectorAll(':scope > button'), button => {
             const rect = button.getBoundingClientRect();
             const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-            return { x, y, reachable: button.contains(document.elementFromPoint(x, y)) };
+            const hit = document.elementFromPoint(x, y);
+            return { x, y, reachable: button.contains(hit), hit: hit?.getAttribute('class') };
           });
           return { placement, opacity: getComputedStyle(toolbar).opacity, buttons,
             topInset: actions.top - picture.top, rightInset: picture.right - actions.right,
@@ -395,7 +396,7 @@ async function main(): Promise<void> {
         assert.equal(geometry.placement, expected, alt);
         assert.deepEqual({ rect: geometry.rect, scrollHeight: geometry.scrollHeight }, before, 'hover preserves image and scroll geometry');
         assert.equal(geometry.buttons.length, alt === 'Linked table image' ? 3 : 2);
-        assert.ok(geometry.buttons.every(button => button.reachable), `${alt} exposes all buttons`);
+        assert.ok(geometry.buttons.every(button => button.reachable), `${alt} exposes all buttons: ${JSON.stringify(geometry)}`);
         if (expected === 'inside') {
           assert.ok(Math.abs(geometry.topInset - 5) < 0.5, 'the regular toolbar keeps its top inset');
           assert.ok(Math.abs(geometry.rightInset - 5) < 0.5, 'the regular toolbar keeps its right inset');
@@ -416,6 +417,7 @@ async function main(): Promise<void> {
           await settleControlAnimations();
           assert.equal(await toolbarOpacity(), '1', `${alt} keeps the toolbar visible during pointer travel`);
           if (alt === 'Linked table image') {
+            assert.ok(await page.$('.meo-edge-column'), 'The header actions remain available alongside the image toolbar');
             assert.equal(await image.evaluate(node => node.closest('th, td')!.querySelectorAll('[data-tooltip-link-href="#target"]').length),
               1, 'The image toolbar is the only jump button in this cell');
             if (process.env.MEO_TEST_SCREENSHOTS && !large) {

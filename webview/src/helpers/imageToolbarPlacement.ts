@@ -30,9 +30,13 @@ export function placeImageToolbar(
   let y = Math.min(imageTop + topInset, imageBottom - height);
   if (width > imageWidth || height > imageHeight) {
     // Meet the image edge so the pointer can cross directly into the toolbar.
-    if (imageTop - height >= top) y = imageTop - height;
+    // A Live table's column handle straddles the header edge, including
+    // its 4px pointer margin. Keep that target and the image actions disjoint.
+    const header = scroller && image.closest('th[data-table-col]');
+    const aboveLimit = header ? Math.max(top, header.getBoundingClientRect().top + 9) : top;
+    if (imageTop - height >= aboveLimit) y = imageTop - height;
     else if (imageBottom + height <= bottom) y = imageBottom;
-    else y = Math.max(top, Math.min(bottom - height, imageTop));
+    else y = Math.max(top, Math.min(bottom - height, Math.max(aboveLimit, imageTop)));
   }
   toolbar.style.left = `${x}px`;
   toolbar.style.top = `${y}px`;
