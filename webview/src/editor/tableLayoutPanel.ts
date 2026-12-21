@@ -1,5 +1,5 @@
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
-import { ChevronDown, LocateFixed, RotateCcw, X, createElement } from 'lucide';
+import { ChevronDown, MapPin, RotateCcw, X, createElement } from 'lucide';
 import { planAutomaticTableWidths } from '../../../src/foundation/automaticTableWidths';
 import { createTableColumnWidthSamples } from '../../../src/foundation/tableColumnWidthSamples';
 import type { ColumnWidth, TableSizing } from '../../../src/foundation/tableLayouts';
@@ -255,7 +255,7 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
     locate.type = 'button';
     locate.dataset.tooltip = t('定位到' + ordinal, 'Go to ' + ordinal);
     locate.setAttribute('aria-label', locate.dataset.tooltip);
-    locate.append(createElement(LocateFixed, { width: 16, height: 16, 'aria-hidden': 'true' }));
+    locate.append(createElement(MapPin, { width: 16, height: 16, 'aria-hidden': 'true' }));
     bindSettingsConfirmation(locate, {
       id: 'meo-locate-table-' + line, language, emphasis: 'primary',
       needsConfirmation: () => changes.size > 0,
