@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
+import { Download } from 'lucide';
 import { launchTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
 
@@ -142,7 +143,10 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await page.$eval('.preview-options-panel', panel => (panel as HTMLElement).hidden), true);
   assert.equal(await page.$eval('.preview-export-trigger', element => element.textContent?.trim()), '导出为…');
-  assert.equal(await page.$eval('.preview-export-trigger svg path', path => path.getAttribute('d')?.startsWith('M14 17a1 1 0 1 0 0 2z') && path.getAttribute('fill') === 'currentColor'), true);
+  assert.deepEqual(await page.$eval('.preview-export-trigger svg', svg => ({
+    paths: Array.from(svg.children, child => child.getAttribute('d')),
+    stroke: svg.getAttribute('stroke'), fill: svg.getAttribute('fill')
+  })), { paths: Download.map(([, attrs]) => attrs.d), stroke: 'currentColor', fill: 'none' });
   assert.equal(await page.$$eval('.preview-export-menu-action', elements => elements.length), options.length);
   const formatIconColors = await page.$$eval('.preview-export-menu-action', elements => elements.map(element => {
     const icon = element.querySelector('img');

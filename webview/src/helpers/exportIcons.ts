@@ -1,3 +1,5 @@
+import { createElement, Download } from 'lucide';
+
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const page = (fill: string): string => `<path fill="${fill}" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/>`;
 
@@ -32,15 +34,6 @@ export const createExportFormatIcon = (format: ExportIconFormat): HTMLImageEleme
   return icon;
 };
 
-export const createExportButtonIcon = (): SVGSVGElement => {
-  const icon = document.createElementNS(svgNamespace, 'svg');
-  icon.setAttribute('viewBox', '0 0 24 24');
-  icon.setAttribute('width', '16');
-  icon.setAttribute('height', '16');
-  icon.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(svgNamespace, 'path');
-  path.setAttribute('fill', 'currentColor');
-  path.setAttribute('d', 'M14 17a1 1 0 1 0 0 2zm4.707-2.536a1 1 0 1 0-1.414 1.415l.707-.707zM20.828 18l.707.707a1 1 0 0 0 0-1.414zm-3.535 2.121a1 1 0 0 0 1.414 1.415L18 20.828zm-3-16.828L13.586 4zM19 8.414h-1V9h2v-.586zM19 9h-1v3h2V9zM6 3v1h7V2H6zm7 0v1h.586V2H13zm1.293.293L13.586 4L18 8.414l.707-.707l.707-.707L15 2.586zM13 3h-1v5.5h2V3zm.5 6v1H19V8h-5.5zM5 20h1V4H4v16zm9-2v1h6.328v-2H14zm4-2.828l-.707.707l2.828 2.828l.707-.707l.707-.707l-2.828-2.828zM20.828 18l-.707-.707l-2.828 2.828l.707.707l.707.707l2.828-2.828zM6 21v1h6v-2H6zm-1-1H4a2 2 0 0 0 2 2v-2zm8-11.5h-1a1.5 1.5 0 0 0 1.5 1.5V8a.5.5 0 0 1 .5.5zM6 3V2a2 2 0 0 0-2 2h2zm7.586 0v1l.707-.707l.707-.707A2 2 0 0 0 13.586 2zM19 8.414h1A2 2 0 0 0 19.414 7l-.707.707l-.707.707z');
-  icon.appendChild(path);
-  return icon;
-};
+export const createExportButtonIcon = () => createElement(Download, {
+  width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true'
+});

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ClockArrowLeft } from 'lucide';
 import type { Browser, Page } from 'puppeteer-core';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import { compareDocuments } from '../src/shared/gitDiffCore';
@@ -720,8 +721,10 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     icons.map(svg => Array.from(svg.children, child => child.getAttribute('d'))));
   assert.deepEqual(closeIcons, Array(3).fill(['M18 6 6 18', 'm6 6 12 12']),
     'Exit comparison and both pane controls share the same plain close icon');
-  assert.equal(await page.$$eval('.history-pane-toolbar .history-restore svg path[d="M2 15h10"]', nodes => nodes.length), 2,
-    'Both panes use the arrow entering a document for restore');
+  const restorePaths = ClockArrowLeft.map(([, attrs]) => attrs.d);
+  assert.deepEqual(await page.$$eval('.history-pane-toolbar .history-restore svg', icons =>
+    icons.map(svg => Array.from(svg.children, child => child.getAttribute('d')))),
+    [restorePaths, restorePaths], 'Both panes use the clock with a left arrow for restore');
   assert.deepEqual(await pickerLabels(),
     zh ? ['基准', '对比'] : ['Base', 'Target']);
   const panes = '.version-history .has-comparison .editor-host';
@@ -1020,7 +1023,8 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     });
     await page.click(bar + ' .history-restore');
     await page.waitForSelector(prompt);
-    assert.ok(await page.$(prompt + ' header svg path[d="M2 15h10"]'), 'The confirmation uses the same restore icon');
+    assert.deepEqual(await page.$eval(prompt + ' header > svg', svg =>
+      Array.from(svg.children, child => child.getAttribute('d'))), restorePaths, 'The confirmation uses the same restore icon');
     const labels = await page.$$eval(prompt + ' footer button', buttons => buttons.map(b => b.textContent));
     assert.deepEqual(labels, zh ? ['取消', '直接还原', '另存后还原…'] : ['Cancel', 'Restore directly', 'Save copy & restore…']);
     assert.equal(await page.$eval(prompt + ' footer button', b => document.activeElement === b), true);

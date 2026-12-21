@@ -3,7 +3,7 @@ import {
   type IconNode, AArrowDown, AArrowUp, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpToLine,
   BetweenHorizontalEnd, BetweenHorizontalStart, Bold, BookOpen, Brackets, BrushCleaning, ChevronDown,
   ChevronUp, ChevronsDown, ChevronsDownUp, ChevronsUp, ChevronsUpDown, Clipboard, X,
-  Code, Copy, CornerDownLeft, Ellipsis, Eye, FileCheck2, FileInput, FilePenLine, FolderInput,
+  ClockArrowLeft, Code, Copy, CornerDownLeft, Ellipsis, Eye, FileCheck2, FilePenLine, FolderInput,
   FolderTree, Hash, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Highlighter, History, Image,
   Italic, Keyboard, LayoutTemplate, Link, List, ListChecks, ListCollapse, ListFilter, ListOrdered,
   ListTree, Maximize, MessageSquare, MessageSquareText, Minimize, Minus, PanelTop, Pencil, Quote,
@@ -17,7 +17,7 @@ export type ActionIcon = IconNode | (() => SVGElement | HTMLImageElement);
 
 export const historyIcons = {
   close: X,
-  restore: FileInput
+  restore: ClockArrowLeft
 };
 
 // Stateful glyphs and the host's custom renderers are supplied by the toolbar.
