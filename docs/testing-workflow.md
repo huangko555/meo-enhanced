@@ -389,6 +389,12 @@ Choose only areas affected by the change. Several areas may be run one after
 another for a cross-cutting fix; the workflow never escalates itself to the
 full suite.
 
+| Behavior under test | Targeted pack | Narrower checks |
+| --- | --- | --- |
+| Undo and redo of editor commands | `history` | See [shared undo/redo acceptance](#shared-undoredo-acceptance). |
+| Version history, snapshots and Git comparisons | `changes` | `bun scripts/test-changes-review-consistency.ts` exercises the UI. `bun run test:changes-review` covers diff logic and background work only. |
+| Column priority, sticky headers and keyboard menus | `table` | `bun scripts/test-table-column-width-responsive.ts` and `bun scripts/test-table-context-menu-production.ts` cover the menu interactions. |
+
 For a sampled real-document UAT, use:
 
 ```shell

@@ -351,6 +351,13 @@ function collectTransitiveTestScripts(
 const fullDirectScripts = collectTransitiveTestScripts('test', packageScripts);
 const executableScripts = new Set(prepareWorkflow(release, packageScripts)
   .flatMap(stage => stage.groups.flat()).map(task => task.command.args[0]));
+const tablePlan = createTestWorkflowPlan(parseTestWorkflowRequest(['targeted', 'table']));
+const tableScripts = prepareWorkflow(tablePlan, packageScripts)
+  .flatMap(stage => stage.groups.flat()).map(task => task.command.args[0]);
+for (const contract of ['scripts/test-table-column-width-responsive.ts', 'scripts/test-table-context-menu-production.ts']) {
+  assert.equal(tableScripts.filter(script => script === contract).length, 1, `Run ${contract} once in targeted table`);
+  assert.ok(executableScripts.has(contract), `Keep ${contract} in release`);
+}
 for (const script of fullDirectScripts) {
   assert.ok(executableScripts.has(script), `Expanded release execution must retain ${script}`);
 }

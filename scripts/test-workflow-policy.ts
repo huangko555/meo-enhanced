@@ -124,6 +124,8 @@ function targetedCommands(
         script('scripts/test-table-column-width-policy.ts'),
         script('scripts/test-table-column-width-lifecycle.ts'),
         script('scripts/test-table-column-resize-viewport.ts'),
+        script('scripts/test-table-column-width-responsive.ts'),
+        script('scripts/test-table-context-menu-production.ts'),
         script('scripts/test-table-diff-refresh.ts'),
         script('scripts/test-table-body-interaction-sticky-production.ts'),
         script('scripts/test-table-input-visual-stability.ts'),
