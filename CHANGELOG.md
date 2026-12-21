@@ -3,6 +3,16 @@
 This changelog retains the release history of the original Markdown Editor
 Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
+## 0.4.15
+
+- Browse Git revisions and saved snapshots, compare two versions side by side, and restore a version or save a separate copy. You can keep a copy of your current draft before restoring.
+- Adjust table widths in Live or Preview and choose which columns get extra space. Widths carry over to exported documents. Jump to a table directly from the column width panel.
+- Use row and column menus to insert, move, align and sort table content. The controls stay visible while you select text or cells. Move toward a pinned header from above to reveal its column controls.
+- View images and diagrams in a shared fullscreen viewer. HTML exports with a table of contents also support image viewing and column resizing.
+- Export a built-in preview preset as an editable copy. Manage optional document checks from their group headers.
+- The compact toolbar is now the default. The formatting toolbar and its shadow disappear when the selected text scrolls out of view.
+- Fixed conflicts between concurrent snapshot operations and protected document copies from competing writes.
+
 ## 0.4.14
 
 - Live search keeps matches highlighted across formatting and long jumps. In paragraphs and table cells, it reveals hidden Markdown only for the current match.
