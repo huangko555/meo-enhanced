@@ -1,5 +1,15 @@
 import type { DocumentDiff } from '../../../src/foundation/documentDiff';
 
+// The editable gutter treats an emptied document as a modified editor line.
+// History counts only the deleted content lines and skips the trailing editor placeholder.
+export function compareToEmptyVersion(text: string, lines: number): DocumentDiff {
+  const removed = !text ? 0 : lines - Number(text.endsWith('\n'));
+  return {
+    lineChanges: [], deletedGaps: removed ? [{ boundary: 0, baselineFromLine: 1, baselineToLine: removed }] : [],
+    currentToBaselineLine: new Int32Array(1), hitTimeout: false, failed: false
+  };
+}
+
 // Project the worker's right-hand changes onto both documents. A replacement
 // reports the same original range once per new line, so consume that range once.
 export function versionComparison(diff: DocumentDiff, leftLines: number, rightLines: number) {

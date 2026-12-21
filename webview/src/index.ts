@@ -72,6 +72,7 @@ import { documentWorkLimits } from '../../src/foundation/largeDocument';
 import { createFailureNoticeManager, getErrorMessage, isTransientMermaidRuntimeError, shouldAutoFallbackToSourceForLiveError, logWebviewRenderError, type EditorNoticeAction, type FailureNoticeManager } from './helpers/errors';
 import { canRunAction, runCustomShortcut, runShortcutCommand, createCustomShortcutMatcher, isPrimaryModifier, isShortcutKey, resolveReadingShortcut, handleEditorShortcut, webviewShortcutPlatform, type ShortcutHandlerContext } from './helpers/shortcuts';
 import { createBackgroundDocumentDiff } from './helpers/backgroundDocumentDiff';
+import { compareToEmptyVersion } from './application/versionComparison';
 import { createVersionComparisonView } from './adapters/versionComparisonView';
 import { normalizeDocumentText } from '../../src/foundation/documentText';
 import { bindFindPanelControls, createFindPanel, createFindPanelController, type FindPanelController } from './helpers/findPanel';
@@ -3965,7 +3966,8 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
             onSideChange(side);
             refreshTarget();
           });
-          diff.request(text, otherText);
+          if (otherText === '') comparison.publish(compareToEmptyVersion(text, base.source.lines));
+          else diff.request(text, otherText);
         }
       }
       line = 1;

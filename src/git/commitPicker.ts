@@ -10,11 +10,13 @@ export function createGitCommitPicker(
 ) {
   let metadata: GitBaselinePayload | undefined;
   let entries: FileCommit[] = [];
+  let lastPage: { offset: number; more: boolean } | undefined;
   let generation = 0;
 
   const close = () => {
     generation++;
     metadata = undefined;
+    lastPage = undefined;
     entries = [];
   };
 
@@ -28,6 +30,7 @@ export function createGitCommitPicker(
         const { offset } = request;
         if (offset === 0) {
           entries = [];
+          lastPage = undefined;
           metadata = undefined;
           const tip = await getMetadata();
           if (!current()) return;
@@ -37,12 +40,18 @@ export function createGitCommitPicker(
           }
           metadata = tip;
         }
-        if (!metadata || offset !== entries.length) return failed;
-        const page = await readFileHistory(metadata, offset, offset ? 10 : 5);
-        if (!current()) return;
-        entries.push(...page.entries);
-        return { ...reply, kind: 'page', more: page.more,
-          entries: page.entries.map(({ oid, author, subject, date }) => ({ oid, author, subject, date })) };
+        if (!metadata) return failed;
+        // A response may time out after the host has already advanced the cursor.
+        // Replay just the last page from this session without appending it twice.
+        if (offset !== lastPage?.offset) {
+          if (offset !== entries.length) return failed;
+          const page = await readFileHistory(metadata, offset, offset ? 10 : 5);
+          if (!current()) return;
+          entries.push(...page.entries);
+          lastPage = { offset, more: page.more };
+        }
+        return { ...reply, kind: 'page', more: lastPage.more,
+          entries: entries.slice(offset).map(({ oid, author, subject, date }) => ({ oid, author, subject, date })) };
       }
 
       let choice: GitBaselinePayload | null = null;

@@ -138,6 +138,9 @@ try {
   const earlier = await list(5);
   assert.ok(earlier?.kind === 'page' && !earlier.more);
   assert.deepEqual(earlier.entries.map(entry => entry.subject), ['rename', 'fixture']);
+  const replay = await picker.handle({ ...request, requestId: 'retry-page', action: 'list', offset: 5 });
+  assert.deepEqual(replay, { ...earlier, requestId: 'retry-page' }, 'Retry a page whose first response did not arrive');
+  assert.equal((await list(4))?.kind, 'error', 'Arbitrary offsets must not expand the listed history');
   assert.equal((await picker.handle({ ...request, action: 'read', oid: 'a'.repeat(40) }))?.kind, 'error');
   const preview = await picker.handle({ ...request, action: 'read', oid: capturedCommit });
   assert.equal(preview?.kind === 'text' && preview.text, '# Committed\n\nbody\n');

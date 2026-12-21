@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp, createElement } from 'lucide';
 import type { DocumentDiff } from '../../../src/foundation/documentDiff';
+import { overlayScrollbar } from './overlayScrollbar';
 import { versionComparison } from '../application/versionComparison';
 import type { UiStrings } from '../application/uiLanguage';
 
@@ -36,6 +37,7 @@ export function createVersionComparisonView(bar: HTMLElement, left: Pane, right:
   list.className = 'preview-dropdown-panel history-change-list';
   const pageSize = 30;
   list.hidden = true;
+  overlayScrollbar(list);
   function hideList() {
     list.hidden = true;
     counts.setAttribute('aria-expanded', 'false');

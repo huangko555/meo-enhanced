@@ -1,4 +1,5 @@
-import { ArrowLeft, ArrowLeftRight, LockKeyhole, RotateCcw, X, createElement } from 'lucide';
+import { ArrowLeft, ArrowLeftRight, LockKeyhole, X, createElement } from 'lucide';
+import { historyIcons } from './commandIcons';
 import type { DocumentVersionsRequest, DocumentVersionsResult } from '../../../src/protocol/documentVersions';
 import type { GitBaselinePayload, GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../../../src/protocol/git';
 import type { ChangesReviewBaseline } from '../application/changesReview';
@@ -9,13 +10,9 @@ import type { DocumentCopyResult } from '../../../src/protocol/documentCopy';
 import { createReviewDialog, reviewButton } from './reviewDialog';
 import { versionTime } from '../application/versionTime';
 import { appendVersionLabel, recentVersionLimit, snapshotLabel, snapshotOption, snapshotTime, versionLines } from './versionOption';
+import { overlayScrollbar } from './overlayScrollbar';
 import { createRequestPrefix } from './requestIdentity';
 import { alignDropdown, createToolbarDropdownTrigger } from './toolbarDropdown';
-
-const columnsOff: typeof ArrowLeft = [
-  ['path', { d: 'M7 3h12a2 2 0 0 1 2 2v12M3 3v16a2 2 0 0 0 2 2h16M12 3v5M12 12v9' }],
-  ['path', { d: 'm2 2 20 20' }]
-];
 
 type RestoreChoice = 'direct' | 'copy';
 type Version = {
@@ -26,6 +23,7 @@ type Version = {
   text?: string;
   snapshot?: SnapshotInfo;
   unlistedCommit?: boolean;
+  readFailed?: boolean;
 };
 type Request = DocumentVersionsRequest | GitHistoryRequest | { type: 'closeGitHistory' };
 
@@ -123,7 +121,7 @@ export function createVersionHistory(options: {
     return new Promise(resolve => {
       const s = strings();
       const cancel = () => finish(null);
-      const modal = createReviewDialog('history-restore-dialog', RotateCcw, s.historyRestoreTitle, s.historyCancel, cancel);
+      const modal = createReviewDialog('history-restore-dialog', historyIcons.restore, s.historyRestoreTitle, s.historyCancel, cancel);
       const name = document.createElement('div');
       name.textContent = label;
       name.dataset.tooltip = label;
@@ -197,12 +195,12 @@ export function createVersionHistory(options: {
     const s = strings();
     for (const [item, shape, label, compact] of [
       [back, ArrowLeft, s.returnToEditor, window.innerWidth <= (target ? 940 : 820)],
-      [exitComparison, columnsOff, s.historyExitComparison, window.innerWidth <= 820],
+      [exitComparison, historyIcons.exitComparison, s.historyExitComparison, window.innerWidth <= 820],
       [compare, ArrowLeftRight, s.historyCompare, window.innerWidth <= 480],
       [left.save, null, s.historySaveAs, true],
       [right.save, null, s.historySaveAs, true],
-      [left.restore, RotateCcw, s.historyRestore, true],
-      [right.restore, RotateCcw, s.historyRestore, true],
+      [left.restore, historyIcons.restore, s.historyRestore, true],
+      [right.restore, historyIcons.restore, s.historyRestore, true],
       [closeBase, X, s.historyCloseBase, true],
       [closeTarget, X, s.historyCloseTarget, true],
       [locked, LockKeyhole, s.historyReadOnly, window.innerWidth <= 660]
@@ -226,6 +224,7 @@ export function createVersionHistory(options: {
   const menu = document.createElement('div');
   menu.className = 'preview-dropdown-panel version-history-menu';
   menu.hidden = true;
+  overlayScrollbar(menu);
   const list = document.createElement('div');
   list.setAttribute('role', 'listbox');
   list.id = 'version-history-options';
@@ -335,7 +334,8 @@ export function createVersionHistory(options: {
     compare.disabled = !selected || selected.text === undefined || versions.length < 2;
     setBase.disabled = !selected || selected.text === undefined || target?.text === undefined;
     list.setAttribute('aria-label', choosingTarget ? s.historyTarget : target ? s.historyBase : s.versionHistory);
-    status.textContent = actionError || (problem ? s[problem] : '');
+    const notice = problem === 'historyEmpty' && retry ? 'historyUnavailable' : problem;
+    status.textContent = actionError || (notice ? s[notice] : '');
     status.hidden = !status.textContent;
     status.dataset.tooltip = status.textContent;
     status.dataset.tooltipKind = 'fulltext';
@@ -352,6 +352,7 @@ export function createVersionHistory(options: {
         toggleMenu(false);
         initialGit = false;
         if (version !== (choosingTarget ? target : selected) || version.text === undefined) {
+          version.readFailed = false;
           if (choosingTarget) {
             target = version;
             if (selector === compare) {
@@ -439,7 +440,9 @@ export function createVersionHistory(options: {
       if (version.unlistedCommit) continue;
       if ((version.key.startsWith('snapshot:') || version.key.startsWith('git:')) && version !== selected && version !== target) version.text = undefined;
     }
-    const missing = [selected, target].find(version => version && version.text === undefined);
+    // A failure belongs to one version. Keep loading the other pane, and retry
+    // the failed one only when the user selects it again.
+    const missing = [selected, target].find(version => version && !version.readFailed && version.text === undefined);
     if (missing) {
       view?.show(selected, target, activeSide === 'target');
       problem = 'loading';
@@ -454,22 +457,24 @@ export function createVersionHistory(options: {
               missing.text = result.value.text;
               present();
             } else {
-              problem = 'historyUnavailable';
-              render();
+              missing.readFailed = true;
+              present();
             }
           });
         }
         return render();
       }
       const oid = missing.key.slice(4);
-      if (gitRequest?.action === 'read' && gitRequest.oid === oid) return render();
+      // The host advances its page cursor before the reply arrives. Consume that reply
+      // before starting a read so rapid selection cannot lose a page.
+      if (gitRequest?.action === 'list' || (gitRequest?.action === 'read' && gitRequest.oid === oid)) return render();
       return requestGit({ type: 'gitHistoryRequest', requestId: createRequestPrefix(), action: 'read', oid });
     }
     if (gitRequest?.action === 'read') {
       window.clearTimeout(gitTimer);
       gitRequest = undefined;
     }
-    problem = undefined;
+    problem = selected.readFailed || target?.readFailed ? 'historyUnavailable' : undefined;
     view?.show(selected, target, activeSide === 'target');
     render();
   }
@@ -552,6 +557,7 @@ export function createVersionHistory(options: {
       offset += message.entries.length;
       hasMore = message.more;
       message.entries.forEach(entry => addCommit(entry));
+      if (problem === 'historyEmpty' && message.entries.length) problem = undefined;
     } else if (message.kind === 'error' && request.action === 'list') {
       retry = message.reason === 'error';
     } else if (request.action === 'read') {
@@ -568,7 +574,12 @@ export function createVersionHistory(options: {
         version.text = message.text;
         return present();
       }
-      problem = 'historyUnavailable';
+      initialGit = false;
+      version.readFailed = true;
+      return present();
+    }
+    if (request.action === 'list' && [selected, target].some(v => v?.key.startsWith('git:') && !v.readFailed && v.text === undefined)) {
+      return present();
     }
     chooseInitial();
   }

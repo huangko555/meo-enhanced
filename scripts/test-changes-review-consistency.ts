@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { Browser, Page } from 'puppeteer-core';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import { compareDocuments } from '../src/shared/gitDiffCore';
-import { versionComparison } from '../webview/src/application/versionComparison';
+import { compareToEmptyVersion, versionComparison } from '../webview/src/application/versionComparison';
 import { installGitDiffWorker } from './git-diff-worker-fixture';
 
 const repoRoot = path.resolve(import.meta.dir, '..');
@@ -326,6 +326,89 @@ async function assertPreviewHistory(page: Page, large: boolean) {
   console.log('Full Preview history roundtrip passed: ' + (large ? 'large' : 'ordinary'));
 }
 
+async function assertConcurrentHistory(page: Page) {
+  await installGitDiffWorker(page);
+  const choose = async (side: string, version: string) => {
+    await page.click('.version-history-select[data-side="' + side + '"]');
+    await page.click('[data-version^="' + version + '"]');
+  };
+  const lastGit = () => page.evaluate(() => (window as any).__hostMessages.findLast((m: any) => m.type === 'gitHistoryRequest'));
+  const reply = (requestId: string, data: object) => page.evaluate(({ requestId, data }) =>
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'gitHistoryResult', requestId, ...data } })), { requestId, data });
+  const entry = (id: string) => ({ subject: 'Commit ' + id, author: 'fixture', date: '2026-12-12', oid: id.repeat(40) });
+  await page.click('.changes-review-trigger');
+  await page.click('[data-action="view-history"]');
+  await page.evaluate(() => {
+    const req = (window as any).__hostMessages.findLast((m: any) => m.type === 'documentVersionsRequest');
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'documentVersionsResult', requestId: req.requestId,
+      saved: { text: 'Line one\nLine two\n' }, beforeEdits: { text: '' }, snapshot: null } }));
+  });
+  await reply((await lastGit()).requestId, { kind: 'page', more: true, entries: ['a', 'b', 'c'].map(entry) });
+  await page.click('.version-history-compare');
+  await page.click('[data-version="current"]');
+  await page.click('.version-history-select[data-side="base"]');
+  await page.click('.version-history-more');
+  const next = await lastGit();
+  assert.equal(next.offset, 3);
+  await page.click('[data-version^="git:a"]');
+  await reply(next.requestId, { kind: 'page', more: false, entries: [entry('d')] });
+  const first = await lastGit();
+  assert.equal(first.oid, entry('a').oid);
+  await reply(first.requestId, { kind: 'text', text: 'First body' });
+  await page.click('.version-history-select[data-side="base"]');
+  await page.click('.version-history-more');
+  assert.ok(await page.$('[data-version^="git:d"]'), 'Opening a version during pagination must not drop the page');
+  await page.keyboard.press('Escape');
+  await choose('target', 'git:b');
+  const right = await lastGit();
+  assert.equal(right.oid, entry('b').oid);
+  await choose('base', 'git:c');
+  const left = await lastGit();
+  assert.equal(left.oid, entry('c').oid);
+  await reply(right.requestId, { kind: 'text', text: 'Right body' });
+  await reply(left.requestId, { kind: 'error', reason: 'binary' });
+  const resumed = await lastGit();
+  if (resumed.requestId !== left.requestId) {
+    assert.equal(resumed.oid, right.oid);
+    await reply(resumed.requestId, { kind: 'text', text: 'Right body' });
+  }
+  assert.ok(await page.$('.history-pane-toolbar[data-side="target"] .history-save-as:enabled'),
+    'A failed base read cannot prevent the other pane from finishing');
+  assert.ok(await page.$('.history-pane-toolbar[data-side="base"] .history-restore:disabled'));
+  assert.ok(await page.$('.version-history-status:not([hidden])'));
+  await choose('base', 'git:c');
+  const retry = await lastGit();
+  assert.notEqual(retry.requestId, left.requestId);
+  await reply(retry.requestId, { kind: 'text', text: 'Left body' });
+  assert.deepEqual(await page.$$eval('.version-history .cm-content', nodes => nodes.map(el => el.textContent)), ['Left body', 'Right body']);
+  await choose('base', 'current-edit');
+  await choose('target', 'recent-save');
+  const readCounts = async () => {
+    await page.waitForSelector('.history-counts', { visible: true });
+    return page.$$eval('.history-counts span', rows => rows.map(row => row.textContent));
+  };
+  assert.deepEqual(await readCounts(), ['+0', '−2'], 'An empty file adds no phantom editor line');
+  await page.click('.version-history-set-base');
+  assert.deepEqual(await readCounts(), ['+2', '−0'], 'Swapping an empty file reverses the counts');
+  await page.click('.version-history-back');
+
+  await page.click('.changes-review-trigger');
+  await page.click('[data-action="view-history"]');
+  await page.evaluate(() => {
+    const req = (window as any).__hostMessages.findLast((m: any) => m.type === 'documentVersionsRequest');
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'documentVersionsResult', requestId: req.requestId,
+      saved: null, beforeEdits: null, snapshot: null } }));
+  });
+  await reply((await lastGit()).requestId, { kind: 'error', reason: 'error' });
+  await page.click('.version-history-select');
+  await page.click('.version-history-more');
+  await reply((await lastGit()).requestId, { kind: 'page', more: false, entries: [entry('a')] });
+  assert.ok(await page.$('[data-version="latest"]'));
+  assert.ok(await page.$('.version-history-status[hidden]'), 'Successful retry clears the empty-history notice');
+  await page.keyboard.press('Escape');
+  await page.click('.version-history-back');
+}
+
 async function assertPinnedHistory(page: Page) {
   await page.evaluate(() => {
     const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
@@ -576,7 +659,12 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.equal(await page.$$eval(surface + '[contenteditable=false]', nodes => nodes.length), 2);
   assert.equal(await page.$('.version-history .mode-group:not([hidden])'), null);
   assert.equal(await page.$eval('.version-history-exit', button => button.getAttribute('aria-label')), zh ? '退出比较' : 'Exit comparison');
-  assert.ok(await page.$('.version-history-exit svg path[d="m2 2 20 20"]'), 'The split view icon is crossed out');
+  assert.ok(await page.$('.version-history-exit svg circle + path[d="m15 9-6 6"] + path[d="m9 9 6 6"]'),
+    'Exit comparison uses a circled close icon');
+  assert.equal(await page.$$eval('.history-close svg:not(:has(circle))', nodes => nodes.length), 2,
+    'Closing an individual pane retains a plain close icon');
+  assert.equal(await page.$$eval('.history-pane-toolbar .history-restore svg path[d="M2 15h10"]', nodes => nodes.length), 2,
+    'Both panes use the arrow entering a document for restore');
   assert.deepEqual(await pickerLabels(),
     zh ? ['基准', '对比'] : ['Base', 'Target']);
   const panes = '.version-history .has-comparison .editor-host';
@@ -737,6 +825,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   }
   await page.click('.history-counts');
   await page.waitForSelector('.history-change-list button[aria-current]', { visible: true });
+  assert.ok(await page.$('.history-change-list.meo-overlay-scroll'));
   await page.click('.history-change-list button:first-child');
   await page.waitForSelector('.history-change-list', { hidden: true });
   await waitForFrames(page);
@@ -750,6 +839,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await assertActiveSide('target');
   await page.click('.version-history-select[data-side="base"]');
   const historyMenu = '.version-history-menu';
+  assert.ok(await page.$(historyMenu + '.meo-overlay-scroll'));
   const versionMetrics = (panel: Element) => {
     const left = panel.getBoundingClientRect().left;
     const offset = (el: Element) => Math.round(el.getBoundingClientRect().left - left);
@@ -873,6 +963,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     });
     await page.click(bar + ' .history-restore');
     await page.waitForSelector(prompt);
+    assert.ok(await page.$(prompt + ' header svg path[d="M2 15h10"]'), 'The confirmation uses the same restore icon');
     const labels = await page.$$eval(prompt + ' footer button', buttons => buttons.map(b => b.textContent));
     assert.deepEqual(labels, zh ? ['取消', '直接还原', '另存后还原…'] : ['Cancel', 'Restore directly', 'Save copy & restore…']);
     assert.equal(await page.$eval(prompt + ' footer button', b => document.activeElement === b), true);
@@ -1237,7 +1328,8 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
 
 function assertComparisonProjection() {
   const project = (before: string, after: string) => versionComparison(
-    compareDocuments(before, after), before.split('\n').length, after.split('\n').length);
+    after === '' ? compareToEmptyVersion(before, before.split('\n').length) : compareDocuments(before, after),
+    before.split('\n').length, after.split('\n').length);
   const changed = project('start\na\nb\nc\nend', 'start\nx\ny\nend');
   assert.deepEqual([changed.added, changed.removed], [2, 3]);
   assert.deepEqual(changed.stops, [{ left: 2, right: 2 }]);
@@ -1250,6 +1342,13 @@ function assertComparisonProjection() {
   assert.equal(project('first\nlast', 'first').removed, 1);
   assert.equal(project('', 'line').added, 1);
   assert.equal(project('line', '').removed, 1);
+  for (const text of ['', 'x', 'x\n', '\n', 'x\ny\n', 'x\n\ny']) {
+    const forward = project('', text);
+    const reversed = project(text, '');
+    assert.deepEqual([forward.added, forward.removed], [reversed.removed, reversed.added]);
+    assert.deepEqual(forward.right, reversed.left);
+    assert.equal(reversed.stops.length, text ? 1 : 0);
+  }
   assert.equal(project('same', 'same').stops.length, 0);
 }
 
@@ -1327,6 +1426,7 @@ async function main(): Promise<void> {
     }, baselineText);
     await waitForFrames(page);
     await assertCountsMatchMarkers(page, 'Current disk baseline');
+    await assertConcurrentHistory(page);
 
     await page.evaluate((baseText) => {
       window.dispatchEvent(new MessageEvent('message', { data: {

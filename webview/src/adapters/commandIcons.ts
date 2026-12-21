@@ -2,8 +2,8 @@ import {
   IndentIncrease, IndentDecrease, ListIndentIncrease, ListIndentDecrease, AlignLeft,
   type IconNode, AArrowDown, AArrowUp, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpToLine,
   BetweenHorizontalEnd, BetweenHorizontalStart, Bold, BookOpen, Brackets, BrushCleaning, ChevronDown,
-  ChevronUp, ChevronsDown, ChevronsDownUp, ChevronsUp, ChevronsUpDown, Clipboard,
-  Code, Copy, CornerDownLeft, Ellipsis, Eye, FileCheck2, FilePenLine, FolderInput,
+  ChevronUp, ChevronsDown, ChevronsDownUp, ChevronsUp, ChevronsUpDown, Clipboard, CircleX,
+  Code, Copy, CornerDownLeft, Ellipsis, Eye, FileCheck2, FileInput, FilePenLine, FolderInput,
   FolderTree, Hash, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Highlighter, History, Image,
   Italic, Keyboard, LayoutTemplate, Link, List, ListChecks, ListCollapse, ListFilter, ListOrdered,
   ListTree, Maximize, MessageSquare, MessageSquareText, Minimize, Minus, PanelTop, Pencil, Quote,
@@ -14,6 +14,11 @@ import {
 import type { ActionCommandId, exportActions } from '../application/operationMenu';
 import type { TableShortcutId } from '../application/tableCommand';
 export type ActionIcon = IconNode | (() => SVGElement | HTMLImageElement);
+
+export const historyIcons = {
+  exitComparison: CircleX,
+  restore: FileInput
+};
 
 // Stateful glyphs and the host's custom renderers are supplied by the toolbar.
 export const stateIcons = {
