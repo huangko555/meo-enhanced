@@ -8,6 +8,9 @@ Optimized project. New MEO Enhanced releases start from version 0.1.0.
 - Change the comparison setting or baseline for one open document without affecting other documents. Settings now control the defaults for newly opened documents.
 - Open version history from Source mode. When the selected version matches the changes shown in the editor, history opens with a side-by-side comparison.
 - Refresh one image or all images in the document from Live or Preview.
+- Table menus now highlight the rows or columns they affect and open beside their buttons. Selected cells also highlight inline code.
+- Reloading a document now clears pending table edits and releases focus from the old cell.
+- Clearing Find keeps the query empty when you reopen it with the same selection, including in version history.
 - Settings, Quick Actions, More Tools and Preview options now start at the top when reopened. Returning within Settings preserves your place. Menu headings and details now use consistent styling.
 
 ## 0.4.16
