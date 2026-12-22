@@ -3413,6 +3413,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   private heldCellPresentation: { input: HTMLTextAreaElement; pointerId: number } | null = null;
   private linePresentation: TableCellLinePresentation | null = null;
   private readonly editingPreviews = new WeakMap<HTMLElement, { width: number; readingPreview?: HTMLElement }>();
+  private readonly unrenderedInputs = new Set<HTMLTextAreaElement>();
   private cellVerticalGoal: { input: HTMLTextAreaElement; head: number; x: number } | null = null;
   private cellWrapStart: { input: HTMLTextAreaElement; position: number } | null = null;
   private wholeCellInput: HTMLTextAreaElement | null = null;
@@ -3614,6 +3615,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
           const ownsEquivalentEdit = editingTarget?.row === row && editingTarget.col === col
             && tableCellEditorValueToSource(input.value).trim() === (values[row]?.[col] ?? '').trim();
           if (input !== this.composition.active && !ownsPending && !ownsEquivalentEdit && input.value !== value) input.value = value;
+          if (input.value === value) this.unrenderedInputs.delete(input);
           // A cell owns its preview; reference numbering remains a dependency
           // even when the cell's own source text has not changed.
           if (previousValues[row]?.[col] !== values[row]?.[col]
@@ -5027,9 +5029,25 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     document.addEventListener('pointercancel', onDocumentPointerEnd, capture);
     const onExternalPresentation = (event: Event) => {
       if (!(event instanceof CustomEvent) || event.detail?.owner !== this.view?.dom) return;
+      // A native edit can be ahead of the rendered table. If the replacement
+      // matches that table, no diff will arrive to undo the textarea change.
+      for (const input of this.unrenderedInputs) {
+        const row = Number(input.dataset.tableRow), col = Number(input.dataset.tableCol);
+        const cells = row === 0 ? this.tableData.headerCells : this.tableData.rows[row - 1];
+        const value = tableCellSourceToEditorValue(cells?.[col] ?? '');
+        if (input.value === value) continue;
+        input.value = value;
+        if (!input.parentElement?.classList.contains('is-editing')) {
+          this.refreshCellPreviewFromInput(input, true);
+          this.resizeRow(input.closest('tr')!);
+        }
+      }
+      this.unrenderedInputs.clear();
       this.releaseCellPresentation();
-      this.discardPendingCellEdits();
+      // The mounted table can survive replacement. Exit while the interaction
+      // still identifies the cell whose reading preview must be restored.
       this.exitTableInteraction(getWrap(), 'external');
+      this.discardPendingCellEdits();
     };
     document.addEventListener('meo-table-selection-external-presentation', onExternalPresentation, { signal });
     const onCommitTableEdits = (event: Event) => {
@@ -6200,6 +6218,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       replaceTableCellEditorSelection(input, '');
     });
     input.addEventListener('input', () => {
+      this.unrenderedInputs.add(input);
       this.cellVerticalGoal = null;
       this.cellWrapStart = null;
       const preservedScrollTop = scrollTopBeforeInput;
@@ -7546,6 +7565,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         scrollbarDragging: () => getViewportController(view)?.isScrollbarDragging() ?? false,
         release: (index, row) => {
           disposeImagePresentations(row);
+          for (const input of bodyRowInputs[index]!) this.unrenderedInputs.delete(input);
           bodyRowInputs[index]!.length = 0; cellGrid[index + 1]!.length = 0;
           const entry = rowEntries.findIndex(item => item.row === row);
           if (entry >= 0) rowEntries.splice(entry, 1);

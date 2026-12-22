@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Browser } from 'puppeteer-core';
+import { assessLargeDocument } from '../src/foundation/largeDocument';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import { checkHtmlDocumentReload } from './html-document-reload';
 
@@ -16,6 +18,99 @@ async function waitForFrames(page: import('puppeteer-core').Page, count = 10): P
   }, count);
 }
 
+async function openReloadPage(browser: Browser, diskText: string) {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 920, height: 520, deviceScaleFactor: 1 });
+  await page.setContent('<!doctype html><body><div id="app"></div></body>');
+  await page.addStyleTag({ content: 'html,body,#app{height:100%;margin:0}#app{display:flex;flex-direction:column}' });
+  await page.addStyleTag({ path: path.join(repoRoot, 'webview', 'src', 'styles.css') });
+  await page.addScriptTag({ content: `
+    window.__diskText = ${JSON.stringify(diskText)};
+    window.__reloadRequests = [];
+    window.__reloadCompletions = [];
+    window.__nextReloadId = 1;
+    window.acquireVsCodeApi = () => ({
+      postMessage(message) {
+        if (message.type === 'reloadDocumentFromDisk') {
+          window.__reloadRequests.push(message);
+          const reloadId = window.__nextReloadId++;
+          setTimeout(() => window.dispatchEvent(new MessageEvent('message', { data: {
+            type: 'documentReloadedFromDisk', reloadId, version: reloadId + 1,
+            text: window.__diskText, topLine: message.topLine, topLineOffset: message.topLineOffset
+          }})), reloadId * 20);
+        }
+        if (message.type === 'documentReloadPresentationCompleted') {
+          window.__reloadCompletions.push(message);
+          const generation = window.__reloadCompletions.length;
+          setTimeout(() => window.dispatchEvent(new MessageEvent('message', { data: {
+            type: 'gitBaselineChanged',
+            payload: {
+              available: true, tracked: true, mode: 'current-edit', generation,
+              baseText: window.__diskText.replace('suffix line 1', 'baseline suffix line 1')
+            }
+          }})), 0);
+        }
+      },
+      getState() { return undefined; },
+      setState() {}
+    });
+  ` });
+  await page.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
+  await page.evaluate((text) => window.dispatchEvent(new MessageEvent('message', { data: {
+    type: 'init', documentId: 'file:///reload-mermaid.md', text, version: 1,
+    savedRevision: { version: 1, text }, diagnostics: [], mode: 'live',
+    uiLanguage: 'en', sourceLineNumbers: 'on', previewAppearance: 'dark', previewFontFamily: '',
+    previewSourceColoring: true, editorAppearance: 'dark', gitChangesGutter: true,
+    gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false,
+    fixedBaselineActive: false, contentMaxWidthEnabled: false,
+    findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right',
+    outlineVisible: false, outlineWidth: 260, vscodeTheme: null
+  }})), diskText);
+  return page;
+}
+
+async function checkTableReload(browser: Browser, large: boolean) {
+  const disk = 'Before\n\n| A | B |\n| --- | --- |\n| - **One**<br>- **Two** | **Next** |\n\nAfter'
+    + (large ? '\n\n' + 'padding text\n'.repeat(8100) : '');
+  assert.equal(assessLargeDocument(disk).boundedEditorWork, large);
+  const page = await openReloadPage(browser, disk);
+  try {
+    const first = '.cm-content tbody td:first-child';
+    const second = '.cm-content tbody td:nth-child(2)';
+    const preview = ' .meo-md-html-table-cell-preview';
+    await page.waitForSelector(first + preview);
+    await page.waitForFunction(expected => (window as any).__viewportTestLargeBudget() === expected, {}, large);
+    await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'hostWindowFocusChanged', focused: true }
+    })));
+    for (const [index, cell] of [first, second, first].entries()) {
+      await page.click(cell + preview);
+      await page.waitForSelector(cell + ' .is-editing textarea:focus');
+      if (index > 0) {
+        if (index === 2) {
+          // Move on before a deferred table render acknowledges the first edit.
+          await page.keyboard.type('q');
+          await page.click(second + preview);
+        }
+        await page.keyboard.type('z');
+        assert.ok(await page.$eval(second + ' textarea', el => (el as HTMLTextAreaElement).value.includes('z')));
+        assert.equal(await page.$(first + ' .is-editing'), null);
+      }
+      await page.click('[data-action="discard"]');
+      assert.ok(await page.$('.cm-content tbody .is-editing'), 'Arming reload keeps the active cell');
+      await page.click('[data-action="discard"]');
+      await page.waitForFunction(i => (window as any).__reloadCompletions[i]?.presented, {}, index);
+      await waitForFrames(page);
+      assert.equal(await page.evaluate(() => (window as any).__viewportTestText()), disk);
+      assert.deepEqual(await page.$$eval('.cm-content tbody td', cells => cells.map(td => ({
+        reading: (td.querySelector('.meo-md-html-table-cell-preview') as HTMLElement).innerText,
+        editing: !!td.querySelector('.is-editing, textarea:focus'),
+        outline: getComputedStyle(td, '::after').content
+      }))), ['One\nTwo', 'Next'].map(reading => ({ reading, editing: false, outline: 'none' })));
+    }
+  } finally { await page.close(); }
+}
+
 async function main(): Promise<void> {
   const build = await Bun.build({
     entrypoints: [path.join(repoRoot, 'scripts', 'test-webview-viewport-entry.ts')],
@@ -28,12 +123,8 @@ async function main(): Promise<void> {
 
   const browser = await launchTestBrowser();
   try {
+    for (const large of [false, true]) await checkTableReload(browser, large);
     await checkHtmlDocumentReload(browser, path.join(tempDir, 'bundle.js'));
-    const page = await browser.newPage();
-    await page.setViewport({ width: 920, height: 520, deviceScaleFactor: 1 });
-    await page.setContent('<!doctype html><body><div id="app"></div></body>');
-    await page.addStyleTag({ content: 'html,body,#app{height:100%;margin:0}#app{display:flex;flex-direction:column}' });
-    await page.addStyleTag({ path: path.join(repoRoot, 'webview', 'src', 'styles.css') });
     const prefix = Array.from({ length: 24 }, (_, index) => `prefix line ${index + 1}`);
     const suffix = Array.from({ length: 100 }, (_, index) => `suffix line ${index + 1}`);
     const mermaidChain = Array.from({ length: 32 }, (_, index) => (
@@ -47,48 +138,7 @@ async function main(): Promise<void> {
       '```',
       ...suffix
     ].join('\n');
-    await page.addScriptTag({ content: `
-      window.__diskText = ${JSON.stringify(diskText)};
-      window.__reloadRequests = [];
-      window.__reloadCompletions = [];
-      window.__nextReloadId = 1;
-      window.acquireVsCodeApi = () => ({
-        postMessage(message) {
-          if (message.type === 'reloadDocumentFromDisk') {
-            window.__reloadRequests.push(message);
-            const reloadId = window.__nextReloadId++;
-            setTimeout(() => window.dispatchEvent(new MessageEvent('message', { data: {
-              type: 'documentReloadedFromDisk', reloadId, version: reloadId + 1,
-              text: window.__diskText, topLine: message.topLine, topLineOffset: message.topLineOffset
-            }})), reloadId * 20);
-          }
-          if (message.type === 'documentReloadPresentationCompleted') {
-            window.__reloadCompletions.push(message);
-            const generation = window.__reloadCompletions.length;
-            setTimeout(() => window.dispatchEvent(new MessageEvent('message', { data: {
-              type: 'gitBaselineChanged',
-              payload: {
-                available: true, tracked: true, mode: 'current-edit', generation,
-                baseText: window.__diskText.replace('suffix line 1', 'baseline suffix line 1')
-              }
-            }})), 0);
-          }
-        },
-        getState() { return undefined; },
-        setState() {}
-      });
-    ` });
-    await page.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
-    await page.evaluate((text) => window.dispatchEvent(new MessageEvent('message', { data: {
-      type: 'init', documentId: 'file:///reload-mermaid.md', text, version: 1,
-      savedRevision: { version: 1, text }, diagnostics: [], mode: 'live',
-      uiLanguage: 'en', sourceLineNumbers: 'on', previewAppearance: 'dark', previewFontFamily: '',
-      previewSourceColoring: true, editorAppearance: 'dark', gitChangesGutter: true,
-      gitDiffLineHighlights: false, gitDiffDetailsVisible: false, diffBaselineMode: 'current-edit', fixedBaselinePinned: false,
-      fixedBaselineActive: false, contentMaxWidthEnabled: false,
-      findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right',
-      outlineVisible: false, outlineWidth: 260, vscodeTheme: null
-    }})), diskText);
+    const page = await openReloadPage(browser, diskText);
     await page.waitForSelector('.meo-mermaid-block');
     await waitForFrames(page, 2);
     await page.evaluate(() => {

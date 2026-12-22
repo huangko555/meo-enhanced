@@ -4507,6 +4507,14 @@ function* createEditorSteps({
         document.dispatchEvent(new CustomEvent('meo-table-selection-external-presentation', {
           detail: { owner: view.dom }
         }));
+        // A reused cell is now read-only. Blur only after all widgets have
+        // discarded pending edits, since focusout would otherwise commit them.
+        tablePointerFocus = null;
+        getActiveTableInput()?.blur();
+        if (lastFocusedEditorTarget?.closest('.meo-md-html-table-shell')) {
+          lastFocusedEditorTarget = view.contentDOM;
+          lastTextareaSelection = null;
+        }
         const dispatchTextUpdate = (spec: TransactionSpec): void => {
           const transaction = view.state.update(spec);
           if (!resetHistory) {
