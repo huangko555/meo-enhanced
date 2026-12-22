@@ -333,6 +333,80 @@ try {
       window.dispatchEvent(new MessageEvent('message', { data: global.__initMessage }));
     }, { text, mode, outline, legacyStrongColoring, documentCheckGroup, documentId });
   };
+  if (process.argv.includes('--reopen-only') || process.argv.length === 2) {
+    const tools = '.more-tools-wrapper > .format-button';
+    const openSettings = async () => { await page.click(tools); await page.click('.more-tools-settings-button'); };
+    const scrollDown = async (selector: string) => {
+      const top = await page.$eval(selector, el => { el.scrollTop = 400; return el.scrollTop; });
+      assert.ok(top > 0, selector + ' must actually scroll');
+      return top;
+    };
+    const checkMenu = async (trigger: string, panel: string) => {
+      await page.click(trigger);
+      await scrollDown(panel);
+      await page.keyboard.press('Escape');
+      assert.ok(await page.$(panel + '[hidden]'));
+      await page.click(trigger);
+      assert.equal(await page.$eval(panel + ':not([hidden])', el => el.scrollTop), 0, panel);
+      await page.keyboard.press('Escape');
+    };
+    for (const large of [false, true]) {
+      const text = '# Settings\n\n' + 'Document text.\n\n'.repeat(large ? 18000 : 1);
+      assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+      await openFixture(text);
+      await page.waitForSelector('.editor-host:not([inert]) .cm-editor.meo-mode-source .cm-line');
+      assert.equal(await page.evaluate(() => {
+        const h = (window as any).EditingSettingsHarness;
+        return h.usesLargeDocumentDerivedWorkBudget(h.EditorView.findFromDOM(document.querySelector('.cm-editor')).state);
+      }), large);
+      const actions = '[data-action=quickActions]';
+      await page.click(actions);
+      await page.keyboard.press('End');
+      assert.ok(await page.$eval('.meo-actions-list', list => list.scrollTop > 0));
+      await page.keyboard.press('Escape');
+      await page.click(actions);
+      assert.deepEqual(await page.$eval('.meo-quick-actions[open] .meo-actions-list', list => {
+        const selected = list.querySelector('[aria-selected=true]')!;
+        return [list.scrollTop, selected === list.querySelector('[role=option]'), selected.getBoundingClientRect().top >= list.getBoundingClientRect().top];
+      }), [0, true, true]);
+      await page.keyboard.press('Escape');
+
+      await openSettings();
+      const shortcuts = '.settings-tab[data-tab=shortcuts]';
+      await page.click(shortcuts);
+      const top = await scrollDown('.settings-content');
+      await page.click('.settings-tab[data-tab=general]');
+      await page.click(shortcuts);
+      assert.equal(await page.$eval('.settings-content', el => el.scrollTop), top);
+      await page.click('.settings-close');
+      await openSettings();
+      assert.ok(await page.$('.settings-window[open][data-tab=general]:focus'));
+      assert.equal(await page.$eval('.settings-content', el => el.scrollTop), 0);
+      await page.click(shortcuts);
+      assert.equal(await page.$eval('.settings-content', el => el.scrollTop), 0);
+      await page.locator('.settings-search').fill('copy');
+      await page.click('.settings-close');
+      await openSettings();
+      assert.equal(await page.$eval('.settings-search', el => (el as HTMLInputElement).value), '');
+      await page.click('.settings-close');
+      await page.click(tools); await page.click('.more-tools-sponsor-button');
+      assert.ok(await page.$('.settings-window[open][data-tab=about]'));
+      await page.click('.settings-close');
+      await openSettings();
+      assert.ok(await page.$('.settings-window[open][data-tab=general]'));
+      await page.click('.settings-close');
+
+      await page.setViewport({ width: 1100, height: 260 });
+      await checkMenu(tools, '.more-tools-panel');
+      await page.click('.source-preview-button');
+      await page.waitForSelector('.source-preview-more-button', { visible: true });
+      await checkMenu('.source-preview-more-button', '.preview-options-panel');
+      assert.deepEqual(errors, []);
+      await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
+    }
+    console.log('Panel reopening and in-dialog navigation passed for ordinary and optimized documents');
+    if (process.argv.includes('--reopen-only')) { await closeTestBrowser(browser); process.exit(0); }
+  }
   if (process.argv.includes('--operations-only') || process.argv.length === 2) {
     const panel = '.meo-quick-actions[open]';
     const back = panel + ' .meo-actions-back';
@@ -5048,6 +5122,7 @@ try {
   await fillImage('#meo-image-rule', '${fileDirname}/closed');
   await page.click('.settings-close');
   await page.click('.more-tools-wrapper > .format-button'); await page.click('.more-tools-settings-button');
+  await page.click('.settings-tab[data-tab="images"]');
   await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#meo-image-rule')?.value === '${fileDirname}/closed' && document.querySelector('.image-location-preview dd:last-child')?.textContent?.endsWith('closed'));
   assert.equal(imageContext.imageStorage!.rule, '${fileDirname}/closed');
   imageContext = { documentFsPath: null, imageStorage: imageContext.imageStorage };
@@ -5056,7 +5131,7 @@ try {
   imageContext = { ...imageContext, documentFsPath: path.join(os.tmpdir(), 'meo-image-notes', 'renamed.md') };
   await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {data: {type: 'imageStorageChanged'}})));
   await page.waitForFunction(() => document.querySelector('.image-location-preview dd:first-of-type')?.textContent?.includes('renamed.md'));
-  await page.click('.settings-search-clear');
+  assert.ok(await page.$('.settings-search-clear[hidden]'));
 
   await page.click('.settings-close');
   const modeBeforeImagePaste = await page.$eval('.editor-root', element => element.getAttribute('data-mode'));

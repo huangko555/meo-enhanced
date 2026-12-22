@@ -43,6 +43,7 @@ export function createPreviewOptionsMenu(label: string, controls: readonly HTMLE
     close();
     activeTrigger = trigger;
     panel.hidden = false;
+    panel.scrollTop = 0;
     trigger.setAttribute('aria-expanded', 'true');
     position();
   };

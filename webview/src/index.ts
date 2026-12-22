@@ -1610,8 +1610,10 @@ rightToolsSeparator.setAttribute('role', 'separator');
 rightToolsSeparator.hidden = true;
 
 const setMoreToolsVisible = (visible: boolean) => {
+  const opening = visible && moreToolsPanel.hidden;
   if (!visible) feedbackVersionPopover?.hide();
   moreToolsPanel.hidden = !visible;
+  if (opening) moreToolsPanel.scrollTop = 0;
   moreToolsPanel.style.transform = '';
   if (visible) {
     const bounds = moreToolsPanel.getBoundingClientRect();

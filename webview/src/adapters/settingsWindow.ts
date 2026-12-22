@@ -540,12 +540,20 @@ export function createSettingsWindow(options: {
   present();
   function openWindow(next?: SettingsTab) {
     if (disposed) return;
-    if (next) { search.value = ''; selectTab(next); }
-    if (dialog.open) return;
+    if (dialog.open) {
+      if (next) { search.value = ''; selectTab(next); }
+      return;
+    }
+    search.value = '';
+    scrollPositions.clear();
+    tab = next ?? 'general';
     appearance.open(); present(); void options.imageLocation?.refresh(); options.extensionFeatures?.refresh();
     // Keep showModal's initial focus on the dialog without briefly focusing the search input.
     layout.inert = true;
     try { dialog.showModal(); } finally { layout.inert = false; }
+    content.scrollTop = 0;
+    tabs.scrollTop = 0;
+    if (next) tabButtons.get(next)?.button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (tab === 'about') about.open();
   }
   return { open: openWindow, openRules, close: closeWindow,

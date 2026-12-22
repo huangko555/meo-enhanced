@@ -291,7 +291,10 @@ export function createQuickActions(options: {
       if (index >= 0 && target?.children) { selected = index; accept(target); }
     }
     trigger.setAttribute('aria-expanded', 'true');
-    dialog.showModal(); input.focus({ preventScroll: true });
+    dialog.showModal();
+    // The hidden list has no scroll box when render() builds the initial page.
+    list.scrollTop = 0;
+    input.focus({ preventScroll: true });
   }
   input.addEventListener('compositionstart', () => { composing = true; });
   input.addEventListener('compositionend', () => { composing = false; render(); });
