@@ -1,3 +1,4 @@
+import { focusedStage } from './run-focused-contract';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,6 +40,8 @@ try {
   assert.equal(pending.environment, 'host-browser');
   assert.deepEqual(pending.repair.map(item => item.id), [items[0]!.id]);
   assert.deepEqual(pending.repair[0]!.failures.map(failure => failure.task), ['old-fail']);
+  assert.deepEqual(pending.repair[0]!.replacements.map(item => item.task), ['old-pass']);
+  assert.deepEqual(pending.repair[0]!.resolutionTemplate, [{ reportHash: 'report-hash', task: 'old-fail', causeAndResolution: '' }]);
   assert.deepEqual(pending.blocked, []);
   assert.deepEqual(pending.diagnostics, diagnostics);
   assert.equal(pending.pendingEvidence, 2, 'Unexecuted required cases remain pending');
@@ -72,6 +75,12 @@ try {
     groups: [commands.slice(0, 2).map(task => ({ ...task, reusable: true }))] },
     { title: 'supplement', requiresPassed: true, maxConcurrency: 1, prerequisite: false,
       groups: [commands.slice(2).map(task => ({ ...task, reusable: true }))] }];
+  assert.deepEqual(focusedStage(fixtureStages, command.args).groups, [[fixtureStages[0]!.groups[0]![0]]]);
+  for (const args of [[], ['run', 'build'], ['--confirm-long-run'], [...command.args, '--large'], [...command.args, '--focus']]) {
+    assert.throws(() => focusedStage(fixtureStages, args), /exact registered base test/);
+  }
+  assert.throws(() => focusedStage([{ ...fixtureStages[0]!, groups: [commands.map(task => ({ ...task, reusable: true }))] }],
+    command.args), /exact registered base test/, 'Never choose between different environments implicitly');
   const partial = planEvidenceGaps(fixtureStages, items);
   assert.deepEqual(partial, { stages: [fixtureStages[1]], reviewed: 1, pending: 2 },
     'Only reviewed duplicates leave the plan. Retain arguments, environment and supplement prerequisites.');
@@ -81,6 +90,9 @@ try {
   validateGapRun('review', true, 1, 0);
   const full = prepareEvidenceStages(process.cwd(), path.join(directory, 'document.md'));
   const all = full.flatMap(stage => stage.groups.flat());
+  for (const task of all.filter(task => !task.reusable || task.command.args.includes('--confirm-long-run'))) {
+    assert.throws(() => focusedStage(full, task.command.args), /exact registered base test/);
+  }
   const synthetic = { ...report, status: 'passed' as const,
     tasks: all.map(task => ({ ...pass, id: task.id, command: task.command })) };
   const fullItems = createEvidenceItems(all, [{ ...sources[0]!, report: synthetic }]);
@@ -94,15 +106,18 @@ try {
     ['run build', 'run typecheck', 'run architecture:check', 'run package:check']);
   assert.equal(retained.reviewed + retained.pending, fullItems.length);
   const developmentRoot = path.join(directory, '.local', 'test-runs');
-  const recent = ['Core development checks', 'Targeted history regression', 'Full release gate', 'Core development checks']
+  const recent = ['Core development checks', 'Targeted history regression', 'Full release gate',
+    'Core development checks', 'Focused development contract', 'Focused development contract']
     .map((title, index) => {
       const dir = path.join(developmentRoot, `${Date.parse('2026-01-01')}-${index}`);
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, 'report.json');
-      fs.writeFileSync(file, JSON.stringify({ ...report, title, status: index === 3 ? 'invalidated' : report.status }));
+      fs.writeFileSync(file, JSON.stringify({ ...report, title,
+        focused: index === 4 ? { changedPaths: [], sourceHash: 'source', environmentHash: 'env' } : undefined,
+        status: index === 3 ? 'invalidated' : report.status }));
       return file;
     });
-  assert.deepEqual(developmentReports(directory, '2025-12-31T00:00:00Z'), [recent[1], recent[0]]);
+  assert.deepEqual(developmentReports(directory, '2025-12-31T00:00:00Z'), [recent[4], recent[1], recent[0]]);
   assert.deepEqual(developmentReports(directory, '2026-01-02T00:00:00Z'), []);
   assert.throws(() => developmentReports(directory, 'yesterday'), /ISO timestamp/);
   assert.throws(() => applyEvidenceReview(items, 'current', { ...review, items: [review.items[0]!, review.items[0]!] }), /duplicate/);

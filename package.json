@@ -970,6 +970,7 @@
     "test:input-presentation": "bun scripts/test-input-presentation-stability.ts && bun scripts/test-complex-input-presentation.ts && bun scripts/test-unchanged-input-content.ts && bun scripts/test-input-session-stability.ts && bun scripts/test-linked-preview-cold-scroll.ts && bun scripts/test-native-input-fractional-viewport.ts && bun scripts/test-mode-wrapped-line-position.ts",
     "test:inventory": "bun scripts/check-test-inventory.ts && bun scripts/test-test-inventory.ts",
     "capabilities:report": "bun scripts/feature-coverage-report.ts",
+    "acceptance:focused": "bun scripts/run-focused-contract.ts",
     "acceptance:evidence": "bun scripts/release-acceptance-evidence.ts",
     "acceptance:native": "bun scripts/native-acceptance.ts",
     "acceptance:preflight": "bun scripts/test-mode-loading-readiness.ts && bun scripts/test-native-input-delivery.ts",

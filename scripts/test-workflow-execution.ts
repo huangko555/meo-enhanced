@@ -44,6 +44,7 @@ export type WorkflowReport = {
   candidate?: string;
   planHash: string;
   artifactHash?: string;
+  focused?: { changedPaths: string[]; sourceHash: string; environmentHash: string };
   gapPlan?: { file: string; sha256: string };
   status: 'running' | 'passed' | 'failed' | 'invalidated';
   startedAt: string;

@@ -23,6 +23,8 @@ For daily development, start with [the repair loop](#daily-repair-loop) and
 
 1. Reproduce the reported behavior with the smallest relevant contract.
 2. While implementing, rerun that contract; resolve known failures before broadening.
+   For a single registered release test, use the [focused logger](release-acceptance-tools.md#record-a-focused-check)
+   with its exact arguments when retaining evidence for later review.
 3. For a coherent Light UI change, complete that path. For other behavior changes,
    run `bun run test:quick` once, plus contracts covering the actual affected behavior.
    Core success alone is not a feature completion certificate.

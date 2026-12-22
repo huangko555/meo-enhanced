@@ -5,6 +5,27 @@ They do not change release coverage, thresholds, long-run authorization or the
 release runner's conservative resume rules. Use them to avoid repeated setup,
 unnecessary whole-gate reruns and hand-maintained continuation scripts.
 
+## Record a focused check
+
+For a single base regression **already needed** during development or repair,
+run its exact release arguments through the workflow logger. For example:
+
+```shell
+bun run acceptance:focused -- scripts/test-document-session.ts
+```
+
+Build first for tests that use production assets. The entry selects one
+registered base command, including its runtime, environment and resource class.
+It rejects extra flags, ambiguous matches, aliases and document supplements.
+Keep diagnostic variants separate. Do not run a second copy for the log.
+
+The resulting report under `.local/test-runs` records the starting commit,
+local changes, source and environment hashes, artifact hash, both log hashes
+and exit status. A passing execution requires unchanged inputs and assets.
+This is development evidence only. Verify the actual build provenance, local
+edits, installed dependencies, runtimes and external conditions during review.
+Continue using the protected entries for long runs and broad regressions.
+
 ## Prepare the coverage checklist
 
 ```shell
@@ -22,7 +43,7 @@ establish full-document or native coverage. Supplemental ad-hoc logs still need
 the existing manual evidence review; they are not silently imported as passes.
 
 Add `--development-since=<ISO timestamp with timezone>` to include already
-completed quick and targeted reports from this checkout, including failures.
+completed quick, targeted and focused reports from this checkout, including failures.
 Choose the start of development for this release. Include prior release and
 repair reports explicitly with `--report`. Check `reviewSources` for each
 report's candidate IDs and `changedPathsByCommit` for the changes since its
@@ -67,6 +88,12 @@ The acceptance executor works through `summary.repair` first. Diagnose, repair
 and run the affected checks, then supply the new report and record the resolution
 alongside the original failure. Continue independent required checks as evidence
 becomes available.
+
+Each repair entry lists verified passing candidates in `replacements` and
+provides the original failure identifiers in `resolutionTemplate`. A passing
+candidate can predate the failure. Check the actual correction and its coverage,
+then fill each cause and resolution in the review's `failures` array. Neither
+the template nor a later green result resolves a failure automatically.
 
 Use `decision: "blocked"` only when repair attempts have failed to resolve a
 formal gate or an actual prerequisite prevents an attempt. Record
@@ -122,6 +149,12 @@ dependent tests start. Existing failure collection, resource leases, supplement
 prerequisites and final input checks apply. A changed candidate requires a
 fresh review. When reuse cannot be established or integration risk requires
 full execution, use the [full release entry](testing-workflow.md#long-running-gates).
+
+Keep the same disposable document in planning and execution when supplements
+are required. A verified, reviewed workflow font result allows the remaining
+endurance checks to share identical base preflights within that gap run.
+An old standalone font log still requires separate review. Never convert an
+ad-hoc log into a workflow report to obtain deduplication.
 
 Keep the generated checklist and the separate gap report together. The report
 links the checklist by hash and covers only executed gaps. Match its task IDs

@@ -165,7 +165,9 @@ export function summarizeEvidence(items: EvidenceItem[], environment: string, di
             report: failures.find(failure => failure.reportHash === resolution.reportHash && failure.task === resolution.task)!.report });
         }
       }
-    } else if (failures.length) repair.push({ ...entry, failures });
+    } else if (failures.length) repair.push({ ...entry, failures,
+      replacements: item.sources.filter(source => source.logsVerified && ['passed', 'reused'].includes(source.status)),
+      resolutionTemplate: failures.map(({ reportHash, task }) => ({ reportHash, task, causeAndResolution: '' })) });
     else pendingEvidence++;
   }
   return { environment, repair, blocked, knownDefects, diagnostics, pendingEvidence };
@@ -183,6 +185,8 @@ export function prepareEvidenceStages(root: string, document?: string, captureBr
   return prepareWorkflow(plan, readTestScripts(root), undefined, captureBrowser ? path.resolve(captureBrowser) : undefined);
 }
 
+export const focusedTitle = 'Focused development contract';
+
 // Review candidates only. A development report may describe an uncommitted tree.
 export function developmentReports(root: string, since: string): string[] {
   const start = Date.parse(since);
@@ -196,7 +200,8 @@ export function developmentReports(root: string, since: string): string[] {
     if (!fs.existsSync(file)) continue;
     const report: WorkflowReport = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (['passed', 'failed'].includes(report.status) && Date.parse(report.startedAt) >= start
-      && (report.title === 'Core development checks' || /^Targeted .+ regression$/.test(report.title))) files.push(file);
+      && (report.title === 'Core development checks' || /^Targeted .+ regression$/.test(report.title)
+        || report.title === focusedTitle && report.focused)) files.push(file);
   }
   return files;
 }
@@ -305,7 +310,8 @@ async function main(): Promise<void> {
     }
     const reviewIds = items.filter(item => item.disposition === 'review' && item.sources.some(source =>
       source.reportHash === hash && source.logsVerified && ['passed', 'reused'].includes(source.status))).map(item => item.id);
-    return { file, hash, candidate, title: report.title, startedAt: report.startedAt, reviewIds };
+    return { file, hash, candidate, title: report.title, startedAt: report.startedAt, reviewIds,
+      focused: report.focused, artifactHash: report.artifactHash };
   });
   const reviewTemplate: ReuseReview = { snapshot, items: [{ ids: items.map(item => item.id), decision: 'rerun' }] };
   const result = { schemaVersion: 1, purpose: 'Release coverage planning; not a passing full runner or release approval',
