@@ -7279,6 +7279,17 @@ html[data-meo-ui-contrast='high'] .cm-editor .meo-md-html-table {
   box-shadow: inset 0 0 0 100vmax var(--meo-table-selection-fill);
 }
 
+/* Inline code has an opaque surface. Repeat each active tint above that
+   surface, keeping the glyphs, inset border and caret in front. */
+.cm-editor.meo-mode-live .meo-md-html-table :is(.meo-md-html-table-cell-selected, [data-meo-menu-scope]) .meo-md-inline-code {
+  --meo-table-code-tint: linear-gradient(var(--meo-table-selection-fill), var(--meo-table-selection-fill));
+  background-image: var(--meo-table-code-tint);
+}
+
+.cm-editor.meo-mode-live .meo-md-html-table .meo-md-html-table-cell-selected[data-meo-menu-scope] .meo-md-inline-code {
+  background-image: var(--meo-table-code-tint), var(--meo-table-code-tint);
+}
+
 .cm-editor .meo-md-html-table th.meo-md-html-table-cell-selected::before,
 .cm-editor .meo-md-html-table td.meo-md-html-table-cell-selected::before {
   content: '';

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { launchTestBrowser } from './browser-test-helpers';
+import { documentWorkLimits } from '../src/foundation/largeDocument';
 
 const repoRoot = path.resolve(import.meta.dir, '..');
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'meo-table-context-menu-'));
@@ -40,6 +41,69 @@ async function waitForFrames(page: import('puppeteer-core').Page, count = 6): Pr
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     }
   }, count);
+}
+
+async function checkInlineTint(page: import('puppeteer-core').Page, large: boolean) {
+  const text = '| Name | Value |\n| --- | --- |\n| `a   b` | other |\n| first | second |' +
+    (large ? '\n| more | data |'.repeat(1200) : '');
+  assert.equal(documentWorkLimits(text).boundedEditorWork, large);
+  await page.evaluate(({ text, large }) => {
+    const harness = (window as any).TableStabilityHarness;
+    harness.applyBuiltInVisualBaseline(large ? 'light' : 'dark');
+    (window as any).editor = harness.createEditor({
+      parent: document.querySelector('#app'), text, initialMode: 'live', uiLanguage: large ? 'zh-CN' : 'en', onApplyChanges() {}
+    });
+  }, { text, large });
+  const code = 'tbody td .meo-md-inline-code';
+  await page.waitForSelector(code, { visible: true, timeout: 3000 });
+  await waitForFrames(page);
+  assert.equal(await page.$eval(code, el => el.closest('table')!.hasAttribute('data-meo-table-windowed')), large);
+  // Sample the whitespace between glyphs, not just the cell behind the code.
+  const pixel = async () => {
+    const clip = await page.$eval(code, el => {
+      const r = el.getBoundingClientRect();
+      return { x: Math.floor(r.left + r.width / 2), y: Math.floor(r.top + r.height / 2), width: 1, height: 1 };
+    });
+    const png = await page.screenshot({ clip, captureBeyondViewport: false, encoding: 'base64' });
+    return page.evaluate(async data => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + data;
+      await image.decode();
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
+    }, png);
+  };
+  const base = await pixel();
+  await page.hover('thead th:first-child');
+  await waitForFrames(page);
+  await page.click('.meo-edge-column');
+  await page.waitForSelector('td[data-meo-menu-scope] .meo-md-inline-code', { timeout: 1500 });
+  const menu = await pixel();
+  await page.keyboard.press('Escape');
+  await page.hover('tbody td:first-child');
+  await page.mouse.down();
+  await page.hover('tbody tr:nth-child(2) td:nth-child(2)');
+  await page.mouse.up();
+  await page.mouse.move(5, 300);
+  await waitForFrames(page);
+  assert.ok(await page.$('.meo-md-html-table-cell-selected .meo-md-inline-code'));
+  const selection = await pixel();
+  await page.click('.meo-edge-column');
+  await page.waitForSelector('td[data-meo-menu-scope] .meo-md-inline-code', { timeout: 1500 });
+  const both = await pixel();
+  const fill = parseComputedColor(await page.$eval(code, el => getComputedStyle(el.closest('td')!, '::before').backgroundColor));
+  const tint = (rgb: number[]) => [fill.red, fill.green, fill.blue].map((c, i) => c * 0.14 + rgb[i] * 0.86);
+  const matches = (rgb: number[], expected: number[]) => rgb.every((c, i) => Math.abs(c - expected[i]) <= 2);
+  // Each layer composites over an already quantized 8-bit surface.
+  assert.ok(matches(menu, tint(base)) && matches(selection, tint(base)) && matches(both, tint(selection)),
+    JSON.stringify({ base, menu, selection, both, fill }));
+  fs.mkdirSync(path.resolve('tmp'), { recursive: true });
+  await page.screenshot({ path: path.resolve('tmp/table-inline-tint-' + (large ? 'light' : 'dark') + '.png'),
+    captureBeyondViewport: false });
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await pixel(), selection);
+  await page.evaluate(() => (window as any).editor.destroy());
 }
 
 async function main(): Promise<void> {
@@ -328,6 +392,7 @@ async function main(): Promise<void> {
       await waitForFrames(page);
       assert.equal(await page.$('.meo-table-edge, .meo-edge-menu'), null);
     }
+    for (const large of [false, true]) await checkInlineTint(page, large);
     assert.deepEqual(errors, []);
     console.log('Table edge menus passed keyboard, focus, selection, appearance, command and disposal checks');
   } finally {

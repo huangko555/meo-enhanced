@@ -894,7 +894,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
   const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const rich = ['| Asset | Check<br>Notes |', '| --- | ---: |', '| ![Logo](' + pixel + ') | **One**<br>Two<br>Three<br>Four |',
     '| [Docs](https://example.test) | `a\\|b` |', '| End | Final verification result |'].join('\n');
-  const text = ['# Tables', '', '## Description at right', '', fixture, '', '## Empty column', '', empty, '',
+  const text = ['# Tables', '', '## Description at right', '', fixture.replace('A01', '`A01`'), '', '## Empty column', '', empty, '',
     '## Description in middle', '', alternate, '', '## Many columns', '', many, '', '## Single long link', '', outlier, '',
     '## Compact sample', '', rich, '', rich, '', '## HTML tables', '',
     `<table id="html-long"><thead><tr><th>编号</th><th>状态</th><th>说明</th></tr></thead><tbody><tr><td>H01</td><td>完成</td><td>${description}</td></tr></tbody></table>`, '',
@@ -1446,6 +1446,9 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.mouse.move(approach.x + approach.width / 2, approach.y - 12);
     await clickMarker(approach.x + approach.width / 2, approach.y);
     assert.ok(await frame!.$eval('.meo-table-scroll > table tbody td:first-child', cell => getComputedStyle(cell).boxShadow !== 'none'));
+    const inlineTint = () => frame!.$eval('.meo-table-scroll > table tbody td:first-child code',
+      code => getComputedStyle(code).backgroundImage.includes('linear-gradient'));
+    assert.equal(await inlineTint(), true, 'Preview tints the code surface inside the active column');
     for (const index of [2, 1]) {
       const next = (await frame!.$('.meo-table-scroll > table thead th:nth-child(' + index + ')'))!;
       const bounds = (await next.boundingBox())!;
@@ -1455,6 +1458,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       assert.equal(await page.$eval(menu, el => el.ariaLabel), before);
       assert.ok(await page.$(marker + '[aria-expanded=true]'));
       await page.click(marker + '[aria-expanded=false]');
+      assert.equal(await inlineTint(), index === 1, 'The tint follows the menu without changing other columns');
       assert.ok(await next.evaluate(cell => cell.matches('[data-meo-menu-scope]')
         && cell.parentElement!.querySelectorAll('[data-meo-menu-scope]').length === 1));
       assert.equal(await page.$$eval(menu, nodes => nodes.length), 1);
