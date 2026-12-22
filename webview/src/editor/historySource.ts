@@ -71,10 +71,15 @@ export function createHistorySource<T>(parent: HTMLElement, text: string, syntax
       })) });
     },
     getSearchSnapshot: () => ({ key: doc, selection: view.state.selection, length: doc.length, read: () => readDocumentTextProjection(doc) }),
-    getSelectedText() {
+    getFindSelection() {
       const selection = window.getSelection();
-      return selection && view.contentDOM.contains(selection.anchorNode) && view.contentDOM.contains(selection.focusNode)
-        ? selection.toString() : '';
+      const native = selection && !selection.isCollapsed && view.contentDOM.contains(selection.anchorNode)
+        && view.contentDOM.contains(selection.focusNode) ? selection : null;
+      // Find owns the native selection while typing. Restoring focus recreates
+      // the DOM range for the same CodeMirror match.
+      const range = view.state.selection.main;
+      const key = range.empty ? native?.getRangeAt(0) : range;
+      if (key) return { key, read: () => native?.toString() ?? '' };
     },
     setSearchQuery,
     countMatches(query: string, options?: SearchOptions) {

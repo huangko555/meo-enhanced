@@ -94,6 +94,19 @@ try {
     await page.evaluate(()=>(window as any).__releaseSyntax());
     await page.waitForFunction(()=>document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector<HTMLElement>('[data-source-line="9002"].meo-export-code-line-source')?.dataset.meoShiki);
     await page.waitForFunction(()=>document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('.meo-preview-search-match.is-active')?.textContent==='row9000');
+    await page.evaluate(() => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+      const line = doc.querySelector('.meo-export-code-line-source[data-source-line="9003"]')!;
+      doc.getSelection()!.selectAllChildren(line);
+    });
+    await page.click('.find-row:first-child .find-clear-button');
+    await page.click('.find-close-button');
+    await page.click('[data-action="find"]');
+    assert.equal(await page.$eval('.find-input', el => (el as HTMLInputElement).value), '');
+    assert.ok(await page.evaluate(() => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+      return doc.getSelection()?.toString().includes('row9001') && !doc.querySelector('.meo-preview-search-match');
+    }), 'Clearing deep Preview search keeps the reading selection without restoring matches');
     await page.click('.find-close-button'); await frames(page, 12);
     stage = 'deep highlight';
     await page.waitForFunction(() => {

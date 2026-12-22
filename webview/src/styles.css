@@ -7609,11 +7609,7 @@ html[data-meo-ui-contrast='high'] .meo-preview-viewport-alignment {
   display: none;
 }
 
-.editor-root[data-mode='preview'] .find-replace-row {
-  display: flex;
-}
-
-.editor-root[data-mode='preview'] .find-replace-row > :not(.find-close-button):not(.find-button-spacer) {
+.editor-root[data-mode='preview'] .find-replace-row > :not(.find-close-button) {
   opacity: 0.45;
 }
 

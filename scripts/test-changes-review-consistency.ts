@@ -726,6 +726,15 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.equal(await page.$eval('.version-history .find-input', node => getComputedStyle(node).userSelect), 'text');
   await page.keyboard.type('离线阅读');
   await page.waitForFunction(() => document.querySelector('.version-history .find-status')?.textContent?.includes('1'));
+  const checkClear = async (bar: string) => {
+    await page.click(bar + ' .find-clear-button');
+    await page.click(bar + ' .find-close-button');
+    await page.click(bar + ' [data-action="find"]');
+    assert.equal(await page.$eval(bar + ' .find-input', el => (el as HTMLInputElement).value), '');
+    assert.equal(await page.$eval(bar + ' .find-status', el => el.textContent), '');
+    assert.ok(await page.$(bar + ' .find-input:focus'));
+  };
+  await checkClear('.version-history-toolbar');
   await page.keyboard.press('Escape');
   await page.click('.version-history-compare');
   await page.click('[data-version="current"]');
@@ -783,6 +792,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('.version-history-body .cm-content')?.textContent?.includes('Last marker'));
   await page.waitForSelector('.version-history-body .meo-search-match-active', { visible: true });
+  await checkClear('.version-history-toolbar');
   await page.keyboard.press('Escape');
   await page.keyboard.down('Control');
   await page.keyboard.press('g');
@@ -1056,6 +1066,16 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.waitForSelector(panes + ':last-child .meo-search-match-active');
   assert.equal(await page.$(panes + ':first-child .meo-search-match-active'), null);
   await page.click(leftBar + ' [data-action="find"]');
+  await page.keyboard.type('Last marker');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(panes + ':first-child .meo-search-match-active');
+  await checkClear(leftBar);
+  assert.equal(await page.$eval(rightBar + ' .find-input', el => (el as HTMLInputElement).value), 'plainxyz');
+  // Synchronized scrolling can unmount the right hit while viewing the left document's end.
+  assert.equal(await page.$eval(rightBar + ' .find-status', el => el.textContent), '1/1');
+  await page.click(rightBar + ' .find-next');
+  await page.waitForSelector(panes + ':last-child .meo-search-match-active', { visible: true });
+  await page.focus(leftBar + ' .find-input');
   await page.keyboard.type('Last marker');
   await page.keyboard.press('Enter');
   await page.waitForSelector(panes + ':first-child .meo-search-match-active');

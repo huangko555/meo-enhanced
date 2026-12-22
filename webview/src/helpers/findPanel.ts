@@ -205,7 +205,7 @@ export const createFindPanelController = (
   getEditor: () => any,
   toolbar: HTMLElement | null,
   modeGroup: HTMLElement,
-  getSelectedSurfaceText: (() => string) | undefined,
+  getFindSelection: () => { key: object; start?: number; end?: number; read(): string } | undefined,
   initialUiLanguage: UiLanguage,
   clearSurfaceSearch: () => void = () => getEditor()?.setSearchQuery('')
 ) => {
@@ -398,10 +398,23 @@ export const createFindPanelController = (
     }
   };
 
+  // Clearing the query leaves the document selection intact for focus return.
+  // Ignore that range until a fresh selection, even if the text is identical.
+  // Keep detached frames and cells collectible and never copy text on Clear.
+  let clearedSelection: { key: WeakRef<object>; start?: number; end?: number } | undefined;
+  const onFindInput = (): void => {
+    if (!elements.findInput.value) {
+      const selection = getFindSelection();
+      clearedSelection = selection && { key: new WeakRef(selection.key), start: selection.start, end: selection.end };
+    }
+    updateFindStatusSummary();
+  };
   const getSelectedEditorText = (): string => {
-    // An empty surface selection is authoritative; do not fall back to a
-    // suspended body range behind a cell or a different editor mode.
-    return getSelectedSurfaceText?.() ?? getEditor()?.getSelectedText?.() ?? '';
+    const selection = getFindSelection();
+    if (selection && clearedSelection?.key.deref() === selection.key
+      && clearedSelection.start === selection.start && clearedSelection.end === selection.end) return '';
+    clearedSelection = undefined;
+    return selection?.read() ?? '';
   };
 
   const open = (target: 'find' | 'replace' = 'find'): void => {
@@ -536,7 +549,7 @@ export const createFindPanelController = (
 
   const clearFind = (): void => {
     elements.findInput.value = '';
-    updateFindStatusSummary();
+    onFindInput();
     elements.findInput.focus();
   };
 
@@ -595,6 +608,7 @@ export const createFindPanelController = (
     runFind,
     runReplace,
     runReplaceAll,
+    onFindInput,
     clearFind,
     clearReplace,
     elements
@@ -606,9 +620,7 @@ export type FindPanelController = ReturnType<typeof createFindPanelController>;
 export function bindFindPanelControls(findPanelController: FindPanelController, postFindOptions: () => void) {
   const findPanelElements = findPanelController.elements;
   const findToggleBtn = findPanelElements.toggleBtn;
-  findPanelElements.findInput.addEventListener('input', () => {
-    findPanelController.updateFindStatusSummary();
-  });
+  findPanelElements.findInput.addEventListener('input', findPanelController.onFindInput);
 
   findPanelElements.findClearBtn.addEventListener('pointerdown', (event) => {
     event.preventDefault();

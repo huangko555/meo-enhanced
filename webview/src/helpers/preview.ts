@@ -3931,6 +3931,7 @@ export function createPreviewController({
     }
   };
 
+  const getSelectedText = () => previewViewport?.selectedText() ?? frame.contentWindow?.getSelection()?.toString() ?? '';
   return {
     host,
     getChapters: () => chapterView?.chapters ?? [],
@@ -4229,7 +4230,11 @@ export function createPreviewController({
       sourceMapDirty = true;
       refreshSourcePositionMarker();
     },
-    getSelectedText: () => previewViewport?.selectedText() ?? frame.contentWindow?.getSelection()?.toString() ?? '',
+    getSelectedText,
+    getFindSelection() {
+      const selection = frame.contentWindow?.getSelection();
+      if (selection && !selection.isCollapsed) return { key: selection.getRangeAt(0), read: getSelectedText };
+    },
     getSearchAdapter: () => searchAdapter,
     getOutlineAdapter: () => outlineAdapter,
     dispose: () => {

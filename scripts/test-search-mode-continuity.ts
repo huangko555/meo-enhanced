@@ -60,6 +60,7 @@ try {
   await page.focus('.find-input');
   for (let index = 0; index < 3; index += 1) await page.keyboard.press('Enter');
   const durations: number[] = [];
+  const fieldWidth = await page.$eval('.find-input', input => input.getBoundingClientRect().width);
   for (const mode of ['source', 'preview', 'live', 'preview', 'source', 'live']) {
     const firstFrame = await page.evaluate(async mode => {
       const start = performance.now();
@@ -81,11 +82,15 @@ try {
     await waitForMatchCount(mode === 'preview' ? 6 : 7);
     const state = await page.evaluate(mode => {
       const inputs = document.querySelectorAll<HTMLInputElement>('.find-input');
-      return { replacement: inputs[1]!.value, replaceDisabled: inputs[1]!.disabled,
+      const fields = Array.from(inputs, input => input.getBoundingClientRect());
+      return { widths: fields.map(field => field.width), aligned: fields[0]!.left === fields[1]!.left,
+        replacement: inputs[1]!.value, replaceDisabled: inputs[1]!.disabled,
         enabledOptions: document.querySelectorAll('.find-option-button.is-active').length,
         status: document.querySelector('.find-status')!.textContent };
     }, mode);
     assert.equal(state.replacement, 'replacement');
+    assert.deepEqual(state.widths, [fieldWidth, fieldWidth], `${mode}: both fields keep their width`);
+    assert.ok(state.aligned, `${mode}: both fields keep their left edge`);
     assert.equal(state.replaceDisabled, mode === 'preview');
     assert.equal(state.enabledOptions, 2);
     durations.push(firstFrame.elapsed);
@@ -165,6 +170,27 @@ try {
   await page.click('button[data-mode="preview"]');
   await page.waitForFunction(() => !document.querySelector<HTMLElement>('.preview-host')?.hidden);
   await page.waitForFunction(() => !document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('.meo-preview-search-match'));
+  const selectHeading = () => page.evaluate(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+    const node = doc.querySelector('h2')!.firstChild!;
+    doc.getSelection()!.setBaseAndExtent(node, 0, node, 7);
+  });
+  await page.click('[data-action="find"]');
+  await page.waitForFunction(() => !!document.querySelector<HTMLIFrameElement>('.preview-frame')
+    ?.contentDocument?.querySelector('.meo-preview-search-match'));
+  await selectHeading();
+  await page.click('.find-row:first-child .find-clear-button');
+  await page.click('.find-close-button');
+  await page.click('[data-action="find"]');
+  assert.equal(await page.$eval('.find-input', input => (input as HTMLInputElement).value), '',
+    'A retained Preview selection must not undo Clear');
+  assert.equal(await page.$eval('.find-status', node => node.textContent), '');
+  await page.click('.find-close-button');
+  await selectHeading();
+  await page.click('[data-action="find"]');
+  assert.equal(await page.$eval('.find-input', input => (input as HTMLInputElement).value), 'Section',
+    'A fresh Preview selection with identical text must still seed Find');
+  await page.click('.find-close-button');
   const largeMatchCount = await page.evaluate(async () => {
     const frame = document.createElement('iframe');
     document.body.append(frame);

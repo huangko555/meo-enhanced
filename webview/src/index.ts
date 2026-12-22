@@ -1811,12 +1811,7 @@ const findPanelController = createFindPanelController(
   () => getActiveEditorMode() === 'preview' ? previewController.getSearchAdapter() : editor,
   toolbar,
   modeGroup,
-  () => {
-    if (getActiveEditorMode() === 'preview') {
-      return previewController.getSelectedText();
-    }
-    return editor?.getSelectedText() ?? '';
-  },
+  () => (getActiveEditorMode() === 'preview' ? previewController : editor)?.getFindSelection(),
   activeUiLanguage,
   () => {
     editor?.setSearchQuery('');
@@ -3782,7 +3777,7 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
     let source: Source | undefined;
     const searchSurface = () => source ?? (base.host === host ? preview?.getSearchAdapter() : undefined);
     const find = createFindPanelController(elements, searchSurface, null, modes.element,
-      () => source?.getSelectedText() ?? (base.host === host ? preview?.getSelectedText() : '') ?? '', activeUiLanguage);
+      () => (source ?? (base.host === host ? preview : undefined))?.getFindSelection(), activeUiLanguage);
     bindFindPanelControls(find, () => {
       findPanelController.setSearchOptions(find.getSearchOptions());
       postFindOptions();

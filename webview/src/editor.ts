@@ -4102,22 +4102,23 @@ function* createEditorSteps({
       return { selections: view.state.selection.ranges.map(({ from, to }) => ({ from, to })),
         line: view.state.doc.lineAt(view.state.selection.main.head).number };
     },
-    getSelectedText(): string {
-      if (editorDestroyed) return '';
+    getFindSelection() {
+      if (editorDestroyed) return;
       // Read the same target that owns editor focus return. Native inputs keep
       // ranges after blur, including when a newer body selection supersedes them.
       const target = getEditorReturnTarget();
-      if (!target?.isConnected || !view.contentDOM.contains(target)) return '';
+      if (!target?.isConnected || !view.contentDOM.contains(target)) return;
       if (target instanceof HTMLTextAreaElement) {
-        if (target.closest('.meo-md-html-table-shell') && !target.parentElement?.classList.contains('is-editing')) return '';
-        const selection = document.activeElement !== target && lastTextareaSelection?.target === target
+        if (target.closest('.meo-md-html-table-shell') && !target.parentElement?.classList.contains('is-editing')) return;
+        const { start, end } = document.activeElement !== target && lastTextareaSelection?.target === target
           ? lastTextareaSelection : { start: target.selectionStart, end: target.selectionEnd };
-        return target.value.slice(selection.start, selection.end);
+        if (start !== end) return { key: target, start, end, read: () => target.value.slice(start, end) };
+        return;
       }
       const owner = EditorView.findFromDOM(target);
-      if (!owner || target !== owner.contentDOM) return '';
-      const { from, to } = owner.state.selection.main;
-      return owner.state.sliceDoc(from, to);
+      if (!owner || target !== owner.contentDOM) return;
+      const range = owner.state.selection.main;
+      if (!range.empty) return { key: range, read: () => owner.state.sliceDoc(range.from, range.to) };
     },
     getSourceSelection(menuTarget: EventTarget | null): SourceSelection | null {
       if (editorDestroyed || getEditorReturnTarget() !== view.contentDOM || editableTarget(menuTarget) !== view.contentDOM

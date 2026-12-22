@@ -122,6 +122,15 @@ export async function checkSearchPanelEntry(page: Page) {
     await page.$eval(cellInput, (input: HTMLTextAreaElement) => input.setSelectionRange(0, 5));
     await page.click('[data-action="find"]');
     assert.equal(await query(), 'table', `${label}/toolbar retains the active native selection`);
+    await page.click('.find-row:first-child .find-clear-button');
+    await close(); await open();
+    assert.equal(await query(), '', `${label}/cleared cell selection stays cleared`);
+    await close();
+    await page.$eval(cellInput, (input: HTMLTextAreaElement) => {
+      input.focus(); input.setSelectionRange(6, input.value.length);
+    });
+    await open();
+    assert.equal(await query(), 'selected', `${label}/a different range in the same cell seeds Find`);
     await close(); await body(false); await open(); await fill('selected');
     await close();
     await page.click(cellInput);
@@ -153,6 +162,19 @@ export async function checkSearchPanelEntry(page: Page) {
     assert.equal(await query(), 'preserved', `${label}/mode refresh retains query`);
     await close(); await body(); await open();
     assert.equal(await query(), 'body-selected', `${label}/Source uses the current document selection`);
+    for (const mode of ['live', 'source']) {
+      await page.click(`button[data-mode="${mode}"]`);
+      await page.waitForSelector(`.editor-host .meo-mode-${mode}`);
+      await fill('other');
+      await page.click('.find-next');
+      await page.waitForSelector('.cm-editor .meo-search-match-active');
+      if (mode === 'source') await fill('');
+      else await page.click('.find-row:first-child .find-clear-button');
+      await close(); await open();
+      assert.equal(await query(), '', `${label}/${mode}: a cleared match must not reseed Find`);
+      await close(); await body(); await open();
+      assert.equal(await query(), 'body-selected', `${label}/${mode}: a new selection still seeds Find`);
+    }
     assert.equal(await page.evaluate(() => (window as any).__viewportTestView().state.doc.toString()), beforeMode, `${label}/search never edits source`);
     await close();
     await body(false);
