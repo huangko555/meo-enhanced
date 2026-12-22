@@ -6,30 +6,31 @@ import { CODE_COPY_FAILED_EVENT } from './codeBlockControls';
 // top layer for painting, including in scrolling CodeMirror lines and iframes.
 const menuStyles = `
 .meo-block-menu[popover] {
-  position: fixed; inset: auto; margin: 0; box-sizing: border-box; padding: 8px 0; width: max-content;
+  position: fixed; inset: auto; margin: 0; box-sizing: border-box; padding: 3px 0; width: max-content;
   max-width: calc(100vw - 12px); max-height: calc(100vh - 12px); overflow: auto;
   --menu-surface: var(--meo-ui-surface-raised, var(--meo-bg, var(--meo-background, Canvas)));
   color: var(--meo-ui-text, var(--meo-fg, var(--meo-foreground, CanvasText)));
   background: var(--menu-surface);
   background-color: rgb(from var(--menu-surface) r g b / 1);
   border: 0;
-  border-radius: 12px; box-shadow: var(--meo-ui-shadow, 0 0 8px #0002, 0 0 24px -3px #0002, 0 6px 14px -5px #0003);
+  border-radius: 9px; box-shadow: var(--meo-ui-shadow, 0 0 8px #0002, 0 0 24px -3px #0002, 0 6px 14px -5px #0003);
   font: 13px/1.4 var(--meo-ui-font-family, system-ui); text-align: left; text-indent: 0;
   white-space: nowrap; user-select: none; pointer-events: auto;
 }
 html body .meo-block-menu[popover] > [role=menuitem] {
   box-sizing: border-box; display: flex; position: static; justify-content: flex-start; align-items: center;
-  width: 100%; min-height: 28px; height: auto; padding: 4px 16px; border-radius: 0; border: 0;
+  width: 100%; min-height: 28px; height: auto; padding: 3px 12px;
+  border: solid transparent; border-width: 1px 4px; border-radius: 9px / 6px; background-clip: padding-box !important;
   font: inherit; color: inherit; background: transparent; cursor: pointer; outline: none;
 }
 html body .meo-block-menu[popover] > [role=menuitem][hidden] { display: none; }
 html body .meo-block-menu[popover] > [role=menuitem] > svg { display: none; }
 .meo-block-menu [role=menuitem]::after { content: attr(aria-label); white-space: normal; overflow-wrap: anywhere; }
 html body .meo-block-menu[popover] > [role=menuitem] + .meo-copy-picture-btn {
-  margin-top: 10px; position: relative;
+  margin-top: 7px; position: relative;
 }
 .meo-block-menu [role=menuitem] + .meo-copy-picture-btn::before {
-  content: ''; position: absolute; inset: -6px 0 auto; height: 1px;
+  content: ''; position: absolute; inset: -5px -4px auto; height: 1px;
   background: var(--meo-ui-separator, color-mix(in srgb, currentColor 14%, transparent));
 }
 html[data-meo-ui-contrast=high] .meo-block-menu[popover] { border: 1px solid var(--meo-ui-border-float, currentColor); }

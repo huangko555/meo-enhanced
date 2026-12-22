@@ -566,9 +566,9 @@ async function main() {
       headerHeight: 0,
       headerPadding: ['2px', '3px'],
       versionOptions: 6,
-      panelWidth: 312,
-      panelClientWidth: 312,
-      panelScrollWidth: 312,
+      panelWidth: 320,
+      panelClientWidth: 320,
+      panelScrollWidth: 320,
       triggerHeight: 24,
       triggerIconSize: '16',
       triggerCenterOffsets: [0, 'hidden', 0],
@@ -784,7 +784,7 @@ async function main() {
       if (panel.querySelectorAll('[role="option"]').length !== (offset ? 7 : 3)
         || panel.querySelector('[aria-selected="true"]') || panel.querySelector('[data-baseline="git-head"] .version-history-label')?.textContent !== '最新提交'
         || panel.textContent?.includes('a123bcde') || panel.scrollWidth > panel.clientWidth
-        || panel.offsetWidth < 300 || panel.offsetWidth > 312
+        || panel.offsetWidth !== Math.min(320, innerWidth - 16)
         || panel.getBoundingClientRect().right > innerWidth - 7) throw new Error('Git history layout or labels are incorrect');
     }, start);
     await respondHistory(0);
@@ -866,7 +866,7 @@ async function main() {
       if (list.querySelector('.version-history-lines small span')?.textContent !== 'fixture'
         || dates[0].textContent !== year + '-12-09' || dates[0].dateTime !== year + '-12-09'
         || dates[4].textContent !== (year - 1) + '-12-05') throw new Error('Ambiguous Git history dates');
-      if (list.offsetWidth > 312 || list.offsetWidth < 300 || list.scrollWidth > list.clientWidth) throw new Error('Unbounded Git history');
+      if (list.offsetWidth !== Math.min(320, innerWidth - 16) || list.scrollWidth > list.clientWidth) throw new Error('Unbounded Git history');
     });
     await page.click('.git-history-panel [role="option"]:first-child');
     await page.evaluate(baseText => {

@@ -193,6 +193,7 @@ try {
       const menu = document.querySelector<HTMLElement>('.preview-export-menu')!.getBoundingClientRect();
       const menuStyle = getComputedStyle(document.querySelector<HTMLElement>('.preview-export-menu')!);
       const tableStyle = getComputedStyle(document.querySelector<HTMLElement>('.table-dropdown')!);
+      const headingStyle = getComputedStyle(document.querySelector<HTMLElement>('.heading-dropdown')!);
       const optionsStyle = getComputedStyle(document.querySelector<HTMLElement>('.preview-options-panel')!);
       const settingsStyle = getComputedStyle(document.querySelector<HTMLElement>('.more-tools-panel')!);
       return {
@@ -200,7 +201,8 @@ try {
         leftAligned: Math.abs(menu.left - button.left) <= 0.5,
         inViewport: menu.left >= 0 && menu.right <= innerWidth,
         sameSurface: menuStyle.backgroundColor === tableStyle.backgroundColor
-          && menuStyle.borderRadius === tableStyle.borderRadius && menuStyle.boxShadow === tableStyle.boxShadow,
+          && menuStyle.borderRadius === '9px' && menuStyle.borderRadius === headingStyle.borderRadius
+          && tableStyle.borderRadius === '12px' && menuStyle.boxShadow === tableStyle.boxShadow,
         menuBorder: menuStyle.borderWidth,
         tableBorder: tableStyle.borderWidth,
         panelBorder: optionsStyle.borderWidth === '1px' && optionsStyle.borderColor === settingsStyle.borderColor

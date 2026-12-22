@@ -955,7 +955,7 @@ html[data-editor-appearance='light'] .segmented-control-button:not(.is-active):i
   z-index: var(--meo-layer-window-popover);
   box-sizing: border-box;
   overflow: auto;
-  padding: 8px 0;
+  padding: 3px 0;
   border: 1px solid var(--meo-segmented-control-background);
   border-radius: 9px;
   color: var(--meo-ui-text);
@@ -978,7 +978,7 @@ html[data-editor-appearance='light'] .segmented-control-button:not(.is-active):i
   gap: 10px;
   width: 100%;
   min-height: 28px;
-  padding: 4px 16px;
+  padding: 3px 12px;
   border: 0;
   border-radius: 0;
   color: inherit;
@@ -993,7 +993,8 @@ html[data-editor-appearance='light'] .segmented-control-button:not(.is-active):i
   box-shadow: none;
 }
 
-/* Inset only persistent choices. Commands, including the preset manager, stay full-width. */
+/* Selectable rows reserve their horizontal inset in layout. Commands keep
+   their full hit area and reserve the same space inside the button. */
 .preview-dropdown-option[role='option'],
 .changes-review-option[role='menuitemradio'],
 .split-button-menu {
@@ -1003,9 +1004,8 @@ html[data-editor-appearance='light'] .segmented-control-button:not(.is-active):i
   width: -webkit-fill-available;
   width: stretch;
   margin-inline: 4px;
-  border-radius: 5px;
+  border-radius: 5px / 6px;
 }
-.preview-dropdown-option[role='option'] { padding-inline: 12px; }
 /* Presets have a dedicated icon column. Reserve the same space on all other rows. */
 .preview-dropdown-panel:not(.preview-preset-dropdown-panel) .preview-dropdown-option[role='option']::after {
   content: '';
@@ -1026,7 +1026,7 @@ html[data-editor-appearance='light'] .segmented-control-button:not(.is-active):i
   --preview-font-row-height: calc(1.5em + 6px);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   border-radius: 6px;
   overflow: hidden;
   border-color: var(--meo-ui-border-float);
@@ -1041,7 +1041,7 @@ html[data-editor-appearance='light'] .segmented-control-button:not(.is-active):i
   flex: 0 0 auto;
   align-items: center;
   gap: 4px;
-  padding: 0 8px 5px 10px;
+  padding: 0 8px 4px 10px;
   border-bottom: 1px solid var(--meo-ui-separator);
   color: var(--meo-ui-text-muted);
 }
@@ -1136,7 +1136,7 @@ html[data-editor-appearance='light'] .segmented-control-button:not(.is-active):i
   display: flex;
   align-items: center;
   min-height: var(--preview-font-row-height);
-  padding: 3px 8px;
+  padding: 2px 8px;
   white-space: nowrap;
   font-size: inherit;
   line-height: 1.5;
@@ -1177,9 +1177,8 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   grid-template-columns: 15px minmax(0, 1fr) 14px;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 5px 10px;
 }
-.preview-preset-dropdown-panel .preview-dropdown-option[role='option'] { padding-inline: 10px; }
 
 .preview-preset-dropdown-panel .preview-dropdown-option:is(:hover, :focus-visible) {
   background: var(--meo-ui-surface-hover);
@@ -1248,8 +1247,7 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   top: calc(100% + 4px);
   left: 0;
   min-width: max-content;
-  /* The pointer bridge above the menu must remain visible. Keep rows clear of both arcs. */
-  padding-block: 12px;
+  /* The pointer bridge above the menu must remain visible. */
   overflow: visible;
   opacity: 0;
   visibility: hidden;
@@ -1553,18 +1551,18 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   .changes-review-trigger .comparison-name { display: none; }
 }
 .preview-dropdown-panel:is(.comparison-versions, .version-history-menu) {
-  /* Choices have a 4px inset. Align their text with the full-width group headings. */
+  /* Align commands and choices with the full-width group headings. */
   --version-gutter: 16px;
   --version-inset: calc(var(--version-gutter) - 4px);
-  --version-group-gap: 4px;
-  width: min(312px, calc(100vw - 16px));
-  padding-block: 4px;
+  --version-group-gap: 2px;
+  /* Fit an English snapshot label, full date with seconds and delete confirmation. */
+  width: min(320px, calc(100vw - 16px));
   overscroll-behavior: contain;
 }
-.comparison-versions .changes-review-header { padding-inline: var(--version-gutter); margin-bottom: 4px; }
+.comparison-versions .changes-review-header { padding-inline: var(--version-gutter); margin-bottom: 3px; }
 :is(.comparison-versions, .version-history-menu) .changes-review-section-label {
-  margin-top: var(--version-group-gap);
-  padding: 6px var(--version-gutter) 2px;
+  margin-top: 3px;
+  padding: 4px var(--version-gutter) 1px;
   border-top: 1px solid var(--meo-ui-separator);
 }
 .version-history-menu .changes-review-section-label:first-child { border: 0; margin-top: 0; padding-top: 0; }
@@ -1579,7 +1577,7 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   .comparison-versions .changes-review-header:not(.is-unavailable) { display: none; }
 }
 .comparison-versions :is(.changes-review-browse, [data-action='create-snapshot']) {
-  padding-inline: var(--version-gutter);
+  padding-inline: var(--version-inset);
   gap: 6px;
 }
 .comparison-versions .changes-review-browse {
@@ -1946,7 +1944,7 @@ dialog.version-history {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: -4px;
+  margin-top: -3px;
   min-height: 36px;
   padding: 2px 8px 3px;
   overflow: hidden;
@@ -2060,11 +2058,11 @@ dialog.version-history {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 2px;
+  gap: 0;
   box-sizing: border-box;
   width: min(288px, calc(100vw - 16px));
   max-height: calc(100vh - 64px);
-  padding: 7px 0;
+  padding: 3px 0;
   border: 1px solid var(--meo-ui-border-control);
   border-radius: 8px;
   background: var(--meo-ui-surface);
@@ -2356,7 +2354,7 @@ button:focus-visible > .menu-switch {
   overflow-y: auto;
   overscroll-behavior: contain;
   gap: 0;
-  padding: 8px 0;
+  padding: 3px 0;
   background-color: var(--meo-ui-surface);
   border: 1px solid var(--meo-ui-border-control);
   border-radius: 8px;
@@ -8955,7 +8953,7 @@ textarea.settings-shortcut-field-input { resize: vertical; font-family: var(--me
 .settings-confirm-popover > p { margin: 0 0 10px; font-size: 13px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 .preview-preset-dropdown-panel { display: flex; flex-direction: column; overflow: hidden; }
 .preview-preset-dropdown-panel[hidden] { display: none; }
-.preview-preset-dropdown-panel > [role='listbox'] { min-height: 0; overflow: auto; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--meo-ui-separator); }
+.preview-preset-dropdown-panel > [role='listbox'] { min-height: 0; overflow: auto; padding-bottom: 3px; margin-bottom: 3px; border-bottom: 1px solid var(--meo-ui-separator); }
 .preview-dropdown-footer { flex: 0 0 auto; }
 .settings-footer { position: relative; flex: 0 0 auto; padding: 10px 20px; text-align: right; border-top: 1px solid var(--meo-ui-separator); }
 .settings-footer[hidden] { display: none; }
@@ -9088,7 +9086,7 @@ html[data-editor-appearance='dark'] .settings-status { color: var(--meo-ui-dange
   transform: rotate(180deg);
 }
 .meo-paste-options-menu {
-  padding: 8px 0;
+  padding: 3px 0;
   overflow: hidden;
   border: 1px solid var(--meo-ui-border-control);
   background: var(--meo-ui-surface-raised);
@@ -9102,7 +9100,7 @@ html[data-editor-appearance='dark'] .settings-status { color: var(--meo-ui-dange
 .meo-paste-options-menu button {
   display: block;
   width: 100%;
-  padding: 5px 16px;
+  padding: 4px 12px;
   border: 0;
   text-align: start;
   background: transparent;
@@ -9185,6 +9183,8 @@ html[data-editor-appearance='dark'] .meo-input-suggestions {
   background: transparent;
 }
 .meo-input-suggestion {
+  box-sizing: border-box;
+  margin-inline: 0;
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) fit-content(45%);
   width: 100%;
@@ -9724,13 +9724,13 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 }
 .meo-actions-search button { color: var(--meo-ui-text-muted); }
 .meo-actions-list {
-  padding: 5px 0 7px; overflow: auto; overscroll-behavior: contain;
-  scroll-padding-block: 5px;
+  padding: 3px 0; overflow: auto; overscroll-behavior: contain;
+  scroll-padding-block: 3px;
 }
 .meo-actions-list p { color: var(--meo-ui-text-muted); text-align: center; padding: 18px 8px; }
 .meo-actions-list [role='option'] {
   display: flex; align-items: center; min-height: 34px;
-  gap: 9px; padding: 0 16px; cursor: pointer;
+  gap: 9px; padding: 0 12px; cursor: pointer;
 }
 .meo-actions-list [role='option'] > :is(svg, img) { flex: none; color: inherit; stroke-width: 1.75; }
 .meo-actions-list [role='option'] > svg[data-icon] { width: 16px; height: 16px; stroke-width: calc(1.75 * 16 / 24); }
@@ -9750,10 +9750,11 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   color: var(--meo-ui-text-muted); box-shadow: none;
   font: 11px/15px var(--vscode-font-family, system-ui);
 }
-.meo-actions-group { padding: 6px 16px 2px; }
-.meo-actions-group:not(:first-child) { margin-top: 5px; border-top: 1px solid var(--meo-ui-separator); }
+.meo-actions-group { padding: 4px 16px 1px; }
+.meo-actions-group:first-child { padding-top: 1px; }
+.meo-actions-group:not(:first-child) { margin-top: 3px; border-top: 1px solid var(--meo-ui-separator); }
 @media (max-width: 400px) {
-  .meo-actions-list [role='option'] { padding-inline: 7px; gap: 7px; }
+  .meo-actions-list [role='option'] { padding-inline: 3px; gap: 7px; }
   .meo-action-keys { max-width: 48%; flex-wrap: wrap; justify-content: flex-end; padding-block: 3px; }
 }
 @media (forced-colors: active) {
@@ -9860,14 +9861,14 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   overflow: auto;
   overscroll-behavior: contain;
   gap: 0;
-  padding: 8px 0;
+  padding: 3px 0;
 }
 .heading-dropdown-option, .is-insert-menu .format-button {
   display: flex;
   box-sizing: border-box;
   align-items: center;
   width: 100%;
-  padding: 0 15px;
+  padding: 0 11px;
   height: 28px;
   justify-content: flex-start;
   gap: 9px;
@@ -10189,7 +10190,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .meo-check-options {
   position: absolute; z-index: 2; top: 100%; right: 8px;
   width: max-content; max-width: calc(100vw - 16px); max-height: calc(100cqh - 124px);
-  box-sizing: border-box; padding: 8px 0; overflow: auto; overscroll-behavior: contain;
+  box-sizing: border-box; padding: 3px 0; overflow: auto; overscroll-behavior: contain;
   background: var(--meo-ui-surface-raised); color: var(--meo-ui-text); user-select: none;
   box-shadow: var(--meo-ui-shadow); border: 1px solid var(--meo-ui-border-float); border-radius: 8px;
   font-size: 12px;
@@ -10198,7 +10199,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .meo-check-body:not([hidden]) ~ .meo-check-section .meo-check-options { top: auto; bottom: 100%; }
 .meo-check-options > :is(button, .meo-check-timing-control) {
   display: flex; align-items: center; justify-content: space-between; gap: 24px;
-  box-sizing: border-box; width: 100%; min-height: 28px; padding: 2px 14px;
+  box-sizing: border-box; width: 100%; min-height: 28px; padding: 1px 10px;
   background: transparent; color: inherit; font: inherit; border: 0; border-radius: 0; cursor: pointer;
 }
 .meo-check-options > button:hover:enabled { background: var(--meo-ui-surface-hover); }
@@ -10207,7 +10208,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 }
 .meo-check-options > button:disabled { color: var(--meo-ui-text-disabled); cursor: default; }
 .meo-check-toggle > span:first-child { display: inline-flex; align-items: center; gap: 5px; }
-.meo-check-options .meo-check-timing-control { padding-block: 1px; cursor: default; }
+.meo-check-options .meo-check-timing-control { padding: 1px 14px; cursor: default; }
 .meo-check-timing-control .preview-select-label { color: inherit; font: inherit; }
 .meo-check-timing-control .meo-check-timing-dropdown { min-width: calc(3em + 34px); }
 .meo-check-timing-control:lang(en) .meo-check-timing-dropdown { min-width: calc(6em + 34px); }
@@ -10356,7 +10357,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 }
 .meo-rule-menu {
   position: fixed; z-index: var(--meo-layer-document-status); display: flex; flex-direction: column;
-  padding: 8px 0; width: max-content; max-width: calc(100vw - 12px);
+  padding: 3px 0; width: max-content; max-width: calc(100vw - 12px);
   max-height: calc(100dvh - 12px); overflow: auto; box-sizing: border-box;
   border: 1px solid var(--meo-ui-border-float); background: var(--meo-ui-surface-raised);
   color: var(--meo-ui-text); border-radius: 8px; box-shadow: var(--meo-ui-shadow);
@@ -10364,7 +10365,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 }
 .meo-rule-menu button {
   flex: none; text-align: start;
-  border: 0; padding: 5px 16px; min-height: 28px; border-radius: 0; overflow-wrap: anywhere;
+  border: 0; padding: 4px 12px; min-height: 28px; overflow-wrap: anywhere;
   color: inherit; font: inherit; background: transparent; cursor: pointer;
 }
 .meo-rule-menu button:disabled { color: var(--meo-ui-text-muted-on-raised); cursor: default; }
@@ -10491,7 +10492,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .meo-selection-review label:hover { background: var(--meo-ui-surface-hover); }
 .meo-selection-review .meo-review-body p { margin-bottom: 8px; }
 .preview-export-widths {
-  padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--meo-ui-separator);
+  padding-bottom: 3px; margin-bottom: 3px; border-bottom: 1px solid var(--meo-ui-separator);
 }
 @keyframes meo-table-locate {
   0%, 90%, 100% { opacity: 0; }
@@ -10603,12 +10604,12 @@ dialog.meo-table-layout {
   }
 }
 .meo-layout-actions {
-  position: fixed; z-index: var(--meo-layer-window-popover); padding: 8px 0;
+  position: fixed; z-index: var(--meo-layer-window-popover); padding: 3px 0;
   overflow: clip;
   max-width: calc(100vw - 50px); border-radius: 7px; border: 1px solid var(--meo-ui-border-float);
   background: var(--meo-ui-surface-raised); box-shadow: var(--meo-ui-shadow);
   & button {
-    box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 4px 16px; min-height: 28px; border-radius: 0;
+    box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 3px 12px; min-height: 28px;
     color: inherit; font: inherit; text-align: left; width: 100%; background: transparent; border: 0; cursor: pointer;
     &:hover { background: var(--meo-ui-surface-hover); }
     &:active:not(:disabled) { background: var(--meo-ui-surface-pressed); }
@@ -10668,21 +10669,18 @@ dialog.meo-table-layout {
 .meo-edge-menu .meo-column-actions {
   --item-padding: 12px;
   min-width: 158px;
-  & button { padding-inline: var(--item-padding); gap: 8px; }
+  & button { padding-inline: calc(var(--item-padding) - 4px); gap: 8px; }
   & button > svg { flex: none; opacity: .88; pointer-events: none; }
-  & button:is([data-table-action='move-row-up'], [data-table-action='move-column-left']) { margin-top: 8px; }
+  & button:is([data-table-action='move-row-up'], [data-table-action='move-column-left']) { margin-top: 6px; }
   & button[data-table-action='table-menu'] > svg:last-child { margin-left: auto; }
   & > button:is(:not(:has(> svg)), [data-table-action='table-menu'])::before { content: ''; flex: 0 0 16px; }
   & button:disabled { color: var(--meo-ui-text-disabled); cursor: default; background: transparent; }
   & .meo-table-alignments {
-    --highlight-inset: 4px;
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
     & button {
       justify-content: center; white-space: nowrap;
       /* Keep the entire segment clickable, including the gap around the highlight. */
-      padding: 2px calc(var(--item-padding) - var(--highlight-inset));
-      border: solid transparent; border-width: 2px var(--highlight-inset);
-      border-radius: 10px / 8px; background-clip: padding-box;
+      padding-block: 3px;
     }
     & button:first-child { justify-content: flex-start; }
     & button[aria-pressed='true'] { background-color: var(--meo-ui-surface-selected); color: var(--meo-ui-text-selected); }
@@ -10700,7 +10698,7 @@ dialog.meo-table-layout {
   & > .meo-column-actions { overflow-y: auto; }
   &:has([data-width-action='matching'] > svg) { max-width: calc(100vw - 26px); }
   &.meo-table-submenu { overflow: visible; }
-  & hr { margin: 6px 0; border: 0; border-top: 1px solid var(--meo-ui-separator); }
+  & hr { margin: 3px 0; border: 0; border-top: 1px solid var(--meo-ui-separator); }
 }
 
 .meo-selection-review input { margin: 0; accent-color: var(--meo-ui-accent); cursor: pointer; }
@@ -10753,32 +10751,21 @@ dialog.meo-table-layout {
   font-size: 11px;
   font-weight: 400;
 }
-/* A transparent border would still leave a strip beside full-width menu rows. */
+/* Menu geometry is measured to the painted edge. Each row contributes 1px
+   above and below, so 3px of panel/separator space leaves 4px of clear space. */
 html[data-meo-ui-contrast='normal'] :is(
-  .changes-review-panel, .heading-dropdown, .table-dropdown, .toolbar-overflow-panel, .preview-dropdown-panel,
+  .heading-dropdown, .table-dropdown, .toolbar-overflow-panel, .preview-dropdown-panel,
   .meo-layout-actions, .meo-check-options, .meo-rule-menu, .meo-input-suggestions, .meo-paste-options-menu
 ) {
   border-width: 0;
-  border-radius: 12px;
   box-shadow: var(--meo-ui-shadow);
 }
+html[data-meo-ui-contrast='normal'] :is(.table-dropdown, .toolbar-overflow-panel:not(.is-insert-menu), .meo-input-suggestions) { border-radius: 12px; }
 html[data-meo-ui-contrast='normal'] .table-dropdown { padding: 12px; }
-.preview-dropdown-panel:not([role='menu']) {
-  padding-block: 4px;
-  &.preview-font-picker, &.settings-shortcut-picker { padding-top: 8px; }
-}
-html[data-meo-ui-contrast='normal'] .preview-dropdown-panel:not([role='menu']) { border-radius: 9px; }
-/* Listbox semantics also serve command search. Only actual selectors get inset rows. */
-:is(.meo-actions-list > [role='option'], .meo-paste-options-menu > button, .meo-rule-menu > button,
-    .preview-dropdown-panel > [role='menuitem'], .preview-dropdown-footer, .meo-input-suggestion) {
-  box-sizing: border-box;
-  width: 100%;
-  margin-inline: 0;
-  border-radius: 0;
-}
+.preview-dropdown-panel:is(.preview-font-picker, .settings-shortcut-picker) { padding-top: 8px; }
 html[data-meo-ui-contrast='normal'] :is(
-  .more-tools-panel, .find-panel, .preview-options-panel, .settings-reset-popover, .settings-confirm-popover,
-  .feedback-version-information, .meo-quick-actions, .cm-tooltip.meo-hex-color-adjustment,
+  .find-panel, .preview-options-panel, .settings-reset-popover, .settings-confirm-popover,
+  .feedback-version-information, .cm-tooltip.meo-hex-color-adjustment,
   :where([data-outline-mode='floating']) .outline-sidebar
 ) { border-radius: 12px; }
 html[data-meo-ui-contrast='normal'] :is(
@@ -10796,11 +10783,39 @@ html[data-meo-ui-contrast='normal'] :is(
   .more-tools-option, .changes-review-option, .changes-review-snapshot-select,
   .heading-dropdown-option, .is-insert-menu .format-button, .preview-dropdown-option
 ):hover:not(:focus-visible) { outline: none; }
-.is-insert-menu .more-tools-separator { margin: 6px 0; }
-.more-tools-panel > .more-tools-separator { margin: 5px 0; }
-.more-tools-panel > :is(.more-tools-option, .more-tools-appearance-row) { padding-inline: 12px; border-radius: 0; }
+.is-insert-menu .more-tools-separator, .more-tools-panel > .more-tools-separator { margin: 3px 0; }
+.more-tools-panel > .more-tools-appearance-row { padding-inline: 12px; }
+.more-tools-panel > .more-tools-option { padding-inline: 8px; }
+.more-tools-panel > .more-tools-navigation-option { padding-block: 3px; }
 .more-tools-panel > .more-tools-width-row { padding-inline: 50px 12px; }
 .more-tools-panel > .more-tools-width-row::before { left: 36px; }
+
+/* 9px outside = 4px gutter + 5px highlight. Keep the entire command
+   clickable, including the gutter on the way to a submenu. */
+html[data-meo-ui-contrast] :is(.heading-dropdown, .is-insert-menu, .preview-dropdown-panel,
+    .meo-layout-actions, .meo-check-options, .meo-rule-menu, .meo-paste-options-menu,
+    .more-tools-panel, .meo-quick-actions) { border-radius: 9px; }
+:is(.preview-dropdown-option, .changes-review-option, .heading-dropdown-option,
+    .is-insert-menu .format-button, .meo-actions-list [role='option'],
+    .meo-paste-options-menu button, .meo-rule-menu button, .meo-check-options > button,
+    .more-tools-panel > .more-tools-option, .meo-layout-actions button) {
+  box-sizing: border-box;
+  border: solid transparent;
+  border-width: 1px 4px;
+  border-radius: 9px / 6px;
+  /* State-specific background shorthands must not repaint the transparent hit area. */
+  background-clip: padding-box !important;
+}
+.preview-dropdown-option[role='option'], .changes-review-option[role='menuitemradio'] {
+  border-inline-width: 0;
+  border-radius: 5px / 6px;
+}
+.split-button-menu > button:not([data-emphasis='danger']) {
+  border-block: 1px solid transparent;
+  background-clip: padding-box !important;
+  &:first-child { border-radius: 5px 0 0 5px / 6px 0 0 6px; }
+  &:last-child { border-radius: 0 5px 5px 0 / 0 6px 6px 0; }
+}
 /* Framed inputs and selectors share a single field surface. Inline search inside
    a menu and embedded document controls keep their own layout. */
 .settings-window, .meo-hex-color-adjustment, .meo-attachment-target { --meo-field-height: 30px; }

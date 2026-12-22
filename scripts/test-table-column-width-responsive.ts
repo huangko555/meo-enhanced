@@ -199,8 +199,13 @@ async function exerciseTableEdges(page: Page) {
   const groups = (panel = '.meo-edge-menu') => page.$$eval(panel + ' > .meo-column-actions :is(button, hr)', items =>
     items.map(item => item.tagName === 'HR' ? '|' : item.getAttribute('data-table-action')
       ?? item.getAttribute('data-width-action')).join(' '));
-  const gapBefore = (selector: string) => page.$eval(selector, el =>
-    el.getBoundingClientRect().top - el.previousElementSibling!.getBoundingClientRect().bottom);
+  const gapBefore = (selector: string) => page.$eval(selector, el => {
+    const previous = el.previousElementSibling!;
+    const row = previous.querySelector('button') ?? previous;
+    return el.getBoundingClientRect().top - row.getBoundingClientRect().bottom
+      + parseFloat(getComputedStyle(row).borderBottomWidth)
+      + (el.matches('button') ? parseFloat(getComputedStyle(el).borderTopWidth) : 0);
+  });
   const apply = async (name: string) => {
     await page.click(cmd(name));
     await settle(page);
@@ -774,7 +779,7 @@ async function exerciseTableEdges(page: Page) {
   assert.equal(await page.$eval(cmd('move-column-right'), b => b.textContent), 'Move selected columns right');
   assert.equal(await page.$eval('.meo-edge-menu [data-width-action=priority]', b => b.textContent), 'Prioritize selected columns');
   assert.equal(await page.$(cmd('sort-ascending')), null, 'Multi-column sorts have no implicit key');
-  assert.equal(await gapBefore('.meo-table-alignments + hr'), 6, 'Only the regular divider margin remains without sorting');
+  assert.equal(await gapBefore('.meo-table-alignments + hr'), 4, 'Only the regular divider gap remains without sorting');
   await apply('align-right');
   assert.equal((await text()).split('\n')[1], '| ---: | ---: | --- |');
   await start();
@@ -841,7 +846,7 @@ async function exerciseTableEdges(page: Page) {
   assert.equal(await groups(), 'insert-column-left insert-column-right move-column-left move-column-right | '
     + 'align-left align-center align-right | sort-ascending sort-descending | priority table-menu | delete-column');
   assert.equal(await gapBefore(cmd('move-column-left')), 8);
-  assert.equal(await gapBefore('.meo-table-alignments + hr'), 6, 'Alignment has a single divider before sorting');
+  assert.equal(await gapBefore('.meo-table-alignments + hr'), 4, 'Alignment has a single divider before sorting');
   await apply('sort-ascending');
   assert.deepEqual((await text()).split('\n').slice(2), ['| a1 | b1 | c1 |', '| a2 | b2 | c2 |', '| a3 | b3 | c3 |']);
   await start();

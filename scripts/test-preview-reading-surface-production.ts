@@ -1369,7 +1369,7 @@ async function main(): Promise<void> {
     assert.equal(dropdownThemeContract.triggerShadow, 'none');
     assert.equal(dropdownThemeContract.panelShadow, dropdownThemeContract.floatingShadow,
       'Preview font popup must share the floating surface shadow');
-    assert.equal(dropdownThemeContract.exportMenuRadius, 12, 'Export actions use the command menu radius');
+    assert.equal(dropdownThemeContract.exportMenuRadius, 9, 'Export actions share the selector menu radius');
     assert.deepEqual({
       controlAppearance: dropdownThemeContract.controlAppearance,
       panelAppearance: dropdownThemeContract.panelAppearance,

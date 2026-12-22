@@ -267,6 +267,25 @@ async function main(): Promise<void> {
         const rect = panel.getBoundingClientRect();
         return Math.abs(rect.left - button.right - 5) < 1 && Math.abs(rect.top - button.bottom - 4) < 1;
       }), 'Switching to the column anchors the menu to its handle');
+      assert.deepEqual(await page.$eval(menu, panel => {
+        const rows = panel.querySelectorAll<HTMLElement>('.meo-column-actions > button');
+        const first = rows[0]!, second = rows[1]!, move = rows[2]!, last = rows[rows.length - 1]!;
+        const box = panel.getBoundingClientRect();
+        const style = getComputedStyle(first);
+        const x = parseFloat(style.borderLeftWidth), y = parseFloat(style.borderTopWidth);
+        const a = first.getBoundingClientRect(), b = second.getBoundingClientRect();
+        const line = panel.querySelector('hr')!.getBoundingClientRect();
+        return {
+          radius: getComputedStyle(panel).borderRadius, clip: style.backgroundClip,
+          innerRadius: style.borderTopLeftRadius.split(' ').map((n, i) => parseFloat(n) - (i ? y : x)),
+          edges: [a.top + y - box.top, a.left + x - box.left, box.right - a.right + x,
+            box.bottom - last.getBoundingClientRect().bottom + y].map(Math.round),
+          hitGap: b.top - a.bottom, paintGap: b.top - a.bottom + 2 * y,
+          moveGap: move.getBoundingClientRect().top - b.bottom + 2 * y,
+          separator: [Math.abs(line.width - box.width) < .5, line.top - rows[3]!.getBoundingClientRect().bottom + y]
+        };
+      }), { radius: '9px', clip: 'padding-box', innerRadius: [5, 5], edges: [4, 4, 4, 4],
+        hitGap: 0, paintGap: 2, moveGap: 8, separator: [true, 4] });
       assert.deepEqual(await scope(), ['0/0/true', '1/0/true', '2/0/true']);
       assert.ok(await page.$('[data-table-action="move-column-left"]:disabled'));
       assert.ok(await page.$('[data-table-action="align-left"][aria-pressed="true"]'));

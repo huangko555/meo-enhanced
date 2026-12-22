@@ -615,7 +615,11 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   const assertCommandGap = async (options: string, command: string) => {
     const gap = await page.evaluate((options, command) => {
       const last = Array.from(document.querySelectorAll(options)).at(-1)!;
-      return document.querySelector(command)!.getBoundingClientRect().top - last.getBoundingClientRect().bottom;
+      const next = document.querySelector(command)!;
+      const fill = last.querySelector('button') ?? last;
+      return next.getBoundingClientRect().top - fill.getBoundingClientRect().bottom
+        + parseFloat(getComputedStyle(fill).borderBottomWidth)
+        + (next.matches('button') ? parseFloat(getComputedStyle(next).borderTopWidth) : 0);
     }, options, command);
     assert.equal(gap, 4, `Spacing between ${options} and ${command}`);
   };
@@ -1248,7 +1252,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     const bounds = menu.getBoundingClientRect();
     return bounds.left >= 8 && bounds.right <= innerWidth - 8 && menu.scrollWidth <= menu.clientWidth ? bounds.width : 0;
   });
-  assert.equal(historyMenuWidth, 312);
+  assert.equal(historyMenuWidth, 320);
   await capture('picker');
   assert.match(await page.$eval('.version-history-menu [data-version="current"]', row => row.getAttribute('data-tooltip')!),
     zh ? /未保存的修改/ : /unsaved edits/);
@@ -1445,16 +1449,18 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     const positions = (selector: string) => Array.from(panel.querySelectorAll(selector),
       node => Math.round(node.getBoundingClientRect().left - left));
     const create = panel.querySelector('[data-action="create-snapshot"]')!;
-    const browse = panel.querySelector('.changes-review-browse')!.getBoundingClientRect();
+    const browse = panel.querySelector('.changes-review-browse')!;
+    const snapshot = panel.querySelector('.snapshot-entries .changes-review-snapshot-select')!;
     const heading = panel.querySelector('.changes-review-section-label')!;
     const label = document.createRange();
     label.selectNodeContents(create.lastChild!);
     return {
-      historyGap: heading.getBoundingClientRect().top - browse.bottom,
+      historyGap: heading.getBoundingClientRect().top - browse.getBoundingClientRect().bottom
+        + parseFloat(getComputedStyle(browse).borderBottomWidth),
       divider: getComputedStyle(heading).borderTopWidth,
       documentChoices: Array.from(heading.parentElement!.children, item => item.getAttribute('data-baseline')),
-      snapshotGap: panel.querySelector('.snapshot-entries .split-button')!.getBoundingClientRect().top
-        - create.getBoundingClientRect().bottom,
+      snapshotGap: snapshot.getBoundingClientRect().top - create.getBoundingClientRect().bottom
+        + parseFloat(getComputedStyle(create).borderBottomWidth) + parseFloat(getComputedStyle(snapshot).borderTopWidth),
       icons: positions('.changes-review-option > svg, [data-action="create-snapshot"] svg'),
       actions: [...positions('.changes-review-browse span'),
         Math.round(label.getBoundingClientRect().left - left)],
@@ -1811,9 +1817,11 @@ async function main(): Promise<void> {
     ).length);
     if (hoverHintCount !== 0) throw new Error(`Changes menu still has hover hints: ${hoverHintCount}`);
     assert.ok(await page.$eval('.changes-review-panel', panel => {
-      const entry = panel.querySelector('[data-action="view-history"]')!.getBoundingClientRect();
+      const entry = panel.querySelector('[data-action="view-history"]')!;
+      const style = getComputedStyle(entry);
       return !panel.querySelector('.changes-review-header')!.getClientRects().length
-        && entry.top === panel.getBoundingClientRect().top + 4;
+        && style.backgroundClip === 'padding-box'
+        && entry.getBoundingClientRect().top + parseFloat(style.borderTopWidth) === panel.getBoundingClientRect().top + 4;
     }), 'Wide menus start with View Version History and no empty summary space');
     await page.setViewport({ width: 680, height: 520, deviceScaleFactor: 1 });
     await waitForFrames(page);
@@ -1829,7 +1837,7 @@ async function main(): Promise<void> {
       return {
         firstCommand: panel.querySelector('button') === browse,
         noToggle: !panel.querySelector('[role=menuitemcheckbox]'),
-        inset: row.top - heading.bottom,
+        inset: row.top - heading.bottom + parseFloat(getComputedStyle(browse).borderTopWidth),
         height: separator.height,
         ordered: row.bottom <= off.top && off.bottom <= bounds.bottom,
         fullWidth: row.width === panel.clientWidth && heading.width === panel.clientWidth,
@@ -2046,7 +2054,7 @@ async function main(): Promise<void> {
         } else {
           assert.equal(state.background, settingsHover.background);
           assert.equal(state.color, settingsHover.color);
-          assert.equal(state.radius, '5px');
+          assert.equal(state.radius, '5px / 6px', 'The 1px vertical hit border leaves a 5px fill radius');
         }
       }
       const headings = await page.$$eval('.comparison-versions .changes-review-section-label, .changes-review-panel .changes-review-section-label',

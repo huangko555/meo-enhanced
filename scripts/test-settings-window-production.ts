@@ -458,8 +458,10 @@ try {
         const search = list.parentElement!.querySelector('.meo-actions-search')!.getBoundingClientRect();
         if (Math.abs(search.left - left) > .5 || Math.abs(search.right - right) > .5 || !rows.length || !rows.every(row => {
           const rect = row.getBoundingClientRect();
-          return Math.abs(rect.left - left) < .5 && Math.abs(rect.right - right) < .5 && getComputedStyle(row).borderRadius === '0px';
-        })) throw new Error('Quick actions and the search divider must span the full list, including submenus');
+          const style = getComputedStyle(row);
+          return Math.abs(rect.left - left) < .5 && Math.abs(rect.right - right) < .5
+            && style.borderRadius === '9px / 6px' && style.borderWidth === '1px 4px' && style.backgroundClip === 'padding-box';
+        })) throw new Error('Quick actions need inset rounded fills, full-width hit areas and a full search divider');
         const groups = list.querySelectorAll('.meo-actions-group');
         const first = rows.filter(row => groups[1] && row.compareDocumentPosition(groups[1]) & Node.DOCUMENT_POSITION_FOLLOWING);
         return { first: first.map(row => row.dataset.command), visible: first.filter(row => row.getBoundingClientRect().top >= top && row.getBoundingClientRect().bottom <= bottom).length };
@@ -3091,7 +3093,7 @@ try {
         radius: getComputedStyle(option).borderRadius,
       };
     });
-    assert.deepEqual(menu, { scrollable: true, scrollbarWidth: '10px', gutter: 0, insets: [4, 4], radius: '5px' });
+    assert.deepEqual(menu, { scrollable: true, scrollbarWidth: '10px', gutter: 0, insets: [4, 4], radius: '5px / 6px' });
     assert.equal(await page.$eval(codeBlock + ' .settings-shortcut-picker-name', option => option.textContent), '代码块');
     assert.ok(await page.$eval(pickerResults, list => Array.from(list.children).every(option => option.matches('button[data-shortcut-choice]'))),
       'The step menu is one continuous list of options');
@@ -4242,6 +4244,25 @@ try {
         await page.click('.settings-search-clear');
         await page.locator(trigger).click();
         assert.equal(await page.$eval(panel + ' [aria-selected=true]', el => el.getAttribute('data-value')), 'recent-save');
+        await page.hover(panel + ' [data-value=git-head]');
+        assert.deepEqual(await page.$eval(panel, menu => {
+          const rows = menu.querySelectorAll<HTMLElement>('[role=option]');
+          const first = rows[0]!, selected = rows[2]!, last = rows[3]!;
+          const bounds = menu.getBoundingClientRect(), a = first.getBoundingClientRect(), b = last.getBoundingClientRect();
+          const style = getComputedStyle(last);
+          // Hit-test both CSS pixels of the gap. A fractional point can straddle both rows in Chromium.
+          const hit = (y: number) => document.elementFromPoint(b.left + b.width / 2, y)?.closest('[role=option]')?.getAttribute('data-value');
+          return {
+            corners: [getComputedStyle(menu).borderRadius, style.borderRadius, style.backgroundClip],
+            insets: [a.left - bounds.left, bounds.right - b.right, a.top - bounds.top + parseFloat(getComputedStyle(first).borderTopWidth),
+              bounds.bottom - b.bottom + parseFloat(style.borderBottomWidth)].map(Math.round),
+            gap: b.top - selected.getBoundingClientRect().bottom + parseFloat(style.borderTopWidth)
+              + parseFloat(getComputedStyle(selected).borderBottomWidth),
+            hitRows: [hit(Math.round(b.top) - 1), hit(Math.round(b.top))],
+            distinct: last.matches(':hover') && style.backgroundColor !== getComputedStyle(selected).backgroundColor
+          };
+        }), { corners: ['9px', '5px / 6px', 'padding-box'], insets: [4, 4, 4, 4], gap: 2,
+          hitRows: ['recent-save', 'git-head'], distinct: true });
         assert.deepEqual(await page.$$eval(panel + ' [role=option]', rows => rows.map(row => row.textContent)),
           lang === 'zh-CN' ? ['不比较', '最近保存版本', '本轮修改前版本', 'Git 最新提交']
             : ['No comparison', 'Last Saved Version', 'Before Latest Edits', 'Latest Git commit']);
