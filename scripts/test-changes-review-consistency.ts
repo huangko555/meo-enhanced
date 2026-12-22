@@ -66,6 +66,8 @@ async function assertPendingPresentation(page: Page): Promise<void> {
   assert.equal((await read()).width, accepted.width, 'pending must retain trigger geometry');
   await page.click('#pending-probe .changes-review-trigger');
   const baselineOption = await page.$('.comparison-versions:not([hidden]) [data-action="view-history"]');
+  const browseText = () => baselineOption!.evaluate(element => (element as HTMLElement).innerText);
+  assert.equal(await browseText(), '查看历史版本…', 'previous counts must not invite comparison');
   const pendingHtml = await page.$eval('#pending-probe', element => element.innerHTML);
   await new Promise(resolve => setTimeout(resolve, 650));
   assert.equal(await page.$eval('#pending-probe', element => element.innerHTML), pendingHtml,
@@ -77,9 +79,11 @@ async function assertPendingPresentation(page: Page): Promise<void> {
   assert.equal((await read()).width, accepted.width, 'waiting must preserve trigger geometry');
   assert.equal((await read()).processHints, 0, 'there must be no process indicators or reserved indicator space');
   await present({ summary: { status: 'ready', added: 6, deleted: 2 } });
+  assert.match(await browseText(), /与当前文档对比/);
   assert.equal((await read()).counts, '+6−2');
   assert.equal((await read()).headerCounts, '+6−2');
   await present({ summary: { status: 'ready', added: 0, deleted: 0 } });
+  assert.equal(await browseText(), '查看历史版本…');
   assert.equal((await read()).counts, '无更改');
   const zero = await read();
   await present({ summary: pending });
@@ -218,6 +222,7 @@ async function assertDocumentPresentation(browser: Browser, mode: 'source' | 'li
       await new Promise(resolve => setTimeout(resolve, 650));
       assert.equal(await page.evaluate(() => (window as any).__viewportTestGitDiffSummary().status), 'pending',
         'the screenshot must observe a real slow comparison');
+      assert.equal(await page.$eval('.changes-review-history-hint', el => el.textContent), '');
       assert.equal(await page.$eval('.changes-review-counts', element => element.textContent), '+1−1');
       if (process.env.MEO_TEST_SCREENSHOTS) {
         fs.mkdirSync(process.env.MEO_TEST_SCREENSHOTS, { recursive: true });
@@ -239,6 +244,7 @@ async function assertDocumentPresentation(browser: Browser, mode: 'source' | 'li
     const first = observed.frames[0];
     assert.ok(observed.frames.every((frame: any) => ['left', 'top', 'width'].every(key => Math.abs(frame[key] - first[key]) < 0.5)),
       `${mode}/${large}: pending feedback must preserve toolbar geometry`);
+    await assertHistoryComparison(page, text.replace('changed', 'before'), mode, large);
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'diffBaselineModeChanged', mode: 'git-head'
     }})));
@@ -254,6 +260,44 @@ async function assertDocumentPresentation(browser: Browser, mode: 'source' | 'li
     await assertPinnedHistory(page);
     console.log(`Changes summary typing passed: ${mode}, ${large ? 'optimized/Worker' : 'ordinary/synchronous'}.`);
   } finally { await page.close(); }
+}
+
+async function assertHistoryComparison(page: Page, saved: string, mode: string, large: boolean) {
+  if (!await page.$('.comparison-versions:not([hidden])')) await page.click('.changes-review-trigger');
+  const hint = '.comparison-versions:not([hidden]) .changes-review-history-hint';
+  assert.equal(await page.$eval(hint, el => el.textContent),
+    mode === 'live' ? '与当前文档对比' : 'vs. current document');
+  const capture = async (name: string) => {
+    const dir = process.env.MEO_TEST_SCREENSHOTS;
+    if (dir && !large) {
+      fs.mkdirSync(dir, { recursive: true });
+      await page.screenshot({ path: path.join(dir, mode + '-history-' + name + '.png') });
+    }
+  };
+  await capture('entry');
+  assert.ok(await page.$eval(hint, el => el.scrollWidth <= el.clientWidth && getComputedStyle(el).textAlign === 'right'
+    && el.parentElement!.getBoundingClientRect().right - el.getBoundingClientRect().right === 16),
+    'History hint must fit the menu and align with the right gutter');
+  if (mode === 'live') await page.click(hint);
+  else {
+    await page.keyboard.press('Escape');
+    await openHistoryAction(page, 'history');
+  }
+  await page.evaluate(text => {
+    const request = (window as any).__sent.findLast((m: any) => m.type === 'documentVersionsRequest');
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'documentVersionsResult', requestId: request.requestId, saved: { text }, beforeEdits: null, snapshot: null
+    } }));
+  }, saved);
+  const panes = '.version-history[data-mode="compare"] .cm-content[contenteditable=false]';
+  const bodies = await page.$$eval(panes, elements => elements.map(el => el.textContent!));
+  assert.equal(bodies.length, 2, 'History opens both sources without waiting for Git or diff results');
+  assert.ok(bodies[0].includes('before') && bodies[1].includes('plainxyz'), 'Keep unsaved edits on the right');
+  assert.equal(await page.$('.version-history .preview-frame'), null);
+  await capture('automatic');
+  await page.click('.version-history-exit');
+  assert.ok(await page.$eval('.version-history[data-mode="source"] .cm-content', el => el.textContent!.includes('before')));
+  await page.click('.version-history-back');
 }
 
 async function renderOriginalPreview(page: Page, layout: 'full' | 'side') {
@@ -299,7 +343,7 @@ async function assertPreviewHistory(page: Page, large: boolean) {
   assert.equal(await page.$('.more-tools-panel [data-action="view-history"]'), null);
   const original = await page.waitForSelector('#app .editor-host > .cm-editor');
   await openHistoryAction(page, large ? 'version history' : '历史版本');
-  await page.waitForSelector('.version-history[data-mode="preview"]');
+  assert.equal(await page.$eval('.version-history', el => el.getAttribute('data-mode')), 'source');
   await page.evaluate(() => {
     const out = (window as any).__sent;
     const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
@@ -308,6 +352,9 @@ async function assertPreviewHistory(page: Page, large: boolean) {
     send({ type: 'documentVersionsResult', requestId: out.findLast((m: any) => m.type === 'documentVersionsRequest').requestId,
       saved: { text: 'Earlier version' }, beforeEdits: null, snapshot: null });
   });
+  await page.waitForSelector('.version-history[data-mode="source"] .cm-content');
+  assert.equal(await page.$('.version-history .preview-frame'), null);
+  await page.click('.version-history .mode-button[data-mode="preview"]');
   await page.waitForSelector('.version-history .preview-frame');
   await page.click('.version-history-compare');
   await page.click('[data-version="current"]');
@@ -531,6 +578,7 @@ async function assertPinnedHistory(page: Page) {
   await reply(['e', 'f'], 4);
   assert.deepEqual(await subjects(), ['a', 'b', 'c', 'd', 'Pinned', 'f']);
   assert.equal(await page.$$eval(commits + '[aria-selected=true]', rows => rows.length), 1);
+  await page.waitForFunction(() => !!document.querySelector('.changes-review-history-hint')?.textContent, { timeout: 5000 });
   await page.click('[data-action="view-history"]');
   await page.evaluate(() => {
     const out = (window as any).__sent;
@@ -541,6 +589,8 @@ async function assertPinnedHistory(page: Page) {
       kind: 'page', more: true, entries: ['a', 'b', 'c'].map(id =>
         ({ oid: id.repeat(40), subject: id, author: 'fixture', date: '2026-12-01' })) });
   });
+  assert.ok(await page.$('.version-history[data-mode="compare"]'));
+  await page.click('.version-history-exit');
   await page.click('.version-history-select');
   assert.ok(await page.$('[data-version^="git:e"][aria-selected=true]'));
   assert.deepEqual(await page.$$eval('[data-version^="git:"]', rows =>
@@ -556,7 +606,7 @@ async function assertPinnedHistory(page: Page) {
   await page.click('.version-history-more');
   await page.click('[data-version^="git:e"]');
   assert.equal((await lastRead()).requestId, read.requestId, 'Git cannot re-read the pin before its history page arrives');
-  if (await page.$('.version-history[data-mode="preview"]')) await page.click('.version-history .mode-button[data-mode="source"]');
+  assert.ok(await page.$('.version-history[data-mode="source"]'));
   await page.waitForFunction(() => document.querySelector('.version-history-body .cm-content')?.textContent === 'Pinned body');
   await page.click('.version-history-back');
 }
@@ -609,13 +659,10 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   }, text);
   assert.ok(request);
   const surface = '.version-history-body .cm-content';
-  const initialMode = mode === 'source' ? 'source' : 'preview';
-  assert.equal(await page.$eval('.version-history', el => el.getAttribute('data-mode')), initialMode);
-  if (initialMode === 'source') {
-    await page.waitForSelector(surface + '[contenteditable=false]');
-    assert.equal(await page.$('.version-history .preview-frame'), null);
-    await page.click('.version-history .mode-button[data-mode="preview"]');
-  }
+  assert.equal(await page.$eval('.version-history', el => el.getAttribute('data-mode')), 'source');
+  await page.waitForSelector(surface + '[contenteditable=false]');
+  assert.equal(await page.$('.version-history .preview-frame'), null);
+  await page.click('.version-history .mode-button[data-mode="preview"]');
   await page.waitForSelector('.version-history[data-mode="preview"] .version-history-locked', { visible: true });
   assert.equal(await page.$('.version-history .mode-button[data-mode="live"], .version-history .source-preview-toggle-button, .version-history [data-action="quickActions"]'), null);
   await page.waitForFunction(() => (window as any).__sent.some((m: any) =>
@@ -1266,8 +1313,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   });
   assert.equal(await page.$eval('.version-history-status', e => e.textContent),
     mode === 'live' ? '暂无更早的版本' : 'No earlier versions available');
-  assert.equal(await page.$eval('.version-history', el => el.getAttribute('data-mode')), initialMode);
-  if (initialMode === 'preview') await page.click('.version-history .mode-button[data-mode="source"]');
+  assert.equal(await page.$eval('.version-history', el => el.getAttribute('data-mode')), 'source');
   assert.ok(await page.$eval(surface, e => e.textContent!.includes('plainxyz')));
   await page.click('.version-history-back');
   assert.equal(await page.$eval('#app', el => el.getAttribute('data-mode')), mode);

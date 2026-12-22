@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowLeftRight, LockKeyhole, createElement } from 'lucide';
 import { historyIcons } from './commandIcons';
+import { normalizeDocumentText } from '../../../src/foundation/documentText';
 import type { DocumentVersionsRequest, DocumentVersionsResult } from '../../../src/protocol/documentVersions';
 import type { GitBaselinePayload, GitHistoryEntry, GitHistoryRequest, GitHistoryResult } from '../../../src/protocol/git';
 import type { ChangesReviewBaseline } from '../application/changesReview';
@@ -253,6 +254,7 @@ export function createVersionHistory(options: {
   let selected: Version | undefined;
   let target: Version | undefined;
   let preferred: ChangesReviewBaseline | null;
+  let comparisonText: string | undefined;
   let initialGit = false;
   let actionError = '';
   let reading: Version | undefined;
@@ -353,6 +355,7 @@ export function createVersionHistory(options: {
       const row = button(list, 'preview-dropdown-option', () => {
         toggleMenu(false);
         initialGit = false;
+        comparisonText = undefined;
         if (version !== (choosingTarget ? target : selected) || version.text === undefined) {
           version.readFailed = false;
           if (choosingTarget) {
@@ -436,6 +439,12 @@ export function createVersionHistory(options: {
 
   function present() {
     if (!selected) return;
+    // A save or Git update can replace the requested baseline while history loads.
+    if (comparisonText !== undefined && (selected.text !== undefined || selected.readFailed)) {
+      if (selected.text !== undefined && comparisonText !== versions[0].text
+        && normalizeDocumentText(selected.text) === comparisonText) target = versions[0];
+      comparisonText = undefined;
+    }
     dialog.classList.toggle('is-comparing', !!target);
     actionError = '';
     if (target && base.control.parentElement !== bars.base) bars.base.prepend(base.control, left.save, left.restore);
@@ -516,6 +525,7 @@ export function createVersionHistory(options: {
       ?? versions.find(v => v.key.startsWith('git:'));
     const choice = preferred === 'git-head' ? git : versions.find(v => v.key === preferred && (v.key !== 'current-edit' || v.text !== current.text));
     if (!choice && preferred === 'git-head' && historyRequests.pending) return render();
+    if (!choice) comparisonText = undefined;
     const alternative = choice ?? versions.find(v => v.text !== current.text);
     if (alternative) {
       initialGit = !choice && alternative.key.startsWith('git:') && alternative.text === undefined;
@@ -601,6 +611,7 @@ export function createVersionHistory(options: {
     dialog.close();
     dialog.remove();
     selected = target = reading = localId = undefined;
+    comparisonText = undefined;
     busy = false;
     actionError = '';
     compare.after(left.save, left.restore);
@@ -641,9 +652,11 @@ export function createVersionHistory(options: {
   });
 
   return {
-    open(text: string, baseline: ChangesReviewBaseline | null, git: GitBaselinePayload | null) {
+    open(text: string, baseline: ChangesReviewBaseline | null, git: GitBaselinePayload | null,
+      comparedText?: string | null) {
       if (dialog.open) return;
       preferred = baseline;
+      comparisonText = comparedText == null ? undefined : normalizeDocumentText(comparedText);
       initialGit = false;
       versions = [{ key: 'current', label: () => strings().historyCurrent, detail: () => strings().historyAtOpen, text }];
       if (baseline === 'git-head' && git?.commit && git.headOid && typeof git.baseText === 'string') {

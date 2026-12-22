@@ -432,7 +432,8 @@ function openVersionHistory() {
   changesReviewControl.closeMenus();
   commitEditorTransientEdits();
   versionHistory.open(getCurrentEditorText(), gitChangesGutterVisible
-    ? fixedBaselineActive ? 'manual' : diffBaselineMode : null, gitBaselineState);
+    ? fixedBaselineActive ? 'manual' : diffBaselineMode : null, gitBaselineState,
+    changesReviewControl.shouldCompareHistory() ? gitClient.baseline?.baseText : undefined);
 }
 
 const snapshotRequests = createRequestLifecycle<SnapshotValue>(createRequestPrefix(), 120000);
@@ -3731,7 +3732,7 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
   let comparison: ReturnType<typeof createVersionComparisonView> | undefined;
   let diff: ReturnType<typeof createBackgroundDocumentDiff>;
   type Mode = 'source' | 'preview';
-  let mode: Mode = 'preview';
+  let mode: Mode = 'source';
   let text = '';
   let loaded = false;
   let line = 1;
@@ -4008,9 +4009,8 @@ function createHistoryReadingSurface(dialog: HTMLDialogElement, toolbar: HTMLEle
   }
   return {
     open() {
-      // The split preview belongs to Source. Comparison temporarily displays
-      // both sources without changing this session's single-version mode.
-      mode = getActiveEditorMode() === 'source' ? 'source' : 'preview';
+      // Preview is opt-in for each history session, independent of the editor.
+      mode = 'source';
       diff = createBackgroundDocumentDiff(result => comparison?.publish(result));
       outline.setMode(outlineUiState.mode);
       outline.setWidth(outlineUiState.width);

@@ -382,6 +382,7 @@ export type UiStrings = Readonly<{
   recentSave: string;
   versionHistory: string;
   viewHistory: string;
+  historyCompareCurrent: string;
   returnToEditor: string;
   historyCurrent: string;
   historyDocument: string;
@@ -696,6 +697,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     resumeFromLastPosition: 'Resume from last position', resumeReadingPositionLabel: 'Restore the last reading position',
     currentEdits: 'Last Saved Version', recentSave: 'Before Latest Edits',
     versionHistory: 'Version History', viewHistory: 'View Version History…', returnToEditor: 'Back to editor',
+    historyCompareCurrent: 'vs. current document',
     historyDocument: 'Document', historySnapshots: 'Snapshots', historyCommits: 'Git commits',
     historyAtOpen: 'When history opened, including unsaved edits',
     historySaved: 'Saved on disk', historyBefore: 'Saved before these edits',
@@ -1026,6 +1028,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     resumeFromLastPosition: '打开时恢复上一次阅读位置', resumeReadingPositionLabel: '恢复上一次阅读位置',
     currentEdits: '最近保存版本', recentSave: '本轮修改前版本',
     versionHistory: '历史版本', viewHistory: '查看历史版本…', returnToEditor: '返回编辑',
+    historyCompareCurrent: '与当前文档对比',
     historyDocument: '文档', historySnapshots: '快照', historyCommits: 'Git 提交',
     historyAtOpen: '进入历史版本时的正文，包含未保存的修改',
     historySaved: '磁盘上的已保存内容', historyBefore: '本轮修改前保存的内容',

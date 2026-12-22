@@ -1582,6 +1582,17 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   padding-inline: var(--version-gutter);
   gap: 6px;
 }
+.comparison-versions .changes-review-browse {
+  grid-template-columns: 16px max-content minmax(0, 1fr);
+}
+.changes-review-history-hint {
+  text-align: right;
+  font-size: 11px;
+  color: var(--meo-ui-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 :is(.comparison-versions, .version-history-menu) .preview-dropdown-footer {
   margin-top: var(--version-group-gap);
   justify-content: center;

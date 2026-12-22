@@ -43,6 +43,7 @@ export type ChangesReviewIntent =
 
 export type ChangesReviewControl = {
   readonly element: HTMLElement;
+  shouldCompareHistory(): boolean;
   present(state: ChangesReviewState): void;
   positionMenus(): void;
   closeMenus(): void;
@@ -150,6 +151,11 @@ export function createChangesReviewControl(options: {
     return status !== null && status !== 'untracked' && status !== 'no-commits';
   };
 
+  // Retained counts are for display only. History needs the current result.
+  const shouldCompareHistory = () => state.markersVisible && !comparisonPending()
+    && state.summary.status === 'ready' && (state.summary.added > 0 || state.summary.deleted > 0)
+    && (state.baseline !== 'git-head' || (!!state.gitBaseline && gitHeadDisplayStatus() === null));
+
   const shortBaselineLabel = (baseline: ChangesReviewBaseline): string => {
     const value = strings();
     if (baseline === 'current-edit') return value.currentEdits;
@@ -176,7 +182,9 @@ export function createChangesReviewControl(options: {
   browse.setAttribute('role', 'menuitem');
   appendIcon(browse, commandIcons.viewHistory);
   const browseLabel = document.createElement('span');
-  browse.append(browseLabel);
+  const browseHint = document.createElement('small');
+  browseHint.className = 'changes-review-history-hint';
+  browse.append(browseLabel, browseHint);
   picker.append(header, browse, documents, snapshotHeading, snapshots.panel, gitHeading, latest, history.panel);
 
   function closePicker(focus = false) {
@@ -388,6 +396,7 @@ export function createChangesReviewControl(options: {
       comparison.dataset.tooltip = hint;
     }
     browseLabel.textContent = value.viewHistory;
+    browseHint.textContent = shouldCompareHistory() ? value.historyCompareCurrent : '';
     positionPicker();
   };
 
@@ -428,6 +437,7 @@ export function createChangesReviewControl(options: {
 
   return {
     element,
+    shouldCompareHistory,
     positionMenus: positionPicker,
     closeMenus: closePicker,
     acceptGitHistory: history.accept,
