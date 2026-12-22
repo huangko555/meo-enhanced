@@ -4899,7 +4899,6 @@ function getSettingsWindow(): ReturnType<typeof createSettingsWindow> {
             run: () => tableLayouts.reset(true) } },
         { id: 'defaultComparison', section: 'opening',
           title: settingsText(language, '默认比较方式', 'Default comparison'),
-          description: settingsText(language, '仅影响之后打开的文档。', 'Applies only to documents opened later.'),
           control: { kind: 'choice', dropdown: true, get: () => defaultComparison,
             set: value => {
               if (!isDefaultComparison(value)) return;
