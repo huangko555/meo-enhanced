@@ -188,6 +188,13 @@ async function exerciseTableEdges(page: Page) {
     await page.waitForSelector('[data-menu-edge="' + name + '"]', { visible: true, timeout: 1500 });
     assert.equal(await page.$$eval('.meo-edge-menu', nodes => nodes.length), 1);
   };
+  const checkGap = async (side: 'row' | 'column', above = false) => {
+    const anchor = (await (await page.$('.meo-edge-' + side + '[aria-expanded=true]'))!.boundingBox())!;
+    const panel = (await (await page.$('.meo-edge-menu'))!.boundingBox())!;
+    const gapY = above ? anchor.y - panel.y - panel.height : panel.y - anchor.y - anchor.height;
+    assert.ok(Math.abs(panel.x - anchor.x - anchor.width - 5) < 1
+      && Math.abs(gapY - (side === 'row' ? 5 : 4)) < 1, JSON.stringify({ side, above, anchor, panel }));
+  };
   const cmd = (name: string) => '[data-table-action="' + name + '"]';
   const groups = (panel = '.meo-edge-menu') => page.$$eval(panel + ' > .meo-column-actions :is(button, hr)', items =>
     items.map(item => item.tagName === 'HR' ? '|' : item.getAttribute('data-table-action')
@@ -599,6 +606,15 @@ async function exerciseTableEdges(page: Page) {
     assert.ok(await page.$('[data-menu-edge=table] [data-table-action=copy-table]'));
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
+    const lowRow = await page.$$eval(selector + ' td[data-table-col="1"]', cells => cells.find(cell => {
+      const r = cell.getBoundingClientRect();
+      return r.bottom < innerHeight - 10 && r.top > innerHeight - 130;
+    })?.getAttribute('data-table-row'));
+    assert.ok(lowRow, 'A mounted row near the bottom exercises upward placement');
+    await page.hover(body(Number(lowRow), 1));
+    await edge('row');
+    await checkGap('row', true);
+    await page.keyboard.press('Escape');
     await page.hover(body(25, 1));
     await edge('row');
     await apply('insert-row-below');
@@ -730,6 +746,7 @@ async function exerciseTableEdges(page: Page) {
   await start();
   await select();
   await edge('row');
+  await checkGap('row');
   assert.equal(await page.$$eval(selector + ' [data-meo-menu-scope]', cells => cells.length), 6);
   assert.ok(await page.$eval(body(1, 0), cell => {
     const fill = getComputedStyle(cell, '::before').backgroundColor;
@@ -749,6 +766,7 @@ async function exerciseTableEdges(page: Page) {
   assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), 4, 'Escape closes only the popup');
   assert.equal(await page.$('[data-meo-menu-scope]'), null);
   await edge('column');
+  await checkGap('column');
   assert.equal(await page.$$eval(selector + ' [data-meo-menu-scope]', cells => cells.length), 8);
   assert.equal(await groups(), 'insert-column-left insert-column-right move-column-left move-column-right | '
     + 'align-left align-center align-right | priority table-menu | delete-column');
@@ -1244,7 +1262,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       assert.ok(await panel.evaluate(el => el.isConnected), 'Leaving the table keeps the clicked menu open');
       assert.equal(await page.$eval(menu + ' button', el => getComputedStyle(el).cursor), 'pointer');
     };
-    const clickMarker = async (x: number, y: number, headerBottom: number) => {
+    const clickMarker = async (x: number, y: number) => {
       const button = (await page.waitForSelector(marker, { visible: true, timeout: 1500 }))!;
       const rect = (await button.boundingBox())!;
       assert.ok(Math.abs(rect.x + rect.width / 2 - x) < 1.1 && Math.abs(rect.y + rect.height / 2 - y) < 1.1
@@ -1260,9 +1278,11 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       const popup = (await panel.boundingBox())!;
       assert.equal(await button.evaluate(el => el.ariaExpanded), 'true');
       assert.equal(await page.$('.meo-column-arrow'), null);
-      const expectedY = popup.y < y ? y - popup.height - 9
-        : popup.y >= headerBottom + 3 ? headerBottom + 4 : y + 9;
-      assert.ok(Math.abs(popup.y - expectedY) < 1.1, 'Leave four pixels after the capsule or the exposed header');
+      const expectedY = popup.y < y ? y - popup.height - 9 : y + 9;
+      assert.ok(Math.abs(popup.y - expectedY) < 1.1, 'Column menu always keeps the vertical gap from the capsule');
+      const expectedX = rect.x + rect.width + 5 + popup.width <= page.viewport()!.width - 8
+        ? rect.x + rect.width + 5 : rect.x - popup.width - 5;
+      assert.ok(Math.abs(popup.x - expectedX) < 1, JSON.stringify({ rect, popup, expectedX }));
     };
     const openColumn = async (target: string | ElementHandle<Element>, checkMiss = false) => {
       const handle = typeof target === 'string' ? (await page.$(target))! : target;
@@ -1278,13 +1298,13 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       const x = box.x + box.width / 2;
       await page.mouse.move(x, box.y + box.height / 2);
       if (checkMiss) await new Promise(resolve => setTimeout(resolve, 320));
-      await clickMarker(x, box.y, box.bottom);
+      await clickMarker(x, box.y);
       assert.equal(await handle.evaluate(el => getComputedStyle(el, '::after').content), 'none');
       if (checkMiss) {
         await page.click(marker);
         assert.equal(await page.$(menu), null, 'Second click dismisses the menu');
         await page.mouse.move(x, box.y + box.height / 2);
-        await clickMarker(x, box.y, box.bottom);
+        await clickMarker(x, box.y);
       }
     };
     await openColumn(grip, true);
@@ -1321,7 +1341,13 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.mouse.move(activePoint.x, activePoint.y);
     assert.deepEqual(await firstWidths(), grown, 'Dragging the capsule does not resize Live columns');
     assert.deepEqual(await saved(), beforeCancel, 'Hovering does not modify the table');
-    await page.click(grip, { count: 2 });
+    // The anchored menu can cover the divider's midpoint. Double-click its exposed top.
+    const offset = { x: 3, y: 3 };
+    assert.ok(await page.$eval(grip, (handle, offset) => {
+      const r = handle.getBoundingClientRect();
+      return document.elementFromPoint(r.left + offset.x, r.top + offset.y) === handle;
+    }, offset), 'The exposed part of the divider remains clickable outside the menu');
+    await page.click(grip, { count: 2, offset });
     await settle(page);
     assert.equal(await page.$(menu), null, 'Outside click closes the column menu');
     assert.equal(await page.$(tooltip), null);
@@ -1346,9 +1372,10 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.ok(await page.$eval(menu, panel => {
       const th = document.querySelector('.meo-md-html-table-sticky-chrome.is-visible th:last-child')!.getBoundingClientRect();
       const popup = panel.getBoundingClientRect();
-      return th.width > 300 && Math.abs(popup.top - th.bottom - 4) < 1
-        && Math.abs(popup.left + popup.width / 2 - th.left - th.width / 2) < 1;
-    }), 'On a wide column the menu stays near the handle and leaves the sticky header readable');
+      const button = document.querySelector('.meo-edge-column')!.getBoundingClientRect();
+      return th.width > 300 && Math.abs(popup.top - button.bottom - 4) < 1
+        && Math.abs(popup.left - button.right - 5) < 1;
+    }), 'Wide sticky headers do not push the column menu down or away from the handle');
     assert.ok(await page.$eval(stickyGrip, handle => {
       const row = handle.closest('th')!.getBoundingClientRect();
       const chrome = handle.closest('.meo-md-html-table-sticky-chrome')!.getBoundingClientRect();
@@ -1407,7 +1434,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       await settle(page);
       const box = (await (await frame!.$('.meo-table-scroll > table thead th'))!.boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await clickMarker(box.x + box.width / 2, box.y, box.y + box.height);
+      await clickMarker(box.x + box.width / 2, box.y);
     };
     await frame!.$eval('.meo-table-scroll > table thead th', el => el.scrollIntoView({ block: 'center' }));
     await settle(page);
@@ -1417,7 +1444,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.ok(await page.$(marker), 'Preview also reveals a column handle from above');
     assert.ok(await page.$(marker + '.is-priority'), 'Preview shows priority before opening the menu');
     await page.mouse.move(approach.x + approach.width / 2, approach.y - 12);
-    await clickMarker(approach.x + approach.width / 2, approach.y, approach.y + approach.height);
+    await clickMarker(approach.x + approach.width / 2, approach.y);
     assert.ok(await frame!.$eval('.meo-table-scroll > table tbody td:first-child', cell => getComputedStyle(cell).boxShadow !== 'none'));
     for (const index of [2, 1]) {
       const next = (await frame!.$('.meo-table-scroll > table thead th:nth-child(' + index + ')'))!;
@@ -1486,7 +1513,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
         await checkStickyColumnApproach(page, marker);
         await page.mouse.move(x, viewport.y + 15);
       }
-      await clickMarker(x, y, box.y + box.height);
+      await clickMarker(x, y);
       const above = bottom > viewport.height;
       assert.equal(await page.$eval(menu, el => el.classList.contains('is-above')), above);
       if (above || bottom === 50) await checkRetention();
@@ -1985,14 +2012,14 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
         assert.equal(await page.$eval(menu + ' [data-width-action=priority]', el => el.textContent),
           language === 'zh-CN' ? '优先展开此列' : 'Prioritize this column');
         assert.ok(await page.$eval(menu, (panel, side) => {
-          const column = document.querySelector('thead th[data-meo-menu-scope]')!.getBoundingClientRect();
+          const column = document.querySelector('.meo-column-marker[aria-expanded=true]')!.getBoundingClientRect();
           const popup = panel.getBoundingClientRect();
           const row = document.querySelector('.meo-edge-row.is-header-row')!;
           const rect = row.getBoundingClientRect();
           const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
           const gap = side === 'first' ? popup.left - column.right : column.left - popup.right;
           return Math.abs(gap - 5) < 1 && popup.left >= 7 && popup.right <= window.innerWidth - 7 && hit === row;
-        }, side), 'Avoid the first and last columns on opposite sides and keep the row handle clickable');
+        }, side), 'Open beside the first and last handles on opposite sides and keep the row handle clickable');
         await checkIcons(page);
         await page.hover(branch);
         await page.waitForSelector('[data-menu-edge=table]', { visible: true, timeout: 1500 });

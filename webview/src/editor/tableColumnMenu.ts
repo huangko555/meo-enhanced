@@ -117,8 +117,6 @@ export function tableWidthActions(layouts: TableLayouts | undefined, line: numbe
 export const headerApproach = 20;
 const previewInset = 6;
 
-export type HeaderBand = { left: number; right: number; top: number; bottom: number };
-
 // Only touch mounted cells. The sticky header is a separate copy and gap rows
 // stand in for unmounted content, not for a real cell in column zero.
 export function markMenuScope(table: HTMLTableElement, edge: 'row' | 'column', first: number, last: number) {
@@ -138,33 +136,37 @@ export function markMenuScope(table: HTMLTableElement, edge: 'row' | 'column', f
   };
 }
 
-export function positionColumnMenu(panel: HTMLElement, band: HeaderBand, minTop: number, row?: DOMRect) {
-  const { left, right, top, bottom } = band;
-  const center = (left + right) / 2;
-  const width = panel.getBoundingClientRect().width;
-  const maxX = window.innerWidth - width - 8;
-  const height = panel.offsetHeight;
-  const below = top + 9;
-  const lowerEdge = window.innerHeight - 8;
-  const above = lowerEdge - below < height && top - 9 - minTop > lowerEdge - below;
-  const minX = (y: number) => row && row.bottom > y && row.top < y + height ? row.right + 5 : 8;
-  let x = center - width / 2;
-  let y = above ? top - 9 - height : below;
-  // Use the standard menu width as a fixed travel limit. Changing the UI
-  // language shouldn't make the same column count as wide.
-  if (!above) {
-    const near = right - left <= 300;
-    const after = Math.max(right + 5, center + 17);
-    const before = Math.min(left - 5, center - 17) - width;
-    if (near && after <= maxX) x = after;
-    else if (near && before >= minX(y)) x = before;
-    // A tall header should still leave room for the four insert/move commands.
-    else if (lowerEdge - bottom - 4 >= Math.min(height, 4 * 28)) y = Math.max(y, bottom + 4);
+export function positionTableMenu(panel: HTMLElement, button: HTMLElement, edge: 'row' | 'column',
+  other?: HTMLElement, minTop = 8) {
+  const anchor = button.getBoundingClientRect();
+  const sibling = other?.getBoundingClientRect();
+  const { width, height } = panel.getBoundingClientRect();
+  const row = edge === 'row';
+  const gap = row ? 5 : 4;
+  const below = anchor.bottom + gap;
+  const after = anchor.right + 5;
+  const before = anchor.left - 5 - width;
+  const maxX = window.innerWidth - 8 - width;
+  const rightX = Math.min(after, maxX);
+  const minHeight = 44;
+  let aboveEnd = anchor.top - gap;
+  // When the row menu flips, leave the column button reachable as well.
+  if (row && sibling && sibling.left < rightX + width && sibling.right > rightX) {
+    if (aboveEnd - sibling.bottom >= minHeight + 4) minTop = Math.max(minTop, sibling.bottom + 4);
+    else aboveEnd = Math.min(aboveEnd, sibling.top - 4);
   }
+  const spaceBelow = window.innerHeight - 8 - below;
+  const spaceAbove = aboveEnd - minTop;
+  const above = spaceBelow < height && spaceAbove > spaceBelow;
   panel.classList.toggle('is-above', above);
-  panel.style.maxHeight = Math.max(44, above ? top - 9 - minTop : lowerEdge - y) + 'px';
-  panel.style.left = Math.max(8, Math.min(maxX, Math.max(minX(y), x))) + 'px';
-  panel.style.top = Math.max(minTop, Math.min(lowerEdge - panel.offsetHeight, y)) + 'px';
+  panel.style.maxHeight = Math.max(minHeight, above ? spaceAbove : spaceBelow) + 'px';
+  const top = above ? aboveEnd - panel.offsetHeight : below;
+  const minX = !row && sibling && sibling.bottom > top && sibling.top < top + panel.offsetHeight
+    ? sibling.right + 5 : 8;
+  // Prefer the right. If neither side fits, keep the smaller overlap.
+  const useLeft = !row && after > maxX && minX - before < after - maxX;
+  panel.style.left = Math.max(8, Math.min(maxX, Math.max(minX, useLeft ? before : after))) + 'px';
+  panel.style.top = Math.max(minTop, Math.min(window.innerHeight - 8 - panel.offsetHeight, top)) + 'px';
 }
 
 // Events above the scroller or Preview frame are delivered to the host.
@@ -266,7 +268,7 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       menu.replaceChildren(actions);
       menu.onmousedown = e => e.preventDefault();
       if (!menu.isConnected) document.body.append(menu);
-      positionColumnMenu(menu, { left: start, right: end, top: anchor, bottom: originY + rect.bottom }, originY + 8);
+      positionTableMenu(menu, marker, 'column', undefined, originY + 8);
     };
     marker.onmousedown = e => e.preventDefault();
     marker.onclick = () => {

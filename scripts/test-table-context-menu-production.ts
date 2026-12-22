@@ -183,6 +183,11 @@ async function main(): Promise<void> {
       });
       await open();
       assert.equal(await selected(), 'insert-row-above');
+      assert.ok(await page.$eval(menu, panel => {
+        const button = document.querySelector('.meo-edge-row')!.getBoundingClientRect();
+        const rect = panel.getBoundingClientRect();
+        return Math.abs(rect.top - button.bottom - 5) < 1 && Math.abs(rect.left - button.right - 5) < 1;
+      }), 'Keyboard row menu starts below and to the right of its handle');
       assert.deepEqual(await scope(), ['1/0/true', '1/1/true', '1/2/true']);
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
@@ -193,6 +198,11 @@ async function main(): Promise<void> {
       assert.equal(await selected(), 'insert-row-above');
       await page.keyboard.press('ArrowRight');
       assert.equal(await selected(), 'insert-column-left');
+      assert.ok(await page.$eval(menu, panel => {
+        const button = document.querySelector('.meo-edge-column')!.getBoundingClientRect();
+        const rect = panel.getBoundingClientRect();
+        return Math.abs(rect.left - button.right - 5) < 1 && Math.abs(rect.top - button.bottom - 4) < 1;
+      }), 'Switching to the column anchors the menu to its handle');
       assert.deepEqual(await scope(), ['0/0/true', '1/0/true', '2/0/true']);
       assert.ok(await page.$('[data-table-action="move-column-left"]:disabled'));
       assert.ok(await page.$('[data-table-action="align-left"][aria-pressed="true"]'));

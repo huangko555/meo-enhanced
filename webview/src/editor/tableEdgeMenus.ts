@@ -5,7 +5,7 @@ import { trackHoverMenu } from '../adapters/hoverMenu';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { action, columnPriorityActions, tableWidthActions, headerApproach, trackHeaderAbove, menuIcon,
-  markMenuScope, positionColumnMenu, updateColumnMarker, type ColumnMenuSource, type HeaderBand } from './tableColumnMenu';
+  markMenuScope, positionTableMenu, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
 
 type Edge = 'column' | 'row';
 type State = {
@@ -24,7 +24,7 @@ type Commands = {
 };
 
 type Scope = { edge: Edge; first: number; last: number; target: TableCommandTarget };
-type VisibleHeader = HeaderBand & { nearTop: boolean };
+type HeaderBand = { left: number; right: number; top: number };
 
 // A handle outside the selection acts on just its own row or column.
 function scopeFor(edge: Edge, index: number, state: State): Scope {
@@ -214,7 +214,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   const wrap = table.parentElement!;
   const lifetime = new AbortController();
   const options = { capture: true, signal: lifetime.signal };
-  const controls = new Map<Edge, { button: HTMLButtonElement; scope: Scope; band?: VisibleHeader }>();
+  const controls = new Map<Edge, { button: HTMLButtonElement; scope: Scope; band?: HeaderBand }>();
   let hovered: HTMLTableCellElement | null = null;
   let overControls = false;
   let popup: { panel: HTMLElement; trigger: HTMLButtonElement; scope: Scope; clearScope(): void } | undefined;
@@ -292,7 +292,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     const control = controls.get(edge);
     if (!control || !source.isCurrent()) return;
     close();
-    const { button, scope, band } = control;
+    const { button, scope } = control;
     const state = commands.state();
     const line = source.lineFor(table);
     const panel = document.createElement('div');
@@ -330,18 +330,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       panel.setAttribute('aria-label', button.getAttribute('aria-label')!);
       panel.style.removeProperty('max-height');
       if (!panel.isConnected) document.body.append(panel);
-      if (band) {
-        positionColumnMenu(panel, band, 8, controls.get('row')?.button.getBoundingClientRect());
-      } else {
-        const r = button.getBoundingClientRect();
-        panel.style.maxHeight = Math.max(44, window.innerHeight - 16) + 'px';
-        const width = panel.getBoundingClientRect().width;
-        const column = controls.get('column')?.button.getBoundingClientRect();
-        const top = r.top - 8;
-        const minY = column && column.bottom > top && column.top < top + panel.offsetHeight ? column.bottom + 4 : 8;
-        panel.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, r.right + 5)) + 'px';
-        panel.style.top = Math.max(8, Math.min(window.innerHeight - panel.offsetHeight - 8, Math.max(minY, top))) + 'px';
-      }
+      positionTableMenu(panel, button, edge, controls.get(edge === 'row' ? 'column' : 'row')?.button);
       const showTable = (hover: boolean) => {
         if (submenu || !branch.isConnected || popup?.panel !== panel) return;
         const child = document.createElement('div');
@@ -413,7 +402,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       if (hovered && !shell.contains(target)) {
         // Keep the current column even when its own handle covers the probe.
         const band = controls.get('column')?.band;
-        if (band?.nearTop && !event.buttons && event.pointerType !== 'touch' && hovered.tagName === 'TH'
+        if (band && !event.buttons && event.pointerType !== 'touch' && hovered.tagName === 'TH'
           && event.clientY >= band.top - headerApproach && event.clientY < band.top
           && event.clientX >= band.left && event.clientX < band.right) return;
         hovered = null;
@@ -511,7 +500,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     const range = state.target.selection;
     refreshLanguage?.();
     const zh = language() === 'zh-CN';
-    const at = (scope: Scope, x: number, y: number, name: string, band?: VisibleHeader) => {
+    const at = (scope: Scope, x: number, y: number, name: string, band?: HeaderBand) => {
       const edge = scope.edge;
       // Keep the clicked handle and its command scope pinned. A second
       // handle can follow the pointer without retargeting the open menu.
@@ -556,9 +545,8 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       if (x2 > x1) {
         const name = scope.first === scope.last ? start.innerText.trim() || (zh ? '第 ' + (col + 1) + ' 列' : 'Column ' + (col + 1))
           : (scope.last - scope.first + 1) + (zh ? ' 列' : ' columns');
-        at(scope, (x1 + x2) / 2, head.top, name, {
-          left: x1, right: x2, top: head.top, bottom: head.bottom, nearTop: head.top < view.top + headerApproach
-        });
+        at(scope, (x1 + x2) / 2, head.top, name,
+          head.top < view.top + headerApproach ? { left: x1, right: x2, top: head.top } : undefined);
       } else remove('column');
     } else if (!popup) remove('column');
     // The floating header is a navigation copy. Only real rows own row actions.
