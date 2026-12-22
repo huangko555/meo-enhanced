@@ -371,16 +371,22 @@ async function main() {
         const top = Math.max(findRect.top, menuRect.top);
         const bottom = Math.min(findRect.bottom, menuRect.bottom);
         const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        const panelStyle = getComputedStyle(find);
+        const settingsStyle = getComputedStyle(menu);
         return {
-          radius: getComputedStyle(find).borderRadius,
-          border: getComputedStyle(find).borderTopWidth,
+          radius: panelStyle.borderRadius,
+          border: panelStyle.borderTopWidth,
+          samePanel: panelStyle.borderColor === settingsStyle.borderColor
+            && panelStyle.borderRadius === settingsStyle.borderRadius
+            && panelStyle.boxShadow === settingsStyle.boxShadow
+            && panelStyle.backgroundColor === settingsStyle.backgroundColor,
           onRight: findRect.left > window.innerWidth / 2,
           fits: findRect.right <= window.innerWidth,
           overlap: right > left && bottom > top,
           menuOnTop: Boolean(hit && menu.contains(hit))
         };
       });
-      if (popupLayout.radius !== '10px' || popupLayout.border !== '1px'
+      if (popupLayout.radius !== '12px' || popupLayout.border !== '1px' || !popupLayout.samePanel
         || !popupLayout.onRight || !popupLayout.fits || !popupLayout.overlap || !popupLayout.menuOnTop) {
         throw new Error(`${appearance} search popup layout/stacking regressed: ${JSON.stringify(popupLayout)}`);
       }

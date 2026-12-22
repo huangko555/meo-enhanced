@@ -10761,12 +10761,12 @@ html[data-meo-ui-contrast='normal'] .preview-dropdown-panel:not([role='menu']) {
   border-radius: 0;
 }
 html[data-meo-ui-contrast='normal'] :is(
-  .more-tools-panel, .preview-options-panel, .settings-reset-popover, .settings-confirm-popover,
+  .more-tools-panel, .find-panel, .preview-options-panel, .settings-reset-popover, .settings-confirm-popover,
   .feedback-version-information, .meo-quick-actions, .cm-tooltip.meo-hex-color-adjustment,
   :where([data-outline-mode='floating']) .outline-sidebar
 ) { border-radius: 12px; }
 html[data-meo-ui-contrast='normal'] :is(
-  .settings-window, .meo-table-layout, .more-tools-panel, .preview-options-panel,
+  .settings-window, .meo-table-layout, .more-tools-panel, .find-panel, .preview-options-panel,
   .settings-reset-popover, .settings-confirm-popover, .feedback-version-information, .meo-quick-actions,
   .cm-tooltip.meo-hex-color-adjustment, .selection-inline-menu, .meo-paste-options-trigger,
   .meo-fullscreen-controls, .meo-image-locate, .meo-long-code-floating-action,
