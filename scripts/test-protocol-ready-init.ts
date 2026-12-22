@@ -980,6 +980,8 @@ for (const command of [
   { type: 'setGitChangesGutter', enabled: false },
   { type: 'setGitDiffDetailsVisible', visible: true },
   { type: 'closeGitHistory' },
+  { type: 'setDefaultComparison', mode: 'none' },
+  { type: 'setDefaultComparison', mode: 'recent-save' },
   { type: 'setDiffBaselineMode', mode: 'git-head' },
   { type: 'setFixedBaseline', enabled: true },
   { type: 'releaseFixedBaseline' },
@@ -1087,6 +1089,13 @@ assert.deepEqual(
 );
 assert.equal(decodeHostToWebviewMessage({ type: 'developmentStylesChanged', css: 42 }), null);
 assert.equal(decodeHostConfigurationEvent({ type: 'largeDocumentOptimizationChanged', enabled: true }), null);
+for (const mode of ['none', 'current-edit', 'recent-save', 'git-head']) {
+  const event = { type: 'defaultComparisonChanged', mode };
+  assert.deepEqual(decodeHostConfigurationEvent(event), event);
+}
+assert.equal(decodeHostConfigurationEvent({ type: 'defaultComparisonChanged', mode: 'manual' }), null);
+assert.equal(decodeEditorCommand({ type: 'setDefaultComparison', mode: 'manual' }), null);
+assert.equal(decodeEditorCommand({ type: 'setDiffBaselineMode', mode: 'none' }), null);
 assert.equal(decodeEditorCommand({ type: 'setLargeDocumentOptimization', enabled: true }), null);
 assert.deepEqual(
   decodeHostConfigurationEvent({ type: 'tableStickyHeaderChanged', enabled: false }),

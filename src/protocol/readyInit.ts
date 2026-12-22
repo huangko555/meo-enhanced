@@ -27,6 +27,7 @@ import { DEFAULT_EDITOR_LINE_HEIGHT, normalizeEditorLineHeight } from '../founda
 import { decodeDocumentViewState } from './documentSaveAs';
 import type { DocumentViewState } from '../foundation/documentViewState';
 import { defaultInputAssistance, isEditingPreferences, type EditingPreferences } from '../foundation/editingPreferences';
+import { isDiffBaselineMode, type DiffBaselineMode } from '../foundation/diffBaselineMode';
 import { decodeUiColors, type UiColors } from '../foundation/uiColors';
 import { decodeCustomPreviewPresets } from '../foundation/customPreviewPreset';
 import { decodePreviewPresetPreferences, isPreviewPresetId, type PreviewPresetDefinition, type PreviewPresetDiagnostic, type PreviewPresetId, type PreviewPresetPreferences } from '../foundation/previewPresets';
@@ -91,7 +92,7 @@ export type InitMessage = {
   readonly gitChangesGutter: boolean;
   readonly gitDiffLineHighlights: boolean;
   readonly gitDiffDetailsVisible: boolean;
-  readonly diffBaselineMode: 'current-edit' | 'recent-save' | 'git-head';
+  readonly diffBaselineMode: DiffBaselineMode;
   readonly fixedBaselinePinned: boolean;
   readonly fixedBaselineActive: boolean;
   readonly fixedBaselineUpdatedAt?: number | null;
@@ -311,9 +312,7 @@ export function decodeInitMessage(value: unknown): InitMessage | null {
     || typeof value.gitChangesGutter !== 'boolean'
     || typeof value.gitDiffLineHighlights !== 'boolean'
     || typeof value.gitDiffDetailsVisible !== 'boolean'
-    || (value.diffBaselineMode !== 'current-edit'
-      && value.diffBaselineMode !== 'recent-save'
-      && value.diffBaselineMode !== 'git-head')
+    || !isDiffBaselineMode(value.diffBaselineMode)
     || typeof value.fixedBaselinePinned !== 'boolean'
     || typeof value.fixedBaselineActive !== 'boolean'
     || (value.fixedBaselineUpdatedAt !== undefined

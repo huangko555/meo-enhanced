@@ -8778,6 +8778,7 @@ html[data-meo-ui-contrast='high'] :is(.settings-paste-contexts, .image-location-
 .settings-radio input:checked { border: 2px solid var(--meo-ui-accent-text); background: radial-gradient(circle, var(--meo-ui-accent-text) 0 3px, var(--meo-ui-surface-field) 3px); }
 .settings-radio input:focus-visible { outline: 1px solid var(--meo-ui-focus); outline-offset: 2px; }
 .settings-radio input:disabled { opacity: .5; cursor: default; }
+.settings-select-control .settings-select-dropdown { width: 180px; max-width: 100%; }
 .settings-choice { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 1 240px; width: 240px; max-width: 100%; }
 .settings-segmented { display: flex; align-items: stretch; flex: 1 1 0; width: 0; min-width: 0; height: 30px; }
 .settings-choice-button { flex: 1 1 0; height: 100%; font-size: 13px; font-weight: 400; padding-inline: 8px; }

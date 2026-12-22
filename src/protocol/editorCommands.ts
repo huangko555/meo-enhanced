@@ -1,5 +1,6 @@
 import { isBlockExportArtifact, isStaticDiagramSvg, type ExportBlockArtifact } from './blockExport';
 import { normalizePreviewFontFamily } from './editorStyleEnvironment';
+import { isDefaultComparison, isDiffBaselineMode, type DefaultComparison, type DiffBaselineMode } from '../foundation/diffBaselineMode';
 import { isEditorContentWidth } from '../foundation/editorContentWidth';
 import { isDocumentCheckGroup, type DocumentCheckGroup } from '../foundation/documentIssues';
 import { normalizeEditorLineHeight } from '../foundation/editorLineHeight';
@@ -13,7 +14,6 @@ import {
 
 export type EditorMode = 'live' | 'source' | 'preview';
 export type EditorAppearance = 'auto' | 'dark' | 'light';
-export type DiffBaselineMode = 'current-edit' | 'recent-save' | 'git-head';
 export type OutlinePosition = 'left' | 'right';
 
 export type EditorCommand =
@@ -24,6 +24,7 @@ export type EditorCommand =
   | { readonly type: 'setGitChangesGutter'; readonly visible?: boolean; readonly enabled?: boolean }
   | { readonly type: 'setGitDiffDetailsVisible'; readonly visible: boolean }
   | { readonly type: 'closeGitHistory' }
+  | { readonly type: 'setDefaultComparison'; readonly mode: DefaultComparison }
   | { readonly type: 'setDiffBaselineMode'; readonly mode: DiffBaselineMode }
   | { readonly type: 'setFixedBaseline'; readonly enabled: boolean }
   | { readonly type: 'releaseFixedBaseline' }
@@ -104,9 +105,10 @@ export function decodeEditorCommand(value: unknown): EditorCommand | null {
     case 'setBoldHeadings':
     case 'setRestoreReadingPositionOnOpen':
       return isBoolean(value.enabled) ? value as EditorCommand : null;
+    case 'setDefaultComparison':
+      return isDefaultComparison(value.mode) ? { type: value.type, mode: value.mode } : null;
     case 'setDiffBaselineMode':
-      return value.mode === 'current-edit' || value.mode === 'recent-save' || value.mode === 'git-head'
-        ? value as EditorCommand : null;
+      return isDiffBaselineMode(value.mode) ? { type: value.type, mode: value.mode } : null;
     case 'setContentMaxWidth':
       return isBoolean(value.enabled) && (value.width === undefined || isEditorContentWidth(value.width)) ? value as EditorCommand : null;
     case 'releaseFixedBaseline':

@@ -4136,6 +4136,62 @@ try {
     assert.deepEqual(errors, []);
     if (process.argv.includes('--content-width-only')) { await closeTestBrowser(browser); process.exit(0); }
   }
+  if (process.argv.includes('--comparison-only') || process.argv.length === 2) {
+    for (const large of [false, true]) {
+      const text = '# Comparison\n\n' + 'Document text.\n\n'.repeat(large ? 18000 : 1);
+      assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+      await openFixture(text);
+      await page.waitForFunction(() => document.querySelector('.cm-content') && document.querySelector('.editor-loading')?.hasAttribute('hidden') && !document.querySelector('.editor-host')?.hasAttribute('inert'));
+      assert.equal(await page.evaluate(() => {
+        const h = (window as any).EditingSettingsHarness;
+        const view = h.EditorView.findFromDOM(document.querySelector('.cm-editor'));
+        (window as any).__comparisonDoc = view.state.doc;
+        return h.usesLargeDocumentDerivedWorkBudget(view.state);
+      }), large);
+      const sendDefault = (mode: string) => page.evaluate(mode =>
+        window.dispatchEvent(new MessageEvent('message', { data: { type: 'defaultComparisonChanged', mode } })), mode);
+      await sendDefault('recent-save');
+      await page.click('.more-tools-wrapper > .format-button');
+      await page.click('.more-tools-settings-button');
+      const trigger = '#meo-settings-opening [data-setting=defaultComparison] [role=combobox]';
+      const panel = '#settings-defaultComparison-options';
+      for (const lang of ['zh-CN', 'en']) {
+        await page.evaluate(language => window.dispatchEvent(new MessageEvent('message', { data: {
+          type: 'uiLanguageChanged', uiLanguagePreference: language, uiLanguage: language, automaticUiLanguage: language
+        } })), lang);
+        for (const query of ['默认比较方式', 'Default comparison', '对比模式', 'diff baseline', '本轮修改前版本', 'Latest Git commit']) {
+          await page.locator('.settings-search').fill(query);
+          assert.deepEqual(await page.$$eval('.settings-content [data-setting]', rows => rows.map(row => row.getAttribute('data-setting'))), ['defaultComparison']);
+        }
+        await page.click('.settings-search-clear');
+        await page.locator(trigger).click();
+        assert.equal(await page.$eval(panel + ' [aria-selected=true]', el => el.getAttribute('data-value')), 'recent-save');
+        assert.deepEqual(await page.$$eval(panel + ' [role=option]', rows => rows.map(row => row.textContent)),
+          lang === 'zh-CN' ? ['不比较', '最近保存版本', '本轮修改前版本', 'Git 最新提交']
+            : ['No comparison', 'Last Saved Version', 'Before Latest Edits', 'Latest Git commit']);
+        if (process.env.MEO_COMPARE_CAPTURE) await page.screenshot({ path: path.join(process.env.MEO_COMPARE_CAPTURE, lang + '.png') });
+        await page.click(panel + ' [data-value=git-head]');
+        assert.deepEqual(await page.evaluate(() => (window as any).__messages.findLast((m: any) => m.type === 'setDefaultComparison')),
+          { type: 'setDefaultComparison', mode: 'git-head' });
+        await sendDefault('recent-save');
+      }
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.settings-window[open]', { hidden: true });
+      assert.equal(await page.evaluate(() => {
+        const w = window as any;
+        return w.EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.cm-editor')).state.doc === w.__comparisonDoc
+          && !w.__messages.some((m: any) => ['setGitChangesGutter', 'setDiffBaselineMode'].includes(m.type));
+      }), true);
+      await page.click('.changes-review-trigger');
+      assert.ok(await page.$('.comparison-versions:not([hidden]) [data-baseline=none][aria-checked=true]'), 'active document remains disabled');
+      await page.click('.comparison-versions:not([hidden]) [data-baseline=recent-save]');
+      assert.equal(await page.evaluate(() => (window as any).__messages.filter((m: any) => m.type === 'setDefaultComparison').length), 2);
+      assert.deepEqual(errors, []);
+      await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
+    }
+    console.log('Default comparison selector, bilingual search and session isolation passed for ordinary and optimized documents');
+    if (process.argv.includes('--comparison-only')) { await closeTestBrowser(browser); process.exit(0); }
+  }
   if (process.argv.includes('--host-language-only') || process.argv.length === 2) {
     for (const text of ['# Language\n\nSelected prose\n', '# Language\n\n' + 'Large document language setting body.\n\n'.repeat(18000)]) {
       await openFixture(text);
@@ -4638,7 +4694,7 @@ try {
   assert.equal(await page.$eval('.settings-window', element => (element as HTMLDialogElement).open), true);
   const tableSettingIds = ['stickyHeader', 'rememberWidths', 'clearWidths'];
   const generalSettingIds = ['language', 'toolbarLayout', 'lineNumbers', 'foldCode', 'boldHeadings',
-    'width', 'widthValue', ...tableSettingIds, 'restorePosition', 'latexDelimiters',
+    'width', 'widthValue', ...tableSettingIds, 'defaultComparison', 'restorePosition', 'latexDelimiters',
     'markdownlint', 'lintTrigger', 'lintOnSave', 'lintRules', 'writingSuggestions'];
   assert.equal(await page.$eval('.settings-content > :first-child', group => group.id), 'meo-settings-interface');
   assert.ok(await page.$eval('[data-setting="language"]', row => {
@@ -5374,6 +5430,7 @@ try {
     ['general', 'lineNumbers', '边栏', 'gutter'], ['general', 'foldCode', '收起代码', 'collapse'],
     ['general', 'width', '版心', 'reading width'], ['general', 'widthValue', '像素', 'pixels'],
     ['general', 'boldHeadings', '标题字重', 'heading weight'], ['general', 'stickyHeader', '冻结表头', 'freeze header'],
+    ['general', 'defaultComparison', '对比模式', 'diff baseline'],
     ['general', 'restorePosition', '上次位置', 'remember position'],
     ['appearance', 'caret', '插入点', 'insertion point'],
     ['appearance', 'mode', '夜间', 'night'], ['appearance', 'surface', '底色', 'surface'], ['appearance', 'documentBackground', '画布', 'canvas'], ['appearance', 'textEmphasis', '圆点', 'bullet'], ['appearance', 'link', '脚注', 'footnote'], ['general', 'language', '本地化', 'locale'], ['appearance', 'fontSize', '文字大小', 'zoom'], ['appearance', 'lineHeight', '行高', 'leading'], ['appearance', 'lineHeight', '未完善', 'Beta'], ['appearance', 'mouseWheelZoom', '鼠标 滚轮', 'mouse wheel'],

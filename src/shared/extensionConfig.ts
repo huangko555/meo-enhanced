@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { isDiffBaselineMode, type DefaultComparison, type DiffBaselineMode } from '../foundation/diffBaselineMode';
 import { normalizeEditorContentWidth } from '../foundation/editorContentWidth';
 import { getActiveVscodeRawTheme, type RawVscodeTheme } from './vscodeTheme';
 import { DEFAULT_OUTLINE_WIDTH, normalizeOutlineWidth } from './outlineWidth';
@@ -27,7 +28,6 @@ export const CONTENT_MAX_WIDTH_ENABLED_KEY = 'contentMaxWidthEnabled';
 export const MARKDOWN_FILE_EXTENSIONS = markdownFileExtensions;
 
 export type OutlinePosition = 'left' | 'right';
-export type DiffBaselineMode = 'current-edit' | 'recent-save' | 'git-head';
 
 export function getGitChangesGutterEnabled(context: vscode.ExtensionContext): boolean {
   return getToggleSettingValue(context, GIT_CHANGES_GUTTER_SETTING_KEY, GIT_CHANGES_GUTTER_KEY, [
@@ -65,10 +65,22 @@ export function getDiffBaselineMode(): DiffBaselineMode {
   const value = vscode.workspace
     .getConfiguration(EXTENSION_CONFIG_SECTION)
     .get<string>(DIFF_BASELINE_MODE_SETTING_KEY, 'current-edit');
-  if (value === 'recent-save' || value === 'git-head') {
-    return value;
+  return isDiffBaselineMode(value) ? value : 'current-edit';
+}
+
+export function getDefaultComparison(context: vscode.ExtensionContext): DefaultComparison {
+  return getGitChangesGutterEnabled(context) ? getDiffBaselineMode() : 'none';
+}
+
+export async function setDefaultComparison(context: vscode.ExtensionContext, mode: DefaultComparison): Promise<void> {
+  const config = vscode.workspace.getConfiguration(EXTENSION_CONFIG_SECTION);
+  if (mode !== 'none' && mode !== getDiffBaselineMode()) {
+    await config.update(DIFF_BASELINE_MODE_SETTING_KEY, mode, vscode.ConfigurationTarget.Global);
   }
-  return 'current-edit';
+  const enabled = mode !== 'none';
+  if (enabled !== getGitChangesGutterEnabled(context)) {
+    await config.update(GIT_CHANGES_GUTTER_SETTING_KEY, enabled, vscode.ConfigurationTarget.Global);
+  }
 }
 
 export function getOutlineWidth(context: vscode.ExtensionContext): number {

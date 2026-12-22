@@ -122,6 +122,7 @@ import { createEditorModeEffectAdapter } from './adapters/editorModeEffectAdapte
 import { createEditorModeRuntime, type EditorModeRuntime } from './adapters/editorModeRuntime';
 import { decodeHostToWebviewMessage } from '../../src/protocol/messages';
 import type { SourceSelection } from '../../src/protocol/sourceSelection';
+import { isDefaultComparison, isDiffBaselineMode, type DefaultComparison, type DiffBaselineMode } from '../../src/foundation/diffBaselineMode';
 import type { EditorAppearance } from '../../src/protocol/editorCommands';
 import type { GitBaselinePayload } from '../../src/protocol/git';
 import type { InitMessage } from '../../src/protocol/readyInit';
@@ -273,9 +274,10 @@ taskBtn.dataset.tooltipCommand = 'taskList';
 taskBtn.dataset.tooltip = activeUiStrings.task;
 taskBtn.appendChild(createElement(commandIcons.taskList, { width: 18, height: 18 }));
 
+let defaultComparison: DefaultComparison = 'current-edit';
 let gitChangesGutterVisible = false;
 let gitDiffLineHighlightsEnabled = false;
-let diffBaselineMode: 'current-edit' | 'recent-save' | 'git-head' = 'current-edit';
+let diffBaselineMode: DiffBaselineMode = 'current-edit';
 let fixedBaselineActive = false;
 let fixedBaselineUpdatedAt: number | null = null;
 let gitDiffDetailsVisible = false;
@@ -516,10 +518,10 @@ const updateGitChangesGutterUI = () => {
 };
 
 const setDiffBaselineMode = (
-  mode: 'current-edit' | 'recent-save' | 'git-head',
+  mode: DiffBaselineMode,
   { post = true }: { post?: boolean } = {}
 ) => {
-  if (mode !== 'current-edit' && mode !== 'recent-save' && mode !== 'git-head') {
+  if (!isDiffBaselineMode(mode)) {
     return;
   }
   const changed = mode !== diffBaselineMode;
@@ -1661,7 +1663,7 @@ rightGroup.append(
 moreToolsPanel.addEventListener('click', (event) => {
   const option = (event.target as Element).closest<HTMLElement>('.changes-baseline-option');
   const mode = option?.dataset.baselineMode;
-  if (mode === 'current-edit' || mode === 'recent-save' || mode === 'git-head') {
+  if (isDiffBaselineMode(mode)) {
     setDiffBaselineMode(mode);
   }
 });
@@ -4566,7 +4568,7 @@ const handleInit = (message: InitMessage) => {
   if (typeof message.gitChangesGutter === 'boolean') {
     setGitChangesGutterVisible(message.gitChangesGutter, { post: false });
   }
-  if (message.diffBaselineMode === 'current-edit' || message.diffBaselineMode === 'recent-save' || message.diffBaselineMode === 'git-head') {
+  if (isDiffBaselineMode(message.diffBaselineMode)) {
     setDiffBaselineMode(message.diffBaselineMode, { post: false });
   }
   if (typeof message.fixedBaselinePinned === 'boolean' && typeof message.fixedBaselineActive === 'boolean') {
@@ -4895,6 +4897,21 @@ function getSettingsWindow(): ReturnType<typeof createSettingsWindow> {
               confirmLabel: settingsText(language, '全部清除', 'Clear all')
             },
             run: () => tableLayouts.reset(true) } },
+        { id: 'defaultComparison', section: 'opening',
+          title: settingsText(language, '默认比较方式', 'Default comparison'),
+          description: settingsText(language, '仅影响之后打开的文档。', 'Applies only to documents opened later.'),
+          control: { kind: 'choice', dropdown: true, get: () => defaultComparison,
+            set: value => {
+              if (!isDefaultComparison(value)) return;
+              defaultComparison = value;
+              vscode.postMessage({ type: 'setDefaultComparison', mode: value });
+            },
+            options: [
+              { value: 'none', label: strings.noComparison },
+              { value: 'current-edit', label: strings.currentEdits },
+              { value: 'recent-save', label: strings.recentSave },
+              { value: 'git-head', label: settingsText(language, 'Git 最新提交', 'Latest Git commit') }
+            ] } },
         switchItem('restorePosition', 'opening', strings.resumeReadingPositionLabel, () => restoreReadingPositionOnOpen, setRestoreReadingPositionOnOpen),
         switchItem('latexDelimiters', 'math', strings.latexMathDelimiters, () => latexDelimiters, setLatexDelimiters, strings.latexMathDelimitersDescription),
         ...checkSettings(language, markdownlint, async change => {
@@ -5304,6 +5321,12 @@ function receiveHostMessage(input: unknown): void {
 
   if (message.type === 'boldHeadingsChanged') {
     setBoldHeadingsEnabled(message.enabled, { post: false });
+    return;
+  }
+
+  if (message.type === 'defaultComparisonChanged') {
+    defaultComparison = message.mode;
+    if (settingsWindow?.isOpen()) settingsWindow.present();
     return;
   }
 

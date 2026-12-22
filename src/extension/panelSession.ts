@@ -38,9 +38,9 @@ import type { createDocumentSaveAsViewStateHandoff } from '../application/docume
 import {
   EXTENSION_CONFIG_SECTION,
   MARKDOWN_EDITOR_VIEW_TYPE,
-  GIT_CHANGES_GUTTER_SETTING_KEY,
   GIT_DIFF_DETAILS_VISIBLE_SETTING_KEY,
-  DIFF_BASELINE_MODE_SETTING_KEY,
+  getDefaultComparison,
+  setDefaultComparison,
   CONTENT_MAX_WIDTH_SETTING_KEY,
   CONTENT_MAX_WIDTH_VALUE_SETTING_KEY,
   getContentMaxWidth,
@@ -124,6 +124,7 @@ import { saveClipboardImageFile } from '../host/clipboardImageSave';
 import type { DocumentRevisionDto, DocumentRevisionResolution } from '../protocol/documentSession';
 import type { DocumentVersionsResult, SnapshotResponse, SnapshotValue } from '../protocol/documentVersions';
 import { createDocumentSnapshots, createSnapshotRequestHandler } from '../host/documentSnapshots';
+import type { HostConfigurationEvent } from '../protocol/hostConfigurationEvents';
 import type { HostEditorEvent } from '../protocol/hostEditorEvents';
 import type { DiagnosticsChangedEvent, SerializedDiagnostic } from '../protocol/diagnostics';
 import { decodeWebviewToHostMessage, type WebviewToHostMessage } from '../protocol/messages';
@@ -575,7 +576,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   let requestDiffBaselineRefresh = (_options: GitBaselineRefreshOptions): void => undefined;
   const diffBaselineSelection = createDiffBaselineSelection<GitBaselinePayload>({
     initialMode: getDiffBaselineMode(),
-    readEnabled: () => getGitChangesGutterEnabled(context),
+    initialEnabled: getGitChangesGutterEnabled(context),
     canPublish: () => initDelivered,
     saved: {
       getPinned: () => savedRevisionTracker.getPinnedBaseline(),
@@ -599,11 +600,6 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       }
     },
     output: diffBaselineOutput,
-    persistMode: async (baselineMode) => {
-      await vscode.workspace
-        .getConfiguration(EXTENSION_CONFIG_SECTION)
-        .update(DIFF_BASELINE_MODE_SETTING_KEY, baselineMode, vscode.ConfigurationTarget.Global);
-    },
     warnNoSnapshot: () => {
       void vscode.window.showWarningMessage(getUiLanguage() === 'zh-CN' ? '请先选择或新建快照。' : 'Choose or create a snapshot first.');
     },
@@ -741,7 +737,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       editorLineHeight: params.getEditorLineHeight?.() ?? DEFAULT_EDITOR_LINE_HEIGHT,
       editorFontSize: editorFontSizePreference.value,
       editorMouseWheelZoom: params.getEditorMouseWheelZoom?.() ?? true,
-      gitChangesGutter: getGitChangesGutterEnabled(context),
+      gitChangesGutter: diffBaselineState.enabled,
       gitDiffLineHighlights: getGitDiffLineHighlightsEnabled(),
       gitDiffDetailsVisible: getGitDiffDetailsVisible(),
       diffBaselineMode: diffBaselineState.mode,
@@ -859,6 +855,10 @@ export function createPanelSessionController(params: PanelSessionControllerParam
     return { ok: true, value: { revision: expected, ...(cleanedRevision && { cleanedRevision }) } };
   };
 
+  const publishDefaultComparison = () => postToWebview({
+    type: 'defaultComparisonChanged', mode: getDefaultComparison(context)
+  } satisfies HostConfigurationEvent);
+
   // A later ready may mean the previous post was lost during Webview startup.
   const ensureInitDelivered = (pageId = activePageId, retry = false): Promise<void> => {
     if (disposed || !webviewReady || pageId === null || activePageId !== pageId) return Promise.resolve();
@@ -882,6 +882,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         }
         publishSaveState(true);
         sidebarOutline?.setReady(true);
+        await publishDefaultComparison();
       } finally {
         if (initDelivery === delivery) initDelivery = null;
       }
@@ -1010,16 +1011,10 @@ export function createPanelSessionController(params: PanelSessionControllerParam
   };
   const localLinkWatcher = createVscodeLocalLinkWatcher(documentUri, refreshLocalLinks);
 
-  const setComparisonVisible = async (visible: boolean) => {
-    await vscode.workspace.getConfiguration(EXTENSION_CONFIG_SECTION)
-      .update(GIT_CHANGES_GUTTER_SETTING_KEY, visible, vscode.ConfigurationTarget.Global);
-  };
 
   const commitPicker = createGitCommitPicker(
     () => gitDocumentState.resolveBaseline({ force: true }),
     (choice, current) => enqueue(async () => {
-      if (disposed || !current()) return;
-      if (!getGitChangesGutterEnabled(context)) await setComparisonVisible(true);
       if (disposed || !current()) return;
       await postToWebview({ type: 'diffBaselineModeChanged', mode: 'git-head' } satisfies HostEditorEvent);
       await postToWebview({ type: 'gitChangesGutterChanged', enabled: true } satisfies HostEditorEvent);
@@ -1167,10 +1162,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         if (typeof visible !== 'boolean') {
           return;
         }
-        await enqueue(async () => {
-          await setComparisonVisible(visible);
-          requestDiffBaselineRefresh({ forcePost: true, delayMs: 0 });
-        });
+        await enqueue(async () => diffBaselineSelection.setEnabled(visible));
         return;
       }
       case 'setGitDiffDetailsVisible':
@@ -1214,6 +1206,22 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         if (response) await postToWebview(response);
         return;
       }
+      case 'setDefaultComparison':
+        await enqueue(async () => {
+          try {
+            await setDefaultComparison(context, raw.mode);
+            if (getDefaultComparison(context) !== raw.mode) {
+              void vscode.window.showWarningMessage(getUiLanguage() === 'zh-CN'
+                ? '工作区设置覆盖了默认比较方式。' : 'Workspace settings override the default comparison.');
+            }
+          } catch {
+            void vscode.window.showErrorMessage(getUiLanguage() === 'zh-CN'
+              ? '无法保存默认比较方式。' : 'Unable to save the default comparison.');
+          } finally {
+            await publishDefaultComparison();
+          }
+        });
+        return;
       case 'setDiffBaselineMode':
         await enqueue(() => diffBaselineSelection.setMode(raw.mode));
         return;

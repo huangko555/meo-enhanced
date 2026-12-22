@@ -1,4 +1,5 @@
-import type { DiffBaselineMode, OutlinePosition } from './editorCommands';
+import { isDiffBaselineMode, type DiffBaselineMode } from '../foundation/diffBaselineMode';
+import type { OutlinePosition } from './editorCommands';
 import { isEditorContentWidth } from '../foundation/editorContentWidth';
 
 export type HostEditorEvent =
@@ -71,7 +72,7 @@ export function decodeHostEditorEvent(value: unknown): HostEditorEvent | null {
     case 'contentMaxWidthChanged':
       return typeof value.enabled === 'boolean' && (value.width === undefined || isEditorContentWidth(value.width)) ? value as HostEditorEvent : null;
     case 'diffBaselineModeChanged':
-      return value.mode === 'current-edit' || value.mode === 'recent-save' || value.mode === 'git-head'
+      return isDiffBaselineMode(value.mode)
         ? value as HostEditorEvent : null;
     case 'fixedBaselineChanged':
       return typeof value.pinned === 'boolean'

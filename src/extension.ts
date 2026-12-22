@@ -46,6 +46,7 @@ import {
   GIT_CHANGES_GUTTER_LEGACY_VISIBLE_SETTING_KEY,
   GIT_CHANGES_GUTTER_LEGACY_VISIBILITY_SETTING_KEY,
   GIT_CHANGES_GUTTER_SETTING_KEY,
+  DIFF_BASELINE_MODE_SETTING_KEY,
   TABLE_STICKY_HEADER_SETTING_KEY,
   LATEX_DELIMITERS_SETTING_KEY,
   getLatexDelimitersEnabled,
@@ -53,7 +54,7 @@ import {
   RESTORE_READING_POSITION_SETTING_KEY,
   OUTLINE_VISIBLE_KEY,
   getCurrentVscodeCodeTheme,
-  getGitChangesGutterEnabled,
+  getDefaultComparison,
   getOutlineVisible,
   getContentMaxWidthEnabled,
   getTableStickyHeaderEnabled,
@@ -652,15 +653,13 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
     }
 
     if (
+      event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${DIFF_BASELINE_MODE_SETTING_KEY}`) ||
       event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${GIT_CHANGES_GUTTER_SETTING_KEY}`) ||
       event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${GIT_CHANGES_GUTTER_LEGACY_VISIBLE_SETTING_KEY}`) ||
       event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${GIT_CHANGES_GUTTER_LEGACY_VISIBILITY_SETTING_KEY}`) ||
       event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${GIT_CHANGES_GUTTER_LEGACY_SETTING_KEY}`)
     ) {
-      const enabled = getGitChangesGutterEnabled(this.context);
-      for (const session of this.panelSessions.values()) {
-        session.refreshGitBaseline({ forcePost: true, forceReload: true, delayMs: enabled ? 150 : 0 });
-      }
+      this.broadcast({ type: 'defaultComparisonChanged', mode: getDefaultComparison(this.context) });
     }
 
   }

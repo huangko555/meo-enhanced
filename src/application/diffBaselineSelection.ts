@@ -1,4 +1,4 @@
-export type DiffBaselineMode = 'current-edit' | 'recent-save' | 'git-head';
+import type { DiffBaselineMode } from '../foundation/diffBaselineMode';
 
 export type DiffBaselineUnavailableReason =
   | 'not-file'
@@ -33,6 +33,7 @@ export type DiffBaselinePublishOptions = {
 };
 
 export type DiffBaselineSelectionState = {
+  readonly enabled: boolean;
   readonly mode: DiffBaselineMode;
   readonly fixedPinned: boolean;
   readonly fixedActive: boolean;
@@ -43,6 +44,7 @@ export type DiffBaselineSelectionModule<TGitProjection> = {
   getState(): DiffBaselineSelectionState;
   requestRefresh(options?: DiffBaselineRefreshRequest): void;
   savedRevisionChanged(): void;
+  setEnabled(enabled: boolean): void;
   setMode(mode: DiffBaselineMode): Promise<void>;
   selectGitCommit(commit: TGitProjection | null): Promise<void>;
   setFixed(enabled: boolean): Promise<void>;
@@ -59,7 +61,7 @@ export type DiffBaselineOutput<TGitProjection> = {
 
 export type DiffBaselineSelectionDependencies<TGitProjection> = {
   readonly initialMode: DiffBaselineMode;
-  readonly readEnabled: () => boolean;
+  readonly initialEnabled: boolean;
   readonly canPublish: () => boolean;
   readonly saved: {
     getPinned(): { readonly text: string } | null;
@@ -74,7 +76,6 @@ export type DiffBaselineSelectionDependencies<TGitProjection> = {
     resolve(forceReload: boolean): Promise<TGitProjection>;
   };
   readonly output: DiffBaselineOutput<TGitProjection>;
-  readonly persistMode: (mode: DiffBaselineMode) => Promise<void>;
   readonly warnNoSnapshot: () => void;
   readonly requestRefresh: (options: DiffBaselineRefreshRequest) => void;
 };
@@ -84,6 +85,7 @@ export function createDiffBaselineSelection<TGitProjection>(
   dependencies: DiffBaselineSelectionDependencies<TGitProjection>
 ): DiffBaselineSelectionModule<TGitProjection> {
   let mode = dependencies.initialMode;
+  let enabled = dependencies.initialEnabled;
   let fixedSelected = false;
   let gitCommit: TGitProjection | null = null;
   let lastPublishedHash = '';
@@ -97,6 +99,7 @@ export function createDiffBaselineSelection<TGitProjection>(
     const fixedPinned = dependencies.saved.getPinned() !== null;
     return {
       mode,
+      enabled,
       fixedPinned,
       fixedActive: fixedSelected && fixedPinned,
       fixedUpdatedAt: fixedPinned ? dependencies.saved.getPinnedUpdatedAt() : null
@@ -125,19 +128,24 @@ export function createDiffBaselineSelection<TGitProjection>(
     invalidateSelection();
     await dependencies.output.publishFixedState(fixedState());
     if (disposed || transition !== transitionGeneration) return;
-    await dependencies.persistMode(nextMode);
-    if (disposed || transition !== transitionGeneration) return;
     requestRefresh({ forcePost: true, forceReload: nextMode === 'git-head' });
   };
 
   return {
     getState,
     requestRefresh,
+    setEnabled(next) {
+      if (disposed || enabled === next) return;
+      enabled = next;
+      invalidateSelection();
+      requestRefresh({ forcePost: true, delayMs: 0 });
+    },
     savedRevisionChanged() {
       if (!disposed && mode !== 'git-head') requestRefresh({ forcePost: true });
     },
     async selectGitCommit(commit) {
       if (disposed) return;
+      enabled = true;
       gitCommit = commit;
       await setMode('git-head');
     },
@@ -184,7 +192,7 @@ export function createDiffBaselineSelection<TGitProjection>(
       const requestGeneration = ++publishRequestGeneration;
       const startedSelectionGeneration = selectionGeneration;
       let selected: DiffBaselineSelection<TGitProjection>;
-      if (!dependencies.readEnabled()) {
+      if (!enabled) {
         selected = { kind: 'disabled' };
       } else {
         const pinned = dependencies.saved.getPinned();

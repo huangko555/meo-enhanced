@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   createDiffBaselineSelection,
-  type DiffBaselineMode,
   type DiffBaselineSelection
 } from '../src/application/diffBaselineSelection';
+import type { DiffBaselineMode } from '../src/foundation/diffBaselineMode';
 import { createDiffBaselineProtocolAdapter } from '../src/host/diffBaselineProtocolAdapter';
 
 type GitProjection = { readonly oid?: string; readonly available: boolean; readonly reason?: string };
@@ -13,7 +13,6 @@ let currentText: string | null = 'current-A';
 let recentText: string | null = 'recent-A';
 let pinnedText: string | null = null;
 let pinnedUpdatedAt: number | null = null;
-let enabled = true;
 let ready = true;
 let savedUnavailableReason: 'binary' | 'error' | 'no-baseline' | null = null;
 const gitForces: boolean[] = [];
@@ -21,12 +20,11 @@ let resolveGit: (forceReload: boolean) => Promise<GitProjection> = async () => (
 const published: Array<{ selection: DiffBaselineSelection<GitProjection>; generation: number }> = [];
 const fixedStates: Array<{ pinned: boolean; active: boolean; updatedAt: number | null }> = [];
 const refreshes: Array<{ forcePost?: boolean; forceReload?: boolean; delayMs?: number }> = [];
-const persistedModes: DiffBaselineMode[] = [];
 let warnings = 0;
 
 const openSelection = (initialMode: DiffBaselineMode) => createDiffBaselineSelection<GitProjection>({
   initialMode,
-  readEnabled: () => enabled,
+  initialEnabled: true,
   canPublish: () => ready,
   saved: {
     getPinned: () => pinnedText === null ? null : { text: pinnedText },
@@ -47,13 +45,13 @@ const openSelection = (initialMode: DiffBaselineMode) => createDiffBaselineSelec
     },
     publishFixedState: async (state) => { fixedStates.push(state); }
   },
-  persistMode: async (mode) => { persistedModes.push(mode); },
   warnNoSnapshot: () => { warnings += 1; },
   requestRefresh: (options) => { refreshes.push(options); }
 });
 
 const selection = openSelection('current-edit');
 assert.deepEqual(selection.getState(), {
+  enabled: true,
   mode: 'current-edit',
   fixedPinned: false,
   fixedActive: false,
@@ -72,7 +70,7 @@ assert.equal(published.length, firstPublishCount + 1, 'forcePost must bypass pay
 assert.equal(published.at(-1)?.generation, 2);
 
 await selection.setMode('recent-save');
-assert.deepEqual(persistedModes, ['recent-save']);
+assert.equal(selection.getState().mode, 'recent-save');
 assert.deepEqual(fixedStates.at(-1), { pinned: false, active: false, updatedAt: null });
 assert.deepEqual(refreshes.at(-1), { forcePost: true, forceReload: false });
 assert.equal(await selection.publish(), true);
@@ -92,6 +90,7 @@ pinnedText = 'draft-A';
 pinnedUpdatedAt = 1_000;
 await selection.setFixed(true);
 assert.deepEqual(selection.getState(), {
+  enabled: true,
   mode: 'current-edit',
   fixedPinned: true,
   fixedActive: true,
@@ -106,6 +105,7 @@ pinnedText = 'draft-B';
 pinnedUpdatedAt = 2_000;
 await selection.setFixed(true);
 assert.deepEqual(selection.getState(), {
+  enabled: true,
   mode: 'current-edit',
   fixedPinned: true,
   fixedActive: true,
@@ -116,6 +116,7 @@ assert.deepEqual(published.at(-1)?.selection, { kind: 'fixed', text: 'draft-B' }
 
 await selection.setFixed(false);
 assert.deepEqual(selection.getState(), {
+  enabled: true,
   mode: 'current-edit',
   fixedPinned: true,
   fixedActive: false,
@@ -140,6 +141,7 @@ savedUnavailableReason = null;
 
 await selection.setFixed(true);
 assert.deepEqual(selection.getState(), {
+  enabled: true,
   mode: 'current-edit',
   fixedPinned: false,
   fixedActive: false,
@@ -147,10 +149,10 @@ assert.deepEqual(selection.getState(), {
 });
 assert.equal(warnings, 1, 'selecting without a snapshot must keep fixed inactive and warn');
 
-enabled = false;
+selection.setEnabled(false);
 assert.equal(await selection.publish({ forcePost: true }), true);
 assert.deepEqual(published.at(-1)?.selection, { kind: 'disabled' });
-enabled = true;
+selection.setEnabled(true);
 
 ready = false;
 const beforeNotReady = published.length;
@@ -165,7 +167,9 @@ assert.deepEqual(refreshes.at(-1), { forcePost: true });
 await selection.setMode('git-head');
 const historical = { available: true, oid: 'history' };
 const beforeHistory = gitForces.length;
+selection.setEnabled(false);
 await selection.selectGitCommit(historical);
+assert.equal(selection.getState().enabled, true, 'picking a commit re-enables only this comparison');
 await selection.publish({ forceReload: true });
 assert.deepEqual(published.at(-1)?.selection, { kind: 'git-head', value: historical });
 await selection.setMode('recent-save');
@@ -173,8 +177,7 @@ await selection.setMode('git-head');
 await selection.publish({ forceReload: true });
 assert.deepEqual(published.at(-1)?.selection, { kind: 'git-head', value: historical });
 assert.equal(gitForces.length, beforeHistory, 'HEAD refreshes must not replace a selected commit');
-assert.equal(persistedModes.at(-1), 'git-head');
-const reopened = openSelection(persistedModes.at(-1)!);
+const reopened = openSelection('git-head');
 await reopened.publish();
 assert.deepEqual(published.at(-1)?.selection, { kind: 'git-head', value: { available: true, oid: 'head-A' } },
   'a new document session must follow HEAD even when the previous session pinned a commit');
@@ -190,6 +193,12 @@ assert.equal(refreshes.length, refreshCountInGitMode, 'Saved Revision changes mu
 let resolveLateGit!: (value: GitProjection) => void;
 resolveGit = () => new Promise((resolve) => { resolveLateGit = resolve; });
 const beforeLateGit = published.length;
+const disabledPublish = selection.publish({ forceReload: true });
+await Promise.resolve();
+selection.setEnabled(false);
+resolveLateGit({ oid: 'stale-disabled', available: true });
+assert.equal(await disabledPublish, false, 'disabling comparison retires in-flight Git results');
+selection.setEnabled(true);
 const latePublish = selection.publish({ forceReload: true });
 await Promise.resolve();
 await selection.setMode('current-edit');
@@ -201,10 +210,9 @@ resolveGit = async () => ({ oid: 'head-B', available: true });
 let releaseFirstFixedState!: () => void;
 let fixedStateCalls = 0;
 const transitionRefreshes: Array<{ forcePost?: boolean; forceReload?: boolean }> = [];
-const transitionModes: DiffBaselineMode[] = [];
 const transitionSelection = createDiffBaselineSelection<GitProjection>({
   initialMode: 'current-edit',
-  readEnabled: () => true,
+  initialEnabled: true,
   canPublish: () => true,
   saved: {
     getPinned: () => null,
@@ -221,7 +229,6 @@ const transitionSelection = createDiffBaselineSelection<GitProjection>({
       if (fixedStateCalls === 1) await new Promise<void>((resolve) => { releaseFirstFixedState = resolve; });
     }
   },
-  persistMode: async (mode) => { transitionModes.push(mode); },
   warnNoSnapshot: () => undefined,
   requestRefresh: (options) => { transitionRefreshes.push(options); }
 });
@@ -231,7 +238,6 @@ const secondModeChange = transitionSelection.setMode('recent-save');
 await secondModeChange;
 releaseFirstFixedState();
 await firstModeChange;
-assert.deepEqual(transitionModes, ['recent-save'], 'a superseded mode change must not persist after the newer choice');
 assert.deepEqual(transitionRefreshes, [{ forcePost: true, forceReload: false }]);
 assert.equal(transitionSelection.getState().mode, 'recent-save');
 
@@ -239,7 +245,7 @@ currentText = 'retry';
 let rejectNextPost = true;
 const retrySelection = createDiffBaselineSelection<GitProjection>({
   initialMode: 'current-edit',
-  readEnabled: () => true,
+  initialEnabled: true,
   canPublish: () => true,
   saved: {
     getPinned: () => null,
@@ -257,7 +263,6 @@ const retrySelection = createDiffBaselineSelection<GitProjection>({
     },
     publishFixedState: async () => undefined
   },
-  persistMode: async () => undefined,
   warnNoSnapshot: () => undefined,
   requestRefresh: () => undefined
 });
@@ -271,6 +276,8 @@ let resolveDisposedGit!: (value: GitProjection) => void;
 resolveGit = () => new Promise((resolve) => { resolveDisposedGit = resolve; });
 await selection.setMode('git-head');
 const beforeDispose = published.length;
+const refreshesBeforeDispose = refreshes.length;
+assert.equal(refreshesBeforeDispose, refreshCountInGitMode + 4, 'two visibility and two mode changes request refreshes');
 const disposedPublish = selection.publish();
 await Promise.resolve();
 selection.dispose();
@@ -278,7 +285,7 @@ resolveDisposedGit({ oid: 'after-dispose', available: true });
 assert.equal(await disposedPublish, false);
 assert.equal(published.length, beforeDispose, 'dispose must ignore late source results');
 selection.requestRefresh({ forcePost: true });
-assert.equal(refreshes.length, refreshCountInGitMode + 2, 'dispose must reject later refresh requests');
+assert.equal(refreshes.length, refreshesBeforeDispose, 'dispose must reject later refresh requests');
 
 const protocolMessages: unknown[] = [];
 const protocolOutput = createDiffBaselineProtocolAdapter({

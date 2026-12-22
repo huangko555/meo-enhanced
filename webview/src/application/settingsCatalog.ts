@@ -266,6 +266,7 @@ export const generalSearchKeywords = {
   rememberWidths: ['在本地记住表格列宽 记住列宽 保存列宽 列宽记忆 恢复列宽 本地 优先展开', 'remember table widths locally save restore column widths priorities'],
   clearWidths: ['清除列宽 清除所有文档的列宽记忆 重置列宽 恢复自动列宽 取消优先展开', 'clear saved widths reset table column widths automatic priorities'],
   stickyHeader: ['表格浮动表头 表头固定 固定表头 冻结表头 表头吸顶 表格滚动 实时模式', 'live sticky header freeze pin table header scrolling'],
+  defaultComparison: ['默认对比模式 对比版本 比较基线 变更标记 修改前 保存 Git', 'compare against diff baseline change markers saved version edits Git HEAD'],
   restorePosition: ['恢复阅读位置 恢复位置 记住位置 继续阅读 阅读进度 上次位置 上次阅读位置', 'restore remember position resume reading progress last location'],
   language: ['语言 中文 英文 英语 简体 翻译 本地化 自动', 'language Chinese English translation localization locale automatic'],
 } as const satisfies Record<string, SearchKeywords>;

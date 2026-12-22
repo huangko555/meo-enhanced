@@ -10,6 +10,7 @@ import type { EditorEnvironment } from '../../../src/protocol/editorServices';
 import { createMenuSwitch } from './menuSwitch';
 import { bindSettingsConfirmation } from './settingsConfirmation';
 import { createContentWidthControl } from './contentWidthControl';
+import { createToolbarDropdown } from './toolbarDropdown';
 import { createSegmentedControl } from './segmentedControl';
 import { createAppearanceSettings, type AppearanceSettingsOptions } from './appearanceSettings';
 import type { createPreviewPresetSettings } from './previewPresetSettings';
@@ -25,7 +26,7 @@ export type GeneralSetting = {
   readonly parent?: keyof typeof generalSearchKeywords;
   readonly id: keyof typeof generalSearchKeywords; readonly section: typeof generalSections[number]; readonly title: string; readonly description?: string;
   readonly control: { kind: 'switch'; get: () => boolean; set: (value: boolean) => void }
-    | { kind: 'choice'; get: () => string; set: (value: string) => void; options: readonly { value: string; label: string }[] }
+    | { kind: 'choice'; dropdown?: boolean; get: () => string; set: (value: string) => void; options: readonly { value: string; label: string }[] }
     | { kind: 'action'; label: string; confirmation?: { message: string; confirmLabel: string }; run(): void }
     | { kind: 'contentWidth'; get: () => number; set: (value: number) => void; enabled: () => boolean };
 };
@@ -212,6 +213,23 @@ export function createSettingsWindow(options: {
       const width = createContentWidthControl({ ...control, language, reset: true, registerInput: options.registerInput });
       const presentWidth = () => { width.present(language); row.classList.toggle('is-disabled', !control.enabled()); };
       controlDisposers.push(width.dispose); valuePresenters.push(presentWidth); presentWidth(); row.append(width.element);
+    } else if (control.dropdown) {
+      const dropdown = createToolbarDropdown('settings-select-control', item.title);
+      dropdown.label.hidden = true;
+      dropdown.panel.id = 'settings-' + item.id + '-options';
+      dropdown.panel.setAttribute('aria-label', item.title);
+      dropdown.trigger.setAttribute('aria-controls', dropdown.panel.id);
+      dialog.append(dropdown.panel);
+      for (const choice of control.options) dropdown.select.add(new Option(choice.label, choice.value));
+      dropdown.refreshOptions();
+      dropdown.select.addEventListener('change', () => control.set(dropdown.select.value));
+      const update = () => {
+        dropdown.select.disabled = disabled();
+        dropdown.select.value = control.get();
+        dropdown.syncFromSelect();
+      };
+      controlDisposers.push(dropdown.dispose); valuePresenters.push(update); update();
+      row.append(dropdown.element);
     } else if (control.options.length > 3) {
       const choices = element('div', 'settings-radio-group settings-inline-radios');
       choices.setAttribute('role', 'radiogroup'); choices.setAttribute('aria-label', item.title);

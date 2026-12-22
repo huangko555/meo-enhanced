@@ -1,3 +1,4 @@
+import { isDefaultComparison, type DefaultComparison } from '../foundation/diffBaselineMode';
 import { decodeUiColors, type UiColors } from '../foundation/uiColors';
 import { isDocumentCheckGroup, type DocumentCheckGroup } from '../foundation/documentIssues';
 import { normalizeEditorLineHeight } from '../foundation/editorLineHeight';
@@ -13,6 +14,7 @@ export type CodeThemeDto = {
 };
 
 export type HostConfigurationEvent =
+  | { readonly type: 'defaultComparisonChanged'; readonly mode: DefaultComparison }
   | { readonly type: 'documentCheckGroupChanged'; readonly group: DocumentCheckGroup }
   | { readonly type: 'latexDelimitersChanged'; readonly enabled: boolean }
   | { readonly type: 'editorMouseWheelZoomChanged'; readonly enabled: boolean }
@@ -79,6 +81,9 @@ export function decodeHostConfigurationEvent(value: unknown): HostConfigurationE
     case 'tableLayoutOptionsChanged':
       return typeof value.remember === 'boolean' && typeof value.clear === 'boolean'
         ? { type: value.type, remember: value.remember, clear: value.clear } : null;
+    case 'defaultComparisonChanged':
+      return isDefaultComparison(value.mode)
+        ? { type: value.type, mode: value.mode } : null;
     case 'latexDelimitersChanged':
     case 'editorMouseWheelZoomChanged':
     case 'scrollBeyondLastLineChanged':

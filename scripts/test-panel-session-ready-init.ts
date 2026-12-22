@@ -28,6 +28,7 @@ let emitSaveStateChange: () => void = () => undefined;
 let emitSave: () => void = () => undefined;
 let latexSetting = false, failLatexWrite = false, folderLatexOverride = false;
 let preferSource = false;
+const comparisonDefaults = new Map<string, unknown>();
 const latexWrites: unknown[] = [];
 const workbenchCommands: string[] = [];
 const previewSources: string[] = [];
@@ -53,12 +54,19 @@ Object.assign(mocked.ConfigurationTarget, { Workspace: 2, WorkspaceFolder: 3 });
 Object.assign(mocked.workspace, {
   workspaceFolders: [{}],
   getConfiguration: (_section: string, _resource: unknown) => ({
-    get: <T>(key: string, fallback: T): T | boolean => key === 'math.latexDelimiters' ? latexSetting
-      : key === 'performance.preferSourceForLargeDocuments' ? preferSource : fallback,
-    inspect: (key: string) => key === 'math.latexDelimiters' && folderLatexOverride ? { workspaceFolderValue: latexSetting } : undefined,
-    update: async (key: string, value: boolean, target: number) => {
+    get: <T>(key: string, fallback: T): unknown => key === 'math.latexDelimiters' ? latexSetting
+      : key === 'performance.preferSourceForLargeDocuments' ? preferSource : comparisonDefaults.get(key) ?? fallback,
+    inspect: (key: string) => comparisonDefaults.has(key) ? { globalValue: comparisonDefaults.get(key) }
+      : key === 'math.latexDelimiters' && folderLatexOverride ? { workspaceFolderValue: latexSetting } : undefined,
+    update: async (key: string, value: boolean | string, target: number) => {
+      if (key === 'changes.baseline' || key === 'gitChanges.visible') {
+        assert.equal(target, mocked.ConfigurationTarget.Global);
+        comparisonDefaults.set(key, value);
+        return;
+      }
       if (key !== 'math.latexDelimiters') return;
       if (failLatexWrite) throw new Error('fixture math syntax write failure');
+      assert.ok(typeof value === 'boolean');
       latexWrites.push({ key, value, target }); latexSetting = value;
     }
   })
@@ -390,7 +398,49 @@ assert.equal(decodedRefreshedInit?.latexDelimiters, true, 'reopened editors read
 assert.notEqual(decodedRefreshedInit, null, 'refresh-first CRLF init must cross the actual Protocol decoder');
 assert.deepEqual(decodedRefreshedInit?.savedRevision, { version: document.version, text: '# Preview startup\n\nBody' });
 assert.equal(document.text, '# Preview startup\r\n\r\nBody', 'Protocol projection must preserve physical document text');
+await refreshedController.handleMessage({ type: 'setDiffBaselineMode', mode: 'recent-save' });
+await refreshedController.handleMessage({ type: 'setGitChangesGutter', visible: false });
+assert.equal(comparisonDefaults.size, 0, 'toolbar choices must leave opening defaults alone');
+const openComparisonPanel = (name: string) => {
+  const doc = createPanelSessionTestDocument(createPanelSessionTestUri('C:/' + name + '.md'), 'Body');
+  const sent: Array<Record<string, unknown>> = [];
+  const session = createPanelSessionController(createPanelSessionControllerParams({
+    panel: { ...panel, webview: { ...panel.webview,
+      postMessage: async (message: Record<string, unknown>) => { sent.push(message); return true; }
+    } },
+    document: doc,
+    pendingDraftRecovery: createPendingDraftRecovery({
+      readCurrentRevision: () => ({ version: doc.version, text: doc.text }),
+      applyDraft: async () => true, preserveConflict: async () => false
+    }),
+    readDiskText: () => doc.text, overrides: { context: { globalState } }
+  }) as never);
+  return { session, async ready(pageId: string) {
+    await session.handleMessage({ type: 'ready', pageId });
+    const init = decodeInitMessage(sent.findLast(m => m.type === 'init'));
+    assert.ok(init);
+    return [init.gitChangesGutter, init.diffBaselineMode, sent.findLast(m => m.type === 'defaultComparisonChanged')?.mode];
+  } };
+};
+const second = openComparisonPanel('second');
+assert.deepEqual(await second.ready('second_page'), [true, 'current-edit', 'current-edit']);
+await second.session.handleMessage({ type: 'setDefaultComparison', mode: 'none' });
+assert.deepEqual(await second.ready('second_reloaded'), [true, 'current-edit', 'none']);
+const third = openComparisonPanel('third');
+assert.deepEqual(await third.ready('third_page'), [false, 'current-edit', 'none']);
+await second.session.handleMessage({ type: 'setDefaultComparison', mode: 'git-head' });
+assert.deepEqual(await third.ready('third_reloaded'), [false, 'current-edit', 'git-head']);
+await refreshedController.handleMessage({ type: 'ready', pageId: 'first_reloaded' });
+const preserved = decodeInitMessage(refreshedMessages.findLast(m => m.type === 'init'));
+assert.deepEqual([preserved?.gitChangesGutter, preserved?.diffBaselineMode], [false, 'recent-save']);
 refreshedController.dispose();
+second.session.dispose();
+third.session.dispose();
+const reopenedComparison = openComparisonPanel('preview-startup');
+assert.deepEqual(await reopenedComparison.ready('first_reopened'), [true, 'git-head', 'git-head']);
+await reopenedComparison.session.handleMessage({ type: 'setDefaultComparison', mode: 'current-edit' });
+reopenedComparison.session.dispose();
+comparisonDefaults.clear();
 
 let unavailableReads = 0;
 let unavailableReason: 'too-large' | null = 'too-large';
