@@ -272,6 +272,7 @@ try {
   if (screenshots) await fs.mkdir(screenshots, { recursive: true });
   const checkSettingsSurfaces = async (theme: string, highContrast = false) => {
     const field = await role('surface-field'), inset = await role('surface-inset');
+    const detail = await role('text-menu-detail'), group = await role('text-menu-group');
     const background = (selector: string) => page.$eval(selector, element => getComputedStyle(element).backgroundColor);
     const searchBorder = () => page.$eval('.settings-searchbox', element => getComputedStyle(element).borderTopColor);
     for (const selector of ['.settings-searchbox', '.appearance-color-field', '.editor-font-size-stepper']) {
@@ -287,9 +288,15 @@ try {
     assert.equal(await background('.image-naming-preview'), inset);
     if (highContrast) {
       assert.equal(inset, await role('surface-raised'));
+      assert.equal(detail, await role('text'));
+      assert.equal(group, detail);
       assert.ok(await page.$eval('.image-location-preview', element => getComputedStyle(element).boxShadow.includes('inset')));
     } else {
       const ratio = (a: string, b: string) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
+      const raised = await role('surface-raised');
+      assert.ok(ratio(group, raised) >= 4.5 && ratio(group, raised) < ratio(detail, raised)
+        && ratio(detail, raised) < ratio(await role('text'), raised), theme + ': menu text hierarchy');
+      assert.ok(ratio(detail, await role('surface-hover')) >= 4.5, theme + ': readable menu detail on hover');
       const separation = ratio(field, inset);
       assert.ok(separation > 1.04 && separation < 1.3, `${theme}: inputs and examples differ subtly (${separation})`);
       for (const tone of ['text', 'text-muted']) assert.ok(ratio(await role(tone), inset) >= 4.5, theme + ': readable ' + tone);

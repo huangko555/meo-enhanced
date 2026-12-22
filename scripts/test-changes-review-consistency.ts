@@ -1021,7 +1021,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     });
   };
   const single = [16, '13px', 30];
-  const double = [16, '13px', 44, 16, '11px'];
+  const double = [16, '13px', 44, 16, '12px'];
   assert.deepEqual(await page.$eval(historyMenu, versionMetrics), [single, single, single, single, single, double, double, double]);
   assert.ok(await page.$eval(historyMenu, menu => {
     const rows = Array.from(menu.querySelectorAll('[data-version]'));
@@ -1460,6 +1460,15 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   assert.deepEqual(await page.$eval('.comparison-versions', versionMetrics),
     [single, single, single, single, single, single, single, double, double, double]);
   assert.equal(await page.$$eval('.snapshot-entries time', rows => rows.length), 3);
+  const details = await page.$$eval('.comparison-versions :is(.changes-review-history-hint, .version-snapshot time, .version-history-lines small)',
+    rows => rows.map(row => {
+      const style = getComputedStyle(row);
+      const label = getComputedStyle(row.parentElement!);
+      return { color: style.color, weight: style.fontWeight, step: parseFloat(label.fontSize) - parseFloat(style.fontSize) };
+    }));
+  assert.equal(details.length, 7);
+  assert.ok(details.every(d => d.step === 1 && d.weight === '400' && d.color === details[0].color),
+    'The history hint, snapshot times and commit details share the same secondary style');
   await page.click('.snapshot-panel .preview-dropdown-footer');
   await assertCommandGap('.snapshot-entries .split-button', '.snapshot-panel + .changes-review-section-label');
   const stamps = await page.$$eval('.snapshot-entries time', rows => rows.map(el => el.textContent));
@@ -2031,7 +2040,7 @@ async function main(): Promise<void> {
         const background = channels(idle.backgrounds[1]!);
         const distance = (value: string) => channels(value).reduce((sum, channel, index) => sum + Math.abs(channel - background[index]!), 0);
         assert.ok(distance(color) / distance(settingsHover.color) <= 0.65, `${appearance}: group headings are another step weaker`);
-        assert.ok(contrast(color, idle.backgrounds[1]!) >= 3, `${appearance}: group headings remain distinguishable`);
+        assert.ok(contrast(color, idle.backgrounds[1]!) >= 4.5, `${appearance}: group headings remain readable`);
       }
       await page.click('.more-tools-wrapper > button');
     }

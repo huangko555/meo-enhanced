@@ -1164,7 +1164,7 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
 }
 
 .preview-font-option-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.preview-font-missing { display: block; font-size: 11px; color: var(--meo-ui-text-muted); }
+.preview-font-missing { display: block; }
 .preview-font-message { flex: 0 0 auto; padding: 4px 8px; font-size: 12px; color: var(--meo-ui-text-muted); }
 .preview-font-message[hidden] { display: none; }
 
@@ -1587,8 +1587,6 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
 }
 .changes-review-history-hint {
   text-align: right;
-  font-size: 11px;
-  color: var(--meo-ui-text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1719,16 +1717,12 @@ dialog.version-history {
 }
 .version-snapshot time {
   flex: none;
-  color: var(--meo-ui-text-muted-on-raised);
-  font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 16px;
 }
 .version-history-lines small {
   display: flex;
   align-items: baseline;
-  color: var(--meo-ui-text-muted-on-raised);
-  font-size: 11px;
   line-height: 16px;
   min-height: 16px;
 }
@@ -1867,7 +1861,7 @@ dialog.version-history {
   max-height: min(320px, calc(100vh - 60px));
   overscroll-behavior: contain;
 }
-.history-change-list span { color: var(--meo-ui-text-muted-on-raised); overflow: hidden; text-overflow: ellipsis; }
+.history-change-list span { overflow: hidden; text-overflow: ellipsis; }
 .history-change-list button[aria-current] { background: var(--meo-ui-surface-hover); }
 .history-diff-position {
   display: inline-grid;
@@ -1979,8 +1973,6 @@ dialog.version-history {
 }
 .changes-review-section-label {
   padding: 3px 8px 2px;
-  color: var(--meo-ui-text-muted, var(--meo-ui-text));
-  font-size: 11px;
   line-height: 14px;
 }
 
@@ -9570,11 +9562,9 @@ body .cm-tooltip.meo-hex-color-adjustment,
 .meo-suggestion-parameters,
 .changes-review-empty,
 .changes-review-header,
-.changes-review-section-label,
 .settings-paste-contexts dd,
 .settings-searchbox > svg,
 .settings-search-clear { color: var(--meo-ui-text-muted); }
-html[data-meo-ui-contrast='normal'] .changes-review-section-label { color: color-mix(in srgb, var(--meo-ui-text) 60%, var(--meo-ui-surface-raised)); }
 .find-input-wrap .find-clear-button { color: var(--meo-ui-text-muted); }
 .find-panel .find-clear-button:is(:hover, :focus-visible) { color: var(--meo-ui-text-muted); background: transparent; }
 .find-panel .find-clear-button:focus-visible { outline: 1px solid var(--meo-ui-focus); outline-offset: -2px; }
@@ -9730,7 +9720,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .meo-actions-list [role='option'] > svg[data-icon] { width: 16px; height: 16px; stroke-width: calc(1.75 * 16 / 24); }
 .meo-actions-list [role='option'][data-command='bold'] > svg { stroke-width: 2.75; }
 .meo-actions-list [role='option'] > span:first-of-type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.meo-actions-list [role='option'] small { margin-inline-start: 3px; font-size: 12px; color: var(--meo-ui-text-muted-on-raised); }
+.meo-actions-list [role='option'] small { margin-inline-start: 3px; }
 .meo-actions-list [aria-disabled='true'] { color: var(--meo-ui-text-muted-on-raised); cursor: default; }
 .meo-actions-list [role='option'] > small, .meo-actions-list [role='option'] > svg:last-child { margin-inline-start: auto; }
 .meo-actions-list [role='option'] > .meo-action-keys + svg:last-child { margin-inline-start: 0; }
@@ -9744,7 +9734,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
   color: var(--meo-ui-text-muted); box-shadow: none;
   font: 11px/15px var(--vscode-font-family, system-ui);
 }
-.meo-actions-group { padding: 6px 16px 2px; color: var(--meo-ui-text-muted-on-raised); font-weight: 400; font-size: 11px; }
+.meo-actions-group { padding: 6px 16px 2px; }
 .meo-actions-group:not(:first-child) { margin-top: 5px; border-top: 1px solid var(--meo-ui-separator); }
 @media (max-width: 400px) {
   .meo-actions-list [role='option'] { padding-inline: 7px; gap: 7px; }
@@ -10612,8 +10602,6 @@ dialog.meo-table-layout {
 .meo-column-count, .meo-column-status {
   margin-inline-start: auto;
   white-space: nowrap;
-  color: var(--meo-ui-text-muted-on-raised);
-  font-size: 12px;
 }
 .meo-layout-actions:not(.meo-edge-menu, .meo-table-submenu):has(button[data-width-action] > svg) {
   & button[data-width-action] { gap: 8px; }
@@ -10725,8 +10713,31 @@ dialog.meo-table-layout {
 .meo-check button:focus-visible { outline: 2px solid var(--meo-ui-focus); outline-offset: -2px; }
 /* #endregion */
 
-/* #region Shared popup surfaces
-   A transparent border would still leave a strip beside full-width menu rows. */
+/* #region Shared popup surfaces */
+/* Selected and split-button fills have their own contrast-corrected foreground. */
+.preview-dropdown-option[aria-selected='true']:enabled,
+.changes-review-snapshot-select:is([aria-checked='true'], :hover, :active) {
+  --meo-ui-text-menu-detail: currentColor;
+}
+.changes-review-history-hint,
+.version-snapshot time,
+.version-history-lines small,
+.history-change-list span,
+.preview-font-missing,
+.meo-actions-list [role='option'] small,
+.meo-column-count,
+.meo-column-status {
+  color: var(--meo-ui-text-menu-detail);
+  font-size: max(11px, 1em - 1px);
+  font-weight: 400;
+}
+.changes-review-section-label,
+.meo-actions-group {
+  color: var(--meo-ui-text-menu-group);
+  font-size: 11px;
+  font-weight: 400;
+}
+/* A transparent border would still leave a strip beside full-width menu rows. */
 html[data-meo-ui-contrast='normal'] :is(
   .changes-review-panel, .heading-dropdown, .table-dropdown, .toolbar-overflow-panel, .preview-dropdown-panel,
   .meo-layout-actions, .meo-check-options, .meo-rule-menu, .meo-input-suggestions, .meo-paste-options-menu

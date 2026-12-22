@@ -287,6 +287,7 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
       // A stronger label restores hierarchy without reducing detail readability.
       const strongText = highContrast ? text : fit(text, surfaces, 7);
       const muted = highContrast ? text : fit(mix(text, neutral(raised), 0.34), surfaces, 4.55);
+      const mutedOnRaised = highContrast ? text : fit(mix(muted, raised, 0.26), [raised], 4.55);
       const inputSurfaces = [surface, raised, field];
       const placeholderFloor = highContrast ? Math.min(7, minimumContrast(text, inputSurfaces)) : 4.55;
       const placeholder = fit(mix(text, neutral(field), 0.43), inputSurfaces, placeholderFloor);
@@ -346,7 +347,10 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
         'surface-inset': mix(raised, hover, 0.75),
         'surface-pressed': pressed, 'surface-selected': selected, 'segmented-track': track,
         text, 'text-strong': strongText, 'text-muted': muted, 'text-placeholder': placeholder,
-        'text-muted-on-raised': highContrast ? text : fit(mix(muted, raised, 0.26), [raised], 4.55),
+        'text-muted-on-raised': mutedOnRaised,
+        // Menu details share the row fill. Group headings only sit on the popup itself.
+        'text-menu-detail': highContrast ? text : fit(mutedOnRaised, [raised, hover], 4.55),
+        'text-menu-group': highContrast ? text : fit(neutral(raised), [raised], 4.5),
         'text-disabled': mix(text, neutral(raised), 0.55),
         'text-selected': selectedText, separator, 'border-float': floatBorder, 'border-control': controlBorder,
         focus: nativeFocus ?? fit(accent, [surface, raised, field], 3.05),
