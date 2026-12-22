@@ -4,6 +4,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import type { Page } from 'puppeteer-core';
 import { launchTestBrowser, serveBrowserFixture } from './browser-test-helpers';
+import { startBrowserPhase } from './browser-phase-timing';
 import exportRuntime from '../src/export/runtime';
 import { createPreviewDocument } from '../src/export/previewDocument';
 import type { SavedImagePath } from '../src/protocol/clipboardImageSave';
@@ -43,6 +44,7 @@ const server = serveBrowserFixture(request => {
 });
 const browser = await launchTestBrowser().catch(error => { server.stop(true); throw error; });
 const frames = async (page: Page, count = 4) => {
+  const finish = startBrowserPhase('frames');
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
@@ -61,7 +63,7 @@ const frames = async (page: Page, count = 4) => {
       ]);
       throw new Error(`Could not observe ${count} compositor frames: ${JSON.stringify(state)}`, { cause: error });
     } finally { if (diagnosticDeadline !== undefined) clearTimeout(diagnosticDeadline); }
-  } finally { if (deadline !== undefined) clearTimeout(deadline); }
+  } finally { finish(); if (deadline !== undefined) clearTimeout(deadline); }
 };
 async function captureResult(page: Page, label: string) {
   if (!process.argv.includes('--capture')) return;
@@ -276,13 +278,18 @@ async function open(page: Page, text: string, coldPreview = false, initialMode: 
     const hints = openingMermaidHints(text, initialMode, false);
     url.searchParams.set('productionResources', hints.preloadMermaid ? 'mermaid' : 'editor');
   }
-  await page.goto(url.href, { waitUntil: 'domcontentloaded' });
-  await page.bringToFront();
-  await page.waitForFunction(() => document.visibilityState === 'visible');
-  await page.waitForFunction(mode => !document.querySelector('.meo-preload-toolbar, .meo-startup-loading') && !document.querySelector('.mode-group [aria-busy="true"]')
-    && (mode === 'preview' ? document.querySelector<HTMLElement>('.preview-status')?.hidden
-      && !!document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('main.meo-export-doc')
-      : document.querySelector('.editor-host > .cm-editor') && !document.querySelector('.editor-host')?.hasAttribute('inert')), {}, initialMode);
+  const navigated = startBrowserPhase('navigation');
+  try { await page.goto(url.href, { waitUntil: 'domcontentloaded' }); }
+  finally { navigated(); }
+  const finishReady = startBrowserPhase('ready');
+  try {
+    await page.bringToFront();
+    await page.waitForFunction(() => document.visibilityState === 'visible');
+    await page.waitForFunction(mode => !document.querySelector('.meo-preload-toolbar, .meo-startup-loading') && !document.querySelector('.mode-group [aria-busy="true"]')
+      && (mode === 'preview' ? document.querySelector<HTMLElement>('.preview-status')?.hidden
+        && !!document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('main.meo-export-doc')
+        : document.querySelector('.editor-host > .cm-editor') && !document.querySelector('.editor-host')?.hasAttribute('inert')), {}, initialMode);
+  } finally { finishReady(); }
   return { renders, errors, readHost: () => hostText, readPresentation: () => ({ text: renderedText, id: renderedDocumentId }),
     async replaceHostText(text: string) {
       hostText = text; version++;

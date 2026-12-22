@@ -1,11 +1,14 @@
+import type { prepareInlineBundle } from './browser-bundle-fixture';
 import { installPackagedMermaid } from './mermaid-runtime-test-helpers';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import type { Browser } from 'puppeteer-core';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
 
+type LoadBundle = ReturnType<typeof prepareInlineBundle>;
+
 /** An owned math fence must refresh while document structure is still pending. */
-export async function checkFencedMathPendingStructure(browser: Browser, bundle: string): Promise<void> {
+export async function checkFencedMathPendingStructure(browser: Browser, loadBundle: LoadBundle): Promise<void> {
   const worker = await Bun.build({ entrypoints: ['webview/src/markdownParseWorker.ts'], target: 'browser', format: 'iife' });
   assert.ok(worker.success);
   const page = await browser.newPage();
@@ -24,7 +27,7 @@ export async function checkFencedMathPendingStructure(browser: Browser, bundle: 
         }
       };
     }, await worker.outputs[0]!.text());
-    await page.addScriptTag({ content: bundle });
+    await loadBundle(page);
     await page.evaluate(() => {
       const w = window as any;
       w.mathPendingEditor = w.MermaidEditingHarness.createEditor({ parent: document.getElementById('app'), initialMode: 'live',
@@ -70,13 +73,13 @@ export async function checkFencedMathPendingStructure(browser: Browser, bundle: 
 }
 
 /** The renderer, rather than each consumer, acknowledges its SVG's paint. */
-export async function checkMermaidPresentationPaintCompletion(browser: Browser, bundle: string): Promise<void> {
+export async function checkMermaidPresentationPaintCompletion(browser: Browser, loadBundle: LoadBundle): Promise<void> {
   const page = await browser.newPage();
   try {
     await page.setViewport({ width: 1100, height: 720 });
     await page.setContent('<style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
     await page.addStyleTag({ path: 'webview/src/styles.css' });
-    await page.addScriptTag({ content: bundle });
+    await loadBundle(page);
     await page.evaluate(() => {
       const w = window as any;
       w.mermaid = { initialize() {}, async render() { return { svg: '<svg width="240" height="90"><text>Alpha</text></svg>' }; } };
@@ -118,7 +121,7 @@ export async function checkMermaidPresentationPaintCompletion(browser: Browser, 
 }
 
 /** A busy compositor must not add a second frame before local work is admitted. */
-export async function checkEditingPreviewPaintCheckpoint(browser: Browser, bundle: string): Promise<void> {
+export async function checkEditingPreviewPaintCheckpoint(browser: Browser, loadBundle: LoadBundle): Promise<void> {
   const worker = await Bun.build({ entrypoints: ['webview/src/markdownParseWorker.ts'], target: 'browser', format: 'iife' });
   assert.ok(worker.success);
   const page = await browser.newPage();
@@ -127,7 +130,7 @@ export async function checkEditingPreviewPaintCheckpoint(browser: Browser, bundl
     await page.setContent('<style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
     await page.addStyleTag({ path: 'webview/src/styles.css' });
     await page.evaluate(code => { document.body.dataset.meoMarkdownWorkerSrc = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); }, await worker.outputs[0]!.text());
-    await page.addScriptTag({ content: bundle });
+    await loadBundle(page);
     await page.evaluate(() => {
       const w = window as any;
       w.mermaid = { initialize() {}, async render(_id: string, source: string) {
@@ -186,7 +189,7 @@ export async function checkEditingPreviewPaintCheckpoint(browser: Browser, bundl
 }
 
 /** Reproduce layout slower than typing without depending on machine speed. */
-export async function checkSlowMermaidInputProgress(browser: Browser, bundle: string): Promise<void> {
+export async function checkSlowMermaidInputProgress(browser: Browser, loadBundle: LoadBundle): Promise<void> {
   const worker = await Bun.build({ entrypoints: ['webview/src/markdownParseWorker.ts'], target: 'browser', format: 'iife' });
   assert.ok(worker.success);
   const scenarios = [false, true].flatMap(large => ['stacked', 'side-by-side'].map(layout => ({ large, layout, varying: false, delayMs: 220 })));
@@ -200,7 +203,7 @@ export async function checkSlowMermaidInputProgress(browser: Browser, bundle: st
       await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
       await page.addStyleTag({ path: 'webview/src/styles.css' });
       await page.evaluate(code => { document.body.dataset.meoMarkdownWorkerSrc = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); }, await worker.outputs[0]!.text());
-      await page.addScriptTag({ content: bundle });
+      await loadBundle(page);
       await page.evaluate(({ large, varying, delayMs }) => {
         const w = window as any;
         w.slowCompletedSources = [];
@@ -271,7 +274,7 @@ export async function checkSlowMermaidInputProgress(browser: Browser, bundle: st
   }
 }
 
-export async function checkLiveInputQuietDeadlines(browser: Browser, bundle: string): Promise<void> {
+export async function checkLiveInputQuietDeadlines(browser: Browser, loadBundle: LoadBundle): Promise<void> {
   const worker = await Bun.build({ entrypoints: ['webview/src/markdownParseWorker.ts'], target: 'browser', format: 'iife' });
   assert.ok(worker.success);
   for (const large of [true, false]) {
@@ -287,7 +290,7 @@ export async function checkLiveInputQuietDeadlines(browser: Browser, bundle: str
         const delayBlocks = large ? 'const sendQuietFixtureMessage = self.postMessage.bind(self); self.postMessage = (message, ...rest) => { if (message?.kind === "blocks") setTimeout(() => sendQuietFixtureMessage(message, ...rest), 500); else sendQuietFixtureMessage(message, ...rest); };\n' : '';
         document.body.dataset.meoMarkdownWorkerSrc = URL.createObjectURL(new Blob([delayBlocks, code], { type: 'text/javascript' }));
       }, { code: await worker.outputs[0]!.text(), large });
-      await page.addScriptTag({ content: bundle });
+      await loadBundle(page);
       await page.evaluate(large => {
         const w = window as any;
         w.quietSources = [];
@@ -348,7 +351,7 @@ export async function checkLiveInputQuietDeadlines(browser: Browser, bundle: str
   console.log('Live input quiet deadlines passed: painted frames share the accepted input quiet window');
 }
 
-export async function checkMermaidEditingControlStability(browser: Browser, bundle: string): Promise<void> {
+export async function checkMermaidEditingControlStability(browser: Browser, loadBundle: LoadBundle): Promise<void> {
   const worker = await Bun.build({ entrypoints: ['webview/src/markdownParseWorker.ts'], target: 'browser', format: 'iife' });
   assert.ok(worker.success);
   for (const large of [true, false]) for (const layout of ['side-by-side', 'stacked']) {
@@ -360,7 +363,7 @@ export async function checkMermaidEditingControlStability(browser: Browser, bund
       await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
       await page.addStyleTag({ path: 'webview/src/styles.css' });
       await page.evaluate(code => { document.body.dataset.meoMarkdownWorkerSrc = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); }, await worker.outputs[0]!.text());
-      await page.addScriptTag({ content: bundle });
+      await loadBundle(page);
       await page.evaluate(({ large, layout }) => {
         const w = window as any;
         w.mermaid = { initialize() {}, async render(_id: string, source: string) {
@@ -514,10 +517,10 @@ export async function checkMermaidEditingControlStability(browser: Browser, bund
   console.log('Mermaid editing controls stayed stable across ordinary/optimized input, both layouts and sticky headers');
 }
 
-export async function checkMermaidInputContinuity(browser: Browser, bundle: string): Promise<void> {
+export async function checkMermaidInputContinuity(browser: Browser, loadBundle: LoadBundle): Promise<void> {
   const worker = await Bun.build({ entrypoints: ['webview/src/markdownParseWorker.ts'], target: 'browser', format: 'iife' });
   assert.ok(worker.success);
-  await checkMermaidPreviewScheduling(browser, bundle, await worker.outputs[0].text());
+  await checkMermaidPreviewScheduling(browser, loadBundle, await worker.outputs[0].text());
   for (const large of [false, true]) for (const layout of ['stacked', 'side-by-side']) {
     const text = 'Before.\n\n```mermaid\nflowchart LR\nA[Alpha] --> B[Beta]\nB --> C[Gamma]\nC --> D[Delta]\n```\n\nAfter.\n\n'
       + (large ? 'Background paragraph for actual document optimization.\n\n'.repeat(21000) : '');
@@ -549,7 +552,7 @@ export async function checkMermaidInputContinuity(browser: Browser, bundle: stri
         g.mermaid.render = (...args: unknown[]) => { g.continuityRenderRequests.push(args[1]);
           g.continuityPreviewTimeline.push({ source: args[1], time: performance.now() }); return render(...args); };
       });
-      await page.addScriptTag({ content: bundle });
+      await loadBundle(page);
       await page.evaluate(text => {
         const g = window as any, api = g.MermaidEditingHarness;
         api.applyBuiltInVisualBaseline('light');
@@ -651,7 +654,7 @@ export async function checkMermaidInputContinuity(browser: Browser, bundle: stri
 }
 
 /** The source is already accepted here; only presentation scheduling remains. */
-async function checkMermaidPreviewScheduling(browser: Browser, bundle: string, worker: string): Promise<void> {
+async function checkMermaidPreviewScheduling(browser: Browser, loadBundle: LoadBundle, worker: string): Promise<void> {
   const results: Array<{ large: boolean; nextTurn: boolean; burstNextTurn: boolean; startLine: string | undefined; calls: string[] }> = [];
     for (const large of [false, true]) {
     const page = await browser.newPage();
@@ -660,7 +663,7 @@ async function checkMermaidPreviewScheduling(browser: Browser, bundle: string, w
       await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
       await page.addStyleTag({ path: 'webview/src/styles.css' });
       await page.evaluate(code => { document.body.dataset.meoMarkdownWorkerSrc = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); }, worker);
-      await page.addScriptTag({ content: bundle });
+      await loadBundle(page);
       await page.evaluate(large => {
         const g = window as any, api = g.MermaidEditingHarness;
         g.scheduleCalls = [];

@@ -1,3 +1,4 @@
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import assert from 'node:assert/strict';
 import { launchTestBrowser } from './browser-test-helpers';
 import { checkFencedMathPendingStructure, checkMermaidPresentationPaintCompletion, checkEditingPreviewPaintCheckpoint, checkLiveInputQuietDeadlines, checkMermaidEditingControlStability, checkMermaidInputContinuity, checkSlowMermaidInputProgress } from './mermaid-input-continuity';
@@ -8,24 +9,25 @@ const build = await Bun.build({
   entrypoints: ['scripts/test-mermaid-editing-entry.ts'], target: 'browser', format: 'iife'
 });
 assert.ok(build.success, build.logs.map(String).join('\n'));
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const browser = await launchTestBrowser();
 try {
-  await checkFencedMathPendingStructure(browser, await build.outputs[0].text());
-  await checkMermaidPresentationPaintCompletion(browser, await build.outputs[0].text());
-  await checkEditingPreviewPaintCheckpoint(browser, await build.outputs[0].text());
-  if (process.argv.includes('--slow-layout-only')) await checkSlowMermaidInputProgress(browser, await build.outputs[0].text());
+  await checkFencedMathPendingStructure(browser, loadBundle);
+  await checkMermaidPresentationPaintCompletion(browser, loadBundle);
+  await checkEditingPreviewPaintCheckpoint(browser, loadBundle);
+  if (process.argv.includes('--slow-layout-only')) await checkSlowMermaidInputProgress(browser, loadBundle);
   else {
-  if (!process.argv.includes('--controls-only')) await checkLiveInputQuietDeadlines(browser, await build.outputs[0].text());
-  if (!process.argv.includes('--quiet-deadlines-only')) await checkMermaidEditingControlStability(browser, await build.outputs[0].text());
+  if (!process.argv.includes('--controls-only')) await checkLiveInputQuietDeadlines(browser, loadBundle);
+  if (!process.argv.includes('--quiet-deadlines-only')) await checkMermaidEditingControlStability(browser, loadBundle);
   if (!process.argv.includes('--quiet-deadlines-only') && !process.argv.includes('--controls-only')) {
-  await checkMermaidInputContinuity(browser, await build.outputs[0].text());
-  await checkSlowMermaidInputProgress(browser, await build.outputs[0].text());
+  await checkMermaidInputContinuity(browser, loadBundle);
+  await checkSlowMermaidInputProgress(browser, loadBundle);
   const openMermaidPage = async () => {
     const page = await browser.newPage();
     await page.setViewport({ width: 1100, height: 720, deviceScaleFactor: 1 });
     await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
     await page.addStyleTag({ path: 'webview/src/styles.css' });
-    await page.addScriptTag({ content: await build.outputs[0]!.text() });
+    await loadBundle(page);
     return page;
   };
   const page = await openMermaidPage();

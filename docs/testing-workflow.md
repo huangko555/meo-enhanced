@@ -69,6 +69,16 @@ for the staged snapshot. A staging/content change invalidates earlier index chec
 
 ### Browser readiness
 
+Exclusive workflow commands record available memory at both ends and the
+host-wide CPU busy percentage where available (`hostLoad`). The shared browser
+helpers append one `[meo-browser-timing]` JSON line to the child's stderr at exit.
+Each observed phase reports calls, total milliseconds and maximum milliseconds.
+Use `MEO_TEST_BROWSER_TIMING=1` to get the same diagnostics on a direct run.
+Compare the same command, build and environment. Phase totals can overlap and
+do not cover work outside the helpers. Missing measurements are unknown.
+Keep performance tests exclusive, cold launches fresh and real frame observations
+intact. Load readings never excuse a failure or trigger an automatic rerun.
+
 Mode classes and mounted editor DOM alone do not establish interactive readiness.
 For return-focus cases, admit the active editable host (non-inert, loading hidden)
 before opening the panel, and retain immediate return assertions. Deliberate

@@ -1,11 +1,12 @@
 import { gzipSync } from 'node:zlib';
-import type { Page } from 'puppeteer-core';
+import type { Frame, Page } from 'puppeteer-core';
+import { startBrowserPhase } from './browser-phase-timing';
 
 // These matrices inject the same multi-megabyte IIFE into dozens of fresh pages.
 // Compress once for the DevTools transport, keeping each page and inline script independent.
 export function prepareInlineBundle(source: string) {
   const compressed = gzipSync(source, { level: 1 }).toString('base64');
-  return async (page: Page) => {
+  const inject = async (page: Page | Frame) => {
     const loaded = await page.evaluate(async payload => {
       const bytes = Uint8Array as typeof Uint8Array & { fromBase64?(value: string): Uint8Array<ArrayBuffer> };
       if (!bytes.fromBase64 || typeof DecompressionStream === 'undefined') return false;
@@ -20,5 +21,9 @@ export function prepareInlineBundle(source: string) {
       });
     }, compressed);
     if (!loaded) await page.addScriptTag({ content: source });
+  };
+  return async (page: Page | Frame) => {
+    const finish = startBrowserPhase('inlineBundle');
+    try { await inject(page); } finally { finish(); }
   };
 }

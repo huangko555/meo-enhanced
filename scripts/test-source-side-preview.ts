@@ -1,3 +1,4 @@
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -280,7 +281,7 @@ async function assertColdSourceScroll(page: import('puppeteer-core').Page, windo
   assert.equal(nativeSelection.text, before.text);
 }
 
-async function assertScrollContinuityAndAlignment(page: import('puppeteer-core').Page, bundle: string, windowed: boolean): Promise<void> {
+async function assertScrollContinuityAndAlignment(page: import('puppeteer-core').Page, windowed: boolean): Promise<void> {
   const text = '<div>\n' + Array.from({ length: 40 }, () => '<span>word</span>').join('\n') + '\n</div>\n\n'
     + Array.from({ length: windowed ? 5000 : 300 }, (_, index) =>
       `${index === 150 ? '## Cold alignment target\n\n' : ''}Paragraph ${index} with **formatting** ${'and variable wrapped source context '.repeat(index % 7 + 1)}.\n\n`).join('');
@@ -316,7 +317,7 @@ async function assertScrollContinuityAndAlignment(page: import('puppeteer-core')
       const ready=gate?new Promise(resolve=>{window.__alignmentStarted=true;window.__alignmentRelease=resolve}):Promise.resolve();
       ready.then(()=>window.__windowedAlignmentHost(message)).then(response=>{if(response)window.dispatchEvent(new MessageEvent('message',{data:response}))});
     }});` });
-    await page.addScriptTag({ content: bundle });
+    await loadBundle(page);
     await page.evaluate(text => window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'init', documentId: 'file:///windowed-alignment.md', text, version: 1, savedRevision: { version: 1, text },
       diagnostics: [], mode: 'source', uiLanguage: 'en', sourceLineNumbers: 'on', previewAppearance: 'dark',
@@ -526,7 +527,7 @@ async function assertCollapsedSourceScroll(page: import('puppeteer-core').Page, 
   }), before, 'Reading preserves the complete document and selection');
 }
 
-async function assertFootnoteLinkedScroll(page: import('puppeteer-core').Page, bundle: string, windowed: boolean,
+async function assertFootnoteLinkedScroll(page: import('puppeteer-core').Page, windowed: boolean,
   disclosure?: 'single' | 'nested'): Promise<void> {
   const collapsed = disclosure !== undefined;
   const label = `${windowed ? 'windowed' : 'ordinary'} ${disclosure ?? 'footnotes'}`;
@@ -583,7 +584,7 @@ async function assertFootnoteLinkedScroll(page: import('puppeteer-core').Page, b
     await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
     await page.addStyleTag({ path: 'webview/src/styles.css' });
     await page.addScriptTag({ content: `window.__footnoteState={sourcePreviewScrollSyncEnabled:false};window.acquireVsCodeApi=()=>({getState(){return window.__footnoteState},setState(state){window.__footnoteState=state},postMessage(message){window.__footnoteHost(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent('message',{data:response}))});}});` });
-    await page.addScriptTag({ content: bundle });
+    await loadBundle(page);
     await page.evaluate(({ text, collapsed, windowed }) => window.dispatchEvent(new MessageEvent('message', { data: {
       type: 'init', documentId: 'file:///footnote-sync.md', text, version: 1, savedRevision: { version: 1, text },
       diagnostics: [], mode: 'source', uiLanguage: 'en', sourceLineNumbers: 'on', previewAppearance: windowed ? 'light' : 'dark',
@@ -935,6 +936,7 @@ const build = await Bun.build({
 });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
 
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const browser = await launchTestBrowser();
 let primaryError: unknown;
 try {
@@ -1010,7 +1012,7 @@ try {
       }
     });
   ` });
-  await page.addScriptTag({ content: await build.outputs[0]!.text() });
+  await loadBundle(page);
 
   const compactComplexBlock = [
     '<details>',
@@ -2992,16 +2994,16 @@ try {
   assert.equal(await page.$eval('.source-preview-more-panel', panel => (panel as HTMLElement).hidden), true);
   await page.waitForFunction(() => document.activeElement === document.querySelector('.source-preview-more-button'));
   }
-  await assertScrollContinuityAndAlignment(await browser.newPage(), await build.outputs[0]!.text(), false);
-  await assertScrollContinuityAndAlignment(await browser.newPage(), await build.outputs[0]!.text(), true);
+  await assertScrollContinuityAndAlignment(await browser.newPage(), false);
+  await assertScrollContinuityAndAlignment(await browser.newPage(), true);
   }
   if (!process.argv.includes('--collapsed-only')) {
-    await assertFootnoteLinkedScroll(await browser.newPage(), await build.outputs[0]!.text(), false);
-    await assertFootnoteLinkedScroll(await browser.newPage(), await build.outputs[0]!.text(), true);
+    await assertFootnoteLinkedScroll(await browser.newPage(), false);
+    await assertFootnoteLinkedScroll(await browser.newPage(), true);
   }
   if (!process.argv.includes('--footnote-reuse-only')) for (const disclosure of ['single', 'nested'] as const) {
-    await assertFootnoteLinkedScroll(await browser.newPage(), await build.outputs[0]!.text(), false, disclosure);
-    await assertFootnoteLinkedScroll(await browser.newPage(), await build.outputs[0]!.text(), true, disclosure);
+    await assertFootnoteLinkedScroll(await browser.newPage(), false, disclosure);
+    await assertFootnoteLinkedScroll(await browser.newPage(), true, disclosure);
   }
   }
 } catch (error) {

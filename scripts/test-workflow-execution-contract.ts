@@ -281,14 +281,19 @@ try {
   assert.notEqual(workflowFingerprint(root, [ordinaryBrowser, captureBrowser]), changedCapture,
     'The ordinary browser remains an independently fingerprinted runtime');
   const childScript = join(root, 'child.ts');
-  writeFileSync(childScript, 'console.log("stdout witness"); console.error("stderr witness"); process.exitCode = 7;');
+  writeFileSync(childScript, `import { startBrowserPhase } from ${JSON.stringify(join(process.cwd(), 'scripts', 'browser-phase-timing.ts'))};
+    startBrowserPhase('launch')(); startBrowserPhase('launch')();
+    console.log("stdout witness"); console.error("stderr witness"); process.exitCode = 7;`);
   const result: TaskResult = { id: 'child', status: 'running', startedAt: new Date().toISOString() };
-  assert.equal(await runCommand(root, { id: 'child', command: { args: [childScript] }, reusable: false }, result), 7);
+  assert.equal(await runCommand(root, { id: 'child', command: { args: [childScript] }, reusable: false, resource: 'exclusive' }, result), 7);
   assert.match(readFileSync(result.stdout!, 'utf8'), /stdout witness/);
   assert.match(readFileSync(result.stderr!, 'utf8'), /stderr witness/);
   assert.equal(result.stdoutHash, digest(readFileSync(result.stdout!)));
   assert.equal(result.stderrHash, digest(readFileSync(result.stderr!)));
   assert.ok(Number.isInteger(result.childPid));
+  assert.ok(result.hostLoad && result.hostLoad.freeMiBBefore >= 0 && result.hostLoad.freeMiBAfter >= 0);
+  const timing = readFileSync(result.stderr!, 'utf8').match(/\[meo-browser-timing\] (.+)/);
+  assert.equal(JSON.parse(timing![1]!).launch.calls, 2, 'Failed commands must retain phase diagnostics');
   const nodeScript = join(root, 'node-child.cjs');
   writeFileSync(nodeScript, 'console.log(process.versions.bun ? "wrong runtime" : "node runtime witness");');
   const nodeResult: TaskResult = { id: 'node-child', status: 'running', startedAt: new Date().toISOString() };

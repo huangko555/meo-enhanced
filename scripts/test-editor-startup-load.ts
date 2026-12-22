@@ -1,3 +1,4 @@
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import assert from 'node:assert/strict';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
@@ -264,6 +265,7 @@ const builds = await Promise.all([
 ]);
 for (const build of builds) if (!build.success) throw new Error(build.logs.map(String).join('\n'));
 const [bundle, statisticsWorker] = await Promise.all(builds.map(build => build.outputs[0]!.text()));
+const loadBundle = prepareInlineBundle(bundle);
 const browser = await launchTestBrowser();
 const observeStatistics = (page: Page) => page.evaluate(source => {
   const scope = window as any;
@@ -335,7 +337,7 @@ try {
       });
       await page.evaluate(state => { (window as any).__startupState = state; }, savedState);
       await page.addScriptTag({ content: `window.acquireVsCodeApi=()=>({getState(){return window.__startupState},setState(state){window.__startupState=JSON.parse(JSON.stringify(state))},postMessage(message){if(message.type==='documentStatistics')window.__startupStatistics.push(message.statistics);window.__renderStartupPreview(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent('message',{data:response}));});}});` });
-      await page.addScriptTag({ content: bundle });
+      await loadBundle(page);
       const marker = `Startup content ${mode}`;
       const markdown = `# ${marker}${lineEnding}${lineEnding}The document body must load after opening.`;
       await page.evaluate(({ mode, markdown, custom }) => {
@@ -467,7 +469,7 @@ try {
         };
       });
       await page.addScriptTag({ content: `window.__startupPreviewDeliveries=0;window.acquireVsCodeApi=()=>({getState(){},setState(state){window.__startupState=state},postMessage(message){if(message.type==='documentStatistics')window.__startupStatistics.push(message.statistics);window.__renderStartupPreview(message).then(response=>{if(response){window.__startupPreviewDeliveries++;window.dispatchEvent(new MessageEvent('message',{data:response}));}});}});` });
-      await page.addScriptTag({ content: bundle });
+      await loadBundle(page);
       const text = '# Startup content handoff\n\nThe document body must load after opening.';
       await page.evaluate(input => window.dispatchEvent(new MessageEvent('message', { data: input })), {
         ...handoffInit, documentId: `file:///statistics-handoff-${destination}.md`, text,

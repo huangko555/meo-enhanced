@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
-import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
+import { launchTestBrowser, closeTestBrowser, serveBrowserFixture } from './browser-test-helpers';
 const { createPointerDriver, findActiveWebview, readWebviewPoint, NativeInputCapabilityError } = require('./native-input-delivery.cjs');
 
 const allowed = new Set(['--browser-url', '--heading', '--selector', '--output', '--dx']);
@@ -36,12 +36,13 @@ if (args.has('--browser-url')) {
 } else {
   assert.equal(args.size, 0, 'Native attachment arguments require --browser-url');
   const content = `<main class="editor-root"><div class="editor-host"><button id="click">Input token</button>
+    <input id="text" oninput="window.trustedInput=event.isTrusted">
     <div id="drag" style="position:absolute;left:40px;top:90px;width:20px;height:40px;background:blue"></div></div></main>
     <script>window.clicks=0;document.getElementById('click').onclick=()=>window.clicks++;
     let dragging=false,start=0;document.getElementById('drag').onpointerdown=e=>{dragging=true;start=e.clientX;};
     onpointermove=e=>{if(dragging)document.getElementById('drag').style.width=(20+e.clientX-start)+'px';};
     onpointerup=()=>dragging=false;</script>`;
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
+  const server = serveBrowserFixture(request => {
     const url = new URL(request.url);
     if (url.pathname === '/webview') return new Response(`<style>body{margin:0}iframe{position:absolute;inset:0;border:0;width:100%;height:100%}</style>
       <iframe id="active-frame" srcdoc="${content.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"></iframe>`, { headers: { 'Content-Type': 'text/html' } });
@@ -49,8 +50,8 @@ if (args.has('--browser-url')) {
       <iframe src="/webview?id=contract"></iframe>
       <iframe srcdoc="Unrelated workbench view" style="left:640px;top:10px;width:100px;height:30px"></iframe>
       <iframe srcdoc="Retained view" style="left:10px;top:10px;width:80px;height:30px;visibility:hidden"></iframe>`, { headers: { 'Content-Type': 'text/html' } });
-  } });
-  const browser = await launchTestBrowser();
+  });
+  const browser = await launchTestBrowser().catch(error => { server.stop(true); throw error; });
   let primaryError: unknown;
   try {
     const page = await browser.newPage();
@@ -78,6 +79,11 @@ if (args.has('--browser-url')) {
       assert.ok(attached.bindingReceipts.some((event: any) => event.type === 'pointerup'));
       assert.equal(await frame.evaluate(() => (window as any).clicks), 2);
     } finally { page.exposeFunction = expose; }
+    await driver.click('#text');
+    await page.keyboard.sendCharacter('中');
+    assert.deepEqual(await frame.evaluate(() => [
+      document.activeElement?.id, (document.activeElement as HTMLInputElement)?.value, (window as any).trustedInput
+    ]), ['text', '中', true], 'Protocol text must reach the focused child frame as trusted input');
     const dragged = await driver.drag('#drag', 30);
     assert.equal(await frame.$eval('#drag', node => node.getBoundingClientRect().width), 50);
 

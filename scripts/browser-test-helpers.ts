@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
+import { startBrowserPhase } from './browser-phase-timing';
 
 /** Some Windows dynamic port ranges include ports that Chromium refuses to navigate to. */
 export function serveBrowserFixture(fetch: (request: Request) => Response | Promise<Response>) {
@@ -75,6 +76,7 @@ export async function launchTestBrowser(
   showScrollbars = false,
 ): Promise<Browser> {
   let executablePath: string | undefined;
+  const finish = startBrowserPhase('launch');
   try {
     if (dependencies) return await launchOwnedTestBrowser(dependencies);
 
@@ -104,7 +106,7 @@ export async function launchTestBrowser(
       throw new AggregateError(error.errors, `${context} ${error.message}`, { cause: error.cause });
     }
     throw new Error(context, { cause: error });
-  }
+  } finally { finish(); }
 }
 
 export async function launchOwnedTestBrowser(
@@ -171,7 +173,10 @@ export function closeTestBrowser(browser: Browser, primary?: unknown): Promise<v
     return rejectLatePrimary(primary, state.settledOutcome!.cleanupErrors);
   }
   if (hasPrimary) appendFlat(state.primaryErrors, primary);
-  state.closePromise ??= disposeOwnedBrowser(browser, state);
+  if (!state.closePromise) {
+    const finish = startBrowserPhase('cleanup');
+    state.closePromise = disposeOwnedBrowser(browser, state).finally(finish);
+  }
   return state.closePromise;
 }
 

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import path from 'node:path';
 import type { Browser, Frame, Page } from 'puppeteer-core';
 import { launchTestBrowser } from './browser-test-helpers';
@@ -10,7 +9,9 @@ import { captureHistoryInteraction, assertHistoryRoundTrip, assertHistoryCoverag
 import { historyFormatCases, formattedHistoryRange } from './history-format-cases';
 
 const root = path.resolve(import.meta.dir, '..');
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'meo-basic-capability-index-'));
+const build = await Bun.build({ entrypoints: [path.join(root, 'scripts', 'test-basic-capability-index-entry.ts')], target: 'browser', format: 'iife' });
+if (!build.success) throw new Error(build.logs.map(String).join('\n'));
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const target = 'format target';
 const actions = historyFormatCases(target);
 
@@ -49,7 +50,7 @@ async function open(browser: Browser, text: string, mode: 'live' | 'source' | 'p
       getState(){return window.__initialUiState},setState(state){window.__initialUiState=state}
     });
   ` });
-  await page.addScriptTag({ path: path.join(temp, 'bundle.js') });
+  await loadBundle(page);
   await page.waitForFunction(() => typeof (window as any).__hostPageId === 'string');
   const pageId = await page.evaluate(() => (window as any).__hostPageId as string);
   if (observeStartup) {
@@ -784,7 +785,7 @@ async function openEmbeddedWebview(
       getState() { return undefined; }, setState() {}
     });
   });
-  await webview.addScriptTag({ path: path.join(temp, 'bundle.js') });
+  await loadBundle(webview);
   await host.waitForFunction(() => (window as any).__webviewHostMessages.some((message: any) => message.type === 'ready'));
   const pageId = await host.evaluate(() => (window as any).__webviewHostMessages
     .find((message: any) => message.type === 'ready').pageId as string);
@@ -1416,5 +1417,5 @@ async function pendingTablePresentationBoundaries(browser: Browser): Promise<voi
   }
 }
 
-async function main() { const build = await Bun.build({ entrypoints: [path.join(root, 'scripts', 'test-basic-capability-index-entry.ts')], outdir: temp, target: 'browser', format: 'iife', naming: 'bundle.js' }); if (!build.success) throw new Error(build.logs.map(String).join('\n')); const browser = await launchTestBrowser(); try { if (process.argv.includes('--unload-only')) { await pendingTableUnload(browser); await pendingTablePresentationBoundaries(browser); } else if (process.argv.includes('--history-only')) { await matrix(browser); } else { await pendingTableUnload(browser); await pendingTablePresentationBoundaries(browser); await startupModeVisibility(browser); await reopenedPreviewMode(browser); await blockquotePressLayout(browser); await alertPressLayout(browser); await blockquoteEnterFirstFrame(browser); await matrix(browser); await resolveMergeConflicts(browser); await preview(browser); await alerts(browser); await sourceLineNumberPreference(browser); await headingWeightPreference(browser); await openingSettings(browser); } } finally { await browser.close(); } console.log('Basic capability production matrix passed'); }
-main().finally(() => fs.rmSync(temp, { recursive: true, force: true })).catch((e) => { console.error(e instanceof Error ? e.stack : e); process.exitCode = 1; });
+async function main() { const browser = await launchTestBrowser(); try { if (process.argv.includes('--unload-only')) { await pendingTableUnload(browser); await pendingTablePresentationBoundaries(browser); } else if (process.argv.includes('--history-only')) { await matrix(browser); } else { await pendingTableUnload(browser); await pendingTablePresentationBoundaries(browser); await startupModeVisibility(browser); await reopenedPreviewMode(browser); await blockquotePressLayout(browser); await alertPressLayout(browser); await blockquoteEnterFirstFrame(browser); await matrix(browser); await resolveMergeConflicts(browser); await preview(browser); await alerts(browser); await sourceLineNumberPreference(browser); await headingWeightPreference(browser); await openingSettings(browser); } } finally { await browser.close(); } console.log('Basic capability production matrix passed'); }
+main().catch((e) => { console.error(e instanceof Error ? e.stack : e); process.exitCode = 1; });

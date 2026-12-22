@@ -102,11 +102,13 @@ try {
   ])).sort((a, b) => a - b);
   const requestedModes = process.argv.find((argument) => argument.startsWith('--modes='))?.slice('--modes='.length);
   const modes = requestedModes ? requestedModes.split(',') : ['live', 'source', 'source-split', 'preview'];
-  const measureStep = async (mode: string, direction: 1 | -1) => page.evaluate(async ({ sampleMode, delta }) => {
+  // Keep the sampler in this page's execution context. Each invocation still
+  // resolves the current frame, reading anchor and geometry from scratch.
+  const sampler = await page.evaluateHandle(() => async (sampleMode: string, delta: 1 | -1) => {
     const scroller = sampleMode === 'preview'
       ? document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.scrollingElement
       : document.querySelector<HTMLElement>('.editor-host > .cm-editor .cm-scroller');
-    if (!scroller) return { skipped: 'missing scroller' };
+    if (!scroller) throw new Error('Missing font sweep scroller');
     const doc = scroller.ownerDocument;
     const bounds = sampleMode === 'preview'
       ? { top: 0, bottom: document.querySelector<HTMLIFrameElement>('.preview-frame')!.clientHeight, left: 0 }
@@ -259,10 +261,19 @@ try {
       return pointLine === sourceLine && visibleLine
         ? visibleLine.getBoundingClientRect().top - bounds.top : null;
     };
+    const selector = sampleMode === 'preview' ? '[data-source-line]' : '.editor-host .cm-line';
+    const visibleCount = () => {
+      const nodes = doc.querySelectorAll<HTMLElement>(selector);
+      let visible = 0;
+      for (let index = 0; index < nodes.length; index++) {
+        const rect = nodes[index]!.getBoundingClientRect();
+        if (rect.bottom > bounds.top && rect.top < bounds.bottom) visible++;
+      }
+      return visible;
+    };
     const record = () => ({ top: currentTop(), scroll: scroller.scrollTop, maxScroll: scroller.scrollHeight - scroller.clientHeight,
       topVisibleLine: view ? view.state.doc.lineAt(view.posAtCoords({ x: bounds.left + 100, y: bounds.top + 2 }) ?? view.viewport.from).number : null,
-      visible: Array.from(doc.querySelectorAll<HTMLElement>(sampleMode === 'preview' ? '[data-source-line]' : '.editor-host .cm-line'))
-        .filter((item) => { const rect = item.getBoundingClientRect(); return rect.bottom > bounds.top && rect.top < bounds.bottom; }).length });
+      visible: visibleCount() });
     const trace = [record()];
     const button = document.querySelector<HTMLButtonElement>(delta > 0 ? '.editor-font-size-stepper-button:last-child' : '.editor-font-size-stepper-button:first-child')!;
     button.focus();
@@ -288,7 +299,9 @@ try {
     return { sourceLine: sourceLine ?? previewSourceLine ?? previewGap?.before.line, codeMirrorLineTop, placeholderLine, renderedBlockLine, tableStartLine, tableRow: rowIndex,
       witness: sampleMode !== 'preview' ? 'editor' : previewAtTop ? 'document-start' : previewEmptyEnd ? 'empty-document-end' : previewGlyph ? 'text' : previewGap ? 'whitespace' : 'graphic',
       displacement, bottomConstrained, trace };
-  }, { sampleMode: mode, delta: direction });
+  });
+  const measureStep = (mode: string, direction: 1 | -1) =>
+    sampler.evaluate((sample, mode, direction) => sample(mode, direction), mode, direction);
   for (const mode of modes) {
     if (mode !== 'live') {
       await page.evaluate((nextMode) => document.querySelector<HTMLButtonElement>(`button[data-mode="${nextMode === 'source-split' ? 'source' : nextMode}"]`)!.click(), mode);
@@ -405,7 +418,7 @@ try {
           const up = await measureStep(mode, 1);
           samples += 1;
           if (up.bottomConstrained) bottomConstrainedSteps += 1;
-          if ('displacement' in up && up.displacement > 12) failures.push({ mode, line, blockMode, direction: `increase-${step}`, ...up });
+          if (up.displacement > 12) failures.push({ mode, line, blockMode, direction: `increase-${step}`, ...up });
         }
         for (let step = 0; step < 5; step++) {
           activeStep = { mode, line, blockMode, direction: `decrease-${step}` };
@@ -421,6 +434,7 @@ try {
     }
     console.log(`${mode}: ${positions.length} positions checked`);
   }
+  await sampler.dispose();
   console.log(`Font sweep: ${samples} changes, ${failures.length} anomalies`);
   console.log(`Bottom-constrained steps: ${bottomConstrainedSteps}`);
   console.log(`Anomaly locations: ${JSON.stringify(Object.entries(failures.reduce<Record<string, number>>((counts, failure) => {

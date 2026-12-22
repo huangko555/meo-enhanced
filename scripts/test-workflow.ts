@@ -1,5 +1,6 @@
 import { readTestScripts } from './test-workflow-commands';
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpus, freemem } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -29,15 +30,25 @@ these external inputs cannot all be inferred from source hashes.
 Light UI requires separate visual and functional smoke evidence.
 Long-running workflows still require explicit authorization in the current task.`;
 
+function sampleHost() {
+  let idle = 0, total = 0;
+  for (const { times } of cpus()) {
+    idle += times.idle;
+    total += times.user + times.nice + times.sys + times.irq + times.idle;
+  }
+  return { idle, total, freeMiB: Math.round(freemem() / 1048576) };
+}
+
 export async function runCommand(directory: string, task: WorkflowTask, result: TaskResult, persist = () => {}): Promise<number> {
   result.stdout = join(directory, `${task.id}.stdout.log`);
   result.stderr = join(directory, `${task.id}.stderr.log`);
+  const before = task.resource === 'exclusive' ? sampleHost() : undefined;
   const output = openSync(result.stdout, 'wx');
   let error: number | undefined;
   try {
     error = openSync(result.stderr, 'wx');
     const child = Bun.spawn([task.command.runtime === 'node' ? 'node' : process.execPath, ...task.command.args], {
-      cwd: process.cwd(), env: { ...process.env, ...task.command.env },
+      cwd: process.cwd(), env: { ...process.env, ...(before && { MEO_TEST_BROWSER_TIMING: '1' }), ...task.command.env },
       stdin: 'inherit', stdout: 'pipe', stderr: 'pipe'
     });
     result.childPid = child.pid;
@@ -62,6 +73,12 @@ export async function runCommand(directory: string, task: WorkflowTask, result: 
     if (error !== undefined) closeSync(error);
     result.stdoutHash = digest(readFileSync(result.stdout));
     if (error !== undefined) result.stderrHash = digest(readFileSync(result.stderr));
+    if (before) {
+      const after = sampleHost();
+      const total = after.total - before.total, idle = after.idle - before.idle;
+      result.hostLoad = { freeMiBBefore: before.freeMiB, freeMiBAfter: after.freeMiB,
+        ...(total > 0 && idle >= 0 && idle <= total ? { busyPercent: Math.round(100 * (total - idle) / total) } : {}) };
+    }
   }
 }
 

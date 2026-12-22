@@ -25,6 +25,7 @@ export type TaskResult = {
   startedAt: string;
   seconds?: number;
   queueSeconds?: number;
+  hostLoad?: { freeMiBBefore: number; freeMiBAfter: number; busyPercent?: number };
   executionSeconds?: number;
   exitCode?: number;
   childPid?: number;
