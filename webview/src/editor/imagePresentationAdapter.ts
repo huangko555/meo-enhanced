@@ -1,4 +1,4 @@
-import { cacheBustedImageSource } from './imageReload';
+import { cacheBustedImageSource, DocumentImageReload } from './imageReload';
 import type {
   ImagePresentationEffect,
   ImagePresentationEffectContext,
@@ -577,6 +577,7 @@ export function createCodeMirrorDomImagePresentationAdapter(
 }
 
 export type ImagePresentationFactoryOptions = {
+  readonly imageReload?: DocumentImageReload;
   readonly resources: ImagePresentationResourcePool;
   readonly resourceContextKey: string;
 };
@@ -585,7 +586,9 @@ export type ImagePresentationFactoryOptions = {
 export function createImagePresentationFactory(
   options: ImagePresentationFactoryOptions
 ): ImagePresentationFactory {
+  const imageReload = options.imageReload ?? new DocumentImageReload();
   const handles = new Map<ImagePresentationHandle, {
+    readonly refreshFromPool: () => Promise<void>;
     readonly view: ImagePresentationView;
     readonly runtime: ReturnType<typeof createImagePresentationRuntime>;
     readonly application: ReturnType<typeof createImagePresentationApplication>;
@@ -593,6 +596,13 @@ export function createImagePresentationFactory(
   const releaseResourceLeases = new Set<() => void>();
   const changedResources = new Set<string>();
   let disposed = false;
+
+  const unsubscribe = imageReload.subscribe(() => {
+    // Retire warm and in-flight resources once, so repeated references share
+    // the new resolution and decode, including after a virtualized remount.
+    options.resources.invalidate();
+    for (const { refreshFromPool } of handles.values()) void refreshFromPool();
+  });
 
   const create = (view: ImagePresentationView): ImagePresentationHandle => {
     if (disposed) throw new Error('Image presentation factory is disposed');
@@ -604,48 +614,35 @@ export function createImagePresentationFactory(
     });
     const runtime = createImagePresentationRuntime({ application, executor });
     let active = true;
+    const refresh = async (reason: 'single' | 'all' | 'changed') => {
+      const before = application.getState().current;
+      if (!active || !before) return;
+      if (reason === 'single' && before.phase !== 'ready' && before.phase !== 'error') return;
+      // A batch already invalidated the pool. A resource notification can
+      // reach several presentations of one source in the same turn.
+      if (reason !== 'all' && !changedResources.has(before.rawSrc)) {
+        changedResources.add(before.rawSrc);
+        options.resources.invalidateResource(options.resourceContextKey, before.rawSrc, before.resolvedSrc);
+        queueMicrotask(() => changedResources.delete(before.rawSrc));
+      }
+      if (reason !== 'changed' && before.phase === 'ready') {
+        // Keep the last successful projection until its replacement decodes.
+        const revision = imageReload.revision;
+        const resolved = await options.resources.resolve(options.resourceContextKey, before.rawSrc);
+        if (!active || revision !== imageReload.revision) return;
+        const loaded = resolved && await options.resources.load(options.resourceContextKey, resolved);
+        if (!active || revision !== imageReload.revision ||
+          application.getState().current?.presentationId !== before.presentationId) return;
+        if (!loaded) { view.reportRefreshFailure?.(); return; }
+      }
+      runtime.dispatch({ type: 'present', sourceKey: before.sourceKey, rawSrc: before.rawSrc });
+      await runtime.whenCurrentPresentationSettles();
+    };
     const handle: ImagePresentationHandle = {
       present(sourceKey, rawSrc) {
         if (active) runtime.dispatch({ type: 'present', sourceKey, rawSrc });
       },
-      async refresh({ resourceChanged = false } = {}) {
-        if (!active) return;
-        const before = application.getState().current;
-        if (!before) return;
-        if (resourceChanged || before.phase === 'error') {
-          // All views of one source share the invalidation for this notification.
-          if (!changedResources.has(before.rawSrc)) {
-            changedResources.add(before.rawSrc);
-            options.resources.invalidateResource(options.resourceContextKey, before.rawSrc, before.resolvedSrc);
-            queueMicrotask(() => changedResources.delete(before.rawSrc));
-          }
-          runtime.dispatch({ type: 'present', sourceKey: before.sourceKey, rawSrc: before.rawSrc });
-          await runtime.whenCurrentPresentationSettles();
-          return;
-        }
-        if (before.phase !== 'ready') return;
-        options.resources.invalidateResource(options.resourceContextKey, before.rawSrc, before.resolvedSrc);
-        const resolved = await options.resources.resolve(
-          options.resourceContextKey,
-          before.rawSrc
-        );
-        if (!resolved || !active) return;
-        const loaded = await options.resources.load(options.resourceContextKey, resolved);
-        const current = application.getState().current;
-        if (
-          !loaded ||
-          !active ||
-          current?.presentationId !== before.presentationId ||
-          current.sourceKey !== before.sourceKey ||
-          current.rawSrc !== before.rawSrc
-        ) return;
-        runtime.dispatch({
-          type: 'present',
-          sourceKey: before.sourceKey,
-          rawSrc: before.rawSrc
-        });
-        await runtime.whenCurrentPresentationSettles();
-      },
+      refresh: options => refresh(options?.resourceChanged ? 'changed' : 'single'),
       externalDocumentPresented() {
         if (active) runtime.dispatch({ type: 'externalDocumentPresented' });
       },
@@ -657,7 +654,7 @@ export function createImagePresentationFactory(
         runtime.dispose();
       }
     };
-    handles.set(handle, { view, runtime, application });
+    handles.set(handle, { view, runtime, application, refreshFromPool: () => refresh('all') });
     return handle;
   };
 
@@ -675,6 +672,7 @@ export function createImagePresentationFactory(
       releaseResourceLeases.add(release);
       return release;
     },
+    reload: imageReload,
     async preload(rawSrc) {
       if (disposed) return;
       const resolved = await options.resources.resolve(options.resourceContextKey, rawSrc);
@@ -714,6 +712,7 @@ export function createImagePresentationFactory(
     dispose() {
       if (disposed) return;
       disposed = true;
+      unsubscribe();
       for (const handle of [...handles.keys()]) handle.dispose();
       handles.clear();
       for (const release of [...releaseResourceLeases]) release();

@@ -8,13 +8,13 @@ import { imageCounterGeometry, imageViewerIcons } from './image-viewer-checks';
 
 const build = await Bun.build({ entrypoints: ['scripts/test-preview-code-update-entry.ts'], target: 'browser', format: 'iife' });
 assert.ok(build.success, build.logs.map(String).join('\n'));
-let release = () => {}, hold = false, fail = false, recovered = false, tall = false;
+let release = () => {}, hold = false, fail = false, failJump = false, recovered = false, tall = false;
 let lateImage = Promise.resolve(), releaseLateImage = () => {};
 const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   const url = new URL(request.url);
   if (url.pathname === '/late.svg') await lateImage;
   if (url.searchParams.has('meoReload') && hold) await new Promise<void>(resolve => { release = resolve; });
-  if ((url.searchParams.has('meoReload') && fail) || (url.pathname === '/broken.svg' && !recovered)) return new Response('', { status: 404 });
+  if ((url.searchParams.has('meoReload') && (fail || failJump && url.pathname === '/jump.svg')) || (url.pathname === '/broken.svg' && !recovered)) return new Response('', { status: 404 });
   return new Response(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="${tall ? 420 : 240}"><rect width="640" height="100%" fill="#4579ad"/><text x="32" y="80" fill="white" font-size="36">Image detail</text></svg>`,
     { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' } });
 } });
@@ -91,7 +91,7 @@ try {
     const buttons = 'img[alt="local"] + .meo-preview-image-actions > [role="button"]:not([hidden])';
     assert.deepEqual(await frame.$$eval(buttons, nodes => nodes.map(node => node.getAttribute('aria-label'))), language === 'en'
       ? ['Fullscreen image', 'More actions'] : ['全屏查看图片', '更多操作']);
-    const clickAction = async (alt: string, index: number | 'markdown') => {
+    const clickAction = async (alt: string, index: 'refresh' | 'all' | 'external' | 'fullscreen' | 'markdown') => {
       const image = await frame.$(`img[alt="${alt}"]`); assert.ok(image);
       let box = await image.boundingBox(); assert.ok(box);
       const viewport = await (await page.$('.preview-frame'))!.boundingBox(); assert.ok(viewport);
@@ -102,7 +102,7 @@ try {
       const visibleBottom = Math.min(box.y + box.height, viewport.y + viewport.height);
       await page.mouse.move(box.x + box.width / 2, (visibleTop + visibleBottom) / 2);
       const bar = `:is(img[alt="${alt}"], picture:has(img[alt="${alt}"]), a:has(img[alt="${alt}"])) + .meo-preview-image-actions`;
-      const primary = index === 2 || alt === 'broken' && index === 0;
+      const primary = index === 'fullscreen' || alt === 'broken' && index === 'refresh';
       if (!primary) await frame.click(bar + ' .meo-block-more');
       if (index === 'markdown') {
         assert.equal(await frame.$eval(bar + ' .meo-block-menu:popover-open', menu => {
@@ -115,7 +115,7 @@ try {
       }
       const action = await frame.$(bar + (primary ? ' > [role=button]:not([hidden],[data-tooltip-link-href])'
         : index === 'markdown' ? ' .meo-block-menu:popover-open .meo-copy-markdown-btn'
-        : ' .meo-block-menu:popover-open > [role=menuitem]:nth-child(' + (index + 1) + ')'));
+        : ' .meo-block-menu:popover-open > [role=menuitem]:nth-child(' + (index === 'refresh' ? 1 : index === 'all' ? 2 : 3) + ')'));
       const point = await action!.boundingBox(); assert.ok(point);
       const hit = await action!.evaluate(button => {
         const rect = button.getBoundingClientRect();
@@ -128,18 +128,21 @@ try {
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true,
       value: { writeText(text: string) { (window as any).__markdown = text; } }
     }));
+    assert.deepEqual(await frame.$$eval('img[alt="local"] + .meo-preview-image-actions [role=menuitem]',
+      items => items.slice(0, 2).map(item => item.getAttribute('aria-label'))), language === 'en'
+      ? ['Refresh this image', 'Refresh all images'] : ['刷新当前图片', '刷新全部图片']);
     await clickAction('local', 'markdown');
     assert.equal(await page.evaluate(() => (window as any).__markdown), '![local](local.svg)');
     await clickAction('linked', 'markdown');
     assert.equal(await page.evaluate(() => (window as any).__markdown), '[![linked](linked.svg "title")](https://example.com/image-link)');
-    await clickAction('local', 1);
+    await clickAction('local', 'external');
     await page.waitForFunction(() => (window as any).__previewMessages.some((message: any) => message.type === 'openImageExternally'));
     assert.equal(messages.filter(message => message.type === 'openImageExternally').at(-1).url, 'local.svg');
     const linkedActions = (alt: string) => 'a:has(img[alt="' + alt + '"]) + .meo-preview-image-actions';
     assert.deepEqual(await frame.$$eval(linkedActions('linked') + ' > [role=button]:not([hidden])',
       nodes => nodes.map(node => node.getAttribute('aria-label'))), language === 'en'
       ? ['Open link', 'Fullscreen image', 'More actions'] : ['打开链接', '全屏查看图片', '更多操作']);
-    await clickAction('linked', 2);
+    await clickAction('linked', 'fullscreen');
     assert.equal(await frame.$eval('img[alt="linked"]', image => image.closest('a')!.children.length), 1,
       'Image controls retain the authored link contents');
     assert.equal(messages.some(message => message.type === 'openLink'), false, 'Image actions must not activate the enclosing link');
@@ -222,7 +225,7 @@ try {
     const renders = messages.filter(message => message.type === 'requestPreviewRender').length;
     hold = true; tall = true;
     const reloadRequest = page.waitForRequest(request => request.url().includes('meoReload='));
-    await clickAction('local', 0);
+    await clickAction('local', 'refresh');
     await reloadRequest;
     await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.querySelector('img[alt="local"] + .meo-preview-image-actions [role=menuitem][aria-disabled="true"]'));
     assert.ok(await frame.evaluate(() => (window as any).__oldImage === document.querySelector('img[alt="local"]')),
@@ -249,7 +252,7 @@ try {
     console.log(`Image actions ${large}/${layout}: refresh anchor`);
     fail = true;
     const failedRequest = page.waitForRequest(request => request.url().includes('meoReload='));
-    await clickAction('local', 0);
+    await clickAction('local', 'refresh');
     await failedRequest;
     try { await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.querySelector('.meo-preview-image-actions [role="status"]')); }
     catch (error) {
@@ -259,11 +262,11 @@ try {
     }
     assert.equal(await frame.$eval('img[alt="local"]', node => (node as HTMLImageElement).naturalHeight), 420, 'Failed refresh preserves the accepted image');
     fail = false; recovered = true;
-    await clickAction('broken', 0);
+    await clickAction('broken', 'refresh');
     await waitImage('broken');
     console.log(`Image actions ${large}/${layout}: failed refresh and retry`);
     assert.equal(await frame.$eval('img[alt="html"]', node => node.getAttribute('width')), '160');
-    await clickAction('picture', 0);
+    await clickAction('picture', 'refresh');
     try { await waitImage('picture', 420); }
     catch (error) {
       console.error('Picture refresh', await frame.$eval('picture', node => ({ html: node.outerHTML,
@@ -276,12 +279,27 @@ try {
     assert.match(picture.current, /picture(?:-2x)?\.svg\?meoReload=/);
     assert.equal(picture.width, '160');
     await waitImage('jump');
+    tall = false; failJump = true;
+    const originalJump = await frame.$eval('img[alt="jump"]', image => image.src);
+    const beforeAll = await frame.$eval('img[alt="local"]', image => image.src);
+    await clickAction('local', 'all');
+    await waitImage('local', 240);
+    await waitImage('picture', 240);
+    await waitImage('broken', 240);
+    await frame.waitForSelector(linkedActions('jump') + ' [role=status]', { timeout: 4000 });
+    assert.equal(await frame.$eval('img[alt="jump"]', image => image.src), originalJump,
+      'A failed image retains its original while the rest of the batch completes');
+    failJump = false;
+    assert.notEqual(await frame.$eval('img[alt="local"]', image => image.src), beforeAll);
+    assert.match(await frame.$eval('img[alt="linked"]', image => image.src), /meoReload=/);
+    assert.equal(messages.filter(message => message.type === 'requestPreviewRender').length, renders);
+    assert.equal(await frame.$eval('img[alt="html"]', image => image.getAttribute('width')), '160');
     assert.equal(await frame.$eval(linkedActions('jump') + ' > [data-tooltip-link-href="#image-actions"]',
       button => button.getAttribute('aria-label')), language === 'en' ? 'Jump within document' : '在文档内跳转');
-    await clickAction('html', 1);
+    await clickAction('html', 'external');
     assert.equal(await frame.$('.meo-export-html-block .meo-preview-code-actions:not(.meo-preview-image-actions)'), null,
       'Embedded image controls remain independent of the HTML block');
-    assert.equal(await frame.$eval('img[alt="html"] + .meo-preview-image-actions [role="menuitem"]:nth-child(2)', node => node.getAttribute('aria-label')),
+    assert.equal(await frame.$eval('img[alt="html"] + .meo-preview-image-actions [role="menuitem"]:nth-child(3)', node => node.getAttribute('aria-label')),
       language === 'en' ? 'Open in browser' : '用浏览器打开');
     await page.screenshot({ path: `${output}/${large}-${layout}-${appearance}-controls.png` });
     await waitImage('small');
@@ -311,7 +329,7 @@ try {
     await page.mouse.move(target.x, target.y, { steps: 5 });
     assert.equal(await smallAction!.evaluate(button => getComputedStyle(button.parentElement!).opacity), '1');
     await page.screenshot({ path: `${output}/${large}-${layout}-${appearance}-small-controls.png` });
-    await clickAction('small', 2);
+    await clickAction('small', 'fullscreen');
     await page.waitForSelector('.meo-image-counter');
     await page.keyboard.press('ArrowRight');
     assert.ok(await page.$('.meo-md-image-fullscreen-img[alt="broken"]'), 'Include the recovered image in order');
@@ -326,8 +344,10 @@ try {
       return rect && rect.top < doc.documentElement.clientHeight && rect.bottom > 0;
     }, { timeout: 5000 });
     await waitImage('last');
+    assert.match(await frame.$eval('img[alt="last"]', image => image.src), /meoReload=/,
+      'Later mounts use the refreshed resource generation');
     // Use a second user navigation, including the reverse windowed jump.
-    await clickAction('last', 2);
+    await clickAction('last', 'fullscreen');
     await page.waitForSelector('.meo-image-counter');
     const last = await page.$eval('.meo-image-counter', el => el.textContent);
     assert.equal(last, '10 / 10');
@@ -348,10 +368,18 @@ try {
       await waitImage('local');
       assert.equal(await frame.$$eval('img[alt="local"] + .meo-preview-image-actions', nodes => nodes.length), 1);
     }
-    await clickAction('local', 2);
+    await clickAction('local', 'fullscreen');
     await page.evaluate(() => (window as any).__previewController.setVisible(false));
     assert.equal(await page.$('.meo-md-image-fullscreen'), null);
-    await page.evaluate(() => (window as any).__previewController.setVisible(true));
+    // Live can refresh the shared document while Preview retains a hidden frame.
+    tall = true;
+    await page.evaluate(() => {
+      (window as any).__imageReload.refreshAll();
+      (window as any).__previewController.setVisible(true);
+    });
+    await waitImage('local', 420);
+    await waitImage('jump', 420);
+    tall = false;
     if (large && layout === 'full') {
       // A decoded image can be awaiting the shared reading budget when Preview
       // is hidden. Cancellation must retain that result for the next reveal.

@@ -188,7 +188,7 @@ async function main(): Promise<void> {
       (image) => image.getAttribute('src') ?? ''
     );
     await page.$eval(
-      '.meo-md-image:first-of-type button[aria-label="Refresh"]',
+      '.meo-md-image:first-of-type button[aria-label="Refresh this image"]',
       button => {
         button.closest('.meo-md-image-controls')!.querySelector<HTMLButtonElement>('.meo-block-more')!.click();
         (button as HTMLButtonElement).click();
@@ -222,7 +222,7 @@ async function main(): Promise<void> {
     assert.notEqual(refreshedSource, firstSourceBeforeRefresh);
 
     await page.$eval(
-      '.meo-md-image:first-of-type button[aria-label="Refresh"]',
+      '.meo-md-image:first-of-type button[aria-label="Refresh this image"]',
       button => {
         button.closest('.meo-md-image-controls')!.querySelector<HTMLButtonElement>('.meo-block-more')!.click();
         (button as HTMLButtonElement).click();
@@ -234,9 +234,10 @@ async function main(): Promise<void> {
     await page.evaluate(() => (window as any).__imageRefresh.pendingRefreshes.shift()?.(null));
     await page.waitForFunction(() => (
       document.querySelector<HTMLButtonElement>(
-        '.meo-md-image:first-of-type button[aria-label="Refresh"]'
+        '.meo-md-image:first-of-type button[aria-label="Refresh this image"]'
       )?.getAttribute('aria-disabled') === 'false'
     ));
+    assert.ok(await page.$('.meo-md-image:first-of-type [role=status]'), 'Failed refresh offers a nearby retry message');
     assert.equal(
       await page.$eval('.meo-md-image:first-of-type .meo-md-image-img', (image) => image.getAttribute('src') ?? ''),
       refreshedSource,
@@ -322,11 +323,13 @@ async function main(): Promise<void> {
     for (const large of [false, true]) {
       await page.evaluate((large) => {
         const harness = (window as any).TableStabilityHarness;
+        const counts = (window as any).__liveImageCounts = new Map<string, number>();
         harness.setImageSrcResolver((url: string) => {
+          counts.set(url, (counts.get(url) ?? 0) + 1);
           const width = url === 'narrow.svg' ? 24 : 160;
           const height = url === 'short.svg' ? 12 : 90;
           return 'data:image/svg+xml,' + encodeURIComponent(
-            `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="teal"/></svg>`
+            `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" data-version="${counts.get(url)}"><rect width="100%" height="100%" fill="teal"/></svg>`
           );
         });
         const editor = harness.createEditor({
@@ -350,6 +353,18 @@ async function main(): Promise<void> {
         if (harness.usesLargeDocumentDerivedWorkBudget(editor.view.state) !== large) throw new Error('Unexpected document budget');
         (window as any).__imageHoverEditor = editor;
       }, large);
+      await page.waitForFunction(() => new Set(Array.from(document.querySelectorAll<HTMLImageElement>('.meo-md-image-img'), image => image.alt)).size === 4);
+      const beforeAll = await page.evaluate(() => (window as any).__imageHoverEditor.getText());
+      await page.hover('.meo-md-image-img[alt="Regular"]');
+      await page.click('.meo-md-image:has([alt="Regular"]) .meo-block-more');
+      await page.click('.meo-block-menu:popover-open [aria-label="Refresh all images"]');
+      await page.waitForFunction(() => {
+        const images = Array.from(document.querySelectorAll<HTMLImageElement>('.meo-md-image-img'));
+        return new Set(images.map(image => image.alt)).size === 4 && images.every(image => decodeURIComponent(image.src).includes('data-version="2"'));
+      });
+      assert.deepEqual(await page.evaluate(() => [...(window as any).__liveImageCounts.values()]), [2, 2, 2],
+        'Each distinct source resolves once per refresh, including the repeated table image');
+      assert.equal(await page.evaluate(() => (window as any).__imageHoverEditor.getText()), beforeAll);
       for (const [alt, expected, compact = false] of [
         ['Short', 'below'], ['Regular', 'inside'], ['Narrow', 'above'], ['Linked table image', 'below'], ['Narrow', 'above', true]
       ] as const) {

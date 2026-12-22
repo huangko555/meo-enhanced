@@ -332,7 +332,7 @@ export function isImageUrl(url: string | null | undefined): boolean {
 
 /** Keep mounted HTML, table and linked occurrences, then fill virtualized
  * Markdown images from the editor's existing syntax tree without fetching them. */
-function liveGallery(view: EditorView, active: ImageMount, origin: GalleryImage): GalleryImage[] {
+function liveGallery(view: EditorView, active: ImageMount, origin: GalleryImage, reload: ImagePresentationFactory['reload']): GalleryImage[] {
   const { state } = view;
   const entries: { from: number; image: GalleryImage }[] = [];
   const mounted = new Set<number>();
@@ -359,7 +359,7 @@ function liveGallery(view: EditorView, active: ImageMount, origin: GalleryImage)
   if (!entries.some(entry => entry.image === origin)) return [origin];
   const add = (from: number, url: string, alt: string) => {
     if (url) entries.push({ from, image: {
-      alt, source: signal => resolveConfiguredImageSrc(url, signal), locate: () => locate(from)
+      alt, source: async signal => reload.source(await resolveConfiguredImageSrc(url, signal) ?? ''), locate: () => locate(from)
     } });
   };
   const template = document.createElement('template');
@@ -484,6 +484,10 @@ export class ImageWidget extends WidgetType {
     }
 
     const presentationHandle = this.presentationFactory.create({
+      reportRefreshFailure: () => {
+        const controls = container.querySelector<HTMLElement>('.meo-md-image-controls');
+        if (controls) reportBlockFailure(controls, getUiStrings(this.uiLanguage).refreshImageFailed);
+      },
       showFallback: () => {
         if (mount.disposed) return false;
         mount.disposeToolbar?.();
@@ -798,6 +802,7 @@ export class ImageWidget extends WidgetType {
       void work.finally(() => refresh.setAttribute('aria-disabled', 'false'));
     });
     if (img) items.push(refresh);
+    items.push(blockAction(document, RefreshCw, strings.refreshAllImages, () => this.presentationFactory.reload.refreshAll()));
     if (view && !view.state.readOnly && (this.imageUrlOffset !== undefined || !this.sourceFromResolver && this.replacementRange(view))) {
       items.push(blockAction(document, ImagePlus, strings.replaceImage, () => this.replaceImage(view, controls)));
     }
@@ -818,7 +823,7 @@ export class ImageWidget extends WidgetType {
   private openFullscreen(src: string, mount: ImageMount, view: EditorView | undefined, trigger: HTMLElement): void {
     if (!src || mount.disposed || mount.fullscreenViewer) return;
     const origin: GalleryImage = { source: () => src, alt: this.altText, locate() {} };
-    const images = view ? liveGallery(view, mount, origin) : [origin];
+    const images = view ? liveGallery(view, mount, origin, this.presentationFactory.reload) : [origin];
     mount.fullscreenViewer = openImageFullscreen({
       images, initial: images.indexOf(origin), uiLanguage: this.uiLanguage,
       pointerDriven: !trigger.matches(':focus-visible'),

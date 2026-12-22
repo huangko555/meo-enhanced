@@ -15,6 +15,7 @@ type ImageActions = {
   controls: HTMLElement;
   linkHref: string;
   refresh: HTMLElement;
+  refreshAll: HTMLElement;
   retry: HTMLElement;
   copy: HTMLElement;
   fullscreen: HTMLElement;
@@ -48,6 +49,7 @@ function previewImageMarkdown(image: HTMLImageElement, source: string): string {
 /** Reading controls remain outside image layout and are limited to mounted images. */
 export function createPreviewImageActions(owner: Document, options: {
   language: () => UiLanguage;
+  refreshAll: () => void;
   refresh: (image: HTMLImageElement) => Promise<void>;
   openExternally: (source: string) => void;
   reveal: (image: HTMLImageElement, block?: ScrollLogicalPosition) => void;
@@ -57,6 +59,7 @@ export function createPreviewImageActions(owner: Document, options: {
 }) {
   const records = new Map<HTMLImageElement, ImageActions>();
   const events = new AbortController();
+  let refreshingAll = false;
   let viewer: ImageFullscreenViewer | null = null;
   let viewing: ImageActions | null = null;
   let hovered: ImageActions | null = null;
@@ -143,6 +146,7 @@ export function createPreviewImageActions(owner: Document, options: {
       link.dataset.tooltip = linkHref;
     }
     const refresh = button(RefreshCw, strings().refreshImage, runRefresh);
+    const refreshAll = button(RefreshCw, strings().refreshAllImages, options.refreshAll);
     const external = button(AppWindow, externalLabel(image), () => options.openExternally(source(record.image)));
     external.setAttribute('aria-disabled', String(!canOpenExternally(image)));
     if (!canOpenExternally(image)) external.tabIndex = -1;
@@ -190,8 +194,8 @@ export function createPreviewImageActions(owner: Document, options: {
     const retry = button(RefreshCw, strings().refreshImage, runRefresh);
     const [copy, address, markdown] = imageCopyActions(controls, options.language(), () => ready(image) ? image : null,
       () => source(image), () => previewImageMarkdown(image, source(image)));
-    const record: ImageActions = { image, controls, linkHref, refresh, retry, copy, fullscreen, events: imageEvents };
-    addBlockMenu(controls, options.language(), [refresh, external, copy, address, markdown]);
+    const record: ImageActions = { image, controls, linkHref, refresh, refreshAll, retry, copy, fullscreen, events: imageEvents };
+    addBlockMenu(controls, options.language(), [refresh, refreshAll, external, copy, address, markdown]);
     const enter = () => hover(record);
     const leave = (event: PointerEvent) => {
       const next = event.relatedTarget as Node | null;
@@ -219,7 +223,8 @@ export function createPreviewImageActions(owner: Document, options: {
     records.set(image, record); update(record);
   };
   const update = (record: ImageActions) => {
-    record.refresh.setAttribute('aria-disabled', String(record.image.dataset.meoPreviewImageRefreshing === 'true'));
+    record.refreshAll.setAttribute('aria-disabled', String(refreshingAll));
+    record.refresh.setAttribute('aria-disabled', String(refreshingAll || record.image.dataset.meoPreviewImageRefreshing === 'true'));
     const enabled = ready(record.image);
     record.fullscreen.setAttribute('aria-disabled', String(!enabled));
     record.fullscreen.tabIndex = enabled ? 0 : -1;
@@ -230,6 +235,13 @@ export function createPreviewImageActions(owner: Document, options: {
     record.copy.setAttribute('aria-disabled', String(!enabled));
   };
   return {
+    setRefreshingAll(active: boolean) {
+      refreshingAll = active;
+      for (const record of records.values()) {
+        if (active) record.controls.querySelector('[role="status"]')?.remove();
+        update(record);
+      }
+    },
     sync() {
       for (const record of records.values()) {
         if (!record.image.isConnected || !record.controls.isConnected || record.controls.lang !== options.language()

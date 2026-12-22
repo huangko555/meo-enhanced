@@ -203,6 +203,7 @@ import {
   createImagePresentationResourcePool,
   loadBrowserImage
 } from './editor/imagePresentationAdapter';
+import { DocumentImageReload } from './editor/imageReload';
 import { imagePresentationFactoryFacet } from './editor/imagePresentation';
 import {
   mermaidDiagramPresentationFactoryFacet,
@@ -285,6 +286,7 @@ type CreateEditorOptions = {
   slashActions?: SlashActions;
   requestLinkCandidates?: (input: { kind: 'documents' | 'paths' | 'headings'; query: string; target: string; wiki?: boolean }) => Promise<readonly LinkCandidate[]>;
   initialDiagnostics?: readonly EditorDiagnostic[];
+  imageReload?: DocumentImageReload;
   initialImageIntrinsicSizes?: readonly import('../../src/foundation/imageDimensions').ImageIntrinsicSize[];
   mermaidDiagramPresentationFactory: MermaidDiagramPresentationFactory;
   documentBlocks?: DocumentBlocksPort;
@@ -366,6 +368,7 @@ function* createEditorSteps({
   slashActions,
   requestLinkCandidates,
   initialDiagnostics = [],
+  imageReload = new DocumentImageReload(),
   initialImageIntrinsicSizes = [],
   mermaidDiagramPresentationFactory,
   documentBlocks,
@@ -2536,9 +2539,10 @@ function* createEditorSteps({
   };
   const imagePresentationResourcePool = createImagePresentationResourcePool({
     resolveSource: (_contextKey, rawSrc, signal) => resolveConfiguredImageSrc(rawSrc, signal),
-    loadImage: loadBrowserImage
+    loadImage: (source, signal, force) => loadBrowserImage(force ? source : imageReload.source(source), signal, force)
   });
   const imagePresentationFactory = createImagePresentationFactory({
+    imageReload,
     resources: imagePresentationResourcePool,
     resourceContextKey: 'editor-document'
   });
@@ -3066,7 +3070,9 @@ function* createEditorSteps({
     ]
   });
 
+  const unsubscribeImageReload = imageReload.subscribe(() => documentReadingPreparation?.resourceContextChanged());
   const releasePresentationResources = () => {
+    unsubscribeImageReload();
     mermaidDiagramPresentationConsumer.dispose();
     imagePresentationFactory.dispose();
     imagePresentationResourcePool.dispose();

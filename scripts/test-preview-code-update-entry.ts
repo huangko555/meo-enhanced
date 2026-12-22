@@ -1,3 +1,4 @@
+import { DocumentImageReload } from '../webview/src/editor/imageReload';
 import { createPreviewController } from '../webview/src/helpers/preview';
 import { writePreviewFrame } from '../webview/src/helpers/previewFrameWriter';
 import { createCodePaletteWebviewAdapter } from '../webview/src/adapters/codePaletteWebviewAdapter';
@@ -14,7 +15,9 @@ import { observeReadingViewport } from '../webview/src/editor/readingViewportObs
 // Resolving both export palettes must not change the active Preview theme.
 const palette = createCodePaletteWebviewAdapter({ setShikiTheme() {} });
 const messages: unknown[] = [];
+const imageReload = new DocumentImageReload();
 const controller = createPreviewController({
+  imageReload,
   vscode: { postMessage(message) { messages.push(message); scope.__previewHostMessage?.(message); } },
   uiLanguage: 'en',
   ...((window as any).__previewDeclineViewportTransactionOwner ? { runViewportTransaction: () => false as const } : {}),
@@ -30,6 +33,7 @@ const controller = createPreviewController({
   onRendered() { scope.__previewRenderedAt = performance.now(); scope.__previewRenderProbe?.(); }
 });
 const scope = window as typeof window & {
+  __imageReload: DocumentImageReload;
   __previewController: typeof controller;
   __previewMessages: unknown[];
   __previewRenderedAt?: number;
@@ -45,6 +49,7 @@ const scope = window as typeof window & {
   __applyUiTheme: typeof applyUiTheme;
   __observeReadingViewport: typeof observeReadingViewport;
 };
+scope.__imageReload = imageReload;
 scope.__previewController = controller;
 scope.__previewMessages = messages;
 scope.__writePreviewFrame = writePreviewFrame;

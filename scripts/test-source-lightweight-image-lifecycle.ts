@@ -476,7 +476,7 @@ async function main(): Promise<void> {
     assert.equal(failedProjection.current.image, false);
     assert.equal(failedProjection.current.sameControls, false);
     assert.equal(failedProjection.current.controls, true);
-    assert.match(failedProjection.current.primaryAction ?? '', /^(Refresh|刷新)$/);
+    assert.match(failedProjection.current.primaryAction ?? '', /^(Refresh this image|刷新当前图片)$/);
     assert.equal(failedProjection.current.fallback, true);
     assert.equal(failedProjection.current.scrollTop, projectionBaseline.scrollTop);
     assert.equal(failedProjection.current.selection, projectionBaseline.selection);

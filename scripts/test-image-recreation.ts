@@ -157,6 +157,7 @@ const lifecycleHandles: Array<{ disposed: boolean }> = [];
 const lifecycleFactory: ImagePresentationFactory = {
   getIntrinsicSize: () => null,
   seedIntrinsicSizes() {},
+  reload: { refreshAll() {}, source: value => value },
   async whenVisiblePresentationsSettle() {},
   acquire: () => () => {},
   preload: async () => undefined,

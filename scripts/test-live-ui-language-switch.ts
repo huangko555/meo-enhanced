@@ -26,7 +26,7 @@ function expectedLabels(language: UiLanguage, mermaidLine: number, formulaLine: 
     codeActions: Array(2).fill([strings.copyCode, strings.moreBlockActions, strings.selectAllCode, strings.copyMarkdown]).flat(),
     longCode: strings.showMoreCode(9),
     longCodeFloating: strings.showLessCode,
-    imageActions: [strings.openLink, strings.fullscreenImage, strings.moreBlockActions, strings.refreshImage, strings.replaceImage, strings.openWithSystemApp, strings.copyImage, strings.copyImageAddress, strings.copyMarkdown],
+    imageActions: [strings.openLink, strings.fullscreenImage, strings.moreBlockActions, strings.refreshImage, strings.refreshAllImages, strings.replaceImage, strings.openWithSystemApp, strings.copyImage, strings.copyImageAddress, strings.copyMarkdown],
     task: strings.markTaskComplete,
     alert: strings.alertLabel('NOTE'),
     html: 'html',

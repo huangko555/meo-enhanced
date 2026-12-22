@@ -52,6 +52,9 @@ export function createPreviewResourcePreparation(document: Document, options: {
     return true;
   };
   return {
+    invalidateImages() {
+      for (const key of entries.keys()) if (key.startsWith('image:')) entries.delete(key);
+    },
     prepareImage(source: string): boolean {
       return prepare('image:' + source, async () => {
         const resolved = await options.resolveImage(source, options.signal);

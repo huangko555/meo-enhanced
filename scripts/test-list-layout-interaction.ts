@@ -1109,7 +1109,7 @@ async function main(): Promise<void> {
       footnoteBack: '跳转到脚注引用 1',
       codeActions: ['复制源码', '更多操作', '全选', '复制为 Markdown', '复制源码', '更多操作', '全选', '复制为 Markdown'],
       longCode: { lineCountVisible: false, action: '显示其余 10 行代码' },
-      imageActions: ['打开链接', '全屏查看图片', '更多操作', '刷新', '替换…', '使用系统应用打开', '复制为图片', '复制图片地址', '复制为 Markdown'],
+      imageActions: ['打开链接', '全屏查看图片', '更多操作', '刷新当前图片', '刷新全部图片', '替换…', '使用系统应用打开', '复制为图片', '复制图片地址', '复制为 Markdown'],
       featureChrome: {
         alert: '备注',
         html: 'html'

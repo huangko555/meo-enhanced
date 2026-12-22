@@ -893,6 +893,7 @@ console.log('Frontmatter pointer phases match authoritative presentation with bo
   const text = block.repeat(200) + '\n[^n]: Definition with **formatting**.\n\n    Continued paragraph.\n';
   const images: ImagePresentationFactory = { acquire: () => () => {}, preload: async () => {}, getIntrinsicSize: () => null,
     create() { throw new Error('State-only presentation checks must not mount image DOM'); },
+    reload: { refreshAll() {}, source: value => value }, seedIntrinsicSizes() {},
     whenVisiblePresentationsSettle: async () => {}, externalDocumentPresented() {}, dispose() {} };
   let state = EditorState.create({ doc: text, extensions: [liveModeExtensions({ largeDocument: true }), imagePresentationFactoryFacet.of(images)] });
   ensureSyntaxTree(state, state.doc.length, 2_000);

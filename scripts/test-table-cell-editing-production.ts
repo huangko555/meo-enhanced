@@ -87,7 +87,7 @@ async function checkTableImageEditing(page: import('puppeteer-core').Page) {
       text: element.textContent, visible: element.getBoundingClientRect().height > 0
     })), bodyFallback, `${label}/missing image stays visible while editing its source`);
     await page.hover(activeFallback);
-    const retry = await page.waitForSelector(preview + ' .meo-md-image-controls[data-meo-image-hover] button[aria-label="Refresh"]', {visible: true});
+    const retry = await page.waitForSelector(preview + ' .meo-md-image-controls[data-meo-image-hover] button[aria-label="Refresh this image"]', {visible: true});
     assert(retry);
     await page.evaluate(() => { (window as any).__imageRestored = true; });
     await retry.click();

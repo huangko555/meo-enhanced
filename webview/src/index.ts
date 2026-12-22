@@ -58,6 +58,7 @@ import { createSupportLinkIcon } from './helpers/supportLinkIcon';
 import { createContentWidthControl } from './adapters/contentWidthControl';
 import { DEFAULT_EDITOR_CONTENT_WIDTH, isEditorContentWidth } from '../../src/foundation/editorContentWidth';
 import { initializeDiagramExport } from './helpers/diagramExport';
+import { DocumentImageReload } from './editor/imageReload';
 import { setImageSrcResolver, initializeImageHandling, resolveImageSrc, settleImageSrcRequest, handleSavedImagePath, handleImagePaste, refreshWikiImagePresentations } from './helpers/images';
 import { initializeHtmlStyles, acceptHtmlStyles } from './adapters/htmlStylesTransport';
 import { createGitClient } from './helpers/gitClient';
@@ -2074,6 +2075,7 @@ const documentBlocks = createDocumentBlocks({
   saveState: documentBlockViews => vscode.setState({ ...(vscode.getState() as object ?? {}), documentBlockViews })
 });
 let currentDocumentUri: string | null = null;
+const imageReload = new DocumentImageReload();
 const imageIntrinsicSizes = new Map<string, ImageIntrinsicSize>();
 const acceptImageIntrinsicSizes = (entries: readonly ImageIntrinsicSize[]) => {
   for (const entry of entries) {
@@ -2108,7 +2110,7 @@ function createPreviewSession(options: Omit<PreviewOptions, keyof ReturnType<typ
 }
 
 const { controller: previewController, adapter: previewAdapter } = createPreviewSession({
-  headingFolds, tableLayouts,
+  headingFolds, tableLayouts, imageReload,
   takeOpeningPreview: () => { const prepared = openingPreview; openingPreview = undefined; return prepared; },
   refreshDocumentBlocks: documentBlocks.refreshPreview,
   optionsMenu: previewOptionsPanel,
@@ -4071,6 +4073,7 @@ const mountEditorForMode = async (mode: 'live' | 'source', signal: AbortSignal):
     initialTableStickyHeaderEnabled: tableStickyHeaderEnabled,
     initialLatexDelimiters: latexDelimiters,
     initialDiagnostics: markdownlint.merge(pendingDiagnostics),
+    imageReload,
     initialImageIntrinsicSizes: [...imageIntrinsicSizes.values()],
     onApplyTransaction: handleLocalEditorChange,
     onRecoveryDraftChanged: handleRecoveryOnlyEditorChange,

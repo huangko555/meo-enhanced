@@ -54,7 +54,8 @@ assert.deepEqual(
   [english.editorSettings, chinese.editorSettings, english.displaySettings, chinese.displaySettings],
   ['Editor Settings', '编辑器设置', 'Display Settings', '显示设置']
 );
-assert.deepEqual([english.refreshImage, chinese.refreshImage], ['Refresh', '刷新']);
+assert.deepEqual([english.refreshImage, chinese.refreshImage], ['Refresh this image', '刷新当前图片']);
+assert.deepEqual([english.refreshAllImages, chinese.refreshAllImages], ['Refresh all images', '刷新全部图片']);
 assert.deepEqual(
   [english.constrainContentWidth, chinese.constrainContentWidth],
   ['Constrain Content Width', '限制内容宽度']

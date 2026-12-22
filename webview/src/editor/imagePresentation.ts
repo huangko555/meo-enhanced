@@ -1,4 +1,5 @@
 export type ImagePresentationView = {
+  reportRefreshFailure?(): void;
   showFallback(sourceKey: string): boolean;
   /** Receives an owned projection; presentation styling may mutate this node. */
   showImage(image: HTMLImageElement): boolean;
@@ -19,6 +20,7 @@ export type ImagePresentationHandle = {
 export type ImagePresentationFactory = {
   /** Keeps shared image resource work active until the returned release is called. */
   acquire(): () => void;
+  readonly reload: Pick<import('./imageReload').DocumentImageReload, 'refreshAll' | 'source'>;
   preload(rawSrc: string): Promise<void>;
   getIntrinsicSize(rawSrc: string): { width: number; height: number } | null;
   seedIntrinsicSizes(entries: readonly import('../../../src/foundation/imageDimensions').ImageIntrinsicSize[]): void;
