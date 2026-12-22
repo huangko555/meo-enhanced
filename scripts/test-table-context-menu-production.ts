@@ -90,6 +90,11 @@ async function main(): Promise<void> {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(String(error)));
     const menu = '.meo-edge-menu';
+    const scope = () => page.$$eval('table:not(.meo-md-html-table-sticky-table) [data-meo-menu-scope]', cells =>
+      cells.map(cell => {
+        const { tableRow, tableCol } = (cell as HTMLElement).dataset;
+        return [tableRow, tableCol, getComputedStyle(cell).boxShadow !== 'none'].join('/');
+      }));
     const selected = () => page.$eval(menu + ' [data-keyboard-active]', el => el.getAttribute('data-table-action'));
     const open = async () => {
       await page.keyboard.down('Shift');
@@ -178,6 +183,7 @@ async function main(): Promise<void> {
       });
       await open();
       assert.equal(await selected(), 'insert-row-above');
+      assert.deepEqual(await scope(), ['1/0/true', '1/1/true', '1/2/true']);
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
       assert.equal(await selected(), 'move-row-down', 'Skip disabled move-up on the first row');
@@ -187,6 +193,7 @@ async function main(): Promise<void> {
       assert.equal(await selected(), 'insert-row-above');
       await page.keyboard.press('ArrowRight');
       assert.equal(await selected(), 'insert-column-left');
+      assert.deepEqual(await scope(), ['0/0/true', '1/0/true', '2/0/true']);
       assert.ok(await page.$('[data-table-action="move-column-left"]:disabled'));
       assert.ok(await page.$('[data-table-action="align-left"][aria-pressed="true"]'));
       const appearance = await page.evaluate(() => {
@@ -219,6 +226,7 @@ async function main(): Promise<void> {
       assert.equal(await page.$('[data-menu-edge=table]'), null);
       await page.keyboard.press('Escape');
       assert.equal(await page.$(menu), null);
+      assert.deepEqual(await scope(), []);
       assert.deepEqual(await page.evaluate(() => {
         const input = document.activeElement as HTMLTextAreaElement;
         return [input === (window as any).activeCell, input.selectionStart, input.selectionEnd, input.selectionDirection,

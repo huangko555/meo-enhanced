@@ -7270,6 +7270,15 @@ html[data-meo-ui-contrast='high'] .cm-editor .meo-md-html-table {
     inset var(--meo-table-outline-width) 0 0 var(--meo-table-sel-left);
 }
 
+.meo-column-marker, .cm-editor .meo-md-html-table {
+  --meo-table-selection-fill: color-mix(in srgb, var(--meo-semantic-tableSelectionBorder) 14%, transparent);
+}
+
+/* Paint behind content, independently of the real selection fill and outline. */
+.cm-editor .meo-md-html-table [data-meo-menu-scope] {
+  box-shadow: inset 0 0 0 100vmax var(--meo-table-selection-fill);
+}
+
 .cm-editor .meo-md-html-table th.meo-md-html-table-cell-selected::before,
 .cm-editor .meo-md-html-table td.meo-md-html-table-cell-selected::before {
   content: '';
@@ -7277,7 +7286,7 @@ html[data-meo-ui-contrast='high'] .cm-editor .meo-md-html-table {
   z-index: 0;
   inset: 0;
   pointer-events: none;
-  background: color-mix(in srgb, var(--meo-semantic-tableSelectionBorder) 14%, transparent);
+  background: var(--meo-table-selection-fill);
 }
 
 .cm-editor .meo-md-html-table th.meo-md-html-table-cell-selected-top,

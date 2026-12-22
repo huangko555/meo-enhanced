@@ -4,7 +4,8 @@ import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { trackHoverMenu } from '../adapters/hoverMenu';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
-import { action, columnPriorityActions, tableWidthActions, headerApproach, trackHeaderAbove, menuIcon, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
+import { action, columnPriorityActions, tableWidthActions, headerApproach, trackHeaderAbove, menuIcon,
+  markMenuScope, positionColumnMenu, updateColumnMarker, type ColumnMenuSource, type HeaderBand } from './tableColumnMenu';
 
 type Edge = 'column' | 'row';
 type State = {
@@ -23,7 +24,7 @@ type Commands = {
 };
 
 type Scope = { edge: Edge; first: number; last: number; target: TableCommandTarget };
-type HeaderBand = { left: number; right: number; top: number };
+type VisibleHeader = HeaderBand & { nearTop: boolean };
 
 // A handle outside the selection acts on just its own row or column.
 function scopeFor(edge: Edge, index: number, state: State): Scope {
@@ -213,10 +214,10 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   const wrap = table.parentElement!;
   const lifetime = new AbortController();
   const options = { capture: true, signal: lifetime.signal };
-  const controls = new Map<Edge, { button: HTMLButtonElement; scope: Scope; band?: HeaderBand }>();
+  const controls = new Map<Edge, { button: HTMLButtonElement; scope: Scope; band?: VisibleHeader }>();
   let hovered: HTMLTableCellElement | null = null;
   let overControls = false;
-  let popup: { panel: HTMLElement; trigger: HTMLButtonElement; scope: Scope } | undefined;
+  let popup: { panel: HTMLElement; trigger: HTMLButtonElement; scope: Scope; clearScope(): void } | undefined;
   let submenu: { panel: HTMLElement; trigger: HTMLButtonElement; events: AbortController } | undefined;
   let refreshLanguage: (() => void) | undefined;
   let keyboardOwner: Element | null = null;
@@ -249,6 +250,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     activeItem = undefined;
     refreshLanguage = undefined;
     popup.trigger.ariaExpanded = 'false';
+    popup.clearScope();
     if (controls.get(popup.scope.edge)?.button !== popup.trigger) popup.trigger.remove();
     popup.panel.remove();
     overControls = false;
@@ -290,14 +292,17 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     const control = controls.get(edge);
     if (!control || !source.isCurrent()) return;
     close();
-    const { button, scope } = control;
+    const { button, scope, band } = control;
     const state = commands.state();
     const line = source.lineFor(table);
     const panel = document.createElement('div');
     panel.className = 'meo-layout-actions meo-column-menu meo-edge-menu';
     panel.dataset.menuEdge = edge;
     panel.setAttribute('role', 'group');
-    popup = { panel, trigger: button, scope };
+    const unmark = markMenuScope(table, edge, scope.first, scope.last);
+    const copy = edge === 'column' ? sticky.querySelector('table') : null;
+    const unmarkCopy = copy ? markMenuScope(copy, edge, scope.first, scope.last) : undefined;
+    popup = { panel, trigger: button, scope, clearScope() { unmark(); unmarkCopy?.(); } };
     if (keyboard) {
       // Keep native cell selection, composition and draft ownership in the editor.
       keyboardOwner = document.activeElement;
@@ -325,23 +330,18 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       panel.setAttribute('aria-label', button.getAttribute('aria-label')!);
       panel.style.removeProperty('max-height');
       if (!panel.isConnected) document.body.append(panel);
-      const r = button.getBoundingClientRect();
-      const width = panel.getBoundingClientRect().width;
-      const above = edge !== 'row' && window.innerHeight - r.bottom < panel.offsetHeight + 12
-        && r.top > window.innerHeight - r.bottom;
-      panel.classList.toggle('is-above', above);
-      const space = edge === 'row' ? window.innerHeight - 16 : (above ? r.top : window.innerHeight - r.bottom) - 12;
-      panel.style.maxHeight = Math.max(44, space) + 'px';
-      const row = controls.get('row')?.button.getBoundingClientRect();
-      const column = controls.get('column')?.button.getBoundingClientRect();
-      const left = edge === 'row' ? r.right + 5 : r.left + (r.width - width) / 2;
-      const top = edge === 'row' ? r.top - 8 : above ? r.top - panel.offsetHeight - 4 : r.bottom + 4;
-      // Leave the other handle reachable, especially in a narrow first column.
-      const minX = row && edge !== 'row' && row.bottom > top && row.top < top + panel.offsetHeight ? row.right + 5 : 8;
-      const minY = edge === 'row' && column && column.bottom > top && column.top < top + panel.offsetHeight
-        ? column.bottom + 4 : 8;
-      panel.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, Math.max(minX, left))) + 'px';
-      panel.style.top = Math.max(8, Math.min(window.innerHeight - panel.offsetHeight - 8, Math.max(minY, top))) + 'px';
+      if (band) {
+        positionColumnMenu(panel, band, 8, controls.get('row')?.button.getBoundingClientRect());
+      } else {
+        const r = button.getBoundingClientRect();
+        panel.style.maxHeight = Math.max(44, window.innerHeight - 16) + 'px';
+        const width = panel.getBoundingClientRect().width;
+        const column = controls.get('column')?.button.getBoundingClientRect();
+        const top = r.top - 8;
+        const minY = column && column.bottom > top && column.top < top + panel.offsetHeight ? column.bottom + 4 : 8;
+        panel.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, r.right + 5)) + 'px';
+        panel.style.top = Math.max(8, Math.min(window.innerHeight - panel.offsetHeight - 8, Math.max(minY, top))) + 'px';
+      }
       const showTable = (hover: boolean) => {
         if (submenu || !branch.isConnected || popup?.panel !== panel) return;
         const child = document.createElement('div');
@@ -413,7 +413,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       if (hovered && !shell.contains(target)) {
         // Keep the current column even when its own handle covers the probe.
         const band = controls.get('column')?.band;
-        if (band && !event.buttons && event.pointerType !== 'touch' && hovered.tagName === 'TH'
+        if (band?.nearTop && !event.buttons && event.pointerType !== 'touch' && hovered.tagName === 'TH'
           && event.clientY >= band.top - headerApproach && event.clientY < band.top
           && event.clientX >= band.left && event.clientX < band.right) return;
         hovered = null;
@@ -511,7 +511,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     const range = state.target.selection;
     refreshLanguage?.();
     const zh = language() === 'zh-CN';
-    const at = (scope: Scope, x: number, y: number, name: string, band?: HeaderBand) => {
+    const at = (scope: Scope, x: number, y: number, name: string, band?: VisibleHeader) => {
       const edge = scope.edge;
       // Keep the clicked handle and its command scope pinned. A second
       // handle can follow the pointer without retargeting the open menu.
@@ -520,7 +520,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         (popup.scope.first === scope.first && popup.scope.last === scope.last))) {
         if (current?.button !== popup.trigger) {
           current?.button.remove();
-          controls.set(edge, { button: popup.trigger, scope: popup.scope });
+          controls.set(edge, { button: popup.trigger, scope: popup.scope, band });
         }
         popup.trigger.setAttribute('aria-label', name);
         popup.panel.setAttribute('aria-label', name);
@@ -556,8 +556,9 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       if (x2 > x1) {
         const name = scope.first === scope.last ? start.innerText.trim() || (zh ? '第 ' + (col + 1) + ' 列' : 'Column ' + (col + 1))
           : (scope.last - scope.first + 1) + (zh ? ' 列' : ' columns');
-        at(scope, (x1 + x2) / 2, head.top, name,
-          head.top < view.top + headerApproach ? { left: x1, right: x2, top: head.top } : undefined);
+        at(scope, (x1 + x2) / 2, head.top, name, {
+          left: x1, right: x2, top: head.top, bottom: head.bottom, nearTop: head.top < view.top + headerApproach
+        });
       } else remove('column');
     } else if (!popup) remove('column');
     // The floating header is a navigation copy. Only real rows own row actions.

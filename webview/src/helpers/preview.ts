@@ -283,6 +283,10 @@ body {
   word-break: break-word;
 }
 
+.meo-table-scroll [data-meo-menu-scope] {
+  box-shadow: inset 0 0 0 100vmax var(--meo-table-selection-fill);
+}
+
 .meo-table-scroll :is(pre, code),
 .meo-export-html-block.meo-preview-table-only-html :is(pre, code) {
   max-width: 100%;

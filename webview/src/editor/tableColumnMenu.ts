@@ -117,6 +117,56 @@ export function tableWidthActions(layouts: TableLayouts | undefined, line: numbe
 export const headerApproach = 20;
 const previewInset = 6;
 
+export type HeaderBand = { left: number; right: number; top: number; bottom: number };
+
+// Only touch mounted cells. The sticky header is a separate copy and gap rows
+// stand in for unmounted content, not for a real cell in column zero.
+export function markMenuScope(table: HTMLTableElement, edge: 'row' | 'column', first: number, last: number) {
+  for (const row of table.rows) {
+    if (row.classList.contains('meo-table-row-gap')) continue;
+    if (edge === 'row') {
+      const index = Number(row.cells[0]?.dataset.tableRow);
+      if (!(index >= first && index <= last)) continue;
+      for (const cell of row.cells) cell.dataset.meoMenuScope = '';
+    } else {
+      for (let i = first; i <= last && i < row.cells.length; i++) row.cells[i].dataset.meoMenuScope = '';
+    }
+  }
+  // A header rebuilt for a content change may have copied the marker.
+  return () => {
+    for (const cell of table.querySelectorAll('[data-meo-menu-scope]')) cell.removeAttribute('data-meo-menu-scope');
+  };
+}
+
+export function positionColumnMenu(panel: HTMLElement, band: HeaderBand, minTop: number, row?: DOMRect) {
+  const { left, right, top, bottom } = band;
+  const center = (left + right) / 2;
+  const width = panel.getBoundingClientRect().width;
+  const maxX = window.innerWidth - width - 8;
+  const height = panel.offsetHeight;
+  const below = top + 9;
+  const lowerEdge = window.innerHeight - 8;
+  const above = lowerEdge - below < height && top - 9 - minTop > lowerEdge - below;
+  const minX = (y: number) => row && row.bottom > y && row.top < y + height ? row.right + 5 : 8;
+  let x = center - width / 2;
+  let y = above ? top - 9 - height : below;
+  // Use the standard menu width as a fixed travel limit. Changing the UI
+  // language shouldn't make the same column count as wide.
+  if (!above) {
+    const near = right - left <= 300;
+    const after = Math.max(right + 5, center + 17);
+    const before = Math.min(left - 5, center - 17) - width;
+    if (near && after <= maxX) x = after;
+    else if (near && before >= minX(y)) x = before;
+    // A tall header should still leave room for the four insert/move commands.
+    else if (lowerEdge - bottom - 4 >= Math.min(height, 4 * 28)) y = Math.max(y, bottom + 4);
+  }
+  panel.classList.toggle('is-above', above);
+  panel.style.maxHeight = Math.max(44, above ? top - 9 - minTop : lowerEdge - y) + 'px';
+  panel.style.left = Math.max(8, Math.min(maxX, Math.max(minX(y), x))) + 'px';
+  panel.style.top = Math.max(minTop, Math.min(lowerEdge - panel.offsetHeight, y)) + 'px';
+}
+
 // Events above the scroller or Preview frame are delivered to the host.
 // Observe them once per viewport, without adding a hit target over the toolbar.
 export function trackHeaderAbove(viewport: HTMLElement, doc: Document, show: (cell: HTMLTableCellElement) => void) {
@@ -180,8 +230,10 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
     const events = new AbortController();
     const options = { capture: true, signal: events.signal };
     let menu: HTMLElement | undefined;
+    let clearScope: (() => void) | undefined;
     const close = () => {
       events.abort();
+      clearScope?.();
       menu?.remove();
       marker.remove();
       if (shown?.marker === marker) shown = undefined;
@@ -214,18 +266,7 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       menu.replaceChildren(actions);
       menu.onmousedown = e => e.preventDefault();
       if (!menu.isConnected) document.body.append(menu);
-      const width = menu.getBoundingClientRect().width;
-      const left = Math.max(8, Math.min(window.innerWidth - width - 8, center - width / 2));
-      const top = anchor - 9;
-      const below = anchor + 9;
-      const above = window.innerHeight - below < menu.offsetHeight + 9
-        && top - originY > window.innerHeight - below;
-      const edge = above ? top : below;
-      const space = (above ? edge - originY : window.innerHeight - edge) - 9;
-      menu.classList.toggle('is-above', above);
-      menu.style.maxHeight = Math.max(42, space) + 'px';
-      menu.style.left = left + 'px';
-      menu.style.top = (above ? edge - menu.offsetHeight : edge) + 'px';
+      positionColumnMenu(menu, { left: start, right: end, top: anchor, bottom: originY + rect.bottom }, originY + 8);
     };
     marker.onmousedown = e => e.preventDefault();
     marker.onclick = () => {
@@ -237,6 +278,10 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       marker.ariaExpanded = 'true';
       render();
       if (events.signal.aborted) return;
+      // Preview is in a separate document and cannot inherit the editor's fill.
+      table.style.setProperty('--meo-table-selection-fill', getComputedStyle(marker).getPropertyValue('--meo-table-selection-fill'));
+      const unmark = markMenuScope(table, 'column', index, index);
+      clearScope = () => { unmark(); table.style.removeProperty('--meo-table-selection-fill'); };
       const observer = new MutationObserver(render);
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
       events.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
