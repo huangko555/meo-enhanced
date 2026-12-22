@@ -24,6 +24,8 @@ export type TaskResult = {
   status: 'running' | 'passed' | 'failed' | 'reused';
   startedAt: string;
   seconds?: number;
+  queueSeconds?: number;
+  executionSeconds?: number;
   exitCode?: number;
   childPid?: number;
   error?: string;
@@ -41,6 +43,7 @@ export type WorkflowReport = {
   candidate?: string;
   planHash: string;
   artifactHash?: string;
+  gapPlan?: { file: string; sha256: string };
   status: 'running' | 'passed' | 'failed' | 'invalidated';
   startedAt: string;
   completedAt?: string;
@@ -64,6 +67,12 @@ function verifyEvidence(prior: TaskResult): void {
   }
 }
 
+export function workflowResource(command: TestWorkflowCommand, resources: Record<string, 'process' | 'exclusive'>) {
+  const name = command.args.join(' ');
+  if (name === 'run typecheck' || name === 'run architecture:check') return 'process';
+  return resources[command.args[0]!] ?? resources[name] ?? 'exclusive';
+}
+
 export function prepareWorkflow(plan: TestWorkflowPlan, scripts: Record<string, string>, resources?: Record<string, 'process' | 'exclusive'>, captureBrowser?: string): WorkflowStage[] {
   for (const stage of plan.stages) {
     if (!stage.commands.length || !Number.isInteger(stage.maxConcurrency ?? 1) || (stage.maxConcurrency ?? 1) < 1) {
@@ -81,14 +90,14 @@ export function prepareWorkflow(plan: TestWorkflowPlan, scripts: Record<string, 
         command: captureBrowser && leaf.args[0] === 'scripts/test-block-editing-handoffs.ts'
           ? { ...leaf, env: { ...leaf.env, MEO_TEST_BROWSER: captureBrowser } } : leaf,
         reusable: leaf.args[0]?.startsWith('scripts/test-') === true,
-        ...(resources ? { resource: resources[leaf.args[0]!] ?? resources[leaf.args.join(' ')] ?? 'exclusive' } : {})
+        ...(resources ? { resource: workflowResource(leaf, resources) } : {})
       })))
   }));
 }
 
 export function readResumeReport(path: string, fingerprint: string, planHash: string): WorkflowReport {
   const report = JSON.parse(readFileSync(path, 'utf8')) as WorkflowReport;
-  if (report.schemaVersion !== 1 || report.fingerprint !== fingerprint || report.planHash !== planHash
+  if (report.schemaVersion !== 1 || report.gapPlan || report.fingerprint !== fingerprint || report.planHash !== planHash
     || !Array.isArray(report.tasks) || !Array.isArray(report.stages)) {
     throw new Error('Cannot resume: source, dependencies, runtime, environment or test plan changed. Start a fresh run.');
   }
@@ -183,7 +192,7 @@ export async function executeWorkflow(options: {
               const source = await existing;
               verifyEvidence(source);
               const result: TaskResult = { ...source, id: task.id, command: task.command,
-                status: source.status === 'failed' ? 'failed' : 'reused', seconds: 0,
+                status: source.status === 'failed' ? 'failed' : 'reused', seconds: 0, queueSeconds: 0, executionSeconds: 0,
                 evidence: `current#${source.id}` };
               report.tasks.push(result);
               stageFailed ||= result.status === 'failed';
@@ -213,8 +222,13 @@ export async function executeWorkflow(options: {
             if (options.deduplicate && task.reusable) executions.set(key, new Promise(resolve => { settle = resolve; }));
             try {
               const release = await acquire(task.resource ?? 'process');
+              const acquired = performance.now();
+              result.queueSeconds = (acquired - taskStarted) / 1000;
               try { result.exitCode = await run(task, result); }
-              finally { release(); }
+              finally {
+                result.executionSeconds = (performance.now() - acquired) / 1000;
+                release();
+              }
               result.status = result.exitCode === 0 ? 'passed' : 'failed';
             } catch (error) {
               result.status = 'failed';
@@ -237,7 +251,12 @@ export async function executeWorkflow(options: {
       log(`${stage.title}: ${report.stages.at(-1)!.seconds.toFixed(1)}s wall time`);
       if (stage.prerequisite) {
         if (stageFailed) throw new Error('Production build failed; dependent tests were not executed.');
-        report.artifactHash = artifacts();
+        const built = artifacts();
+        if (report.gapPlan && report.artifactHash !== built) {
+          report.status = 'invalidated';
+          throw new Error('Build changed since evidence review. Reassess coverage before running gaps.');
+        }
+        report.artifactHash = built;
       }
       persist();
       if (stageFailed && !options.collectFailures) throw new Error(`${stage.title} failed.`);

@@ -151,6 +151,7 @@ try {
     assert.equal(calls, 2, 'Identical concurrent and later invocations share execution; different arguments execute');
     assert.equal(report.tasks.length, 5, 'Every logical coverage item retains a receipt');
     assert.equal(report.tasks.filter(task => task.evidence?.startsWith('current#')).length, 2);
+    assert.ok(report.tasks.filter(task => task.evidence).every(task => task.executionSeconds === 0 && task.queueSeconds === 0));
     assert.equal(report.status, exitCode ? 'failed' : 'passed', 'A failed duplicate cannot be retried to green');
   }
   const resourcePlan: TestWorkflowPlan = { ...plan, stages: [{ title: 'resources', maxConcurrency: 3,
@@ -161,7 +162,8 @@ try {
   assert.equal(resourceStages[0]!.groups[3]![0]!.resource, 'exclusive', 'Unknown resources stay exclusive');
   let running = 0;
   let browserRunning = false;
-  await executeWorkflow({ stages: resourceStages, report: createReport(), inputs: () => 'input', artifacts: () => 'artifact',
+  const timed = createReport();
+  await executeWorkflow({ stages: resourceStages, report: timed, inputs: () => 'input', artifacts: () => 'artifact',
     persist: () => {}, log: () => {}, run: async task => {
       assert.equal(browserRunning, false, 'Other tasks cannot run while an exclusive test owns resources');
       if (task.resource === 'exclusive') { assert.equal(running, 0); browserRunning = true; }
@@ -171,6 +173,19 @@ try {
       browserRunning = false;
       return 0;
     } });
+  assert.ok(timed.tasks.every(task => task.executionSeconds! > 0 && task.queueSeconds! >= 0
+    && task.seconds! + 0.001 >= task.executionSeconds! + task.queueSeconds!));
+  assert.ok(timed.tasks[1]!.queueSeconds! >= timed.tasks[0]!.executionSeconds! - 0.001,
+    'Exclusive command reports its wait separately from execution');
+  const reviewed = createReport();
+  reviewed.gapPlan = { file: 'coverage.json', sha256: digest('plan') };
+  reviewed.artifactHash = 'reviewed';
+  await assert.rejects(executeWorkflow({ stages, report: reviewed, inputs: () => 'input', artifacts: () => 'new-build',
+    persist: () => {}, log: () => {}, run: async () => 0 }), /Build changed since evidence review/);
+  assert.equal(reviewed.status, 'invalidated');
+  assert.equal(reviewed.tasks.length, 1);
+  saveReport(join(root, 'gaps'), { ...reviewed, status: 'passed' });
+  assert.throws(() => readResumeReport(join(root, 'gaps/report.json'), 'input', reviewed.planHash), /changed/);
   const previous = createReport();
   previous.status = 'passed'; previous.artifactHash = 'artifact';
   previous.tasks = stages.flatMap(stage => stage.groups.flat()).map(task => ({

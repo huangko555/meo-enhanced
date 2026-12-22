@@ -11,7 +11,7 @@ unnecessary whole-gate reruns and hand-maintained continuation scripts.
 bun run acceptance:evidence -- --baseline=<accepted-commit> --environment=<required-environment> --document=<disposable-rich-document> --report=<previous-report.json> --output=.local/acceptance/coverage.json
 ```
 
-The command does not execute tests. It expands the **current complete release
+The planning command does not execute tests. It expands the **current complete release
 plan**, retaining every logical occurrence and exact arguments/environment while
 grouping identical executions. Choose the formal environment before running its
 checks and reuse that identifier with the review. Supply additional `--report=`
@@ -20,6 +20,16 @@ historical source candidates, verified log references and coverage dispositions.
 Omitting `--document` explicitly omits font/endurance supplements; it cannot
 establish full-document or native coverage. Supplemental ad-hoc logs still need
 the existing manual evidence review; they are not silently imported as passes.
+
+Add `--development-since=<ISO timestamp with timezone>` to include already
+completed quick and targeted reports from this checkout, including failures.
+Choose the start of development for this release. Include prior release and
+repair reports explicitly with `--report`. Check `reviewSources` for each
+report's candidate IDs and `changedPathsByCommit` for the changes since its
+own commit. Groups can overlap. Select just one verified source per reused
+command. Missing history, local edits at test time and shared dependencies
+require separate inspection. Commit identity alone cannot prove what was tested.
+No discovery or extra testing runs during development.
 
 Passing logs initially require review. Failed cases require rerun or an explicit
 cause/resolution and a verified passing replacement. A changed file list is an
@@ -89,6 +99,38 @@ browser and capture browser are included automatically. Use repeatable
 Changed or missing evidence prevents reuse. This checklist is not a passing
 complete-run report or release approval: retain independent completeness review,
 installed/native evidence and the final archive identity checks.
+
+### Run reviewed gaps
+
+Build the candidate before planning. Keep the environment and all source
+options unchanged. With `--review` and a fresh output path, inspect
+`gapPlan` first. It lists all remaining logical positions, including duplicates,
+and the distinct command count. Only explicitly reviewed test results leave
+the execution plan. Missing and undecided items run. A blocked item prevents
+launch. Build, type, architecture and package checks always run.
+
+For authorized release work, repeat with a new output file and both flags:
+
+```shell
+bun run acceptance:evidence -- --baseline=<accepted-commit> --environment=<required-environment> --document=<disposable-rich-document> --report=<previous-report.json> --review=<review.json> --output=.local/acceptance/gaps.json --run-gaps --confirm-long-run
+```
+
+Use the same development window, extra reports and runtimes as in planning.
+The command regenerates the plan from this checkout and checks the review
+snapshot. The production build must reproduce the reviewed assets before
+dependent tests start. Existing failure collection, resource leases, supplement
+prerequisites and final input checks apply. A changed candidate requires a
+fresh review. When reuse cannot be established or integration risk requires
+full execution, use the [full release entry](testing-workflow.md#long-running-gates).
+
+Keep the generated checklist and the separate gap report together. The report
+links the checklist by hash and covers only executed gaps. Match its task IDs
+and commands to the planned positions and verify each remaining position via
+its reviewed `selectedSource`. Include the gap report as an additional
+`--report` when reviewing repairs. A green gap run cannot close a historical
+failure without a cause and verified resolution, resume a full run, or serve
+as release approval. Complete the independent coverage and installed-package
+review as usual.
 
 ## Preflight the existing drivers
 

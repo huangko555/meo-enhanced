@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { createTestWorkflowPlan, parseTestWorkflowRequest, validateTestWorkflowAuthorization } from './test-workflow-policy';
 import { digest, executeWorkflow, prepareWorkflow, readResumeReport, saveReport,
-  commandIdentity, type TaskResult, type WorkflowReport, type WorkflowTask } from './test-workflow-execution';
+  commandIdentity, type TaskResult, type WorkflowReport, type WorkflowStage, type WorkflowTask } from './test-workflow-execution';
 import { artifactFingerprint, workflowFingerprint } from './test-workflow-snapshot';
 
 const help = `MEO Enhanced test workflow
@@ -83,7 +83,7 @@ async function main(): Promise<void> {
   const resources = await checkTestInventory(root);
   const scripts = readTestScripts(root);
   const captureBrowser = process.env.MEO_TEST_CAPTURE_BROWSER?.trim();
-  const stages = prepareWorkflow(plan, scripts, { ...resources, 'run typecheck': 'process', 'run architecture:check': 'process' },
+  const stages = prepareWorkflow(plan, scripts, resources,
     captureBrowser ? resolve(captureBrowser) : undefined);
   const planHash = digest(JSON.stringify(stages));
   console.log(`${plan.title} (${plan.expectedDuration})`);
@@ -113,31 +113,37 @@ async function main(): Promise<void> {
   const fingerprint = inputs();
   phase = 'after';
   const previous = resume ? { path: resolve(resume), report: readResumeReport(resolve(resume), fingerprint, planHash) } : undefined;
-  const directory = join(root, '.local', 'test-runs', `${Date.now()}-${randomUUID().slice(0, 8)}`);
-  mkdirSync(directory, { recursive: true });
   const report: WorkflowReport = { schemaVersion: 1, pid: process.pid, title: plan.title, fingerprint, planHash,
     candidate: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
     status: 'running', startedAt, preparationSeconds: (performance.now() - preparationStarted) / 1000,
     fingerprintTimings, tasks: [], stages: [] };
+  await runPreparedWorkflow({ root, stages, report, previous, inputs, release: plan.tier === 'release' });
+  if (plan.tier === 'ui-light') console.log('Build evidence only. Complete Chinese/English, light/dark visual and functional smoke separately.');
+}
+
+export async function runPreparedWorkflow({ root, stages, report, previous, inputs, release }: {
+  root: string; stages: WorkflowStage[]; report: WorkflowReport;
+  previous?: { path: string; report: WorkflowReport }; inputs: () => string; release: boolean;
+}): Promise<void> {
+  const directory = join(root, '.local', 'test-runs', `${Date.now()}-${randomUUID().slice(0, 8)}`);
+  mkdirSync(directory, { recursive: true });
   const persist = () => saveReport(directory, report);
   persist();
   console.log(`Report: ${join(directory, 'report.json')}`);
   try {
     await executeWorkflow({ stages, report, previous, persist, inputs,
-      collectFailures: plan.tier === 'release',
-      deduplicate: plan.tier === 'release',
+      collectFailures: release, deduplicate: release,
       artifacts: () => artifactFingerprint(root), run: (task, result) => runCommand(directory, task, result, persist),
       log: message => console.log(message) });
-    console.log(`\n${plan.title} passed in ${report.seconds!.toFixed(1)}s`);
+    console.log(`\n${report.title} passed in ${report.seconds!.toFixed(1)}s`);
   } finally {
     console.log(`Result: ${report.status}; report: ${join(directory, 'report.json')}`);
     console.log(`Preparation: ${report.preparationSeconds?.toFixed(1)}s; final verification: ${report.verificationSeconds?.toFixed(1) ?? 'incomplete'}s; total: ${report.seconds?.toFixed(1) ?? 'incomplete'}s`);
     console.log(`Coverage: ${report.tasks.filter(task => task.status === 'passed').length} executed passes, ${report.tasks.filter(task => task.status === 'reused').length} evidence references, ${report.tasks.filter(task => task.status === 'failed').length} failures`);
-    const slowest = report.tasks.filter(task => task.status !== 'reused' && task.seconds !== undefined)
-      .sort((a, b) => b.seconds! - a.seconds!).slice(0, 10);
-    for (const task of slowest) console.log(`  ${task.id}: ${task.seconds!.toFixed(1)}s (${task.status}) ${task.command?.args.join(' ') ?? ''}`);
+    const slowest = report.tasks.filter(task => !task.evidence && task.executionSeconds !== undefined)
+      .sort((a, b) => b.executionSeconds! - a.executionSeconds!).slice(0, 10);
+    for (const task of slowest) console.log(`  ${task.id}: ${task.executionSeconds!.toFixed(1)}s running, ${task.queueSeconds!.toFixed(1)}s queued (${task.status}) ${task.command?.args.join(' ') ?? ''}`);
   }
-  if (plan.tier === 'ui-light') console.log('Build evidence only. Complete Chinese/English, light/dark visual and functional smoke separately.');
 }
 
 if (import.meta.main) {

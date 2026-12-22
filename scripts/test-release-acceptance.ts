@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyEvidenceReview, createEvidenceItems, prepareEvidenceStages, summarizeEvidence, type ReuseReview } from './release-acceptance-evidence';
+import { applyEvidenceReview, createEvidenceItems, developmentReports, planEvidenceGaps, prepareEvidenceStages,
+  summarizeEvidence, validateGapRun, type ReuseReview } from './release-acceptance-evidence';
 import { readTestScripts } from './test-workflow-commands';
 import { createTestWorkflowPlan } from './test-workflow-policy';
 import { digest, prepareWorkflow, type WorkflowReport } from './test-workflow-execution';
@@ -66,6 +67,44 @@ try {
   assert.deepEqual(summarize(items).blocked, []);
   assert.deepEqual(summarize(items).knownDefects, []);
   assert.equal(report.status, 'failed'); assert.equal(report.tasks[1]!.status, 'failed');
+  assert.deepEqual(items[0]!.selectedSource, { reportHash: 'report-hash', task: 'old-pass' });
+  const fixtureStages = [{ title: 'paired', maxConcurrency: 1, prerequisite: false,
+    groups: [commands.slice(0, 2).map(task => ({ ...task, reusable: true }))] },
+    { title: 'supplement', requiresPassed: true, maxConcurrency: 1, prerequisite: false,
+      groups: [commands.slice(2).map(task => ({ ...task, reusable: true }))] }];
+  const partial = planEvidenceGaps(fixtureStages, items);
+  assert.deepEqual(partial, { stages: [fixtureStages[1]], reviewed: 1, pending: 2 },
+    'Only reviewed duplicates leave the plan. Retain arguments, environment and supplement prerequisites.');
+  assert.throws(() => validateGapRun('review', false, 1, 0), /confirm-long-run/);
+  assert.throws(() => validateGapRun('review', true, 0, 0), /complete test:release/);
+  assert.throws(() => validateGapRun('review', true, 1, 1), /blocked/);
+  validateGapRun('review', true, 1, 0);
+  const full = prepareEvidenceStages(process.cwd(), path.join(directory, 'document.md'));
+  const all = full.flatMap(stage => stage.groups.flat());
+  const synthetic = { ...report, status: 'passed' as const,
+    tasks: all.map(task => ({ ...pass, id: task.id, command: task.command })) };
+  const fullItems = createEvidenceItems(all, [{ ...sources[0]!, report: synthetic }]);
+  assert.deepEqual(planEvidenceGaps(full, fullItems).stages, full, 'Passing reports alone cannot drop checks');
+  const allReviewed: ReuseReview = { snapshot: 'all', items: [{ ...review.items[0]!, ids: fullItems.map(item => item.id),
+    source: undefined, sourceReportHash: 'report-hash', failures: undefined }] };
+  applyEvidenceReview(fullItems, 'all', allReviewed);
+  const retained = planEvidenceGaps(full, fullItems);
+  assert.deepEqual(retained.stages.flatMap(stage => stage.groups.flat()), all.filter(task => !task.reusable));
+  assert.deepEqual(retained.stages.flatMap(stage => stage.groups.flat().map(task => task.command.args.join(' '))),
+    ['run build', 'run typecheck', 'run architecture:check', 'run package:check']);
+  assert.equal(retained.reviewed + retained.pending, fullItems.length);
+  const developmentRoot = path.join(directory, '.local', 'test-runs');
+  const recent = ['Core development checks', 'Targeted history regression', 'Full release gate', 'Core development checks']
+    .map((title, index) => {
+      const dir = path.join(developmentRoot, `${Date.parse('2026-01-01')}-${index}`);
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, 'report.json');
+      fs.writeFileSync(file, JSON.stringify({ ...report, title, status: index === 3 ? 'invalidated' : report.status }));
+      return file;
+    });
+  assert.deepEqual(developmentReports(directory, '2025-12-31T00:00:00Z'), [recent[1], recent[0]]);
+  assert.deepEqual(developmentReports(directory, '2026-01-02T00:00:00Z'), []);
+  assert.throws(() => developmentReports(directory, 'yesterday'), /ISO timestamp/);
   assert.throws(() => applyEvidenceReview(items, 'current', { ...review, items: [review.items[0]!, review.items[0]!] }), /duplicate/);
 
   const comparison = path.join(directory, 'comparison.json');

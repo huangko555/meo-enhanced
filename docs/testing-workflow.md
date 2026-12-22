@@ -536,7 +536,11 @@ failures. The ledger coordinates work; it does not replace the runner's report.
 Follow these steps when starting acceptance, resuming a failed attempt, or handing
 the candidate to another agent:
 
-1. **Scope and evidence.** Compare with the last published version, map affected
+1. **Scope and evidence.** Start on one machine with the
+   [complete checklist and existing reports](release-acceptance-tools.md#prepare-the-coverage-checklist).
+   Include relevant development checks already run since the baseline. Do not
+   add development checks or background runs just to prepare a future release.
+   Compare with the last published version, map affected
    behaviors and scale paths to checks, and inspect prior failures before starting.
    Check each reusable result against product/build contents, test and shared
    fixtures, arguments/document scale, dependencies, relevant environment and
@@ -598,7 +602,10 @@ the candidate to another agent:
    Record any acceptance alongside the original failure and its comparison
    evidence. Preserve the runner's failure status, assertions and resume guards.
 6. **Complete coverage and close evidence.** Run uncovered or invalidated checks
-   with their original scope and thresholds. Use the guarded complete release
+   with their original scope and thresholds. For a reviewed subset, use the
+   [guarded gap execution](release-acceptance-tools.md#run-reviewed-gaps)
+   to retain the original command identities, resource isolation and logs.
+   Use the guarded complete release
    entry when evidence cannot be shown applicable or integration risk requires it,
    including the document for full font/endurance coverage. Otherwise summarize
    individually verified evidence in the existing acceptance report and coverage
@@ -997,7 +1004,10 @@ coverage. Keep the report and all referenced logs together.
 
 Total time starts before inventory and fingerprints. Reports include preparation,
 final verification and individual fingerprint section times, physical file/byte
-counts and shared dependency nodes. Resource wait is included in command wall time.
+counts and shared dependency nodes. Command wall time (`seconds`) includes the
+resource wait (`queueSeconds`). The slowest list ranks actual command time
+(`executionSeconds`) separately. Use stage wall times for totals, since waits
+and concurrent work overlap. Older reports cannot separate queue time.
 Input hashing reads actual bytes and retains file boundaries, directory membership
 and link targets; physical nodes are shared only within a single snapshot. The
 final snapshot reads them again. Never replace installed-content checks with only

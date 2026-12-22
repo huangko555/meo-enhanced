@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readTestScripts } from './test-workflow-commands';
-import { commandIdentity, digest, prepareWorkflow, type TaskResult, type WorkflowReport } from './test-workflow-execution';
-import { createTestWorkflowPlan } from './test-workflow-policy';
+import { commandIdentity, digest, prepareWorkflow, workflowResource, type TaskResult, type WorkflowReport, type WorkflowStage } from './test-workflow-execution';
+import { createTestWorkflowPlan, validateTestWorkflowAuthorization } from './test-workflow-policy';
+import { runPreparedWorkflow } from './test-workflow';
 import { artifactFingerprint, workflowFingerprint } from './test-workflow-snapshot';
 import { findBrowserExecutable } from './browser-test-helpers';
 
@@ -27,6 +28,7 @@ export type EvidenceItem = {
   id: string; command: { args: string[]; env?: Record<string, string> };
   occurrences: string[]; sources: EvidenceSource[];
   disposition: 'missing' | 'rerun' | 'review' | 'reuse' | 'blocked';
+  selectedSource?: { reportHash: string; task: string };
   rationale?: string;
   failures?: FailureReview[];
   blocker?: Blocker;
@@ -120,12 +122,14 @@ export function applyEvidenceReview(items: EvidenceItem[], snapshot: string, rev
       const explanations = [decision.productAndBuild, decision.testAndSharedFixtures,
         decision.argumentsAndScale, decision.dependenciesAndEnvironment];
       let failures: FailureReview[] | undefined;
+      let selectedSource: EvidenceItem['selectedSource'];
       if (decision.decision === 'reuse') {
         if (!explanations.every(hasText)) throw new Error(`Incomplete applicability review: ${item.id}`);
         const source = item.sources.find(source => decision.source
           ? source.reportHash === decision.source.reportHash && source.task === decision.source.task
           : source.reportHash === decision.sourceReportHash && source.logsVerified && ['passed', 'reused'].includes(source.status));
         if (!source?.logsVerified || !['passed', 'reused'].includes(source.status)) throw new Error(`Reuse requires verified passing logs: ${item.id}`);
+        selectedSource = { reportHash: source.reportHash, task: source.task };
         failures = item.sources.filter(source => source.status === 'failed').map(failure => {
           const resolution = decision.failures?.find(entry => entry.reportHash === failure.reportHash && entry.task === failure.task
             && hasText(entry.causeAndResolution));
@@ -137,6 +141,7 @@ export function applyEvidenceReview(items: EvidenceItem[], snapshot: string, rev
         });
       }
       item.disposition = decision.decision;
+      item.selectedSource = selectedSource;
       item.rationale = explanations.filter(Boolean).join('\n');
       item.failures = failures?.length ? failures : undefined;
       item.blocker = decision.decision === 'blocked' ? decision.blocker : undefined;
@@ -178,17 +183,63 @@ export function prepareEvidenceStages(root: string, document?: string, captureBr
   return prepareWorkflow(plan, readTestScripts(root), undefined, captureBrowser ? path.resolve(captureBrowser) : undefined);
 }
 
+// Review candidates only. A development report may describe an uncommitted tree.
+export function developmentReports(root: string, since: string): string[] {
+  const start = Date.parse(since);
+  if (!Number.isFinite(start) || !/T.*(?:Z|[+-]\d\d:\d\d)$/.test(since)) throw new Error('Use an ISO timestamp with timezone for --development-since.');
+  const runs = path.join(root, '.local', 'test-runs');
+  if (!fs.existsSync(runs)) return [];
+  const files: string[] = [];
+  for (const id of fs.readdirSync(runs).sort().reverse()) {
+    if (!/^\d+-[a-f0-9]+$/.test(id) || Number(id.split('-')[0]) < start) continue;
+    const file = path.join(runs, id, 'report.json');
+    if (!fs.existsSync(file)) continue;
+    const report: WorkflowReport = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (['passed', 'failed'].includes(report.status) && Date.parse(report.startedAt) >= start
+      && (report.title === 'Core development checks' || /^Targeted .+ regression$/.test(report.title))) files.push(file);
+  }
+  return files;
+}
+
+export function planEvidenceGaps(stages: WorkflowStage[], items: EvidenceItem[]) {
+  const byId = new Map(items.map(item => [item.id, item]));
+  const covered = new Set<string>();
+  const pending = new Set<string>();
+  const gaps = stages.map(stage => ({ ...stage, groups: stage.groups.map(group => group.filter(task => {
+    const id = digest(commandIdentity(task.command));
+    const item = byId.get(id);
+    if (!item?.occurrences.includes(task.id)) throw new Error(`Missing coverage entry for ${task.id}`);
+    if (task.reusable && item.disposition === 'reuse' && item.selectedSource) {
+      covered.add(id);
+      return false;
+    }
+    pending.add(id);
+    return true;
+  })).filter(group => group.length) })).filter(stage => stage.groups.length);
+  if (covered.size + pending.size !== items.length) throw new Error('Inconsistent release coverage.');
+  return { stages: gaps, reviewed: covered.size, pending: pending.size };
+}
+
+export function validateGapRun(reviewFile: string | undefined, confirmed: boolean, reviewed: number, blocked: number) {
+  validateTestWorkflowAuthorization(createTestWorkflowPlan({ tier: 'release', confirmLongRun: confirmed, dryRun: false }), confirmed, false);
+  if (!reviewFile || !reviewed) throw new Error('No reviewed test coverage. Use the complete test:release entry.');
+  if (blocked) throw new Error('Resolve blocked coverage before running the reviewed gaps.');
+}
+
 async function main(): Promise<void> {
+  const startedAt = new Date().toISOString(), started = performance.now();
   const args = process.argv.slice(2);
   if (!args.length || args.includes('--help')) {
     console.log('bun run acceptance:evidence -- --baseline=<commit> --output=<new.json> [--document=<file>] [--report=<report.json> ...] [--review=<review.json>] [--runtime=<browser-or-Code.exe> ...]');
     console.log('Options for the acceptance summary: --environment=<id> [--diagnostic=<environment>=<evidence-file> ...]');
+    console.log('Optional --development-since=<ISO timestamp>. Planning only unless --run-gaps --confirm-long-run and --review=<file> are supplied.');
     console.log('Lists release workflow coverage and repair decisions. Installed/native evidence and release approval follow their existing procedures.');
     return;
   }
   const options = new Map<string, string[]>();
   for (const arg of args) {
-    const match = /^--(baseline|output|document|report|review|runtime|environment|diagnostic)=(.+)$/.exec(arg);
+    if (arg === '--run-gaps' || arg === '--confirm-long-run') continue;
+    const match = /^--(baseline|output|document|report|review|runtime|environment|diagnostic|development-since)=(.+)$/.exec(arg);
     if (!match) throw new Error(`Unknown or incomplete option: ${arg}`);
     const values = options.get(match[1]!) ?? []; values.push(match[2]!); options.set(match[1]!, values);
   }
@@ -197,13 +248,21 @@ async function main(): Promise<void> {
     if (values.length > 1 || required && values.length !== 1) throw new Error(`Expected one --${name}= value`);
     return values[0];
   };
+  const execute = args.includes('--run-gaps'), confirmed = args.includes('--confirm-long-run');
+  const reviewFile = one('review');
+  if (execute && (!confirmed || !reviewFile)) throw new Error('--run-gaps requires --review and --confirm-long-run.');
+  if (confirmed && !execute) throw new Error('--confirm-long-run requires --run-gaps.');
   const root = process.cwd(), baseline = execFileSync('git', ['rev-parse', '--verify', `${one('baseline', true)!}^{commit}`], { encoding: 'utf8' }).trim();
   const output = path.resolve(one('output', true)!);
   if (fs.existsSync(output)) throw new Error('Preserve existing evidence; choose a new output file.');
   const document = one('document');
+  if (execute && document) fs.readFileSync(path.resolve(document));
   const captureBrowser = process.env.MEO_TEST_CAPTURE_BROWSER?.trim();
   const stages = prepareEvidenceStages(root, document, captureBrowser);
-  const reports = (options.get('report') ?? []).map(file => {
+  const since = one('development-since');
+  const reportFiles = new Set([...(options.get('report') ?? []).map(file => path.resolve(file)),
+    ...(since ? developmentReports(root, since) : [])]);
+  const reports = [...reportFiles].map(file => {
     const absolute = path.resolve(file), bytes = fs.readFileSync(absolute);
     return { file: absolute, hash: digest(bytes), report: JSON.parse(bytes.toString()) as WorkflowReport };
   });
@@ -223,11 +282,11 @@ async function main(): Promise<void> {
     ...source.report.tasks.flatMap(task => [task.stdout, task.stderr].filter((file): file is string => !!file && fs.existsSync(file)))]);
   const runtimes = [...new Set([findBrowserExecutable(), ...(captureBrowser ? [path.resolve(captureBrowser)] : []),
     ...(options.get('runtime') ?? []).map(file => path.resolve(file))])];
-  const input = workflowFingerprint(root, runtimes,
+  const inputs = () => workflowFingerprint(root, runtimes,
     undefined, [...evidenceFiles, ...(document ? [path.resolve(document)] : [])]);
-  const snapshot = digest(JSON.stringify({ input, artifacts: artifactFingerprint(root), items, baseline, environment,
+  const input = inputs(), artifacts = artifactFingerprint(root);
+  const snapshot = digest(JSON.stringify({ input, artifacts, items, baseline, environment,
     stages: stages.map(stage => ({ title: stage.title, requiresPassed: stage.requiresPassed, groups: stage.groups })) }));
-  const reviewFile = one('review');
   if (reviewFile) {
     const register = fs.readFileSync(path.join(root, 'docs/known-defects.md'), 'utf8');
     const activeDefects = new Set([...register.matchAll(/^\| \[(KD-\d+)\]\(#kd-\d+\) \| [^|]+ \| 已知，限定场景接受 \|/gm)].map(match => match[1]!));
@@ -235,17 +294,55 @@ async function main(): Promise<void> {
   }
   const counts = Object.fromEntries(['missing', 'rerun', 'review', 'reuse', 'blocked'].map(value => [value, items.filter(item => item.disposition === value).length]));
   const summary = summarizeEvidence(items, environment, diagnostics);
+  const gaps = planEvidenceGaps(stages, items);
+  if (execute) validateGapRun(reviewFile, confirmed, gaps.reviewed, summary.blocked.length);
+  const changes = new Map<string, string[]>([[baseline, changedAcceptancePaths(root, baseline)]]);
+  const reviewSources = reports.map(({ file, hash, report }) => {
+    const candidate = report.candidate;
+    if (candidate && /^[0-9a-f]{40}$/.test(candidate) && !changes.has(candidate)) {
+      try { changes.set(candidate, changedAcceptancePaths(root, candidate)); }
+      catch { /* Unavailable source history cannot support automatic decisions. */ }
+    }
+    const reviewIds = items.filter(item => item.disposition === 'review' && item.sources.some(source =>
+      source.reportHash === hash && source.logsVerified && ['passed', 'reused'].includes(source.status))).map(item => item.id);
+    return { file, hash, candidate, title: report.title, startedAt: report.startedAt, reviewIds };
+  });
   const reviewTemplate: ReuseReview = { snapshot, items: [{ ids: items.map(item => item.id), decision: 'rerun' }] };
   const result = { schemaVersion: 1, purpose: 'Release coverage planning; not a passing full runner or release approval',
     candidate: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), baseline,
-    changedPaths: changedAcceptancePaths(root, baseline), snapshot, runtimes, document: document ?? null,
+    changedPaths: changes.get(baseline), changedPathsByCommit: Object.fromEntries(changes), reviewSources,
+    snapshot, runtimes, document: document ?? null,
+    gapPlan: { reviewed: gaps.reviewed, pending: gaps.pending, occurrences: gaps.stages.flatMap(stage => stage.groups.flat().map(task => task.id)) },
     includesDocumentSupplements: !!document, nativeCoverage: 'Separate installed/native receipts are required',
     counts, summary, items, reviewTemplate, independentCoverageReviewRequired: true };
   fs.mkdirSync(path.dirname(output), { recursive: true });
-  fs.writeFileSync(output, JSON.stringify(result, null, 2) + '\n', { flag: 'wx' });
+  const coverage = JSON.stringify(result, null, 2) + '\n';
+  fs.writeFileSync(output, coverage, { flag: 'wx' });
   console.log(JSON.stringify({ output, snapshot, counts, environment, includesDocumentSupplements: !!document,
+    sourceReports: reports.length, reviewedTests: gaps.reviewed, pendingCommands: gaps.pending,
     repair: summary.repair.length, blocked: summary.blocked.length, knownDefects: summary.knownDefects.length,
     diagnostics: summary.diagnostics.length, pendingEvidence: summary.pendingEvidence }));
+  if (!execute) return;
+  const { checkTestInventory } = await import('./check-test-inventory');
+  const resources = await checkTestInventory(root);
+  const runnable = gaps.stages.map(stage => ({ ...stage, groups: stage.groups.map(group => group.map(task => ({
+    ...task, resource: workflowResource(task.command, resources)
+  }))) }));
+  const gapPlan = { file: output, sha256: digest(coverage) };
+  const verifyInputs = () => {
+    const matches = ({ file, sha256 }: FileEvidence) => {
+      try { return digest(fs.readFileSync(file)) === sha256; }
+      catch { return false; }
+    };
+    if (!matches(gapPlan) || !summary.knownDefects.every(entry => matches(entry.knownDefect!.comparison))) return '';
+    return inputs();
+  };
+  const report: WorkflowReport = { schemaVersion: 1, pid: process.pid, title: 'Reviewed release gaps only',
+    fingerprint: input, planHash: digest(JSON.stringify(runnable)), gapPlan, artifactHash: artifacts,
+    candidate: result.candidate, status: 'running', startedAt, preparationSeconds: (performance.now() - started) / 1000,
+    tasks: [], stages: [] };
+  await runPreparedWorkflow({ root, stages: runnable, report, inputs: verifyInputs, release: true });
+  console.log('Gap checks only. Reconcile original failures, full coverage and installed/native receipts independently.');
 }
 
 if (import.meta.main) main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
