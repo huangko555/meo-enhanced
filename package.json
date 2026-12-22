@@ -1119,6 +1119,7 @@
   "patchedDependencies": {
     "@codemirror/state@6.7.6": "patches/codemirror-state.patch",
     "@shikijs/primitive@4.2.0": "patches/shiki-primitive-empty-lines.patch",
-    "@codemirror/view@6.43.15": "patches/codemirror-view.patch"
+    "@codemirror/view@6.43.15": "patches/codemirror-view.patch",
+    "@vscode/vsce@3.9.2": "patches/vsce-file-matchers.patch"
   }
 }

@@ -1,0 +1,15 @@
+diff --git a/out/package.js b/out/package.js
+--- a/out/package.js
++++ b/out/package.js
+@@ -1302,4 +1302,9 @@
+             // Filter out files
+-            .then(({ ignore, negate }) => files.filter(f => !ignore.some(i => (0, minimatch_1.minimatch)(f, i, minimatchOptions)) ||
+-            negate.some(i => (0, minimatch_1.minimatch)(f, i.substr(1), minimatchOptions)))));
++            .then(({ ignore, negate }) => {
++            // Keep the same dot rules, negation and full file list. Compile once per listing.
++            const excludes = ignore.map(i => new minimatch_1.Minimatch(i, minimatchOptions));
++            const includes = negate.map(i => new minimatch_1.Minimatch(i.substr(1), minimatchOptions));
++            return files.filter(f => !excludes.some(pattern => pattern.match(f)) ||
++                includes.some(pattern => pattern.match(f)));
++        }));
+     });

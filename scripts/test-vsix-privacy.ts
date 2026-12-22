@@ -1,5 +1,8 @@
 import { strict as assert } from 'node:assert';
-import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assertPackageTextIsPublic } from './vsix-privacy';
 
@@ -19,4 +22,24 @@ for (const contents of ['var directory = __dirname;', 'https://github.com/huangk
   'file:///C:/example/document.md', '/usr/share/fonts/example.woff2', 'Use process.env.GITHUB_TOKEN.']) {
   assert.doesNotThrow(() => assertPackageTextIsPublic('README.md', contents, root));
 }
+// Exercise VSCE's real file collector with hidden and untracked files. Matching
+// must still see new public paths and preserve the preset exceptions.
+const fixture = mkdtempSync(join(tmpdir(), 'meo-vsix-list-'));
+try {
+  for (const file of ['package.json', '.vscodeignore']) copyFileSync(join(root, file), join(fixture, file));
+  const visible = ['README.md', 'media/.new-public-file', 'untracked.js',
+    'preview-presets/examples/default/light.css', 'preview-presets/examples/newsprint/common.css'];
+  for (const file of [...visible, '.local/private', 'tmp/.hidden/notes', '.env', 'media/file.js.map',
+    'preview-presets/examples/default/unlisted.css', 'preview-presets/examples/newsprint/dark.css']) {
+    mkdirSync(dirname(join(fixture, file)), { recursive: true });
+    writeFileSync(join(fixture, file), 'fixture');
+  }
+  const output = execFileSync('node', ['-e', `
+    const vsce = require('@vscode/vsce');
+    vsce.listFiles({ cwd: process.argv[1], packageManager: vsce.PackageManager.None })
+      .then(files => console.log(JSON.stringify(files)));
+  `, fixture], { cwd: root, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(output).sort(), [...visible, 'package.json'].sort());
+} finally { rmSync(fixture, { recursive: true, force: true }); }
+
 console.log('VSIX privacy contracts passed (all text surfaces, escaped paths and credential redaction).');
