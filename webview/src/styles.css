@@ -8613,7 +8613,7 @@ html[data-editor-appearance='dark'] body.vscode-dark
   --settings-rule: var(--meo-ui-separator);
   min-width: 0; border-radius: 12px;
   background: color-mix(in srgb, var(--meo-ui-surface-raised) 60%, var(--meo-ui-surface-field));
-  border: 1px solid color-mix(in srgb, var(--settings-rule) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--settings-rule) 74%, transparent);
   box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
 }
 html[data-editor-appearance='dark'] .settings-card {
@@ -8621,7 +8621,7 @@ html[data-editor-appearance='dark'] .settings-card {
   background: color-mix(in srgb, var(--meo-ui-surface-raised) 88%, var(--meo-ui-surface-selected));
 }
 .settings-card > .settings-item { padding: 12px var(--settings-inset); }
-.settings-card > .settings-item + .settings-item { border-top: 1px solid color-mix(in srgb, var(--settings-rule) 80%, transparent); }
+.settings-card > .settings-item + .settings-item { border-top: 1px solid color-mix(in srgb, var(--settings-rule) 64%, transparent); }
 html[data-meo-ui-contrast='high'] .settings-card {
   background: transparent; border-color: var(--meo-ui-separator); box-shadow: none;
 }
