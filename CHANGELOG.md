@@ -3,6 +3,13 @@
 This changelog retains the release history of the original Markdown Editor
 Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
+## 0.4.17
+
+- Change the comparison setting or baseline for one open document without affecting other documents. Settings now control the defaults for newly opened documents.
+- Open version history from Source mode. When the selected version matches the changes shown in the editor, history opens with a side-by-side comparison.
+- Refresh one image or all images in the document from Live or Preview.
+- Settings, Quick Actions, More Tools and Preview options now start at the top when reopened. Returning within Settings preserves your place. Menu headings and details now use consistent styling.
+
 ## 0.4.16
 
 - Live mode now renders LaTeX inside inline HTML and keeps the surrounding text color. Fixed an editor startup failure when an HTML block contains a display formula.
