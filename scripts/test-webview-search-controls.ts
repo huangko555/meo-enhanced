@@ -376,8 +376,9 @@ async function main() {
         return {
           radius: panelStyle.borderRadius,
           border: panelStyle.borderTopWidth,
-          samePanel: panelStyle.borderColor === settingsStyle.borderColor
-            && panelStyle.borderRadius === settingsStyle.borderRadius
+          menuRadius: settingsStyle.borderRadius,
+          sameSurface: panelStyle.borderColor === settingsStyle.borderColor
+            && panelStyle.borderTopWidth === settingsStyle.borderTopWidth
             && panelStyle.boxShadow === settingsStyle.boxShadow
             && panelStyle.backgroundColor === settingsStyle.backgroundColor,
           onRight: findRect.left > window.innerWidth / 2,
@@ -386,7 +387,8 @@ async function main() {
           menuOnTop: Boolean(hit && menu.contains(hit))
         };
       });
-      if (popupLayout.radius !== '12px' || popupLayout.border !== '1px' || !popupLayout.samePanel
+      if (popupLayout.radius !== '12px' || popupLayout.menuRadius !== '9px'
+        || popupLayout.border !== '1px' || !popupLayout.sameSurface
         || !popupLayout.onRight || !popupLayout.fits || !popupLayout.overlap || !popupLayout.menuOnTop) {
         throw new Error(`${appearance} search popup layout/stacking regressed: ${JSON.stringify(popupLayout)}`);
       }

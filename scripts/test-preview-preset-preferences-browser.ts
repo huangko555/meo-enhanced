@@ -149,11 +149,16 @@ try {
       return open !== closed && trigger.getAttribute('aria-expanded') === 'true'
         && [...siblings].every(el => getComputedStyle(el).borderRadius === '8px'
           && getComputedStyle(el).border === (el === trigger ? open : closed))
-        && color(selected) !== color(hovered) && [selected, hovered].every(el =>
-          color(el) !== 'rgba(0, 0, 0, 0)' && getComputedStyle(el).outlineStyle === 'none'
-          && getComputedStyle(el).borderRadius === '5px'
-          && Math.abs(el.getBoundingClientRect().left - panel.getBoundingClientRect().left - 4) < .5
-          && Math.abs(panel.getBoundingClientRect().right - el.getBoundingClientRect().right - 4) < .5);
+        && getComputedStyle(panel).borderRadius === '9px'
+        && color(selected) !== color(hovered) && [selected, hovered].every(el => {
+          const style = getComputedStyle(el);
+          // The 1px top and bottom hit borders leave a 6px painted radius on both axes.
+          return color(el) !== 'rgba(0, 0, 0, 0)' && style.outlineStyle === 'none'
+            && style.backgroundClip === 'padding-box' && style.borderWidth === '1px 0px'
+            && style.borderRadius === '6px / 7px'
+            && Math.abs(el.getBoundingClientRect().left - panel.getBoundingClientRect().left - 4) < .5
+            && Math.abs(panel.getBoundingClientRect().right - el.getBoundingClientRect().right - 4) < .5;
+        });
     }), 'Only the expanded selector has a focus border and selected and hovered rows have distinct inset, rounded backgrounds');
     await page.keyboard.press('Escape');
     await page.click('.preview-options-trigger');
