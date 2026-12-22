@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { Browser } from 'puppeteer-core';
 import { launchTestBrowser } from './browser-test-helpers';
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import {
   closeTestBrowser,
   launchOwnedTestBrowser,
@@ -421,6 +422,15 @@ await runTransientProfileCleanupChecks();
 
 const browser = await launchTestBrowser();
 try {
+  const source = '\uFEFFwindow.fixtureLoads = (window.fixtureLoads ?? 0) + 1;\r\n// 中文 📚 </script>\n';
+  const load = prepareInlineBundle(source);
+  for (const fallback of [false, true]) {
+    const page = await browser.newPage();
+    if (fallback) await page.evaluate(() => Object.defineProperty(Uint8Array, 'fromBase64', { value: undefined }));
+    await load(page);
+    assert.deepEqual(await page.evaluate(() => [document.scripts[0]?.text, (window as any).fixtureLoads]), [source, 1]);
+    await page.close();
+  }
   console.log(`browser launch checks passed (${await browser.version()})`);
 } finally {
   await browser.close();

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { tableShortcutCommands } from '../webview/src/application/tableCommand';
 import { emptyMarkdownTable } from '../webview/src/application/delimitedTable';
 import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import { saveClipboardImageFile } from '../src/host/clipboardImageSave';
 import { createImageStorageHost, type ImageStorageContext } from '../src/host/imageStorage';
 import type { ImageLocationRequest } from '../src/protocol/imageStorage';
@@ -23,6 +24,7 @@ import { darkDefaultLiveStrongForeground } from '../src/shared/markdownContentSt
 const logoDataUrl = 'data:image/png;base64,' + (await fs.readFile('logo.png')).toString('base64');
 const build = await Bun.build({ entrypoints: ['scripts/test-settings-window-production-entry.ts'], target: 'browser', format: 'iife' });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const browser = await launchTestBrowser();
 let page = await browser.newPage();
 let imagePasteRoot: string | null = null;
@@ -321,7 +323,7 @@ try {
       }});
     ` });
     if (stubMermaid) await page.evaluate(() => { (window as any).mermaid = { initialize() {}, async render() { return { svg: '<svg viewBox="0 0 120 60"><text x="4" y="20">diagram</text></svg>' }; } }; });
-    await page.addScriptTag({ content: await build.outputs[0].text() });
+    await loadBundle(page);
     assert.equal(await page.$('.settings-window'), null, 'The production shell must defer the closed settings window');
     await page.evaluate(({ text, mode, outline, legacyStrongColoring, documentCheckGroup, documentId }) => {
       const global = window as any; global.__preferences = { input: { ...global.EditingSettingsHarness.defaultInputAssistance }, shortcuts: {} };
@@ -5002,7 +5004,7 @@ try {
       await reopened.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
       await reopened.addStyleTag({ path: 'webview/src/styles.css' });
       await reopened.addScriptTag({ content: 'window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(){}});' });
-      await reopened.addScriptTag({ content: await build.outputs[0].text() });
+      await loadBundle(reopened);
       await reopened.evaluate(initial => window.dispatchEvent(new MessageEvent('message', { data: initial })), initial);
       await reopened.waitForSelector(`.cm-editor.meo-mode-${mode}`);
       await reopened.evaluate(async () => {

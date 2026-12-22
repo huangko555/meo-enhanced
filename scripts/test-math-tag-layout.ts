@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { launchTestBrowser } from './browser-test-helpers';
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import exportRuntime from '../src/export/runtime';
 import { fitBlockMathForPdf, preparePdfPagination } from '../src/export/pdfRenderer';
 import { decodeHostToWebviewMessage, decodeWebviewToHostMessage } from '../src/protocol/messages';
@@ -137,7 +138,7 @@ const build = await Bun.build({
   target: 'browser', format: 'iife'
 });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
-const bundle = await build.outputs[0]!.text();
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const browser = await launchTestBrowser();
 try {
   for (const { preset, appearance, uiLanguage } of presetCases) {
@@ -184,7 +185,7 @@ try {
             await page.addStyleTag({ url: katexHref });
             await page.evaluate(href => { document.body.dataset.meoKatexSrc = href; }, katexHref);
             await page.addScriptTag({ content: `window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(message){window.__renderMathTagPreview(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent('message',{data:response}));});}});` });
-            await page.addScriptTag({ content: bundle });
+            await loadBundle(page);
             await page.evaluate(({ text, mode, appearance, uiLanguage, preset, customPreset }) => {
               window.dispatchEvent(new MessageEvent('message', { data: {
                 type: 'init', documentId: 'file:///math-tag-layout.md', text, version: 1,
