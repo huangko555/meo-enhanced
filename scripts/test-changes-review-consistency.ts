@@ -2054,7 +2054,7 @@ async function main(): Promise<void> {
         } else {
           assert.equal(state.background, settingsHover.background);
           assert.equal(state.color, settingsHover.color);
-          assert.equal(state.radius, '5px / 6px', 'The 1px vertical hit border leaves a 5px fill radius');
+          assert.equal(state.radius, '6px / 7px', 'The 1px vertical hit border leaves a 6px fill radius');
         }
       }
       const headings = await page.$$eval('.comparison-versions .changes-review-section-label, .changes-review-panel .changes-review-section-label',

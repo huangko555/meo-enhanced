@@ -20,7 +20,7 @@ const menuStyles = `
 html body .meo-block-menu[popover] > [role=menuitem] {
   box-sizing: border-box; display: flex; position: static; justify-content: flex-start; align-items: center;
   width: 100%; min-height: 28px; height: auto; padding: 3px 12px;
-  border: solid transparent; border-width: 1px 4px; border-radius: 9px / 6px; background-clip: padding-box !important;
+  border: solid transparent; border-width: 1px 4px; border-radius: 10px / 7px; background-clip: padding-box !important;
   font: inherit; color: inherit; background: transparent; cursor: pointer; outline: none;
 }
 html body .meo-block-menu[popover] > [role=menuitem][hidden] { display: none; }

@@ -460,7 +460,7 @@ try {
           const rect = row.getBoundingClientRect();
           const style = getComputedStyle(row);
           return Math.abs(rect.left - left) < .5 && Math.abs(rect.right - right) < .5
-            && style.borderRadius === '9px / 6px' && style.borderWidth === '1px 4px' && style.backgroundClip === 'padding-box';
+            && style.borderRadius === '10px / 7px' && style.borderWidth === '1px 4px' && style.backgroundClip === 'padding-box';
         })) throw new Error('Quick actions need inset rounded fills, full-width hit areas and a full search divider');
         const groups = list.querySelectorAll('.meo-actions-group');
         const first = rows.filter(row => groups[1] && row.compareDocumentPosition(groups[1]) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -3093,7 +3093,7 @@ try {
         radius: getComputedStyle(option).borderRadius,
       };
     });
-    assert.deepEqual(menu, { scrollable: true, scrollbarWidth: '10px', gutter: 0, insets: [4, 4], radius: '5px / 6px' });
+    assert.deepEqual(menu, { scrollable: true, scrollbarWidth: '10px', gutter: 0, insets: [4, 4], radius: '6px / 7px' });
     assert.equal(await page.$eval(codeBlock + ' .settings-shortcut-picker-name', option => option.textContent), '代码块');
     assert.ok(await page.$eval(pickerResults, list => Array.from(list.children).every(option => option.matches('button[data-shortcut-choice]'))),
       'The step menu is one continuous list of options');
@@ -4261,7 +4261,7 @@ try {
             hitRows: [hit(Math.round(b.top) - 1), hit(Math.round(b.top))],
             distinct: last.matches(':hover') && style.backgroundColor !== getComputedStyle(selected).backgroundColor
           };
-        }), { corners: ['9px', '5px / 6px', 'padding-box'], insets: [4, 4, 4, 4], gap: 2,
+        }), { corners: ['9px', '6px / 7px', 'padding-box'], insets: [4, 4, 4, 4], gap: 2,
           hitRows: ['recent-save', 'git-head'], distinct: true });
         assert.deepEqual(await page.$$eval(panel + ' [role=option]', rows => rows.map(row => row.textContent)),
           lang === 'zh-CN' ? ['不比较', '最近保存版本', '本轮修改前版本', 'Git 最新提交']

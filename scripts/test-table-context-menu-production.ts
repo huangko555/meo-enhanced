@@ -284,7 +284,7 @@ async function main(): Promise<void> {
           moveGap: move.getBoundingClientRect().top - b.bottom + 2 * y,
           separator: [Math.abs(line.width - box.width) < .5, line.top - rows[3]!.getBoundingClientRect().bottom + y]
         };
-      }), { radius: '9px', clip: 'padding-box', innerRadius: [5, 5], edges: [4, 4, 4, 4],
+      }), { radius: '9px', clip: 'padding-box', innerRadius: [6, 6], edges: [4, 4, 4, 4],
         hitGap: 0, paintGap: 2, moveGap: 8, separator: [true, 4] });
       assert.deepEqual(await scope(), ['0/0/true', '1/0/true', '2/0/true']);
       assert.ok(await page.$('[data-table-action="move-column-left"]:disabled'));

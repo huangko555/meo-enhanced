@@ -1004,7 +1004,6 @@ html[data-editor-appearance='light'] .segmented-control-button:not(.is-active):i
   width: -webkit-fill-available;
   width: stretch;
   margin-inline: 4px;
-  border-radius: 5px / 6px;
 }
 /* Presets have a dedicated icon column. Reserve the same space on all other rows. */
 .preview-dropdown-panel:not(.preview-preset-dropdown-panel) .preview-dropdown-option[role='option']::after {
@@ -1415,6 +1414,7 @@ html[data-meo-ui-contrast='high'] .preview-font-picker .preview-dropdown-option:
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: stretch;
   overflow: clip;
+  border-radius: 6px;
   min-height: 28px;
 }
 .split-button > button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
@@ -10790,7 +10790,7 @@ html[data-meo-ui-contrast='normal'] :is(
 .more-tools-panel > .more-tools-width-row { padding-inline: 50px 12px; }
 .more-tools-panel > .more-tools-width-row::before { left: 36px; }
 
-/* 9px outside = 4px gutter + 5px highlight. Keep the entire command
+/* Add transparent hit borders to the 6px fill radius. Keep commands
    clickable, including the gutter on the way to a submenu. */
 html[data-meo-ui-contrast] :is(.heading-dropdown, .is-insert-menu, .preview-dropdown-panel,
     .meo-layout-actions, .meo-check-options, .meo-rule-menu, .meo-paste-options-menu,
@@ -10802,19 +10802,19 @@ html[data-meo-ui-contrast] :is(.heading-dropdown, .is-insert-menu, .preview-drop
   box-sizing: border-box;
   border: solid transparent;
   border-width: 1px 4px;
-  border-radius: 9px / 6px;
+  border-radius: 10px / 7px;
   /* State-specific background shorthands must not repaint the transparent hit area. */
   background-clip: padding-box !important;
 }
 .preview-dropdown-option[role='option'], .changes-review-option[role='menuitemradio'] {
   border-inline-width: 0;
-  border-radius: 5px / 6px;
+  border-radius: 6px / 7px;
 }
 .split-button-menu > button:not([data-emphasis='danger']) {
   border-block: 1px solid transparent;
   background-clip: padding-box !important;
-  &:first-child { border-radius: 5px 0 0 5px / 6px 0 0 6px; }
-  &:last-child { border-radius: 0 5px 5px 0 / 0 6px 6px 0; }
+  &:first-child { border-radius: 6px 0 0 6px / 7px 0 0 7px; }
+  &:last-child { border-radius: 0 6px 6px 0 / 0 7px 7px 0; }
 }
 /* Framed inputs and selectors share a single field surface. Inline search inside
    a menu and embedded document controls keep their own layout. */
