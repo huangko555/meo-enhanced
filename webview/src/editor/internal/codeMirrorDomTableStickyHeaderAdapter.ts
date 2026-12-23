@@ -288,17 +288,20 @@ export function createCodeMirrorDomTableStickyHeaderAdapter(
       resizeObserver.observe(elements.scroller);
       cleanup.push(() => resizeObserver.disconnect());
       const mutationObserver = new MutationObserver((records) => {
-        // Menu tint is painted on both tables and never changes header content or geometry.
-        if (records.every(record => record.attributeName === 'data-meo-menu-scope')) return;
         // Body sizing and image projection change geometry, not header content.
         // Keep the passive header DOM and its observers alive across those
         // updates; replacing it on every cell measurement also flashes chrome.
-        if (elements.table.tHead?.rows[0] !== sourceHeader
-          || records.some(record => record.attributeName !== 'data-meo-menu-scope' && sourceHeader?.contains(record.target))) {
-          replaceIfActive();
-        } else {
-          requestIfActive();
+        if (elements.table.tHead?.rows[0] !== sourceHeader) return replaceIfActive();
+        for (const { target, attributeName } of records) {
+          if (!sourceHeader?.contains(target)) continue;
+          // Mirror selection classes in place so the handle under the pointer survives.
+          if (attributeName !== 'class' || !(target instanceof HTMLTableCellElement)
+            || target.parentElement !== sourceHeader) return replaceIfActive();
+          const copy = nextCells[target.cellIndex];
+          if (!copy) return replaceIfActive();
+          if (copy.className !== target.className) copy.className = target.className;
         }
+        requestIfActive();
       });
       mutationObserver.observe(elements.table, {
         attributes: true,

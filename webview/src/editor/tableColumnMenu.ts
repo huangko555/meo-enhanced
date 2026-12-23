@@ -117,20 +117,12 @@ export function tableWidthActions(layouts: TableLayouts | undefined, line: numbe
 export const headerApproach = 20;
 const previewInset = 6;
 
-// Only touch mounted cells. The sticky header is a separate copy and gap rows
-// stand in for unmounted content, not for a real cell in column zero.
-export function markMenuScope(table: HTMLTableElement, edge: 'row' | 'column', first: number, last: number) {
+// Read-only Preview has no cell selection. Tint its column only while the menu is open.
+function markPreviewColumn(table: HTMLTableElement, index: number) {
   for (const row of table.rows) {
-    if (row.classList.contains('meo-table-row-gap')) continue;
-    if (edge === 'row') {
-      const index = Number(row.cells[0]?.dataset.tableRow);
-      if (!(index >= first && index <= last)) continue;
-      for (const cell of row.cells) cell.dataset.meoMenuScope = '';
-    } else {
-      for (let i = first; i <= last && i < row.cells.length; i++) row.cells[i].dataset.meoMenuScope = '';
-    }
+    const cell = row.cells[index];
+    if (cell && !row.classList.contains('meo-table-row-gap')) cell.dataset.meoMenuScope = '';
   }
-  // A header rebuilt for a content change may have copied the marker.
   return () => {
     for (const cell of table.querySelectorAll('[data-meo-menu-scope]')) cell.removeAttribute('data-meo-menu-scope');
   };
@@ -282,7 +274,7 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       if (events.signal.aborted) return;
       // Preview is in a separate document and cannot inherit the editor's fill.
       table.style.setProperty('--meo-table-selection-fill', getComputedStyle(marker).getPropertyValue('--meo-table-selection-fill'));
-      const unmark = markMenuScope(table, 'column', index, index);
+      const unmark = markPreviewColumn(table, index);
       clearScope = () => { unmark(); table.style.removeProperty('--meo-table-selection-fill'); };
       const observer = new MutationObserver(render);
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });

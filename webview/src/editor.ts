@@ -1231,6 +1231,10 @@ function* createEditorSteps({
     // A held preview gesture or rectangular cell range owns focus without an
     // editable text target. Its suspended body/cell range is not current text.
     if (tablePointerFocus && !tablePointerFocus.nativeTarget) return null;
+    // A menu can select whole cells without a drag. Return to the selected
+    // table even after keyboard input retires the pointer focus guard.
+    const selectedTable = tableInteractionOwner?.querySelector<HTMLTableElement>('table.has-table-cell-selection');
+    if (selectedTable) return selectedTable;
     return tablePointerFocus?.nativeTarget ?? lastFocusedEditorTarget ?? view.contentDOM;
   };
 

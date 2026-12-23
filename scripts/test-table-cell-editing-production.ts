@@ -2327,18 +2327,22 @@ async function main() {
       if (!document.querySelector('[data-menu-edge="row"] [data-keyboard-active]')) throw new Error('Missing keyboard menu');
       return { active: document.activeElement?.tagName, editing: input.parentElement!.classList.contains('is-editing') };
     }, first);
-    if (menuSession.active !== 'TEXTAREA' || !menuSession.editing) throw new Error(`Table menu ended the cell session: ${JSON.stringify(menuSession)}`);
+    if (menuSession.active !== 'TABLE' || menuSession.editing) throw new Error(`Table menu did not take over editing: ${JSON.stringify(menuSession)}`);
     const menuReturn = await page.evaluate((selector) => {
       (window as any).__tableCellEditor.focus();
       const input = document.querySelector<HTMLTextAreaElement>(selector)!;
-      return { focused: document.activeElement === input, start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
+      return { focused: document.activeElement === input.closest('table'),
+        selected: input.closest('tr')!.querySelectorAll('td.meo-md-html-table-cell-selected').length };
     }, first);
-    if (!menuReturn.focused || menuReturn.start !== 3 || menuReturn.end !== 7 || menuReturn.direction !== 'backward') {
-      throw new Error(`Table menu lost the native cell return point: ${JSON.stringify(menuReturn)}`);
+    if (!menuReturn.focused || menuReturn.selected !== 2) {
+      throw new Error(`Table menu lost the selected row on focus return: ${JSON.stringify(menuReturn)}`);
     }
     await page.keyboard.press('Escape');
-    const stillEditing = await page.$eval(first, input => input.parentElement!.classList.contains('is-editing'));
-    if (!stillEditing) throw new Error('Closing the table menu ended the cell editing session');
+    if (await page.$$eval('table:focus td.meo-md-html-table-cell-selected', cells => cells.length) !== 2) {
+      throw new Error('Closing the table menu lost the selected row');
+    }
+    await page.click(first);
+    await page.waitForSelector(first + ':focus');
 
     await page.evaluate(() => {
       (window as any).__cellPresentationFrames = [];

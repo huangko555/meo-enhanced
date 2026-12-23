@@ -422,7 +422,9 @@ async function main() {
       pointer(document.querySelector<HTMLButtonElement>('[data-table-action="insert-row-below"]')!);
       await Promise.resolve();
       await Promise.resolve();
-      blurInput.blur();
+      const blurTable = blurInput.closest('table')!;
+      if (document.activeElement !== blurTable) throw new Error('The selected row must own focus after failed dispatch');
+      blurTable.blur();
       await waitUntil(() => blurView.state.doc.toString().includes('blur kept'), 'dispatch failure blur recovery');
       const afterBlurRecovery = blurView.state.doc.toString();
       const blurHistory = blurAfterDispatchFailureEditor.getHistoryDepth();
@@ -736,14 +738,18 @@ async function main() {
       assert.equal(afterCommand.markdown, matrixCase.expected, `${matrixCase.name}: exact Markdown`);
       assert.deepEqual(beforeCommand.history, { undo: 1, redo: 0 }, `${matrixCase.name}: committed edit baseline`);
       assert.deepEqual(afterCommand.history, { undo: 2, redo: 0 }, `${matrixCase.name}: one additional Editor History item`);
-      assert.deepEqual(afterCommand.focus, {
-        ...matrixCase.focus,
-        start: matrixCase.caret ?? 0,
-        end: matrixCase.caret ?? 0
-      }, `${matrixCase.name}: focus/caret`);
       assert.equal(afterCommand.scrollTop, beforeCommand.scrollTop, `${matrixCase.name}: scroll continuity`);
       if (matrixCase.name.startsWith('align ')) {
-        assert.equal(await page.$eval('textarea:focus', el => getComputedStyle(el).textAlign), matrixCase.name.slice(6));
+        assert.deepEqual(await page.$$eval('table:focus .meo-md-html-table-cell-selected', cells =>
+          cells.map(cell => [cell.getAttribute('data-table-row'), cell.getAttribute('data-table-col'), getComputedStyle(cell).textAlign])),
+        ['0', '1', '2'].map(row => [row, String(matrixCase.focus.col), matrixCase.name.slice(6)]),
+        'Menu alignment keeps the whole column selected and focused');
+      } else {
+        assert.deepEqual(afterCommand.focus, {
+          ...matrixCase.focus,
+          start: matrixCase.caret ?? 0,
+          end: matrixCase.caret ?? 0
+        }, `${matrixCase.name}: focus/caret`);
       }
 
       assert.equal(await page.evaluate(() => (window as any).__tableCommandMatrixEditor.undo()), true, `${matrixCase.name}: undo accepted`);
@@ -857,14 +863,22 @@ async function main() {
       'tbody tr:nth-child(1) td:nth-child(1) .meo-md-html-table-cell-preview',
       'tbody tr:nth-child(2) td:nth-child(3) .meo-md-html-table-cell-preview'
     );
-    const selectedCells = () => page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length);
+    const selectedCells = () => page.$$eval('table:not(.meo-md-html-table-sticky-table) .meo-md-html-table-cell-selected',
+      cells => cells.length);
     assert.equal(await selectedCells(), 6);
     await page.keyboard.press('ContextMenu');
-    assert.equal(await page.$eval('[data-table-action="move-row-down"]', item => item.textContent), 'Move selected rows down');
+    assert.equal(await page.$eval('[data-table-action="move-row-down"]', item => item.textContent), 'Move 2 rows down');
     await page.keyboard.press('ArrowRight');
-    assert.equal(await page.$('[data-table-action="sort-ascending"]'), null, 'A rectangle has no single sort column');
+    assert.ok(await page.$('[data-table-action="sort-ascending"]:enabled'), 'Switching axes selects a single sort column');
     await page.keyboard.press('Escape');
-    assert.equal(await selectedCells(), 6, 'Closing the keyboard menu preserves the rectangle');
+    assert.equal(await selectedCells(), 4, 'Closing the keyboard menu keeps only the new column');
+    await page.keyboard.press('ContextMenu');
+    assert.ok(await page.$('[data-menu-edge=column]'), 'Keyboard reopening preserves the current axis');
+    await page.keyboard.press('Escape');
+    await dragRange(
+      'tbody tr:nth-child(1) td:nth-child(1) .meo-md-html-table-cell-preview',
+      'tbody tr:nth-child(2) td:nth-child(3) .meo-md-html-table-cell-preview'
+    );
     await invokeRangeCommand('move-row-down');
     const movedRows = ['| A | B | C |', '| --- | --- | --- |', '| a3 | b3 | c3 |', '| a1 | b1 | c1 |', '| a2 | b2 | c2 |'].join('\n');
     await page.waitForFunction((expected) => (window as any).__tableCommandMatrixEditor.view.state.doc.toString() === expected, {}, movedRows);

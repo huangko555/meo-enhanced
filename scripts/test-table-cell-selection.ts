@@ -333,6 +333,26 @@ for (const head of [cell(0, 0), cell(1, 1)] as const) {
   ));
 }
 
+for (const axis of ['row', 'column'] as const) {
+  const selection = new TableCellSelection();
+  const only = cell(0, 0);
+  const select = () => selection.accept({
+    type: 'select', origin: 'command', anchor: only, head: only, edge: { axis, target: only }
+  });
+  assert.deepEqual(select(), accepted(
+    { kind: 'set-action-target', pointerId: null, cell: only },
+    { kind: 'cells', pointerId: null, range: range(0, 0, 0, 0), focus: 'table' }
+  ));
+  assert.equal(selection.selectedAxis(), axis);
+  assert.equal(selection.copy([[value('one')]])?.plain, 'one', 'A whole row or column may contain just one cell');
+  selection.accept({ type: 'select', origin: 'focus', anchor: only, head: only });
+  assert.equal(selection.selectedAxis(), null);
+  assert.equal(selection.selectedCellRange(), null);
+  select();
+  begin(selection, 42, only, 0);
+  assert.equal(selection.selectedAxis(), null, 'A fresh drag cannot inherit an old axis');
+}
+
 {
   const selection = new TableCellSelection();
   assert.equal(selection.copy([[value('one')]]), null, 'zero cells pass through native copy');

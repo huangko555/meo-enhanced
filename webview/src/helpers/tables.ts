@@ -4169,33 +4169,28 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     return true;
   }
 
-  isCellSelected(row: number, col: number, range: TableSelectionRange | null): boolean {
-    if (!range) return false;
-    return row >= range.fromRow && row <= range.toRow && col >= range.fromCol && col <= range.toCol;
+  private paintSelectionRow(cells: HTMLTableCellElement[], row: number, range: TableSelectionRange | null) {
+    const selectedRow = range && row >= range.fromRow && row <= range.toRow;
+    for (let col = 0; col < cells.length; col++) {
+      const cell = cells[col];
+      const selected = !!selectedRow && col >= range.fromCol && col <= range.toCol;
+      cell.classList.toggle('meo-md-html-table-cell-selected', selected);
+      cell.classList.toggle('meo-md-html-table-cell-selected-top', selected && row === range.fromRow);
+      cell.classList.toggle('meo-md-html-table-cell-selected-right', selected && col === range.toCol);
+      cell.classList.toggle('meo-md-html-table-cell-selected-bottom', selected && row === range.toRow);
+      cell.classList.toggle('meo-md-html-table-cell-selected-left', selected && col === range.fromCol);
+    }
   }
 
-  applySelection(range: TableSelectionRange | null) {
+  applySelection() {
     if (!this.domRefs) return;
     this.edgeMenus?.refresh();
-    const showSelectionStyle = this.cellSelection.selectedCellRange() !== null;
-    const { table, cellGrid } = this.domRefs;
-    table.classList.toggle('has-table-cell-selection', range !== null && showSelectionStyle);
-    for (let row = 0; row < cellGrid.length; row++) {
-      const cells = cellGrid[row];
-      for (let col = 0; col < cells.length; col++) {
-        const cell = cells[col];
-        const selected = this.isCellSelected(row, col, range);
-        const styledSelected = selected && showSelectionStyle;
-        const isTopEdge = styledSelected && range !== null && row === range.fromRow;
-        const isRightEdge = styledSelected && range !== null && col === range.toCol;
-        const isBottomEdge = styledSelected && range !== null && row === range.toRow;
-        const isLeftEdge = styledSelected && range !== null && col === range.fromCol;
-        cell.classList.toggle('meo-md-html-table-cell-selected', styledSelected);
-        cell.classList.toggle('meo-md-html-table-cell-selected-top', isTopEdge);
-        cell.classList.toggle('meo-md-html-table-cell-selected-right', isRightEdge);
-        cell.classList.toggle('meo-md-html-table-cell-selected-bottom', isBottomEdge);
-        cell.classList.toggle('meo-md-html-table-cell-selected-left', isLeftEdge);
-      }
+    const range = this.cellSelection.selectedCellRange();
+    const { table, cellGrid, rowEntries } = this.domRefs;
+    table.classList.toggle('has-table-cell-selection', range !== null);
+    for (const { row } of rowEntries) {
+      const index = row.dataset.tableBodyRow === undefined ? 0 : Number(row.dataset.tableBodyRow) + 1;
+      this.paintSelectionRow(cellGrid[index], index, range);
     }
   }
 
@@ -4277,7 +4272,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
           runPrimary(() => this.endCellEditing());
         }
         runPrimary(() => clearNativeTextSelection(effect.reason === 'dispose'));
-        runPrimary(() => this.applySelection(null));
+        runPrimary(() => this.applySelection());
         if (wrap && effect.reason === 'cross-table') {
           runPrimary(() => {
             const shell = wrap.closest('.meo-md-html-table-shell');
@@ -4301,7 +4296,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         }
         runPrimary(clearNativeTextSelection);
         if (wrap) runPrimary(() => this.setTableInteractionActive(wrap, true));
-        runPrimary(() => this.applySelection(effect.range));
+        runPrimary(() => this.applySelection());
         if (effect.focus === 'table') runPrimary(() => table?.focus({ preventScroll: true }));
         continue;
       }
@@ -4314,7 +4309,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
           });
         }
         runPrimary(clearNativeTextSelection);
-        runPrimary(() => this.applySelection(null));
+        runPrimary(() => this.applySelection());
         runPrimary(() => {
           const cell = this.domRefs?.cellGrid[effect.cell.row]?.[effect.cell.col];
           const input = this.cellInput(effect.cell.row, effect.cell.col);
@@ -4341,7 +4336,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         continue;
       }
       if (effect.phase === 'preview') {
-        runPrimary(() => this.applySelection(null));
+        runPrimary(() => this.applySelection());
         runPrimary(() => this.projectPointerTextSelection(context.domCaret));
         continue;
       }
@@ -7446,6 +7441,9 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
         tr.appendChild(td);
       }
+      // A full column can outlive the mounted window of body rows.
+      const selection = this.cellSelection.selectedCellRange();
+      if (selection) this.paintSelectionRow(bodyCells, tableRowIndex, selection);
       return tr;
     };
     // Three-round comparisons found gains at 512+ rows, while forcing a
@@ -8020,9 +8018,23 @@ export function bindMountedTableMenus(
           focusedTable === shell && !!focus?.closest('.meo-md-html-table-cell-content.is-editing'));
       const target = owner.currentCommandTarget();
       return {
-        active, target: { ...target, selection: active && selected ? target.selection : null },
+        active, axis: active ? owner.cellSelection.selectedAxis() : null,
+        target: { ...target, selection: active && selected ? target.selection : null },
         rows: owner.tableData.rows.length, columns: owner.tableData.colCount, alignments: owner.tableData.alignments
       };
+    },
+    select({ edge, first, last }) {
+      const row = edge === 'row';
+      const current = this.state();
+      const anchor = { row: row ? first : 0, col: row ? 0 : first };
+      const head = { row: row ? last : current.rows, col: row ? current.columns - 1 : last };
+      // Keep the other handle at the active cell without retaining any old range.
+      const target = current.active ? {
+        row: row ? first : owner.activeTarget.row, col: row ? owner.activeTarget.col : first
+      } : anchor;
+      return owner.applyCellSelectionTransition(owner.cellSelection.accept({
+        type: 'select', origin: 'command', anchor, head, edge: { axis: edge, target }
+      }));
     },
     cell: (row, col) => refs.cellGrid[row]?.[col],
     command(command, target) {

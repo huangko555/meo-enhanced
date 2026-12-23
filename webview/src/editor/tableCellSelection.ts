@@ -89,6 +89,7 @@ export type TableCellSelectionEvent =
       readonly anchor: TableCellCoordinates;
       readonly head: TableCellCoordinates;
       readonly origin: 'focus' | 'command';
+      readonly edge?: { readonly axis: 'row' | 'column'; readonly target: TableCellCoordinates };
     }
   | { readonly type: 'clear'; readonly reason: 'outside' | 'escape' | 'cross-table' | 'external' | 'replacement' }
   | { readonly type: 'dispose' };
@@ -144,7 +145,7 @@ export class TableCellSelection {
   private phase: TableCellSelectionPhase = 'idle';
   private anchor: TableCellCoordinates | null = null;
   private range: TableCellRange | null = null;
-  private hasCellSelection = false;
+  private selectionKind: 'cells' | 'row' | 'column' | null = null;
   private pointerId: number | null = null;
   private anchorCaret = 0;
   private headCaret = 0;
@@ -193,7 +194,7 @@ export class TableCellSelection {
       if (this.pointerId !== null) return rejected();
       this.anchor = event.cell;
       this.range = normalizeRange(event.cell, event.cell);
-      this.hasCellSelection = false;
+      this.selectionKind = null;
       this.phase = 'persisted';
       return accepted(
         { kind: 'set-action-target', pointerId: event.pointerId, cell: event.cell },
@@ -206,15 +207,16 @@ export class TableCellSelection {
       const captured = this.captured;
       this.anchor = event.anchor;
       this.range = normalizeRange(event.anchor, event.head);
-      this.hasCellSelection = event.anchor.row !== event.head.row || event.anchor.col !== event.head.col;
+      this.selectionKind = event.edge?.axis ??
+        (event.anchor.row !== event.head.row || event.anchor.col !== event.head.col ? 'cells' : null);
       this.pointerId = null;
       this.captured = false;
       this.pendingCaret = null;
       this.phase = 'persisted';
       return accepted(
         ...(pointerId === null || !captured ? [] : [{ kind: 'release-pointer', pointerId } as const]),
-        { kind: 'set-action-target', pointerId: null, cell: event.anchor },
-        { kind: 'cells', pointerId: null, range: this.range, focus: 'retain' }
+        { kind: 'set-action-target', pointerId: null, cell: event.edge?.target ?? event.anchor },
+        { kind: 'cells', pointerId: null, range: this.range, focus: event.edge ? 'table' : 'retain' }
       );
     }
     if (event.type === 'caret-failed') {
@@ -271,7 +273,7 @@ export class TableCellSelection {
       this.pointerId = event.pointerId;
       this.anchor = event.cell;
       this.range = normalizeRange(event.cell, event.cell);
-      this.hasCellSelection = false;
+      this.selectionKind = null;
       const request = {
         kind: 'caret-request', requestId: this.nextCaretRequestId++, phase: 'begin',
         pointerId: event.pointerId, cell: event.cell, fallbackOffset: event.fallbackOffset,
@@ -311,7 +313,7 @@ export class TableCellSelection {
       }
       this.phase = 'dragging';
       this.range = normalizeRange(this.anchor, event.cell);
-      this.hasCellSelection = true;
+      this.selectionKind = 'cells';
       return accepted({ kind: 'cells', pointerId: event.pointerId, range: this.range, focus: 'table' });
     }
     if (event.type === 'end') {
@@ -362,7 +364,7 @@ export class TableCellSelection {
       this.pointerId = null;
       this.captured = false;
       this.phase = 'persisted';
-      this.hasCellSelection = true;
+      this.selectionKind = 'cells';
       return accepted(
         { kind: 'release-pointer', pointerId: event.pointerId },
         { kind: 'cells', pointerId: event.pointerId, range: this.range, focus: 'table' }
@@ -385,7 +387,11 @@ export class TableCellSelection {
 
   /** Whole cells selected by a drag/range, excluding the native editing target. */
   selectedCellRange(): TableCellRange | null {
-    return this.hasCellSelection ? this.range : null;
+    return this.selectionKind ? this.range : null;
+  }
+
+  selectedAxis() {
+    return this.selectionKind === 'cells' ? null : this.selectionKind;
   }
 
   copy(cells: readonly (readonly TableCellCopyValue[])[]): SerializedTableCellSelection | null {
@@ -412,7 +418,7 @@ export class TableCellSelection {
     this.phase = 'idle';
     this.anchor = null;
     this.range = null;
-    this.hasCellSelection = false;
+    this.selectionKind = null;
     this.pointerId = null;
     this.anchorCaret = 0;
     this.headCaret = 0;

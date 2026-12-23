@@ -173,6 +173,13 @@ async function exerciseTableEdges(page: Page) {
     '| a2 | b2 | c2 |', '| a1 | b1 | c1 |', '| a3 | b3 | c3 |'].join('\n');
   const body = (row: number, col: number) => selector + ' td[data-table-row="' + row + '"][data-table-col="' + col + '"]';
   const text = () => page.evaluate(() => (window as any).editor.getText() as string);
+  const selected = '.meo-md-html-table-cell-selected';
+  const checkSelectedColumns = async (columns: number[]) => {
+    assert.ok(await page.$$eval(selector + ' :is(th, td)[data-table-col]', (cells, columns) =>
+      cells.length > 0 && cells.every(cell => cell.classList.contains('meo-md-html-table-cell-selected')
+        === columns.includes(Number(cell.getAttribute('data-table-col')))), columns),
+    'Only the selected columns are highlighted across the entire mounted table');
+  };
   const start = async () => {
     await page.evaluate(text => {
       (window as any).editor?.destroy();
@@ -319,16 +326,14 @@ async function exerciseTableEdges(page: Page) {
     const third = (await (await page.$(selector + ' th:nth-child(3)'))!.boundingBox())!;
     await move(third.x + third.width / 2, third.y - 16);
     assert.equal(await page.$eval('[data-menu-edge=column]', menu => menu.ariaLabel), 'Beta', 'Hover cannot retarget an open menu');
-    assert.ok(await page.$eval(body(2, 1), cell => getComputedStyle(cell).boxShadow !== 'none'));
-    assert.equal(await page.$(body(2, 2) + '[data-meo-menu-scope]'), null);
+    await checkSelectedColumns([1]);
     assert.equal(await page.$eval('.meo-edge-column[aria-expanded=true]', b => b.ariaLabel), 'Beta');
     await page.click('.meo-edge-column[aria-expanded=false]');
     assert.equal(await page.$$eval('.meo-edge-column', buttons => buttons.length), 1);
     assert.equal(await page.$eval('[data-menu-edge=column]', menu => menu.ariaLabel), 'Gamma');
-    assert.ok(await page.$(body(2, 2) + '[data-meo-menu-scope]'));
-    assert.equal(await page.$(body(2, 1) + '[data-meo-menu-scope]'), null);
+    await checkSelectedColumns([2]);
     await page.keyboard.press('Escape');
-    assert.equal(await page.$('[data-meo-menu-scope]'), null);
+    await checkSelectedColumns([2]);
     await move(row.x - 42, head.y - 15);
     await edge('column');
     await page.hover(cmd('table-menu'));
@@ -344,6 +349,8 @@ async function exerciseTableEdges(page: Page) {
     assert.ok(await pinnedRow.evaluate(b => !b.isConnected));
     assert.equal(await page.$$eval('.meo-edge-row[aria-expanded=true]', buttons => buttons.length), 1);
     assert.equal(await page.$eval('[data-menu-edge=row] [data-table-action=move-row-down]', el => (el as HTMLButtonElement).disabled), !large);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$$eval(selector + ' ' + selected, cells => cells.length), 3);
     await page.keyboard.press('Escape');
     await move(row.x - 54, y);
     assert.equal(await page.$('.meo-table-edge'), null);
@@ -482,7 +489,7 @@ async function exerciseTableEdges(page: Page) {
   await apply('insert-row-below');
   await checkInsertedCell(3, 0);
   // Scrolling from a focused paragraph leaves the editor caret outside the table.
-  // The column menu must not trigger the normal typing reveal until typing resumes.
+  // Selecting a column transfers focus without revealing or editing the old paragraph.
   for (const large of [false, true]) for (const below of [false, true]) {
     const intro = 'Before the table\n'.repeat(100) + '\n';
     const sample = intro + table + '\n| tail | b | c |'.repeat(large ? 1200 : 0)
@@ -514,9 +521,9 @@ async function exerciseTableEdges(page: Page) {
       const view = (window as any).editor.view;
       const block = view.lineBlockAt(view.state.selection.main.head);
       const { scrollTop, clientHeight } = view.scrollDOM;
-      return { scrollTop, focused: view.hasFocus, outside: block.bottom < scrollTop || block.top > scrollTop + clientHeight };
+      return { scrollTop, focused: document.activeElement?.tagName, outside: block.bottom < scrollTop || block.top > scrollTop + clientHeight };
     });
-    assert.ok(before.focused && before.outside);
+    assert.ok(before.focused === 'TABLE' && before.outside);
     await apply('align-right');
     await settle(page);
     const aligned = sample.replace('| --- | --- | --- |', '| --- | ---: | --- |');
@@ -524,16 +531,11 @@ async function exerciseTableEdges(page: Page) {
     assert.equal(await text(), aligned);
     assert.deepEqual(await page.evaluate(() => {
       const view = (window as any).editor.view;
-      return [view.scrollDOM.scrollTop, view.hasFocus, view.state.selection.main.head];
-    }), [before.scrollTop, true, mapped], 'Alignment must not scroll to the offscreen paragraph');
+      return [view.scrollDOM.scrollTop, document.activeElement?.tagName, view.state.selection.main.head];
+    }), [before.scrollTop, 'TABLE', mapped], 'Alignment must not scroll to the offscreen paragraph');
+    await checkSelectedColumns([1]);
     await page.keyboard.type('X');
-    await page.waitForFunction(() => {
-      const view = (window as any).editor.view;
-      const caret = view.coordsAtPos(view.state.selection.main.head);
-      const bounds = view.scrollDOM.getBoundingClientRect();
-      return caret && caret.top >= bounds.top && caret.bottom <= bounds.bottom;
-    }, { timeout: 3000 });
-    assert.equal(await text(), aligned.slice(0, mapped) + 'X' + aligned.slice(mapped));
+    assert.equal(await text(), aligned, 'Typing cannot leak to the previous offscreen caret');
   }
   for (const large of [false, true]) for (const multi of [false, true]) {
     const sample = table.replace('| --- | --- | --- |', '|  ---- | ---  | ----- |')
@@ -579,7 +581,7 @@ async function exerciseTableEdges(page: Page) {
       assert.ok(await original!.evaluate(el => el.isConnected), 'Alignment reuses the mounted table');
       assert.equal(await page.$eval(sticky, el => getComputedStyle(el).textAlign), alignment);
       assert.equal(await page.$eval(body(25, 1) + ' .meo-md-html-table-cell-preview', el => getComputedStyle(el).textAlign), alignment);
-      assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), multi ? 4 : 0);
+      await checkSelectedColumns(multi ? [0, 1] : [1]);
       assert.equal(await page.$('textarea:focus'), null, 'Formatting must not start editing a cell');
       assert.equal(await page.evaluate(() => (window as any).editor.getHistoryDepth().undo),
         before.depth + Number(before.text !== expected));
@@ -605,8 +607,8 @@ async function exerciseTableEdges(page: Page) {
     assert.ok(await page.$('.meo-edge-column'));
     assert.equal(await page.$('.meo-edge-table'), null);
     await edge('column');
-    assert.ok(await page.$(floatingHeader + '[data-meo-menu-scope]'));
-    assert.ok(await page.$(body(25, 1) + '[data-meo-menu-scope]'));
+    await page.waitForSelector(floatingHeader + selected, { timeout: 1500 });
+    assert.ok(await page.$(body(25, 1) + selected));
     await page.click(cmd('table-menu'));
     assert.ok(await page.$('[data-menu-edge=table] [data-table-action=copy-table]'));
     await page.keyboard.press('Escape');
@@ -683,14 +685,15 @@ async function exerciseTableEdges(page: Page) {
   await edge('row');
   await edge('column');
   await edge('row');
-  assert.deepEqual(await selection(), [0, 1]);
+  assert.ok(await page.$(selector + ':focus'));
+  assert.equal(await page.$$eval(selector + ' ' + selected, cells => cells.length), 3);
   await leave(1100, firstLetter.y);
   await start();
   await select();
   await edge('column');
   await edge('row');
   await edge('column');
-  assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), 4);
+  await checkSelectedColumns([0]);
   await leave(5, 300);
   const widths = () => page.$$eval(selector + ' thead th', cells => cells.map(cell => cell.getBoundingClientRect().width));
   const checkWidths = async (expected: number[], phase: string) => {
@@ -752,31 +755,31 @@ async function exerciseTableEdges(page: Page) {
   await select();
   await edge('row');
   await checkGap('row');
-  assert.equal(await page.$$eval(selector + ' [data-meo-menu-scope]', cells => cells.length), 6);
+  assert.equal(await page.$$eval(selector + ' ' + selected, cells => cells.length), 6);
   assert.ok(await page.$eval(body(1, 0), cell => {
     const fill = getComputedStyle(cell, '::before').backgroundColor;
-    return fill.includes('0.14') && getComputedStyle(cell).boxShadow.includes(fill)
+    return fill.includes('0.14') && getComputedStyle(cell).boxShadow === 'none'
       && getComputedStyle(cell, '::after').boxShadow !== 'none';
-  }), 'Menu tint and real selection paint two independent layers with the same fill');
-  assert.ok(await page.$eval(body(1, 2), cell => getComputedStyle(cell).boxShadow !== 'none'
-    && getComputedStyle(cell, '::after').content === 'none'), 'Only the real selection has a border');
+  }), 'Menu selection paints a single fill and outline');
+  assert.ok(await page.$(body(1, 2) + selected + '-right'), 'The outline moves to the right edge of the table');
+  assert.equal(await page.$(body(1, 1) + selected + '-right'), null);
   await checkIcons(page);
   assert.equal(await groups(), 'insert-row-above insert-row-below move-row-up move-row-down | table-menu | delete-row');
   assert.equal(await gapBefore(cmd('move-row-up')), 8);
-  assert.equal(await page.$eval(cmd('delete-row'), b => b.textContent), 'Delete selected rows');
-  assert.equal(await page.$eval(cmd('move-row-down'), b => b.textContent), 'Move selected rows down');
+  assert.equal(await page.$eval(cmd('delete-row'), b => b.textContent), 'Delete 2 rows');
+  assert.equal(await page.$eval(cmd('move-row-down'), b => b.textContent), 'Move 2 rows down');
   assert.equal(await page.$(cmd('clear-cells')), null);
   await page.keyboard.press('Escape');
   await settle(page);
-  assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), 4, 'Escape closes only the popup');
-  assert.equal(await page.$('[data-meo-menu-scope]'), null);
+  assert.equal(await page.$$eval(selector + ' ' + selected, cells => cells.length), 6, 'Escape closes only the popup');
+  await select();
   await edge('column');
   await checkGap('column');
-  assert.equal(await page.$$eval(selector + ' [data-meo-menu-scope]', cells => cells.length), 8);
+  assert.equal(await page.$$eval(selector + ' ' + selected, cells => cells.length), 8);
   assert.equal(await groups(), 'insert-column-left insert-column-right move-column-left move-column-right | '
     + 'align-left align-center align-right | priority table-menu | delete-column');
-  assert.equal(await page.$eval(cmd('delete-column'), b => b.textContent), 'Delete selected columns');
-  assert.equal(await page.$eval(cmd('move-column-right'), b => b.textContent), 'Move selected columns right');
+  assert.equal(await page.$eval(cmd('delete-column'), b => b.textContent), 'Delete 2 columns');
+  assert.equal(await page.$eval(cmd('move-column-right'), b => b.textContent), 'Move 2 columns right');
   assert.equal(await page.$eval('.meo-edge-menu [data-width-action=priority]', b => b.textContent), 'Prioritize selected columns');
   assert.equal(await page.$(cmd('sort-ascending')), null, 'Multi-column sorts have no implicit key');
   assert.equal(await gapBefore('.meo-table-alignments + hr'), 4, 'Only the regular divider gap remains without sorting');
@@ -817,7 +820,7 @@ async function exerciseTableEdges(page: Page) {
       await settle(page);
       assert.deepEqual(await layoutColumns(), expected);
       assert.equal(await text(), original);
-      assert.equal(await page.$$eval('.meo-md-html-table-cell-selected', cells => cells.length), 4);
+      await checkSelectedColumns([0, 1]);
     }
     await page.evaluate(() => (window as any).layouts.undo());
     await settle(page);
@@ -829,7 +832,7 @@ async function exerciseTableEdges(page: Page) {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Delete');
   await settle(page);
-  assert.deepEqual((await text()).split('\n').slice(2).map(row => row.replaceAll(' ', '')), ['|||c2|', '|||c1|', '|a3|b3|c3|']);
+  assert.deepEqual((await text()).split('\n').slice(2).map(row => row.replaceAll(' ', '')), ['||||', '||||', '|a3|b3|c3|']);
   await start();
   await select();
   await edge('row');
@@ -2155,7 +2158,7 @@ try {
       await page.click(selector + ' tbody td:first-child .meo-md-html-table-cell-preview');
       await page.keyboard.press('End');
       const input = (await page.waitForSelector('textarea:focus', { timeout: 2000 }))!;
-      const caret = await input.evaluate(el => (el as HTMLTextAreaElement).selectionStart);
+      assert.ok(await input.evaluate(el => (el as HTMLTextAreaElement).selectionStart > 0));
       await settle(page);
       const box = (await first.boundingBox())!;
       const x = box.x + box.width / 2;
@@ -2191,13 +2194,13 @@ try {
       await new Promise(resolve => setTimeout(resolve, 270));
       assert.ok(await popup.evaluate(el => el.isConnected), 'Ordinary and windowed menus stay open away from the header');
       await settle(page);
-      assert.ok(await input.evaluate((el, caret) => el === document.activeElement
-        && (el as HTMLTextAreaElement).selectionStart === caret && (el as HTMLTextAreaElement).selectionEnd === caret, caret),
-        'Pressing the capsule preserves the current cell and caret');
+      assert.ok(await input.evaluate(el => el.closest('table') === document.activeElement
+        && el.closest('td')?.classList.contains('meo-md-html-table-cell-selected')),
+        'Pressing the capsule replaces native editing with a whole-column selection');
       await page.keyboard.press('Escape');
       assert.equal(await page.$('.meo-column-menu'), null);
       await settle(page);
-      assert.ok(await page.$('.meo-edge-column') && await page.$('.meo-edge-row'), 'Escape keeps the edited cell pinned');
+      assert.ok(await page.$('.meo-edge-column') && await page.$('.meo-edge-row'), 'Escape keeps the selection pinned');
       assert.equal(await first.evaluate(el => getComputedStyle(el, '::after').opacity), '1');
       assert.equal(await page.evaluate(() => (window as any).editor.getText()), text);
       await page.evaluate(() => (window as any).editor.destroy());

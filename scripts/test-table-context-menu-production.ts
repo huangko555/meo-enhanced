@@ -78,7 +78,7 @@ async function checkInlineTint(page: import('puppeteer-core').Page, large: boole
   await page.hover('thead th:first-child');
   await waitForFrames(page);
   await page.click('.meo-edge-column');
-  await page.waitForSelector('td[data-meo-menu-scope] .meo-md-inline-code', { timeout: 1500 });
+  await page.waitForSelector('td.meo-md-html-table-cell-selected .meo-md-inline-code', { timeout: 1500 });
   const menu = await pixel();
   await page.keyboard.press('Escape');
   await page.hover('tbody td:first-child');
@@ -89,20 +89,107 @@ async function checkInlineTint(page: import('puppeteer-core').Page, large: boole
   await waitForFrames(page);
   assert.ok(await page.$('.meo-md-html-table-cell-selected .meo-md-inline-code'));
   const selection = await pixel();
+  const columnHint = large ? '列操作（2列）' : 'Column actions (2 columns)';
+  assert.equal(await page.$eval('.meo-edge-column', b => (b as HTMLElement).dataset.tooltip), columnHint);
+  assert.equal(await page.$eval('.meo-edge-row', b => (b as HTMLElement).dataset.tooltip),
+    large ? '行操作（2行）' : 'Row actions (2 rows)');
   await page.click('.meo-edge-column');
-  await page.waitForSelector('td[data-meo-menu-scope] .meo-md-inline-code', { timeout: 1500 });
-  const both = await pixel();
+  assert.equal(await page.$eval('.meo-edge-menu', el => el.ariaLabel), columnHint);
+  assert.ok(await page.$('thead th:nth-child(2).meo-md-html-table-cell-selected-right'));
+  const expanded = await pixel();
   const fill = parseComputedColor(await page.$eval(code, el => getComputedStyle(el.closest('td')!, '::before').backgroundColor));
   const tint = (rgb: number[]) => [fill.red, fill.green, fill.blue].map((c, i) => c * 0.14 + rgb[i] * 0.86);
   const matches = (rgb: number[], expected: number[]) => rgb.every((c, i) => Math.abs(c - expected[i]) <= 2);
-  // Each layer composites over an already quantized 8-bit surface.
-  assert.ok(matches(menu, tint(base)) && matches(selection, tint(base)) && matches(both, tint(selection)),
-    JSON.stringify({ base, menu, selection, both, fill }));
+  assert.ok([menu, selection, expanded].every(color => matches(color, tint(base))),
+    JSON.stringify({ base, menu, selection, expanded, fill }));
   fs.mkdirSync(path.resolve('tmp'), { recursive: true });
   await page.screenshot({ path: path.resolve('tmp/table-inline-tint-' + (large ? 'light' : 'dark') + '.png'),
     captureBeyondViewport: false });
   await page.keyboard.press('Escape');
   assert.deepEqual(await pixel(), selection);
+  if (large) {
+    await page.$eval('.cm-scroller', el => { el.scrollTop = el.scrollHeight; });
+    await page.waitForSelector('td[data-table-row="1202"].meo-md-html-table-cell-selected-bottom', { timeout: 2500 });
+    await waitForFrames(page);
+    assert.ok(await page.$('.meo-md-html-table-sticky-chrome.is-visible th.meo-md-html-table-cell-selected-right'));
+    assert.ok(await page.$$eval('tbody td[data-table-row]', cells =>
+      cells.some(cell => Number(cell.getAttribute('data-table-row')) > 1100 &&
+        Number(cell.getAttribute('data-table-row')) < 1202)
+      && cells.every(cell => cell.classList.contains('meo-md-html-table-cell-selected'))));
+  }
+  await page.keyboard.press('Escape');
+  await waitForFrames(page);
+  assert.equal(await page.$('.meo-md-html-table-cell-selected'), null);
+  await page.evaluate(() => (window as any).editor.destroy());
+}
+
+async function checkAxisSwitch(page: import('puppeteer-core').Page, large: boolean) {
+  const columns = ['A', 'B', 'C', 'D', 'E'];
+  const rows = [columns, ...[1, 2, 3, 4].map(row => columns.map(col => col + row))];
+  const text = [columns, columns.map(() => '---'), ...rows.slice(1)]
+    .map(values => '| ' + values.join(' | ') + ' |').join('\n') + (large ? '\n| a | b | c | d | e |'.repeat(1200) : '');
+  await page.evaluate(text => {
+    (window as any).editor = (window as any).TableStabilityHarness.createEditor({
+      parent: document.querySelector('#app'), text, initialMode: 'live', uiLanguage: 'zh-CN', onApplyChanges() {}
+    });
+  }, text);
+  const table = 'table.meo-md-html-table:not(.meo-md-html-table-sticky-table)';
+  const cell = (row: number, col: number) => table + ` [data-table-row="${row}"][data-table-col="${col}"]:is(td,th)`;
+  await page.waitForSelector(cell(4, 3), { visible: true });
+  await waitForFrames(page);
+  assert.equal(await page.$eval(table, el => el.hasAttribute('data-meo-table-windowed')), large);
+  const drag = async () => {
+    await page.hover(cell(2, 1));
+    await page.mouse.down();
+    await page.hover(cell(4, 3));
+    await page.mouse.up();
+    await page.mouse.move(5, 300);
+    await waitForFrames(page, 2);
+  };
+  const copy = () => page.$eval(table + ':focus', el => {
+    const clipboardData = new DataTransfer();
+    el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }));
+    return clipboardData.getData('text/plain');
+  });
+  const hint = (edge: string) => page.$eval('.meo-edge-' + edge, el => (el as HTMLElement).dataset.tooltip);
+  await drag();
+  assert.equal(await hint('column'), '列操作（3列）');
+  assert.equal(await hint('row'), '行操作（3行）');
+  await page.hover(cell(0, 4));
+  assert.equal(await hint('column'), '列操作');
+  assert.equal(await copy(), 'B2\tC2\tD2\nB3\tC3\tD3\nB4\tC4\tD4', 'Hover does not select E');
+  await page.click('.meo-edge-column');
+  assert.equal(await copy(), 'E\nE1\nE2\nE3\nE4' + (large ? '\ne'.repeat(1200) : ''));
+  await page.hover(cell(2, 0));
+  assert.equal(await hint('row'), '行操作');
+  await page.click('.meo-edge-row');
+  assert.equal(await copy(), rows[2].join('\t'), 'E to row 2 cannot resurrect rows 2–4');
+  await page.click('.meo-edge-row[aria-expanded=true]');
+  assert.equal(await page.$('.meo-edge-menu'), null);
+  assert.equal(await copy(), rows[2].join('\t'));
+  await drag();
+  await page.click('.meo-edge-row');
+  const wholeRows = rows.slice(2).map(row => row.join('\t')).join('\n');
+  assert.equal(await copy(), wholeRows);
+  await page.keyboard.press('Escape');
+  await waitForFrames(page, 2);
+  await page.click('.meo-edge-row');
+  assert.equal(await copy(), wholeRows, 'Reopening on the same axis keeps the selected rows');
+  await page.keyboard.press('Escape');
+  await page.hover(cell(0, 2));
+  await page.click('.meo-edge-column');
+  assert.equal(await copy(), 'C\nC1\nC2\nC3\nC4' + (large ? '\nc'.repeat(1200) : ''));
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => (window as any).editor.getText()), text);
+  await page.keyboard.press('Backspace');
+  await waitForFrames(page);
+  const cleared = await page.evaluate(() => (window as any).editor.getText() as string);
+  assert.deepEqual(cleared.split('\n').slice(0, 6).map(line => line.replaceAll(' ', '')),
+    ['|A|B||D|E|', '|---|---|---|---|---|', ...[1, 2, 3, 4].map(i => `|A${i}|B${i}||D${i}|E${i}|`)]);
+  if (large) assert.equal(cleared.split('\n').at(-1)?.replaceAll(' ', ''), '|a|b||d|e|');
+  await page.evaluate(() => (window as any).editor.undo());
+  await waitForFrames(page);
+  assert.equal(await page.evaluate(() => (window as any).editor.getText()), text);
   await page.evaluate(() => (window as any).editor.destroy());
 }
 
@@ -154,10 +241,10 @@ async function main(): Promise<void> {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(String(error)));
     const menu = '.meo-edge-menu';
-    const scope = () => page.$$eval('table:not(.meo-md-html-table-sticky-table) [data-meo-menu-scope]', cells =>
+    const scope = () => page.$$eval('table:not(.meo-md-html-table-sticky-table) .meo-md-html-table-cell-selected', cells =>
       cells.map(cell => {
         const { tableRow, tableCol } = (cell as HTMLElement).dataset;
-        return [tableRow, tableCol, getComputedStyle(cell).boxShadow !== 'none'].join('/');
+        return [tableRow, tableCol, getComputedStyle(cell, '::before').backgroundColor.includes('0.14')].join('/');
       }));
     const selected = () => page.$eval(menu + ' [data-keyboard-active]', el => el.getAttribute('data-table-action'));
     const open = async () => {
@@ -243,9 +330,10 @@ async function main(): Promise<void> {
       await page.evaluate(() => {
         const cell = document.activeElement as HTMLTextAreaElement;
         cell.setSelectionRange(0, 2, 'backward');
-        (window as any).activeCell = cell;
       });
       await open();
+      await page.evaluate(() => (window as any).editor.focus());
+      assert.ok(await page.$('table:focus.has-table-cell-selection'), 'Editor focus return keeps the menu selection');
       assert.equal(await selected(), 'insert-row-above');
       assert.ok(await page.$eval(menu, panel => {
         const button = document.querySelector('.meo-edge-row')!.getBoundingClientRect();
@@ -319,12 +407,14 @@ async function main(): Promise<void> {
       assert.equal(await page.$('[data-menu-edge=table]'), null);
       await page.keyboard.press('Escape');
       assert.equal(await page.$(menu), null);
-      assert.deepEqual(await scope(), []);
+      assert.deepEqual(await scope(), ['1/0/true', '1/1/true', '1/2/true']);
       assert.deepEqual(await page.evaluate(() => {
-        const input = document.activeElement as HTMLTextAreaElement;
-        return [input === (window as any).activeCell, input.selectionStart, input.selectionEnd, input.selectionDirection,
-          input.hasAttribute('aria-activedescendant'), input.hasAttribute('aria-controls')];
-      }), [true, 0, 2, 'backward', false, false]);
+        const table = document.activeElement!;
+        const clipboardData = new DataTransfer();
+        table.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }));
+        return [table.tagName, clipboardData.getData('text/plain'),
+          table.hasAttribute('aria-activedescendant'), table.hasAttribute('aria-controls')];
+      }), ['TABLE', 'one\ttwo\tthree', false, false]);
       await page.keyboard.press('ContextMenu');
       assert.equal(await selected(), 'insert-row-above');
       await page.keyboard.press('ArrowDown');
@@ -412,6 +502,7 @@ async function main(): Promise<void> {
       assert.equal(await page.$('.meo-table-edge, .meo-edge-menu'), null);
     }
     for (const large of [false, true]) await checkInlineTint(page, large);
+    for (const large of [false, true]) await checkAxisSwitch(page, large);
     assert.deepEqual(errors, []);
     console.log('Table edge menus passed keyboard, focus, selection, appearance, command and disposal checks');
   } finally {

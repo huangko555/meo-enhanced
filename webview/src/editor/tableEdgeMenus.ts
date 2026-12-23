@@ -5,11 +5,12 @@ import { trackHoverMenu } from '../adapters/hoverMenu';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { action, columnPriorityActions, tableWidthActions, headerApproach, trackHeaderAbove, menuIcon,
-  markMenuScope, positionTableMenu, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
+  positionTableMenu, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
 
 type Edge = 'column' | 'row';
 type State = {
   active: boolean;
+  axis: Edge | null;
   target: TableCommandTarget;
   rows: number;
   columns: number;
@@ -18,29 +19,33 @@ type State = {
 type Commands = {
   preserveFocus(pointerId: number): void;
   state(): State;
+  select(scope: Scope): boolean;
   cell(row: number, column: number): HTMLTableCellElement | undefined;
   command(command: TableCommand, target: TableCommandTarget): void;
   copy(): void;
 };
 
-type Scope = { edge: Edge; first: number; last: number; target: TableCommandTarget };
+type Scope = { edge: Edge; first: number; last: number };
 type HeaderBand = { left: number; right: number; top: number };
 
 // A handle outside the selection acts on just its own row or column.
 function scopeFor(edge: Edge, index: number, state: State): Scope {
-  const base = state.target;
-  const range = base.selection;
+  // A whole column spans every row, but switching axes selects just the clicked row.
+  const range = state.axis && state.axis !== edge ? null : state.target.selection;
   const row = edge === 'row';
   const from = range && (row ? range.fromRow : range.fromColumn);
   const to = range && (row ? range.toRow : range.toColumn);
   const selected = from !== null && to !== null && index >= from && index <= to;
   const first = selected ? from : index;
   const last = selected ? to : index;
-  return { edge, first, last, target: {
-    ...base, selection: selected ? range : null,
-    row: row ? first : state.active ? base.row : 0,
-    column: edge === 'column' ? first : state.active ? base.column : 0
-  } };
+  return { edge, first, last };
+}
+
+function actionHint({ edge, first, last }: Scope, zh: boolean) {
+  const count = last - first + 1;
+  const row = edge === 'row';
+  if (zh) return (row ? '行操作' : '列操作') + (count > 1 ? `（${count}${row ? '行' : '列'}）` : '');
+  return (row ? 'Row actions' : 'Column actions') + (count > 1 ? ` (${count} ${row ? 'rows' : 'columns'})` : '');
 }
 
 function populateTable(actions: HTMLElement, target: TableCommandTarget, commands: Commands,
@@ -81,7 +86,8 @@ function populateTable(actions: HTMLElement, target: TableCommandTarget, command
 
 function populate(actions: HTMLElement, scope: Scope, state: State, commands: Commands,
   source: ColumnMenuSource, line: number, language: UiLanguage, run: (apply: () => void) => void) {
-  const { edge, first, last, target } = scope;
+  const { edge, first, last } = scope;
+  const { target } = state;
   const s = getUiStrings(language);
   const zh = language === 'zh-CN';
   const row = edge === 'row';
@@ -104,13 +110,13 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
   if (row) {
     add(s.insertRowAbove, 'insert-row-above');
     add(s.insertRowBelow, 'insert-row-below');
-    add(scoped(s.moveRowUp, '向上移动所选行', 'Move selected rows up'), 'move-row-up');
-    add(scoped(s.moveRowDown, '向下移动所选行', 'Move selected rows down'), 'move-row-down');
+    add(scoped(s.moveRowUp, `上移所选行（${count}行）`, `Move ${count} rows up`), 'move-row-up');
+    add(scoped(s.moveRowDown, `下移所选行（${count}行）`, `Move ${count} rows down`), 'move-row-down');
   } else {
     add(s.insertColumnLeft, 'insert-column-left');
     add(s.insertColumnRight, 'insert-column-right');
-    add(scoped(s.moveColumnLeft, '向左移动所选列', 'Move selected columns left'), 'move-column-left');
-    add(scoped(s.moveColumnRight, '向右移动所选列', 'Move selected columns right'), 'move-column-right');
+    add(scoped(s.moveColumnLeft, `左移所选列（${count}列）`, `Move ${count} columns left`), 'move-column-left');
+    add(scoped(s.moveColumnRight, `右移所选列（${count}列）`, `Move ${count} columns right`), 'move-column-right');
     divider();
     const align = document.createElement('div');
     align.className = 'meo-table-alignments';
@@ -136,8 +142,8 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
   branch.append(s.tableActions, menuIcon(ChevronRight));
   actions.append(branch);
   divider();
-  if (row) add(scoped(s.deleteRow, '删除所选行', 'Delete selected rows'), 'delete-row');
-  else add(scoped(s.deleteColumn, '删除所选列', 'Delete selected columns'), 'delete-column');
+  if (row) add(scoped(s.deleteRow, `删除 ${count} 行`, `Delete ${count} rows`), 'delete-row');
+  else add(scoped(s.deleteColumn, `删除 ${count} 列`, `Delete ${count} columns`), 'delete-column');
   return branch;
 }
 
@@ -217,7 +223,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   const controls = new Map<Edge, { button: HTMLButtonElement; scope: Scope; band?: HeaderBand }>();
   let hovered: HTMLTableCellElement | null = null;
   let overControls = false;
-  let popup: { panel: HTMLElement; trigger: HTMLButtonElement; scope: Scope; clearScope(): void } | undefined;
+  let popup: { panel: HTMLElement; trigger: HTMLButtonElement; scope: Scope } | undefined;
   let submenu: { panel: HTMLElement; trigger: HTMLButtonElement; events: AbortController } | undefined;
   let refreshLanguage: (() => void) | undefined;
   let keyboardOwner: Element | null = null;
@@ -250,7 +256,6 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     activeItem = undefined;
     refreshLanguage = undefined;
     popup.trigger.ariaExpanded = 'false';
-    popup.clearScope();
     if (controls.get(popup.scope.edge)?.button !== popup.trigger) popup.trigger.remove();
     popup.panel.remove();
     overControls = false;
@@ -293,18 +298,16 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     if (!control || !source.isCurrent()) return;
     close();
     const { button, scope } = control;
+    if (!commands.select(scope) || !source.isCurrent()) return;
     const state = commands.state();
     const line = source.lineFor(table);
     const panel = document.createElement('div');
     panel.className = 'meo-layout-actions meo-column-menu meo-edge-menu';
     panel.dataset.menuEdge = edge;
     panel.setAttribute('role', 'group');
-    const unmark = markMenuScope(table, edge, scope.first, scope.last);
-    const copy = edge === 'column' ? sticky.querySelector('table') : null;
-    const unmarkCopy = copy ? markMenuScope(copy, edge, scope.first, scope.last) : undefined;
-    popup = { panel, trigger: button, scope, clearScope() { unmark(); unmarkCopy?.(); } };
+    popup = { panel, trigger: button, scope };
     if (keyboard) {
-      // Keep native cell selection, composition and draft ownership in the editor.
+      // The table keeps focus while the menu exposes its active descendant.
       keyboardOwner = document.activeElement;
       panel.id = 'meo-table-menu';
       keyboardOwner?.setAttribute('aria-controls', panel.id);
@@ -530,13 +533,13 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       button.style.left = x + 'px';
       button.style.top = y + 'px';
       if (button.getAttribute('aria-label') !== name) button.setAttribute('aria-label', name);
-      const hint = edge === 'column' ? (zh ? '列操作' : 'Column actions') : name;
+      const hint = actionHint(scope, zh);
       if (button.dataset.tooltip !== hint) button.dataset.tooltip = hint;
       controls.set(edge, { button, scope, band });
     };
     const showHeader = head.top >= view.top - 1 && head.top < view.bottom && right > left;
     const col = hovered && (hovered.tagName === 'TH' || (popup && popup.scope.edge !== 'column' && !state.active)) ? hovered.cellIndex
-      : state.active ? range?.fromColumn ?? state.target.column : null;
+      : state.active ? state.axis === 'row' ? state.target.column : range?.fromColumn ?? state.target.column : null;
     if (showHeader && col !== null) {
       const scope = scopeFor('column', col, state);
       const start = header.cells[scope.first], end = header.cells[scope.last];
@@ -544,7 +547,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       const x2 = Math.min(right, end?.getBoundingClientRect().right ?? -Infinity);
       if (x2 > x1) {
         const name = scope.first === scope.last ? start.innerText.trim() || (zh ? '第 ' + (col + 1) + ' 列' : 'Column ' + (col + 1))
-          : (scope.last - scope.first + 1) + (zh ? ' 列' : ' columns');
+          : actionHint(scope, zh);
         at(scope, (x1 + x2) / 2, head.top, name,
           head.top < view.top + headerApproach ? { left: x1, right: x2, top: head.top } : undefined);
       } else remove('column');
@@ -552,7 +555,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     // The floating header is a navigation copy. Only real rows own row actions.
     const row = hovered && !(floating && hovered.tagName === 'TH')
       ? hovered.tagName === 'TH' ? 0 : Number(hovered.dataset.tableRow)
-      : state.active ? range?.fromRow ?? state.target.row : null;
+      : state.active ? state.axis === 'column' ? state.target.row : range?.fromRow ?? state.target.row : null;
     if (row === null || !Number.isInteger(row)) {
       if (popup?.scope.edge !== 'row') remove('row');
       return;
@@ -565,8 +568,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       first?.getBoundingClientRect().top ?? (last ? view.top : Infinity));
     const y2 = Math.min(view.bottom, last?.getBoundingClientRect().bottom ?? view.bottom);
     if (y2 <= y1) { remove('row'); return; }
-    const count = scope.last - Math.max(1, scope.first) + 1;
-    const name = count > 1 ? count + (zh ? ' 行' : ' rows') : zh ? '行操作' : 'Row actions';
+    const name = actionHint(scope, zh);
     // The hit area ends at the grid, including the gap beside the visible button.
     at(scope, left, (y1 + y2) / 2, name);
   }
@@ -579,7 +581,8 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     if (!commands.state().active || !source.isCurrent()) return false;
     hovered = null;
     project();
-    const edge = edges.find(item => controls.has(item));
+    const axis = commands.state().axis;
+    const edge = axis && controls.has(axis) ? axis : edges.find(item => controls.has(item));
     if (!edge) return false;
     open(edge, true);
     return true;

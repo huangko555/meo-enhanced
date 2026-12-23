@@ -681,6 +681,7 @@ try {
       }
     }
     await page.keyboard.press('Escape');
+    await page.click('tbody tr:nth-child(2) td:nth-child(2)');
     await openActions();
     const tableIndex = await page.$$eval(panel + ' [role=option]', rows =>
       rows.findIndex(row => row.querySelector('span')?.textContent === '表格行列与对齐…'));
@@ -706,7 +707,7 @@ try {
     await page.keyboard.press('ArrowRight');
     assert.ok(await page.$('[data-menu-edge="table"] [data-keyboard-active]'));
     await page.keyboard.press('Escape');
-    assert.ok(await page.evaluate(() => document.activeElement instanceof HTMLTextAreaElement));
+    assert.equal(await page.$$eval('table:focus .meo-md-html-table-cell-selected[data-table-col="1"]', cells => cells.length), 4);
     await page.keyboard.press('Escape');
     for (const [id, command] of Object.entries(tableShortcutCommands)) {
       assert.ok(shapes.has(command), command);
@@ -721,7 +722,7 @@ try {
     await page.keyboard.press('Enter');
     await page.waitForSelector('[data-menu-edge="row"] [data-keyboard-active]', { timeout: 2500 });
     await page.keyboard.press('Escape');
-    assert.ok(await page.evaluate(() => document.activeElement instanceof HTMLTextAreaElement && document.activeElement.value === 'B'));
+    assert.equal(await page.$$eval('table:focus td.meo-md-html-table-cell-selected[data-table-row="1"]', cells => cells.length), 3);
     await openActions();
     await search('升序排列', 'sortAscending');
     assert.equal(await page.$(panel + ' [aria-disabled=true]'), null);
@@ -751,7 +752,7 @@ try {
         await page.waitForSelector('[data-menu-edge="row"] [data-keyboard-active]', { timeout: 2500 });
       }
       await page.keyboard.press('Escape');
-      assert.equal(await selectedCells(), 4, 'Both cancellation and menu dismissal restore the selected cells');
+      assert.equal(await selectedCells(), accept ? 6 : 4, 'Only opening the menu expands the selection to whole rows');
     }
     assert.deepEqual(errors, []);
     console.log('Operation catalog passed: curated and full lists, search, navigation, templates, history and document scales');
@@ -2771,6 +2772,8 @@ try {
         await press('ContextMenu');
         await page.waitForSelector(menu, { timeout: 2500 });
         await press('Escape');
+        assert.equal(await page.$$eval('table:focus td.meo-md-html-table-cell-selected[data-table-row="2"]', cells => cells.length), 2);
+        await enterCell(2, 1, 'omega');
         assert.equal((await editorSnapshot()).column, '1');
       }
       await press('Tab');

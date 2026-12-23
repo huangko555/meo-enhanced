@@ -556,6 +556,8 @@ async function tableCase(large: boolean, command: string, selected = false) {
     const cellBefore = await captureHistoryInteraction(page, { witness: 'Controls' });
     if (!selected) await page.keyboard.type('777'); // Also retire an existing native-input viewport owner.
     await frames(page, 5);
+    const alignment = command.startsWith('align-');
+    const editedCell = alignment ? await captureHistoryInteraction(page, { witness: 'Controls' }) : null;
     const before = await page.evaluate(() => (window as any).__commandView.state.doc.toString());
     let beforeInteraction: HistoryInteractionState;
     const clip = await observe(page);
@@ -570,7 +572,11 @@ async function tableCase(large: boolean, command: string, selected = false) {
     assert.notEqual(after, before, label + ': command updates document');
     if (command !== 'delete-table') {
       assert.ok(samples.every(sample => sample.tables === 1), label + ': table never falls back to source');
-      assert.ok(await page.evaluate(() => {
+      if (alignment) {
+        assert.deepEqual(await page.$$eval('table:focus .meo-md-html-table-cell-selected', cells =>
+          cells.map(cell => [cell.getAttribute('data-table-row'), cell.getAttribute('data-table-col'), getComputedStyle(cell).textAlign])),
+        ['0', '1', '2', '3'].map(row => [row, '1', command.slice(6)]), label + ': keep the aligned column selected');
+      } else assert.ok(await page.evaluate(() => {
         const input = document.activeElement;
         if (!(input instanceof HTMLTextAreaElement)) return false;
         const view = (window as any).__commandView;
@@ -582,6 +588,8 @@ async function tableCase(large: boolean, command: string, selected = false) {
       }), label + ': focus returns to a visible cell');
     } else assert.equal(await page.$('.meo-md-html-table-shell'), null, label + ': table removed');
     const afterInteraction = await captureHistoryInteraction(page, { witness: 'Controls' });
+    // Alignment leaves the column selected. Replaying the edit restores its native cell caret.
+    if (editedCell) afterInteraction.focus = editedCell.focus;
     const inserted = new Map([
       ['insert-row-above', [2, 0]], ['insert-row-below', [3, 0]],
       ['insert-column-left', [0, 1]], ['insert-column-right', [0, 2]]
@@ -630,6 +638,8 @@ async function longTableCase(command: string) {
       const sample = () => {
         const active = document.activeElement;
         scope.__presentationFrames.push({ scroll: scope.__commandView.scrollDOM.scrollTop,
+          column: active instanceof HTMLTableElement && active.querySelectorAll('.meo-md-html-table-cell-selected').length === 81
+            && !active.querySelector('.meo-md-html-table-cell-selected:not([data-table-col="1"])'),
           row: active instanceof HTMLTextAreaElement ? active.dataset.tableRow : null });
         scope.__commandFrame = requestAnimationFrame(sample);
       };
@@ -646,7 +656,7 @@ async function longTableCase(command: string) {
       const sourceLine = active instanceof HTMLTextAreaElement
         ? Number(active.closest<HTMLElement>('.meo-md-html-table-shell')?.dataset.meoRenderedBlockStartLine)
           + Number(active.dataset.tableRow) + 1 : null;
-      return { samples: scope.__presentationFrames as Array<{ scroll: number; row: string | null }>,
+      return { samples: scope.__presentationFrames as Array<{ scroll: number; row: string | null; column: boolean }>,
         caretVisible: Boolean(coords && coords.top >= bounds.top && coords.bottom <= bounds.bottom),
         inputVisible: Boolean(inputRect && inputRect.top >= bounds.top && inputRect.bottom <= bounds.bottom),
         sourceAligned: sourceLine === view.state.doc.lineAt(view.state.selection.main.head).number,
@@ -664,11 +674,14 @@ async function longTableCase(command: string) {
       assert.ok(result.samples.every((sample, index) => index === 0 || sample.scroll >= result.samples[index - 1].scroll - 1), 'Sorting reveals once without pulling back');
     } else {
       assert.ok(result.samples.every(sample => Math.abs(sample.scroll - result.samples[0].scroll) <= 1), command + ': retain long-table viewport');
-      const expectedRow = command === 'insert-row-below' ? '42' : '41';
-      assert.ok(settled.every(sample => sample.row === expectedRow), command + ': focus the intended body row');
       if (command === 'insert-row-below') {
+        assert.ok(settled.every(sample => sample.row === '42'), command + ': focus the intended body row');
         assert.ok(result.sourceAligned && result.inputVisible);
         assert.ok(await page.$('textarea:focus[data-table-col="0"]'), 'New row starts in the first column');
+      } else {
+        assert.ok(settled.every(sample => sample.column), 'Alignment retains the whole second column');
+        assert.ok(await page.$eval('table:focus td[data-table-row="41"][data-table-col="1"]', cell =>
+          getComputedStyle(cell).textAlign === 'center'));
       }
     }
     assert.deepEqual(host.errors, []);
