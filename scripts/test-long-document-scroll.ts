@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import type { Page } from 'puppeteer-core';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
+import { documentWorkLimits } from '../src/foundation/largeDocument';
 
 const option = (name: string) => process.argv.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 // A table taller than the viewport keeps an adopted widget alive while its rows remeasure.
@@ -73,6 +74,52 @@ async function snapshot(page: Page, preview: boolean) {
     }
     return { top: scroller.scrollTop, max: scroller.scrollHeight - scroller.clientHeight, tops };
   }, preview);
+}
+
+async function checkResizedTableRemount(page: Page, large: boolean) {
+  // A table measured in a narrow window can shrink by more than a viewport
+  // the first time it re-enters the mounted range after widening.
+  const text = ['# Start', '', '| ID | Description |', '| --- | --- |',
+    ...Array.from({ length: 3 }, (_, i) => '| ' + i + ' | ' + '换行内容'.repeat(240) + ' |'), '',
+    ...Array.from({ length: large ? 8200 : 160 }, (_, i) => 'Paragraph ' + i)].join('\n');
+  assert.equal(documentWorkLimits(text).boundedEditorWork, large);
+  const scroller = '.editor-host > .cm-editor .cm-scroller';
+  const table = scroller + ' .meo-md-html-table-shell';
+  await page.setViewport({ width: 910, height: 900 });
+  await page.evaluate(({ text, scroller }) => {
+    const view = (window as any).LongDocumentScrollHarness.EditorView.findFromDOM(document.querySelector(scroller));
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: 0 }, scrollIntoView: true });
+  }, { text, scroller });
+  await page.waitForSelector(table, { visible: true });
+  await frames(page, 10);
+  const narrow = await page.$eval(table, el => el.getBoundingClientRect().height);
+  await page.$eval(scroller, el => {
+    const view = (window as any).LongDocumentScrollHarness.EditorView.findFromDOM(el);
+    el.scrollTop = view.lineBlockAt(view.state.doc.line(120).from).top;
+  });
+  await page.waitForSelector(table, { hidden: true, timeout: 3000 });
+  await page.setViewport({ width: 1520, height: 900 });
+  await frames(page, 12);
+  await page.mouse.move(550, 450);
+  for (let step = 0; step < 50; step++) {
+    const before = await snapshot(page, false);
+    await page.mouse.wheel({ deltaY: -120 });
+    await frames(page, 4);
+    const after = await snapshot(page, false);
+    const shared = Object.keys(before.tops).filter(key => after.tops[key] !== undefined);
+    assert.ok(shared.length, 'Upward scrolling lost all visible content after widening at step ' + step);
+    for (const key of shared) {
+      const movement = after.tops[key]! - before.tops[key]!;
+      assert.ok(Math.abs(movement - 120) <= 3.5, 'Widened table shifted ' + key + ' by ' + movement);
+    }
+    if (Object.keys(after.tops).some(key => key.startsWith('row:'))) {
+      const wide = await page.$eval(table, el => el.getBoundingClientRect().height);
+      assert.ok(narrow - wide > 900, JSON.stringify({ narrow, wide }));
+      console.log(`live/editor: ${large ? 'large' : 'ordinary'} document retained visible lines across ${narrow - wide}px table contraction`);
+      return;
+    }
+  }
+  assert.fail('Upward scrolling never reached the resized table');
 }
 
 const browser = await launchTestBrowser();
@@ -319,6 +366,9 @@ try {
           }
           console.log(`${mode}/${preview ? 'preview' : 'editor'}: line ${start}, both directions and idle geometry passed`);
         }
+      }
+      if (mode === 'live' && !option('document')) {
+        for (const large of [false, true]) await checkResizedTableRemount(page, large);
       }
     } finally { await page.close(); }
   }

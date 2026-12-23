@@ -794,7 +794,11 @@ export class ViewportController {
     if (this.hasAppendInputAnchor()) this.activeLayoutAnchor = null;
     const activeAnchor = this.activeLayoutAnchor;
     if (activeAnchor) {
-      if (mapPosition) activeAnchor.position = mapPosition(activeAnchor.position);
+      if (mapPosition) {
+        activeAnchor.position = mapPosition(activeAnchor.position);
+        // A mapped position may belong to a different block after an edit.
+        activeAnchor.readingHeightMapTop = undefined;
+      }
       // Transaction updates can precede CodeMirror's height-map anchoring.
       if (activeAnchor.readingDocumentTop !== undefined && measuredLayout) {
         const resolved = this.resolveLayoutAnchorTarget(activeAnchor);
@@ -4155,7 +4159,20 @@ export class ViewportController {
     const current = this.readScrollPosition();
     if (anchor.readingDocumentTop !== undefined) {
       const readingDocumentTop = this.readLayoutAnchorDocumentTop(anchor.position);
-      if (readingDocumentTop === null) return { target: current };
+      if (readingDocumentTop === null) {
+        // A large reflow can evict the very line we were following. Use the
+        // same block's displacement to bring it back into the rendered range.
+        // Keep the last real measurement until the DOM can confirm its offset.
+        if (anchor.readingNativeAdopted && anchor.readingHeightMapTop !== undefined
+          && anchor.readingScrollTop !== undefined && this.view.scrollDOM.clientHeight > 0
+          && (anchor.position < this.view.viewport.from || anchor.position > this.view.viewport.to)) {
+          const delta = this.view.lineBlockAt(anchor.position).top - anchor.readingHeightMapTop;
+          if (Math.abs(delta) > POSITION_EPSILON) {
+            return { target: this.resolveScrollTarget({ top: anchor.readingScrollTop + delta }, current) };
+          }
+        }
+        return { target: current };
+      }
       // Preserve the offset last adopted from real native scrolling. CodeMirror's
       // nominal height delta may differ from its applied correction or a browser clamp.
       const geometryDelta = readingDocumentTop - anchor.readingDocumentTop;

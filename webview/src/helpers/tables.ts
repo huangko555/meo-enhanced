@@ -6646,7 +6646,14 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     this.rowWindow?.update();
     if (this.pendingResizeRows) {
       if (!this.rowWindow) this.resizeAllRows();
-      this.domRefs?.shell.style.removeProperty('min-height');
+      const shell = this.domRefs?.shell;
+      if (shell?.style.minHeight) {
+        shell.style.removeProperty('min-height');
+        // A shorter remount can leave CodeMirror's viewport before ResizeObserver
+        // runs. Publish the new height before the next measurement can reuse it.
+        const height = shell.getBoundingClientRect().height;
+        if (height > 0) this.measuredHeightCache.height = height;
+      }
       this.view?.plugin(tableLineNumbers)?.request();
     }
     this.syncTableDiffMarkers();
