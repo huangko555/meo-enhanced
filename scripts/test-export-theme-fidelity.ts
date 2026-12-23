@@ -864,6 +864,10 @@ try {
   assert.ok(readingPage.url().endsWith('#destination'), 'Linked images keep their original navigation');
   assert.equal(await readingPage.$(viewer), null);
   await readingPage.hover(linked);
+  assert.deepEqual(await readingPage.$eval(launch, button => {
+    const icon = button.querySelector('svg')!.getBoundingClientRect();
+    return [button.offsetWidth, button.offsetHeight, icon.width, icon.height];
+  }), [24, 24, 15, 15], 'The compact launcher stays distinct from the fullscreen toolbar');
   await readingPage.click(launch);
   assert.equal(await counter(), '2 / 3');
   await action('Previous image');
@@ -897,8 +901,10 @@ try {
   await readingPage.hover(thumbnail);
   const smallBounds = (await (await readingPage.$(thumbnail))!.boundingBox())!;
   const buttonBounds = (await (await readingPage.$(launch))!.boundingBox())!;
-  assert.ok(buttonBounds.x >= smallBounds.x + smallBounds.width - 1, 'A full-size button must not cover a tiny thumbnail');
-  await readingPage.mouse.move(buttonBounds.x + 12, buttonBounds.y + 16, { steps: 8 });
+  assert.ok(buttonBounds.x >= smallBounds.x + smallBounds.width - 1, 'The launcher must not cover a tiny thumbnail');
+  const centerY = buttonBounds.y + buttonBounds.height / 2;
+  assert.ok(Math.abs(centerY - smallBounds.y - smallBounds.height / 2) < 1, 'Center the launcher beside a tiny thumbnail');
+  await readingPage.mouse.move(buttonBounds.x + buttonBounds.width / 2, centerY, { steps: 8 });
   await readingPage.click(launch);
   assert.ok((await imageRect()).width > smallBounds.width * 3, 'Fit uses the original image, not the table thumbnail dimensions');
   await action('Close');

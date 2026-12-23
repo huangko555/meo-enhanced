@@ -1,6 +1,8 @@
 import type { UiLanguage } from '../foundation/uiLanguage';
 import { prepareImageCounter, viewerIconSize, visualIcons } from '../shared/visualControls';
 
+const launcherSize = 24;
+
 // Only the active image needs a launcher. Keep both controls outside the article
 // so that inline images, links and table cells retain their original geometry.
 export const imageViewerCss = `
@@ -14,12 +16,15 @@ export const imageViewerCss = `
 .meo-viewer div,.meo-viewer .locate{background:#303030}
 .meo-viewer div{position:absolute;bottom:12px;gap:2px;padding:4px;max-width:94vw;box-shadow:0 1px 8px #0005}
 .meo-viewer div>span{padding:0 4px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.meo-viewer button,.meo-img-open{padding:0;width:32px;height:32px;cursor:pointer}
-.meo-img-open{position:fixed;z-index:42;background:#292929f5;box-shadow:0 1px 4px #0004}
+.meo-viewer button,.meo-img-open{padding:0;cursor:pointer}
+.meo-viewer button{width:32px;height:32px}
+.meo-img-open{position:fixed;z-index:42;width:${launcherSize}px;height:${launcherSize}px;border-radius:4px;background:#292929f5;box-shadow:0 1px 4px #0004}
 .meo-viewer .locate{position:absolute;left:calc(100% + 8px);width:max-content;padding:0 12px;height:40px;box-shadow:inherit}
 .meo-viewer button:disabled{opacity:.35;cursor:default}
 .meo-viewer button:enabled:hover,.meo-img-open:hover{background:#505050}
-.meo-viewer svg,.meo-img-open svg{width:${viewerIconSize}px;height:${viewerIconSize}px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.meo-viewer svg,.meo-img-open svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.meo-viewer svg{width:${viewerIconSize}px;height:${viewerIconSize}px}
+.meo-img-open svg{width:15px;height:15px}
 .meo-viewer [hidden],.meo-img-open[hidden]{display:none}
 @media(max-width:580px){.meo-viewer .locate{left:auto;right:0;bottom:calc(100% + 6px)}}
 @media print{.meo-viewer[open],.meo-img-open{display:none}}
@@ -51,11 +56,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
-(${mountImageViewer})(${JSON.stringify(labels)},${JSON.stringify(visualIcons)},${prepareImageCounter})`;
+(${mountImageViewer})(${JSON.stringify(labels)},${JSON.stringify(visualIcons)},${prepareImageCounter},${launcherSize})`;
 }
 
 /** Serialized into standalone HTML. Use the reader's existing resource, including picture sources. */
-function mountImageViewer(labels: string[], icons: typeof visualIcons, prepareCounter: typeof prepareImageCounter) {
+function mountImageViewer(labels: string[], icons: typeof visualIcons, prepareCounter: typeof prepareImageCounter, size: number) {
   const root = document.getElementById('meo-export-root')!;
   const viewer = document.createElement('dialog');
   const picture = new Image();
@@ -165,10 +170,11 @@ function mountImageViewer(labels: string[], icons: typeof visualIcons, prepareCo
     candidate = image;
     const rect = image.getBoundingClientRect();
     const small = rect.width < 56 || rect.height < 44;
-    const left = small ? rect.right - 1 : rect.right - 36;
-    const top = small ? rect.top + rect.height / 2 - 16 : rect.top + 4;
-    launcher.style.left = Math.max(0, Math.min(innerWidth - 36, left)) + 'px';
-    launcher.style.top = Math.max(0, Math.min(innerHeight - 36, top)) + 'px';
+    const inset = 4;
+    const left = small ? rect.right - 1 : rect.right - size - inset;
+    const top = small ? rect.top + (rect.height - size) / 2 : rect.top + inset;
+    launcher.style.left = Math.max(0, Math.min(innerWidth - size - inset, left)) + 'px';
+    launcher.style.top = Math.max(0, Math.min(innerHeight - size - inset, top)) + 'px';
     launcher.hidden = false;
   };
   document.addEventListener('pointerover', offer);
