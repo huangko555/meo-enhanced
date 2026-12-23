@@ -128,10 +128,18 @@ function markPreviewColumn(table: HTMLTableElement, index: number) {
   };
 }
 
+// Share the toolbar's stacking context. A body portal would sit above the entire
+// isolated editor, including its open toolbar flyouts.
+export function tableControlHost(anchor: Element) {
+  return anchor.closest<HTMLElement>('.editor-root') ?? document.body;
+}
+
 export function positionTableMenu(panel: HTMLElement, button: HTMLElement, edge: 'row' | 'column',
   other?: HTMLElement, minTop = 8) {
+  const toolbar = panel.parentElement?.querySelector(':scope > .mode-toolbar');
+  if (toolbar) minTop = Math.max(minTop, toolbar.getBoundingClientRect().bottom);
   const bottom = window.innerHeight - 8;
-  // Measure against the full viewport so a menu can span both sides of its handle.
+  // Use the whole unobstructed viewport on both sides of the handle.
   panel.style.maxHeight = Math.max(0, bottom - minTop) + 'px';
   const { width, height } = panel.getBoundingClientRect();
   const anchor = button.getBoundingClientRect();
@@ -153,6 +161,7 @@ export function positionTableMenu(panel: HTMLElement, button: HTMLElement, edge:
   const useLeft = !row && after > maxX && minX - before < after - maxX;
   panel.style.left = Math.max(8, Math.min(maxX, Math.max(minX, useLeft ? before : after))) + 'px';
   panel.style.top = top + 'px';
+  return minTop;
 }
 
 // Events above the scroller or Preview frame are delivered to the host.
@@ -252,7 +261,7 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       actions.append(...priority, ...widths);
       menu.replaceChildren(actions);
       menu.onmousedown = e => e.preventDefault();
-      if (!menu.isConnected) document.body.append(menu);
+      if (!menu.isConnected) tableControlHost(marker).append(menu);
       positionTableMenu(menu, marker, 'column', undefined, originY + 8);
     };
     marker.onmousedown = e => e.preventDefault();
@@ -303,7 +312,7 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
     }
     window.addEventListener('resize', close, options);
     window.addEventListener('blur', close, options);
-    document.body.append(marker);
+    tableControlHost(frame ?? owner).append(marker);
   };
   const hover = (event: PointerEvent) => {
     if (event.buttons || event.pointerType === 'touch') return;

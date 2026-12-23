@@ -5,7 +5,7 @@ import { trackHoverMenu } from '../adapters/hoverMenu';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { action, columnPriorityActions, tableWidthActions, headerApproach, trackHeaderAbove, menuIcon,
-  positionTableMenu, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
+  positionTableMenu, tableControlHost, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
 
 type Edge = 'column' | 'row';
 type State = {
@@ -331,12 +331,13 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       const branch = populate(actions, scope, state, commands, source, line, lang, run);
       panel.replaceChildren(actions);
       panel.setAttribute('aria-label', button.getAttribute('aria-label')!);
-      if (!panel.isConnected) document.body.append(panel);
-      positionTableMenu(panel, button, edge, edge === 'column' ? controls.get('row')?.button : undefined);
+      if (!panel.isConnected) tableControlHost(shell).append(panel);
+      const minTop = positionTableMenu(panel, button, edge, edge === 'column' ? controls.get('row')?.button : undefined);
       const showTable = (hover: boolean) => {
         if (submenu || !branch.isConnected || popup?.panel !== panel) return;
         const child = document.createElement('div');
         child.className = 'meo-layout-actions meo-column-menu meo-table-submenu';
+        child.style.maxHeight = panel.style.maxHeight;
         child.id = 'meo-table-submenu';
         child.dataset.menuEdge = 'table';
         child.setAttribute('role', 'group');
@@ -365,7 +366,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
           : right ? parent.right : parent.left - child.offsetWidth;
         const y = stacked ? parent.top : anchor.top - list.offsetTop;
         child.style.left = Math.max(8, x) + 'px';
-        child.style.top = Math.max(8, Math.min(innerHeight - child.offsetHeight - 8, y)) + 'px';
+        child.style.top = Math.max(minTop, Math.min(innerHeight - child.offsetHeight - 8, y)) + 'px';
         overlayScrollbar(list);
         branch.ariaExpanded = 'true';
         branch.setAttribute('aria-controls', child.id);
@@ -524,7 +525,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
           if (event.button === 0) commands.preserveFocus(event.pointerId);
         };
         button.onclick = () => popup?.trigger === button ? close() : open(edge);
-        document.body.append(button);
+        tableControlHost(shell).append(button);
       }
       button.classList.toggle('is-header-row', edge === 'row' && scope.last === 0);
       if (edge === 'column') updateColumnMarker(button, source.columnsFor(table), scope.first, scope.last, language());

@@ -10680,7 +10680,8 @@ dialog.meo-table-layout {
   & button[data-table-action='delete-table'] { min-width: 196px; }
 }
 .meo-column-menu {
-  z-index: var(--meo-layer-document-popover); width: max-content; max-width: min(300px, 100vw - 26px);
+  /* Above even a flush handle, below an expanded toolbar. */
+  z-index: calc(var(--meo-layer-window-chrome) + 1); width: max-content; max-width: min(300px, 100vw - 26px);
   display: flex; flex-direction: column; box-sizing: border-box;
   max-height: calc(100dvh - 26px); color: var(--meo-ui-text);
   font: 13px/1.5 var(--vscode-font-family, system-ui);

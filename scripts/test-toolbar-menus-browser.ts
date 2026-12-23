@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { Download } from 'lucide';
 import { launchTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
+import { defaultInputAssistance } from '../src/foundation/editingPreferences';
 
 const build = await Bun.build({
   entrypoints: ['scripts/test-preview-reading-surface-production-entry.ts'],
@@ -11,12 +12,115 @@ const build = await Bun.build({
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
 
 const browser = await launchTestBrowser();
-try {
+async function openEditor(mode: 'live' | 'preview', text: string, width: number, height: number, compact = false) {
   const page = await browser.newPage();
-  await page.setViewport({ width: 1400, height: 700 });
+  await page.setViewport({ width, height });
   await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
   await page.addStyleTag({ path: 'webview/src/styles.css' });
   await page.addStyleTag({ content: ':root{--vscode-font-family:"Segoe WPC","Segoe UI",sans-serif}' });
+  await page.exposeFunction('__renderPreview', (message: any) => exportRuntime.renderPreviewDocument({
+    markdownText: message.text, sourceDocumentPath: 'C:/tmp/preview-toolbar.md', uiLanguage: message.uiLanguage,
+    styleEnvironment: message.environment, preset: message.preset, contentWidth: message.contentWidth
+  }));
+  await page.addScriptTag({ content: `window.__hostMessages=[];window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(message){window.__hostMessages.push(message);if(message.type==='requestPreviewRender')window.__renderPreview(message).then(value=>window.dispatchEvent(new MessageEvent('message',{data:{type:'previewRenderResult',requestId:message.requestId,result:{ok:true,value}}})));}});` });
+  await page.addScriptTag({ content: await build.outputs[0]!.text() });
+  await page.evaluate(({ text, mode, editingPreferences }) => window.dispatchEvent(new MessageEvent('message', { data: {
+    type: 'init', documentId: 'file:///preview-export-menu.md', text, version: 1,
+    savedRevision: { version: 1, text }, diagnostics: [], mode, editingPreferences, uiLanguage: 'zh-CN',
+    sourceLineNumbers: 'on', previewAppearance: 'light', previewFontFamily: '', previewSourceColoring: true,
+    previewShowComments: false,
+    editorAppearance: 'dark', gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false,
+    diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
+    contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false },
+    outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null
+  } })), { text, mode, editingPreferences: { input: defaultInputAssistance, shortcuts: {}, toolbarLayout: compact ? 'compact' : 'full' } });
+  await page.waitForFunction(mode => document.querySelector<HTMLElement>('.editor-root')?.dataset.mode === mode, {}, mode);
+  await page.waitForFunction(() => !document.querySelector('.meo-preload-toolbar'));
+  return page;
+}
+
+async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert' | 'sticky') {
+  const preview = kind === 'export', compact = kind === 'insert', sticky = kind === 'sticky';
+  const row = kind === 'heading';
+  const text = '|' + Array.from({ length: 9 }, (_, i) => 'Column ' + i + ' |').join('') + '\n|' + '---|'.repeat(9)
+    + '\n' + ('|' + 'sample text|'.repeat(9) + '\n').repeat(sticky ? 1204 : 28);
+  const width = preview ? 1000 : compact ? 850 : 1450;
+  const page = await openEditor(preview ? 'preview' : 'live', text, width, sticky ? 285 : 530, compact);
+  const surface = preview ? (await (await page.waitForSelector('.preview-frame'))!.contentFrame())! : page;
+  await surface.waitForSelector('thead th', { visible: true });
+  if (sticky) {
+    await page.$eval('.editor-host .cm-scroller', el => { el.scrollTop = 110; });
+    await page.waitForSelector('.meo-md-html-table-sticky-table thead th', { visible: true });
+  }
+  const header = sticky ? '.meo-md-html-table-sticky-table thead' : 'thead';
+  await surface.hover(row ? 'tbody td' : header + ' th:nth-child(' + (preview ? 6 : 4) + ')');
+  const handle = preview ? '.meo-column-marker' : row ? '.meo-edge-row' : '.meo-edge-column';
+  await page.waitForSelector(handle, { visible: true });
+  if (sticky) assert.ok(await page.$eval(handle, button => {
+    const b = button.getBoundingClientRect();
+    return button.classList.contains('is-flush') && [b.top + 2, b.bottom - 2].every(y =>
+      button.contains(document.elementFromPoint(b.left + b.width / 2, y)));
+  }), 'Both halves of a sticky handle must be clickable under an idle toolbar');
+  await page.click(handle);
+  const menu = (await page.waitForSelector('.meo-column-menu', { visible: true }))!;
+  assert.ok(await menu.evaluate(el => el.getBoundingClientRect().top >= document.querySelector('.mode-toolbar')!.getBoundingClientRect().bottom),
+    'The toolbar must remain usable even in a short window');
+  const scope = preview ? '[data-meo-menu-scope]' : '.meo-md-html-table-cell-selected';
+  await surface.waitForSelector(scope);
+  const selection = () => surface.$$eval(scope, cells => cells.map(cell => [cell.getAttribute('data-table-row'), (cell as HTMLTableCellElement).cellIndex]));
+  const selected = await selection();
+  const [trigger, panel] = preview ? ['.preview-export-trigger', '.preview-export-menu']
+    : compact ? ['.toolbar-overflow-indicator', '.toolbar-overflow-panel']
+    : row ? ['button[data-action=heading]', '.heading-dropdown'] : ['button[data-action=table]', '.table-dropdown'];
+  if (compact) await page.click(trigger);
+  else await page.hover(trigger);
+  await page.waitForSelector(panel, { visible: true });
+  await page.waitForFunction(selector => getComputedStyle(document.querySelector(selector)!).opacity === '1', {}, panel);
+  await page.screenshot({ path: `tmp/preview-toolbar/overlap-${kind}.png` });
+  // Hit-test real intersections. Comparing z-index values misses isolated stacking contexts.
+  const hit = await page.$eval(panel, (flyout, handle, compact, row) => {
+    const marker = document.querySelector(handle)!.getBoundingClientRect();
+    const bounds = flyout.getBoundingClientRect();
+    if (!row) {
+      const x = marker.left + marker.width / 2, y = (Math.max(marker.top, bounds.top) + Math.min(marker.bottom, bounds.bottom)) / 2;
+      if (y < marker.top || y > marker.bottom || !flyout.contains(document.elementFromPoint(x, y))) throw Error('Toolbar must cover the table handle');
+    }
+    if (compact) return null;
+    for (const command of flyout.querySelectorAll('button:not(:disabled)')) {
+      const a = command.getBoundingClientRect();
+      for (const other of document.querySelectorAll('.meo-column-menu button:not(:disabled)')) {
+        const b = other.getBoundingClientRect();
+        const left = Math.max(a.left, b.left), right = Math.min(a.right, b.right);
+        const top = Math.max(a.top, b.top), bottom = Math.min(a.bottom, b.bottom);
+        if (right - left < 6 || bottom - top < 6) continue;
+        const x = (left + right) / 2, y = (top + bottom) / 2;
+        if (!command.contains(document.elementFromPoint(x, y))) throw Error('A table command intercepts the toolbar command');
+        return { x, y };
+      }
+    }
+    throw Error('Fixture must overlap two actionable commands');
+  }, handle, compact, row);
+  if (hit) {
+    await page.mouse.move(width - 5, 220);
+    await page.waitForSelector(panel, { hidden: true });
+    assert.ok(await menu.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), hit), kind);
+    assert.deepEqual(await selection(), selected, kind + ' hover preserves selection');
+    await page.hover(trigger);
+    await page.waitForSelector(panel, { visible: true });
+    await page.$eval(panel, el => el.addEventListener('click', () => el.setAttribute('data-clicked', ''), { capture: true, once: true }));
+    await page.mouse.click(hit.x, hit.y);
+    assert.ok(await page.$eval(panel, el => el.hasAttribute('data-clicked')), kind + ' receives the click');
+    if (preview) await page.waitForFunction(() => (window as any).__hostMessages.some((m: any) => m.type === 'exportDocument'));
+  }
+  await page.waitForSelector('.meo-column-menu', { hidden: true });
+  await page.close();
+}
+
+try {
+  mkdirSync('tmp/preview-toolbar', { recursive: true });
+  for (const kind of ['table', 'heading', 'export', 'insert', 'sticky'] as const) await checkTableOverlap(kind);
+  const text = '# Export menu';
+  const page = await openEditor('preview', text, 1400, 700);
   const assertSegmentedLabelAlignment = async () => {
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -30,25 +134,6 @@ try {
     assert.ok(labels.length > 0 && labels.every(label => Math.abs(label.offset) <= 0.05),
       `Segmented labels should share the pill's vertical center: ${JSON.stringify(labels)}`);
   };
-  await page.exposeFunction('__renderPreview', (message: any) => exportRuntime.renderPreviewDocument({
-    markdownText: message.text, sourceDocumentPath: 'C:/tmp/preview-toolbar.md', uiLanguage: message.uiLanguage,
-    styleEnvironment: message.environment, preset: message.preset, contentWidth: message.contentWidth
-  }));
-  await page.addScriptTag({ content: `window.__hostMessages=[];window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(message){window.__hostMessages.push(message);if(message.type==='requestPreviewRender')window.__renderPreview(message).then(value=>window.dispatchEvent(new MessageEvent('message',{data:{type:'previewRenderResult',requestId:message.requestId,result:{ok:true,value}}})));}});` });
-  await page.addScriptTag({ content: await build.outputs[0]!.text() });
-  const text = '# Export menu';
-  await page.evaluate(text => window.dispatchEvent(new MessageEvent('message', { data: {
-    type: 'init', documentId: 'file:///preview-export-menu.md', text, version: 1,
-    savedRevision: { version: 1, text }, diagnostics: [], mode: 'preview', uiLanguage: 'zh-CN',
-    sourceLineNumbers: 'on', previewAppearance: 'light', previewFontFamily: '', previewSourceColoring: true,
-    previewShowComments: false,
-    editorAppearance: 'dark', gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false,
-    diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
-    contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false },
-    outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null
-  } })), text);
-  await page.waitForFunction(() => document.querySelector<HTMLElement>('.editor-root')?.dataset.mode === 'preview');
-  await page.waitForFunction(() => !document.querySelector('.meo-preload-toolbar'));
 
   const options = [
     ['zip', false], ['html', false], ['html', true], ['pdf', false], ['pdf', true], ['docx', false], ['docx', true]
@@ -69,7 +154,6 @@ try {
       && hint.textContent.includes('预览、HTML 和 PDF 不支持手动调整列宽');
   });
   assert.equal(await page.$eval('.preview-preset-dropdown-panel', element => (element as HTMLElement).hidden), false, 'Preset explanations keep the selection menu open');
-  mkdirSync('tmp/preview-toolbar', { recursive: true });
   await page.screenshot({ path: 'tmp/preview-toolbar/preset-hover-dark-zh.png' });
   await page.click('.preview-preset-dropdown-panel [data-value="default"]');
   await page.hover('.preview-options-trigger');
