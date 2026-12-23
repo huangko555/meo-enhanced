@@ -130,35 +130,29 @@ function markPreviewColumn(table: HTMLTableElement, index: number) {
 
 export function positionTableMenu(panel: HTMLElement, button: HTMLElement, edge: 'row' | 'column',
   other?: HTMLElement, minTop = 8) {
-  const anchor = button.getBoundingClientRect();
-  const sibling = other?.getBoundingClientRect();
+  const bottom = window.innerHeight - 8;
+  // Measure against the full viewport so a menu can span both sides of its handle.
+  panel.style.maxHeight = Math.max(0, bottom - minTop) + 'px';
   const { width, height } = panel.getBoundingClientRect();
+  const anchor = button.getBoundingClientRect();
   const row = edge === 'row';
   const gap = row ? 5 : 4;
   const below = anchor.bottom + gap;
+  const aboveEnd = anchor.top - gap;
+  const spaceBelow = bottom - below;
+  const above = spaceBelow < height && aboveEnd - minTop > spaceBelow;
+  panel.classList.toggle('is-above', above);
+  const top = Math.max(minTop, Math.min(bottom - height, above ? aboveEnd - height : below));
+
   const after = anchor.right + 5;
   const before = anchor.left - 5 - width;
   const maxX = window.innerWidth - 8 - width;
-  const rightX = Math.min(after, maxX);
-  const minHeight = 44;
-  let aboveEnd = anchor.top - gap;
-  // When the row menu flips, leave the column button reachable as well.
-  if (row && sibling && sibling.left < rightX + width && sibling.right > rightX) {
-    if (aboveEnd - sibling.bottom >= minHeight + 4) minTop = Math.max(minTop, sibling.bottom + 4);
-    else aboveEnd = Math.min(aboveEnd, sibling.top - 4);
-  }
-  const spaceBelow = window.innerHeight - 8 - below;
-  const spaceAbove = aboveEnd - minTop;
-  const above = spaceBelow < height && spaceAbove > spaceBelow;
-  panel.classList.toggle('is-above', above);
-  panel.style.maxHeight = Math.max(minHeight, above ? spaceAbove : spaceBelow) + 'px';
-  const top = above ? aboveEnd - panel.offsetHeight : below;
-  const minX = !row && sibling && sibling.bottom > top && sibling.top < top + panel.offsetHeight
-    ? sibling.right + 5 : 8;
+  const sibling = other?.getBoundingClientRect();
+  const minX = sibling && sibling.bottom > top && sibling.top < top + height ? sibling.right + 5 : 8;
   // Prefer the right. If neither side fits, keep the smaller overlap.
   const useLeft = !row && after > maxX && minX - before < after - maxX;
   panel.style.left = Math.max(8, Math.min(maxX, Math.max(minX, useLeft ? before : after))) + 'px';
-  panel.style.top = Math.max(minTop, Math.min(window.innerHeight - 8 - panel.offsetHeight, top)) + 'px';
+  panel.style.top = top + 'px';
 }
 
 // Events above the scroller or Preview frame are delivered to the host.
@@ -247,7 +241,6 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       };
       menu ??= document.createElement('div');
       menu.className = 'meo-layout-actions meo-column-menu';
-      menu.style.removeProperty('max-height');
       menu.setAttribute('role', 'group');
       menu.setAttribute('aria-label', label());
       const actions = document.createElement('div');

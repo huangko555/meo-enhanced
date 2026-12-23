@@ -331,9 +331,8 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       const branch = populate(actions, scope, state, commands, source, line, lang, run);
       panel.replaceChildren(actions);
       panel.setAttribute('aria-label', button.getAttribute('aria-label')!);
-      panel.style.removeProperty('max-height');
       if (!panel.isConnected) document.body.append(panel);
-      positionTableMenu(panel, button, edge, controls.get(edge === 'row' ? 'column' : 'row')?.button);
+      positionTableMenu(panel, button, edge, edge === 'column' ? controls.get('row')?.button : undefined);
       const showTable = (hover: boolean) => {
         if (submenu || !branch.isConnected || popup?.panel !== panel) return;
         const child = document.createElement('div');

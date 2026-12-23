@@ -193,6 +193,55 @@ async function checkAxisSwitch(page: import('puppeteer-core').Page, large: boole
   await page.evaluate(() => (window as any).editor.destroy());
 }
 
+async function checkMenuFit(page: import('puppeteer-core').Page, large: boolean) {
+  const text = '| A | B |\n| --- | --- |\n' + '| first | second |\n'.repeat(large ? 1204 : 4);
+  await page.setViewport({ width: 900, height: 510 });
+  const layout = await page.addStyleTag({ content: '#app { position: fixed; top: 226px; height: 276px; }' });
+  await page.evaluate(text => {
+    (window as any).editor = (window as any).TableStabilityHarness.createEditor({
+      parent: document.querySelector('#app'), text, initialMode: 'live', uiLanguage: 'zh-CN', onApplyChanges() {}
+    });
+  }, text);
+  const table = 'table.meo-md-html-table:not(.meo-md-html-table-sticky-table)';
+  const last = table + ' td[data-table-row="4"][data-table-col="0"]';
+  await page.waitForSelector(last, { visible: true });
+  await waitForFrames(page);
+  assert.equal(await page.$eval(table, el => el.hasAttribute('data-meo-table-windowed')), large);
+  const open = async (edge: 'row' | 'column', short = false) => {
+    await page.click('.meo-edge-' + edge);
+    const menu = '.meo-edge-menu[data-menu-edge="' + edge + '"]';
+    await page.waitForSelector(menu, { visible: true, timeout: 1500 });
+    const metrics = await page.$eval(menu, el => {
+      const r = el.getBoundingClientRect();
+      const actions = el.querySelector('.meo-column-actions')!;
+      const lastAction = actions.querySelector(':scope > button:last-child')!;
+      const button = lastAction.getBoundingClientRect();
+      return { top: r.top, bottom: innerHeight - r.bottom, overflow: actions.scrollHeight - actions.clientHeight,
+        lastVisible: lastAction.contains(document.elementFromPoint(button.left + 20, button.top + button.height / 2)) };
+    });
+    assert.ok(metrics.top >= 7.5 && metrics.bottom >= 7.5, JSON.stringify(metrics));
+    if (short) {
+      assert.ok(metrics.overflow > 0 && metrics.top <= 8.5 && metrics.bottom <= 8.5, JSON.stringify(metrics));
+    } else {
+      assert.deepEqual([metrics.overflow, metrics.lastVisible], [0, true], edge + ' ' + JSON.stringify(metrics));
+    }
+    await page.keyboard.press('Escape');
+  };
+  await page.click(last + ' .meo-md-html-table-cell-preview');
+  await page.waitForSelector('.meo-edge-column', { visible: true });
+  await open('row');
+  await page.hover(table + ' th:first-child');
+  await open('column');
+  await layout.evaluate(el => el.remove());
+  await page.setViewport({ width: 900, height: 160 });
+  await waitForFrames(page);
+  await page.hover(table + ' th:first-child');
+  await open('column', true);
+  assert.equal(await page.evaluate(() => (window as any).editor.getText()), text);
+  await page.evaluate(() => (window as any).editor.destroy());
+  await page.setViewport({ width: 900, height: 620 });
+}
+
 async function main(): Promise<void> {
   const build = await Bun.build({
     entrypoints: [path.join(repoRoot, 'scripts', 'test-table-stability-entry.ts')],
@@ -503,6 +552,7 @@ async function main(): Promise<void> {
     }
     for (const large of [false, true]) await checkInlineTint(page, large);
     for (const large of [false, true]) await checkAxisSwitch(page, large);
+    for (const large of [false, true]) await checkMenuFit(page, large);
     assert.deepEqual(errors, []);
     console.log('Table edge menus passed keyboard, focus, selection, appearance, command and disposal checks');
   } finally {
