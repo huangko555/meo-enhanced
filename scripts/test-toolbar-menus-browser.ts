@@ -39,13 +39,13 @@ async function openEditor(mode: 'live' | 'preview', text: string, width: number,
   return page;
 }
 
-async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert' | 'sticky') {
-  const preview = kind === 'export', compact = kind === 'insert', sticky = kind === 'sticky';
+async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert' | 'sticky', outside = false) {
+  const preview = kind === 'export', compact = kind === 'insert', sticky = kind === 'sticky' || outside;
   const row = kind === 'heading';
   const text = '|' + Array.from({ length: 9 }, (_, i) => 'Column ' + i + ' |').join('') + '\n|' + '---|'.repeat(9)
-    + '\n' + ('|' + 'sample text|'.repeat(9) + '\n').repeat(sticky ? 1204 : 28);
+    + '\n' + ('|' + 'sample text|'.repeat(9) + '\n').repeat(kind === 'sticky' ? 1204 : 28);
   const width = preview ? 1000 : compact ? 850 : 1450;
-  const page = await openEditor(preview ? 'preview' : 'live', text, width, sticky ? 285 : 530, compact);
+  const page = await openEditor(preview ? 'preview' : 'live', text, width, kind === 'sticky' ? 285 : 530, compact);
   const surface = preview ? (await (await page.waitForSelector('.preview-frame'))!.contentFrame())! : page;
   await surface.waitForSelector('thead th', { visible: true });
   if (sticky) {
@@ -53,7 +53,7 @@ async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert'
     await page.waitForSelector('.meo-md-html-table-sticky-table thead th', { visible: true });
   }
   const header = sticky ? '.meo-md-html-table-sticky-table thead' : 'thead';
-  await surface.hover(row ? 'tbody td' : header + ' th:nth-child(' + (preview ? 6 : 4) + ')');
+  await surface.hover(row ? 'tbody td' : header + ' th:nth-child(' + (preview || outside ? 6 : 4) + ')');
   const handle = preview ? '.meo-column-marker' : row ? '.meo-edge-row' : '.meo-edge-column';
   await page.waitForSelector(handle, { visible: true });
   if (sticky) assert.ok(await page.$eval(handle, button => {
@@ -76,7 +76,27 @@ async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert'
   else await page.hover(trigger);
   await page.waitForSelector(panel, { visible: true });
   await page.waitForFunction(selector => getComputedStyle(document.querySelector(selector)!).opacity === '1', {}, panel);
-  await page.screenshot({ path: `tmp/preview-toolbar/overlap-${kind}.png` });
+  await page.screenshot({ path: `tmp/preview-toolbar/overlap-${kind}${outside ? '-outside' : ''}.png` });
+  if (!compact && !preview) assert.ok(await page.$eval(panel, flyout => {
+    const r = flyout.getBoundingClientRect();
+    return [r.left - 5, r.right + 5].every(x => !flyout.parentElement!.contains(document.elementFromPoint(x, r.top + 5)));
+  }), kind + ' must not intercept clicks beside the visible menu');
+  if (outside) {
+    const point = await page.$eval(handle, (button, panel) => {
+      const b = button.getBoundingClientRect();
+      if (b.left <= document.querySelector(panel)!.getBoundingClientRect().right) throw Error('Expected handle beside the flyout');
+      const x = b.left + b.width / 2;
+      for (const y of [b.top + 2, b.bottom - 2]) {
+        if (!button.contains(document.elementFromPoint(x, y))) throw Error('Toolbar background intercepts a sticky handle beside the flyout');
+      }
+      return { x, y: b.top + 2 };
+    }, panel);
+    assert.equal(await menu.evaluate(el => el.isConnected), !compact, 'Only clicking the toolbar dismisses the original menu');
+    await page.mouse.click(point.x, point.y);
+    await page.waitForSelector('.meo-edge-menu', { hidden: !compact, visible: compact, timeout: 2000 });
+    await page.close();
+    return;
+  }
   // Hit-test real intersections. Comparing z-index values misses isolated stacking contexts.
   const hit = await page.$eval(panel, (flyout, handle, compact, row) => {
     const marker = document.querySelector(handle)!.getBoundingClientRect();
@@ -118,6 +138,8 @@ async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert'
 
 try {
   mkdirSync('tmp/preview-toolbar', { recursive: true });
+  await checkTableOverlap('insert', true);
+  await checkTableOverlap('table', true);
   for (const kind of ['table', 'heading', 'export', 'insert', 'sticky'] as const) await checkTableOverlap(kind);
   const text = '# Export menu';
   const page = await openEditor('preview', text, 1400, 700);

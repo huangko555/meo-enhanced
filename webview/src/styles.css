@@ -387,6 +387,18 @@ html[data-meo-ui-contrast='high'] .document-scroll-top {
   background-color: var(--meo-ui-surface);
 }
 
+/* Keep the main toolbar background below table handles. Its controls and
+   flyouts share the editor's stacking context, even while a menu is open. */
+.editor-root > .mode-toolbar {
+  z-index: auto;
+  --meo-layer-toolbar-floating-panel: calc(var(--meo-layer-window-chrome) + 5);
+  --meo-layer-toolbar-control: calc(var(--meo-layer-window-chrome) + 10);
+  --meo-layer-toolbar-popover: calc(var(--meo-layer-window-chrome) + 20);
+  & > :is(.format-button, .format-group, .preview-format-group) {
+    z-index: var(--meo-layer-toolbar-control);
+  }
+}
+
 /* Repeated clicks and drags on chrome must not select labels. Keep document
    content and text-entry controls selectable, including in read-only history. */
 :where(.mode-toolbar, .version-history, .settings-window, button, [role='toolbar'], [role='menu'], [role='listbox']) {
@@ -2338,7 +2350,7 @@ button:focus-visible > .menu-switch {
   top: 100%;
   left: calc(50% + 1px);
   transform: translateX(-50%);
-  padding: 5px 25px;
+  padding-top: 5px;
   z-index: var(--meo-layer-toolbar-popover);
   opacity: 0;
   pointer-events: none;
@@ -2375,7 +2387,7 @@ button:focus-visible > .menu-switch {
   top: 100%;
   left: calc(50% + 1px);
   transform: translateX(-50%);
-  padding: 5px 25px;
+  padding-top: 5px;
   z-index: var(--meo-layer-toolbar-popover);
   opacity: 0;
   pointer-events: none;
@@ -10644,7 +10656,7 @@ dialog.meo-table-layout {
   z-index: var(--meo-layer-window-chrome);
   &::before { top: 0; }
 }
-.mode-toolbar:has([aria-expanded='true'], .is-open) { z-index: var(--meo-layer-window-popover); }
+.version-history .mode-toolbar:has([aria-expanded='true'], .is-open) { z-index: var(--meo-layer-window-popover); }
 .meo-edge-row {
   width: 10px; height: 26px;
   transform: translate(calc(-100% - 2px), -50%);
@@ -10680,7 +10692,7 @@ dialog.meo-table-layout {
   & button[data-table-action='delete-table'] { min-width: 196px; }
 }
 .meo-column-menu {
-  /* Above even a flush handle, below an expanded toolbar. */
+  /* Above even a flush handle, below toolbar controls and flyouts. */
   z-index: calc(var(--meo-layer-window-chrome) + 1); width: max-content; max-width: min(300px, 100vw - 26px);
   display: flex; flex-direction: column; box-sizing: border-box;
   max-height: calc(100dvh - 26px); color: var(--meo-ui-text);
