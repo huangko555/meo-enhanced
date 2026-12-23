@@ -1080,16 +1080,28 @@ async function main() {
       }));
       pendingPrependEditor.destroy();
 
-      const deleteColumnsEditor = await create('| A | B | C |\n| --- | --- | --- |\n| a | b | c |\n| d | e | f |');
-      dragSelectCells(
-        document.querySelector<HTMLElement>('td[data-table-row="1"][data-table-col="0"]')!,
-        document.querySelector<HTMLElement>('td[data-table-row="1"][data-table-col="1"]')!,
-        22
-      );
-      harness.clickTableAction('delete-column');
-      await waitFrames();
-      const deleteColumnsSource = deleteColumnsEditor.view.state.doc.toString();
-      deleteColumnsEditor.destroy();
+      const deleteSelectedColumns = async (viaRowMenu: boolean) => {
+        const editor = await create('| A | B | C |\n| --- | --- | --- |\n| a | b | c |\n| d | e | f |');
+        dragSelectCells(
+          document.querySelector<HTMLElement>('td[data-table-row="1"][data-table-col="0"]')!,
+          document.querySelector<HTMLElement>('td[data-table-row="1"][data-table-col="1"]')!,
+          22
+        );
+        if (viaRowMenu) {
+          // ContextMenu opens the row menu first. Switching axes selects only column A.
+          harness.clickTableAction('delete-column');
+        } else {
+          await waitFrames();
+          document.querySelector<HTMLButtonElement>('.meo-edge-column')!.click();
+          document.querySelector<HTMLButtonElement>('[data-menu-edge="column"] [data-table-action="delete-column"]')!.click();
+        }
+        await waitFrames();
+        const source = editor.view.state.doc.toString();
+        editor.destroy();
+        return source;
+      };
+      const deleteColumnsSource = await deleteSelectedColumns(false);
+      const switchColumnSource = await deleteSelectedColumns(true);
 
       const orderedShortcutEditor = await create('| Items |\n| --- |\n| 3. third |');
       const orderedShortcutInput = document.querySelector<HTMLTextAreaElement>('tbody textarea')!;
@@ -1339,6 +1351,7 @@ async function main() {
         trackedRowDeleteUndoMarkers,
         trackedRowAfterColumnMarkers,
         deleteColumnsSource,
+        switchColumnSource,
         continuedOrderedValue,
         exitedEmptyOrderedItemValue,
         indentedOrderedValue,
@@ -1639,8 +1652,11 @@ async function main() {
     ) {
       failures.push(`row insertion history lost its added-row identity: ${JSON.stringify({ source: result.pendingPrependSource, markers: result.pendingPrependMarkers, undo: result.pendingPrependUndoSource, redo: result.pendingPrependRedoSource, redoMarkers: result.pendingPrependRedoMarkers, deleted: result.trackedRowDeleteSource, deleteUndo: result.trackedRowDeleteUndoSource, deleteUndoMarkers: result.trackedRowDeleteUndoMarkers, afterColumnMarkers: result.trackedRowAfterColumnMarkers })}`);
     }
-    if (result.deleteColumnsSource.includes('| A |') || result.deleteColumnsSource.includes('| B |') || !result.deleteColumnsSource.includes('| C |')) {
-      failures.push(`multi-cell column deletion used only one active column: ${JSON.stringify(result.deleteColumnsSource)}`);
+    if (result.deleteColumnsSource !== '| C |\n| --- |\n| c |\n| f |') {
+      failures.push('direct deletion must remove both selected columns: ' + JSON.stringify(result.deleteColumnsSource));
+    }
+    if (result.switchColumnSource !== '| B | C |\n| --- | --- |\n| b | c |\n| e | f |') {
+      failures.push('switching from row to column must delete just the active column: ' + JSON.stringify(result.switchColumnSource));
     }
     if (result.indentedBodyValue !== '  - one\n- two' || result.outdentedBodyValue !== '- one\n- two') {
       failures.push(`body Alt bracket indentation changed ${JSON.stringify(result.indentedBodyValue)} -> ${JSON.stringify(result.outdentedBodyValue)}`);
