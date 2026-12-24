@@ -2884,6 +2884,10 @@ html[data-editor-appearance='dark'] dialog.meo-table-layout .meo-layout-list {
   box-sizing: border-box;
 }
 
+.editor-host > .cm-editor.cm-focused {
+  outline: none;
+}
+
 .meo-content-max-width-enabled .editor-host > .cm-editor > .cm-scroller {
   /* Keep the native scrollbar and overview rulers at the full-width edge.
      Shared padding narrows the space for gutters and content together. */
