@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Copy } from 'lucide';
 import { tableCommandIcons } from '../adapters/tableCommandIcons';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
-import { tableDragScroll } from './tableDragScroll';
+import { tableSelectionDrag } from './tableSelectionDrag';
 import { trackHoverMenu } from '../adapters/hoverMenu';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
@@ -427,17 +427,18 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
           button.classList.add('is-dragging');
           if (button.isConnected && event.isTrusted) button.setPointerCapture(down.pointerId);
         }
+        feedback.showCount(event, language(), last - first + 1);
         if (drag?.first !== first || drag.last !== last) {
           drag = { edge, first, last };
           commands.preview(drag);
         } else if (!scrolling) return;
         project();
       };
-      const scroll = tableDragScroll(table, edge, event => update(event, true));
+      const feedback = tableSelectionDrag(table, edge, event => update(event, true));
       const finish = (commit = false) => {
         cancelPress = undefined;
         events.abort();
-        scroll.stop();
+        feedback.stop();
         if (!commit) suppressClick = true;
         if (!drag) return;
         drag = undefined;
@@ -453,7 +454,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         if (event.pointerId !== down.pointerId) return;
         if (!event.buttons) { finish(); return; }
         update(event);
-        if (drag) scroll.move(event);
+        if (drag) feedback.move(event);
       }, opts);
       window.addEventListener('pointerup', event => {
         if (event.pointerId !== down.pointerId) return;

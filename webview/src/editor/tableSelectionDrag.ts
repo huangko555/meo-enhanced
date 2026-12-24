@@ -1,12 +1,47 @@
-// The editor owns vertical scrolling. Only an overflowing table scrolls horizontally.
-export function tableDragScroll(table: HTMLTableElement, axis: 'row' | 'column' | 'cells',
+import type { UiLanguage } from '../application/uiLanguage';
+
+function place(point: number, size: number, limit: number, align: 'before' | 'after' | 'center') {
+  const gap = 12, margin = 4;
+  const before = point - size - gap;
+  const after = point + gap;
+  const flip = after + size > limit - margin || (align === 'before' && before >= margin);
+  const position = align === 'center' ? point - size / 2 : flip ? before : after;
+  return Math.max(margin, Math.min(limit - size - margin, position)) + 'px';
+}
+
+// Counts follow the captured pointer even outside the handle or the table.
+// Their lifetime is the drag itself, including frames driven by edge scrolling.
+export function tableSelectionDrag(table: HTMLTableElement, axis: 'row' | 'column' | 'cells',
   update: (event: PointerEvent) => void) {
   const wrap = table.parentElement!;
   const sticky = wrap.parentElement?.querySelector<HTMLElement>('.meo-md-html-table-sticky-chrome');
   let pointer: PointerEvent | undefined;
   let frame = 0;
   let last = 0;
+  let label: HTMLElement | undefined;
+  let width = 0, height = 0;
+  function showCount(event: PointerEvent, language: UiLanguage, count: number, columns?: number) {
+    if (!label) {
+      label = document.createElement('span');
+      label.className = 'meo-tooltip meo-tooltip--window is-visible meo-table-drag-count';
+      document.body.append(label);
+    }
+    const unit = (n: number, row: boolean) => language === 'zh-CN'
+      ? n + (row ? ' 行' : ' 列')
+      : n + (row ? ' row' : ' column') + (n === 1 ? '' : 's');
+    const text = unit(count, axis !== 'column') + (columns === undefined ? '' : ' × ' + unit(columns, false));
+    if (label.textContent !== text) {
+      label.textContent = text;
+      width = label.offsetWidth;
+      height = label.offsetHeight;
+    }
+    const { clientX: x, clientY: y } = event;
+    label.style.left = place(x, width, innerWidth, axis === 'column' ? 'center' : axis === 'row' ? 'before' : 'after');
+    label.style.top = place(y, height, innerHeight, axis === 'row' ? 'center' : axis === 'column' ? 'before' : 'after');
+  }
   function stop() {
+    label?.remove();
+    label = undefined;
     cancelAnimationFrame(frame);
     pointer = undefined;
     frame = last = 0;
@@ -43,6 +78,7 @@ export function tableDragScroll(table: HTMLTableElement, axis: 'row' | 'column' 
     update(pointer);
   }
   return {
+    showCount,
     move(event: PointerEvent) {
       pointer = event;
       if (!frame) frame = requestAnimationFrame(tick);

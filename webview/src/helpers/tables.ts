@@ -117,7 +117,7 @@ import {
   type TableCommandTransactionPlan
 } from '../editor/tableCommandAdapter';
 import { bindTableEdgeMenus, type TableEdgeScope } from '../editor/tableEdgeMenus';
-import { tableDragScroll } from '../editor/tableDragScroll';
+import { tableSelectionDrag } from '../editor/tableSelectionDrag';
 import type { ColumnMenuSource } from '../editor/tableColumnMenu';
 import { copyBlockText } from './blockActions';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
@@ -4757,7 +4757,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     };
 
     const moveSelection = (event: PointerEvent) => {
-      if (!this.cellSelection.ownsPointer(event.pointerId)) { scroll.stop(); return; }
+      if (!this.cellSelection.ownsPointer(event.pointerId)) { feedback.stop(); return; }
       const cell = findDragCell(event);
       if (!cell) {
         const transition = this.cellSelection.accept({
@@ -4774,18 +4774,21 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         cell: current
       });
       applyPointerTransition(transition, event, cell);
+      const range = this.cellSelection.selectedCellRange();
+      if (range && this.view) feedback.showCount(event, this.view.state.facet(uiLanguageFacet),
+        range.toRow - range.fromRow + 1, range.toCol - range.fromCol + 1);
     };
 
-    const scroll = tableDragScroll(table, 'cells', moveSelection);
+    const feedback = tableSelectionDrag(table, 'cells', moveSelection);
     const onPointerMove = (event: PointerEvent) => {
       if (!this.cellSelection.ownsPointer(event.pointerId)) return;
       moveSelection(event);
-      if (event.buttons && this.cellSelection.snapshot().phase === 'dragging') scroll.move(event);
-      else scroll.stop();
+      if (event.buttons && this.cellSelection.snapshot().phase === 'dragging') feedback.move(event);
+      else feedback.stop();
     };
 
     const endPointerSelection = (event: PointerEvent) => {
-      if (this.cellSelection.ownsPointer(event.pointerId)) scroll.stop();
+      if (this.cellSelection.ownsPointer(event.pointerId)) feedback.stop();
       const hit = event.type === 'pointerup' ? document.elementFromPoint(event.clientX, event.clientY) : null;
       const endedInsideTable = (hit instanceof Node && table.contains(hit)) || (
         !event.isTrusted && event.target instanceof Node && table.contains(event.target)
@@ -4890,7 +4893,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       if (event.key !== 'Escape') return;
       // A modal owns Escape while the cell selection is kept for focus return.
       if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
-      scroll.stop();
+      feedback.stop();
       this.releaseCellPresentation();
       const transition = this.cellSelection.accept({ type: 'clear', reason: 'escape' });
       this.applyCellSelectionTransition(transition, { event });
@@ -4932,6 +4935,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
     const onDocumentPointerDown = (event: PointerEvent) => {
       if (!(event.target instanceof Node)) return;
+      if (event.isPrimary) feedback.stop();
       if (this.heldCellPresentation) {
         this.holdCellPresentation(event.pointerId);
         pendingTableSwitchPointerId = event.pointerId;
@@ -5017,8 +5021,8 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const { signal } = lifetime;
     const capture = { capture: true, signal };
     table.addEventListener('pointerdown', onPointerDown, { signal });
-    signal.addEventListener('abort', scroll.stop, { once: true });
-    window.addEventListener('blur', scroll.stop, { signal });
+    signal.addEventListener('abort', feedback.stop, { once: true });
+    window.addEventListener('blur', feedback.stop, { signal });
     table.addEventListener('pointermove', onPointerMove, { signal });
     table.addEventListener('pointerup', endPointerSelection, { signal });
     table.addEventListener('dblclick', onDoubleClick, { signal });
@@ -5040,6 +5044,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     document.addEventListener('pointercancel', onDocumentPointerEnd, capture);
     const onExternalPresentation = (event: Event) => {
       if (!(event instanceof CustomEvent) || event.detail?.owner !== this.view?.dom) return;
+      feedback.stop();
       // A native edit can be ahead of the rendered table. If the replacement
       // matches that table, no diff will arrive to undo the textarea change.
       for (const input of this.unrenderedInputs) {

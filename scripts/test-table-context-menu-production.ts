@@ -220,7 +220,9 @@ async function checkDragSelection(page: import('puppeteer-core').Page, large: bo
   const top = () => page.$eval('.cm-scroller', el => el.scrollTop);
   const view = await page.$eval('.cm-scroller', el => el.getBoundingClientRect().toJSON());
   const selected = '.meo-md-html-table-cell-selected';
-  const scrollDown = async (x: number) => {
+  const count = '.meo-table-drag-count';
+  const readCount = () => page.$eval(count, el => el.textContent);
+  const scrollDown = async (x: number, wholeRows: boolean) => {
     await page.mouse.move(x, view.bottom - 3);
     const endRow = () => page.$eval(table + ' td' + selected + '-bottom',
       el => Number(el.getAttribute('data-table-row')));
@@ -228,14 +230,36 @@ async function checkDragSelection(page: import('puppeteer-core').Page, large: bo
     await waitForFrames(page, 18);
     assert.ok(await top() > 60, 'Stationary pointer at lower edge scrolls the table');
     assert.ok(await endRow() > initial, 'Selection grows while the pointer is stationary');
+    const feedback = await page.evaluate(({ count, table, selected }) => {
+      const label = document.querySelector(count)!;
+      const last = document.querySelector(table + ' td' + selected + '-bottom')!;
+      const rect = label.getBoundingClientRect();
+      return { text: label.textContent, rows: Number(last.getAttribute('data-table-row')) - 1,
+        visible: rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth,
+        hit: getComputedStyle(label).pointerEvents };
+    }, { count, table, selected });
+    assert.equal(feedback.text, feedback.rows + (wholeRows ? ' 行' : ' 行 × 1 列'));
+    assert.ok(feedback.visible);
+    assert.equal(feedback.hit, 'none');
   };
   const start = await press(cell(2, 1));
-  await scrollDown(start.x);
+  assert.equal(await page.$(count), null);
+  const end = await center(cell(5, 3));
+  await page.mouse.move(end.x, end.y);
+  assert.equal(await readCount(), '4 行 × 3 列');
+  const first = await center(count);
+  await page.mouse.move(end.x + 10, end.y);
+  await waitForFrames(page, 2);
+  assert.ok(Math.abs((await center(count)).x - first.x - 10) < 1);
+  await page.mouse.move(start.x, start.y);
+  assert.equal(await readCount(), '1 行 × 1 列');
+  await scrollDown(start.x, false);
   const down = await top();
   await page.mouse.move(start.x, view.top + 3);
   await waitForFrames(page, 12);
   assert.ok(await top() < down, 'Dragging back up reverses scrolling');
   await page.mouse.up();
+  assert.equal(await page.$(count), null);
   await page.evaluate(() => { document.querySelector('.cm-scroller')!.scrollTop = 0; });
   await page.keyboard.press('Escape');
   await waitForFrames(page);
@@ -245,6 +269,7 @@ async function checkDragSelection(page: import('puppeteer-core').Page, large: bo
   await page.hover(cell(0, 1));
   const off = await press(col);
   await page.mouse.move(off.x, off.y + 30);
+  assert.equal(await page.$(count), null);
   await page.mouse.up();
   assert.equal(await page.$(menu), null, 'Dragging off perpendicularly still cancels a click');
   await page.hover(cell(0, 1));
@@ -254,9 +279,13 @@ async function checkDragSelection(page: import('puppeteer-core').Page, large: bo
   await waitForFrames(page, 2);
   assert.equal(await page.$(menu), null);
   assert.equal((await page.$$(table + ' th' + selected)).length, 3);
+  assert.equal(await readCount(), '3 列');
+  assert.ok(Math.abs((await center(count)).x - d.x) < 1);
   assert.ok(Math.abs((await center(col)).x - (b.x + d.x) / 2) < 2);
   await page.mouse.move((await center(cell(0, 0))).x, b.y + 25);
+  assert.equal(await readCount(), '2 列');
   await page.mouse.up();
+  assert.equal(await page.$(count), null);
   await waitForFrames(page, 2);
   assert.equal(await page.$eval(menu, el => el.ariaLabel), '列操作（2列）');
   fs.mkdirSync(path.resolve('tmp'), { recursive: true });
@@ -267,14 +296,19 @@ async function checkDragSelection(page: import('puppeteer-core').Page, large: bo
   await waitForFrames(page, 2);
   assert.equal(await page.$(menu), null);
   assert.equal((await page.$$(table + ' th' + selected)).length, 4);
+  assert.equal(await readCount(), '4 列');
   await page.keyboard.press('Escape');
+  assert.equal(await page.$(count), null);
   await page.mouse.up();
   await waitForFrames(page, 2);
   assert.equal(await page.$(menu), null);
   assert.equal((await page.$$(table + ' th' + selected)).length, 2);
   await page.hover(cell(2, 1));
   const r = await press(row);
-  await scrollDown(r.x);
+  await page.mouse.move(r.x, end.y);
+  assert.equal(await readCount(), '4 行');
+  assert.ok(Math.abs((await center(count)).y - end.y) < 1);
+  await scrollDown(r.x, true);
   await page.mouse.up();
   await waitForFrames(page);
   const stopped = await top();
@@ -290,6 +324,7 @@ async function checkDragSelection(page: import('puppeteer-core').Page, large: bo
   await page.mouse.move(d.x, header.y);
   await waitForFrames(page, 2);
   assert.equal((await page.$$(sticky + ' th' + selected)).length, 3);
+  assert.equal(await readCount(), '3 列');
   await page.mouse.up();
   assert.equal(await page.$eval(menu, el => el.ariaLabel), '列操作（3列）');
   assert.equal(await top(), stopped, 'Sticky drag does not navigate to the source header');
@@ -305,7 +340,7 @@ async function checkWideDrag(page: import('puppeteer-core').Page) {
   const text = [cells, '| --- '.repeat(14) + '|', cells, cells].join('\n');
   await page.evaluate(text => {
     (window as any).editor = (window as any).TableStabilityHarness.createEditor({
-      parent: document.querySelector('#app'), text, initialMode: 'live', onApplyChanges() {}
+      parent: document.querySelector('#app'), text, initialMode: 'live', uiLanguage: 'en', onApplyChanges() {}
     });
   }, text);
   // Automatic widths fit the viewport. Narrow it after a manual resize to
@@ -339,6 +374,8 @@ async function checkWideDrag(page: import('puppeteer-core').Page) {
     await page.mouse.move(right - 2, y);
     await waitForFrames(page, 15);
     assert.ok(await page.$eval(wrap, el => el.scrollLeft) > 50);
+    const hint = await page.$eval('.meo-table-drag-count', el => el.textContent!);
+    assert.match(hint, button ? /^\d+ columns$/ : /^1 row × \d+ columns$/);
     await page.mouse.up();
     await waitForFrames(page, 3);
     assert.equal(!!await page.$('.meo-edge-menu'), button);
