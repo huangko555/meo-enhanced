@@ -4742,6 +4742,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         window.clearTimeout(outsidePointerExitTimer);
         outsidePointerExitTimer = null;
       }
+      feedback.begin(event, cell);
       applyPointerTransition(transition, event, cell);
     };
 
@@ -4783,7 +4784,8 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const onPointerMove = (event: PointerEvent) => {
       if (!this.cellSelection.ownsPointer(event.pointerId)) return;
       moveSelection(event);
-      if (event.buttons && this.cellSelection.snapshot().phase === 'dragging') feedback.move(event);
+      const phase = this.cellSelection.snapshot().phase;
+      if (event.buttons && (phase === 'dragging' || phase === 'text-candidate')) feedback.move(event, phase === 'dragging');
       else feedback.stop();
     };
 

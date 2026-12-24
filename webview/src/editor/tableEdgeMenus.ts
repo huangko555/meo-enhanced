@@ -420,7 +420,14 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         const first = Math.min(origin.first, index), last = Math.max(origin.last, index);
         if (!drag) {
           // Leave clicks and presses dragged off the button on the other axis native.
-          if (first === origin.first && last === origin.last) return;
+          if (first === origin.first && last === origin.last) {
+            if (scrolling) {
+              suppressClick = true;
+              close();
+              project();
+            }
+            return;
+          }
           suppressClick = true;
           close();
           hovered = null;
@@ -435,12 +442,20 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         project();
       };
       const feedback = tableSelectionDrag(table, edge, event => update(event, true));
+      feedback.begin(down);
       const finish = (commit = false) => {
         cancelPress = undefined;
         events.abort();
         feedback.stop();
         if (!commit) suppressClick = true;
-        if (!drag) return;
+        if (!drag) {
+          if (suppressClick) {
+            hovered = null;
+            overControls = false;
+            refresh();
+          }
+          return;
+        }
         drag = undefined;
         button.classList.remove('is-dragging');
         if (button.hasPointerCapture(down.pointerId)) button.releasePointerCapture(down.pointerId);
@@ -454,7 +469,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         if (event.pointerId !== down.pointerId) return;
         if (!event.buttons) { finish(); return; }
         update(event);
-        if (drag) feedback.move(event);
+        feedback.move(event, !!drag);
       }, opts);
       window.addEventListener('pointerup', event => {
         if (event.pointerId !== down.pointerId) return;
@@ -550,7 +565,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       }
     }, opts);
     window.addEventListener('scroll', event => {
-      if (drag) return;
+      if (cancelPress) return;
       // A textarea or sticky copy scrolling internally does not move the table.
       const target = event.target;
       // The last drag frame's scroll event can arrive after pointerup opened the menu.
