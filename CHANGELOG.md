@@ -3,6 +3,12 @@
 This changelog retains the release history of the original Markdown Editor
 Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
+## 0.4.18
+
+- Drag a table’s row or column handle to select a range in Live mode. Release to open the menu for that range, or press Esc to cancel.
+- See how many rows and columns you’ve selected as you drag. Tables scroll automatically near the edges, even when the starting cell or selection extends beyond the visible area.
+- Removed the dotted outline around the main editor when it has focus.
+
 ## 0.4.17
 
 - Change the comparison setting or baseline for one open document without affecting other documents. Settings now control the defaults for newly opened documents.
