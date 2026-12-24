@@ -311,8 +311,13 @@ export class TableCellSelection {
         this.pendingCaret = request;
         return accepted(request);
       }
+      const range = normalizeRange(this.anchor, event.cell);
+      // Scrolling and pointer moves can keep hitting the same cell for many frames.
+      if (this.selectionKind === 'cells' && this.range &&
+        this.range.fromRow === range.fromRow && this.range.toRow === range.toRow &&
+        this.range.fromCol === range.fromCol && this.range.toCol === range.toCol) return accepted();
       this.phase = 'dragging';
-      this.range = normalizeRange(this.anchor, event.cell);
+      this.range = range;
       this.selectionKind = 'cells';
       return accepted({ kind: 'cells', pointerId: event.pointerId, range: this.range, focus: 'table' });
     }

@@ -10650,7 +10650,7 @@ dialog.meo-table-layout {
   position: fixed; z-index: var(--meo-layer-document-popover);
   transform: translate(-50%, -50%); border: 0; padding: 0; cursor: pointer;
   &::before { content: ''; position: absolute; inset: -4px 0; }
-  &:is(:hover, :focus-visible, [aria-expanded='true']) {
+  &:is(:hover, :focus-visible, [aria-expanded='true'], .is-dragging) {
     box-shadow: none;
     background: var(--meo-table-resize-guide); color: white;
   }

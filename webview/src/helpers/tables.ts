@@ -116,7 +116,8 @@ import {
   type TableCommandTargetRegistration,
   type TableCommandTransactionPlan
 } from '../editor/tableCommandAdapter';
-import { bindTableEdgeMenus } from '../editor/tableEdgeMenus';
+import { bindTableEdgeMenus, type TableEdgeScope } from '../editor/tableEdgeMenus';
+import { tableDragScroll } from '../editor/tableDragScroll';
 import type { ColumnMenuSource } from '../editor/tableColumnMenu';
 import { copyBlockText } from './blockActions';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
@@ -4182,10 +4183,12 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     }
   }
 
+  edgePreview: TableSelectionRange | null = null;
+
   applySelection() {
     if (!this.domRefs) return;
     this.edgeMenus?.refresh();
-    const range = this.cellSelection.selectedCellRange();
+    const range = this.edgePreview ?? this.cellSelection.selectedCellRange();
     const { table, cellGrid, rowEntries } = this.domRefs;
     table.classList.toggle('has-table-cell-selection', range !== null);
     for (const { row } of rowEntries) {
@@ -4599,6 +4602,26 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     return true;
   }
 
+  // Project onto the nearest mounted cell, including beyond the grid edges.
+  nearestCell(x: number, y: number) {
+    const rows = this.domRefs?.rowEntries;
+    if (!rows?.length) return null;
+    let row = 0, lastRow = rows.length - 1;
+    while (row < lastRow) {
+      const middle = (row + lastRow) >> 1;
+      if (y < rows[middle].row.getBoundingClientRect().bottom) lastRow = middle;
+      else row = middle + 1;
+    }
+    const cells = rows[row].row.cells;
+    let col = 0, lastCol = cells.length - 1;
+    while (col < lastCol) {
+      const middle = (col + lastCol) >> 1;
+      if (x < cells[middle].getBoundingClientRect().right) lastCol = middle;
+      else col = middle + 1;
+    }
+    return cells[col];
+  }
+
   wireTableSelection(table: HTMLTableElement) {
     const document = table.ownerDocument;
     const getWrap = () => this.domRefs?.wrap ?? table;
@@ -4725,35 +4748,16 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const findDragCell = (event: PointerEvent, preserveTextCandidate = true): HTMLTableCellElement | null => {
       const hit = this.findCellElement(document.elementFromPoint(event.clientX, event.clientY));
       if (hit) return hit;
-      const grid = this.rowWindow && this.domRefs
-        ? this.domRefs.rowEntries.map(({ row }) => Array.from(row.cells))
-        : this.domRefs?.cellGrid;
-      if (!grid?.length || !grid[0].length) return null;
-      // Project onto this table's nearest row and column, including beyond its edges.
-      // Binary search uses current geometry without scanning every cell in a large table.
-      let row = 0;
-      let lastRow = grid.length - 1;
-      while (row < lastRow) {
-        const middle = Math.floor((row + lastRow) / 2);
-        if (event.clientY < grid[middle][0].getBoundingClientRect().bottom) lastRow = middle;
-        else row = middle + 1;
-      }
-      const cells = grid[row];
-      let col = 0;
-      let lastCol = cells.length - 1;
-      while (col < lastCol) {
-        const middle = Math.floor((col + lastCol) / 2);
-        if (event.clientX < cells[middle].getBoundingClientRect().right) lastCol = middle;
-        else col = middle + 1;
-      }
+      const cell = this.nearestCell(event.clientX, event.clientY);
+      if (!cell) return null;
       const state = this.cellSelection.snapshot();
       // Leaving a text drag in its original cell still ends the native text preview.
-      if (preserveTextCandidate && state.phase === 'text-candidate' && state.anchor?.row === Number(cells[col].dataset.tableRow) && state.anchor.col === col) return null;
-      return cells[col];
+      if (preserveTextCandidate && state.phase === 'text-candidate' && state.anchor?.row === Number(cell.dataset.tableRow) && state.anchor.col === cell.cellIndex) return null;
+      return cell;
     };
 
-    const onPointerMove = (event: PointerEvent) => {
-      if (!this.cellSelection.ownsPointer(event.pointerId)) return;
+    const moveSelection = (event: PointerEvent) => {
+      if (!this.cellSelection.ownsPointer(event.pointerId)) { scroll.stop(); return; }
       const cell = findDragCell(event);
       if (!cell) {
         const transition = this.cellSelection.accept({
@@ -4772,7 +4776,16 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       applyPointerTransition(transition, event, cell);
     };
 
+    const scroll = tableDragScroll(table, 'cells', moveSelection);
+    const onPointerMove = (event: PointerEvent) => {
+      if (!this.cellSelection.ownsPointer(event.pointerId)) return;
+      moveSelection(event);
+      if (event.buttons && this.cellSelection.snapshot().phase === 'dragging') scroll.move(event);
+      else scroll.stop();
+    };
+
     const endPointerSelection = (event: PointerEvent) => {
+      if (this.cellSelection.ownsPointer(event.pointerId)) scroll.stop();
       const hit = event.type === 'pointerup' ? document.elementFromPoint(event.clientX, event.clientY) : null;
       const endedInsideTable = (hit instanceof Node && table.contains(hit)) || (
         !event.isTrusted && event.target instanceof Node && table.contains(event.target)
@@ -4877,6 +4890,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       if (event.key !== 'Escape') return;
       // A modal owns Escape while the cell selection is kept for focus return.
       if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
+      scroll.stop();
       this.releaseCellPresentation();
       const transition = this.cellSelection.accept({ type: 'clear', reason: 'escape' });
       this.applyCellSelectionTransition(transition, { event });
@@ -5003,6 +5017,8 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const { signal } = lifetime;
     const capture = { capture: true, signal };
     table.addEventListener('pointerdown', onPointerDown, { signal });
+    signal.addEventListener('abort', scroll.stop, { once: true });
+    window.addEventListener('blur', scroll.stop, { signal });
     table.addEventListener('pointermove', onPointerMove, { signal });
     table.addEventListener('pointerup', endPointerSelection, { signal });
     table.addEventListener('dblclick', onDoubleClick, { signal });
@@ -7449,7 +7465,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         tr.appendChild(td);
       }
       // A full column can outlive the mounted window of body rows.
-      const selection = this.cellSelection.selectedCellRange();
+      const selection = this.edgePreview ?? this.cellSelection.selectedCellRange();
       if (selection) this.paintSelectionRow(bodyCells, tableRowIndex, selection);
       return tr;
     };
@@ -8014,6 +8030,9 @@ export function bindMountedTableMenus(
   const owner = shell && tableDomOwners.get(shell);
   if (!shell || !owner?.domRefs) return () => {};
   const refs = owner.domRefs;
+  const rangeFor = ({ edge, first, last }: TableEdgeScope): TableSelectionRange => edge === 'row'
+    ? { fromRow: first, toRow: last, fromCol: 0, toCol: owner.tableData.colCount - 1 }
+    : { fromRow: 0, toRow: owner.tableData.rows.length, fromCol: first, toCol: last };
   const menus = bindTableEdgeMenus(shell, table, source, language, {
     preserveFocus,
     state() {
@@ -8030,11 +8049,18 @@ export function bindMountedTableMenus(
         rows: owner.tableData.rows.length, columns: owner.tableData.colCount, alignments: owner.tableData.alignments
       };
     },
-    select({ edge, first, last }) {
+    nearest: (x, y) => owner.nearestCell(x, y),
+    preview(scope) {
+      owner.edgePreview = scope && rangeFor(scope);
+      owner.applySelection();
+    },
+    select(scope) {
+      const { edge, first } = scope;
       const row = edge === 'row';
       const current = this.state();
-      const anchor = { row: row ? first : 0, col: row ? 0 : first };
-      const head = { row: row ? last : current.rows, col: row ? current.columns - 1 : last };
+      const range = rangeFor(scope);
+      const anchor = { row: range.fromRow, col: range.fromCol };
+      const head = { row: range.toRow, col: range.toCol };
       // Keep the other handle at the active cell without retaining any old range.
       const target = current.active ? {
         row: row ? first : owner.activeTarget.row, col: row ? owner.activeTarget.col : first

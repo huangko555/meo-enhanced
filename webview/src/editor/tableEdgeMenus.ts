@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Copy } from 'lucide';
 import { tableCommandIcons } from '../adapters/tableCommandIcons';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
+import { tableDragScroll } from './tableDragScroll';
 import { trackHoverMenu } from '../adapters/hoverMenu';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
@@ -20,12 +21,15 @@ type Commands = {
   preserveFocus(pointerId: number): void;
   state(): State;
   select(scope: Scope): boolean;
+  nearest(x: number, y: number): HTMLTableCellElement | null;
+  preview(scope: Scope | null): void;
   cell(row: number, column: number): HTMLTableCellElement | undefined;
   command(command: TableCommand, target: TableCommandTarget): void;
   copy(): void;
 };
 
-type Scope = { edge: Edge; first: number; last: number };
+export type TableEdgeScope = { edge: Edge; first: number; last: number };
+type Scope = TableEdgeScope;
 type HeaderBand = { left: number; right: number; top: number };
 
 // A handle outside the selection acts on just its own row or column.
@@ -223,7 +227,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   const controls = new Map<Edge, { button: HTMLButtonElement; scope: Scope; band?: HeaderBand }>();
   let hovered: HTMLTableCellElement | null = null;
   let overControls = false;
-  let popup: { panel: HTMLElement; trigger: HTMLButtonElement; scope: Scope } | undefined;
+  let popup: { panel: HTMLElement; trigger: HTMLButtonElement; scope: Scope; top: number; left: number } | undefined;
   let submenu: { panel: HTMLElement; trigger: HTMLButtonElement; events: AbortController } | undefined;
   let refreshLanguage: (() => void) | undefined;
   let keyboardOwner: Element | null = null;
@@ -231,6 +235,8 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   let tracking: AbortController | undefined;
   let frame = 0;
   let heldPointer: number | undefined;
+  let drag: Scope | undefined;
+  let cancelPress: (() => void) | undefined;
   const refresh = () => {
     if (frame || lifetime.signal.aborted || (!tracking && !hovered &&
       !shell.matches('.is-interacting, :focus-within'))) return;
@@ -267,6 +273,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     controls.delete(edge);
   };
   const reset = () => {
+    cancelPress?.();
     close();
     for (const edge of controls.keys()) remove(edge);
     tracking?.abort();
@@ -305,7 +312,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     panel.className = 'meo-layout-actions meo-column-menu meo-edge-menu';
     panel.dataset.menuEdge = edge;
     panel.setAttribute('role', 'group');
-    popup = { panel, trigger: button, scope };
+    popup = { panel, trigger: button, scope, top: viewport.scrollTop, left: wrap.scrollLeft };
     if (keyboard) {
       // The table keeps focus while the menu exposes its active descendant.
       keyboardOwner = document.activeElement;
@@ -391,6 +398,76 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
   }
   const inside = (target: Node) => popup?.panel.contains(target) || popup?.trigger.contains(target)
     || Array.from(controls.values()).some(({ button }) => button.contains(target));
+  function bindHandle(button: HTMLButtonElement, edge: Edge) {
+    let suppressClick = false;
+    button.onclick = () => {
+      if (suppressClick) return;
+      if (popup?.trigger === button) close();
+      else open(edge);
+    };
+    button.onpointerdown = down => {
+      if (down.button !== 0 || !down.isPrimary) return;
+      commands.preserveFocus(down.pointerId);
+      suppressClick = false;
+      if (down.pointerType === 'touch') return;
+      const origin = popup?.trigger === button ? popup.scope : controls.get(edge)!.scope;
+      const events = new AbortController();
+      const opts = { capture: true, signal: events.signal };
+      const update = (event: PointerEvent, scrolling = false) => {
+        const cell = commands.nearest(event.clientX, event.clientY);
+        if (!cell) return;
+        const index = edge === 'column' ? cell.cellIndex : Number(cell.dataset.tableRow);
+        const first = Math.min(origin.first, index), last = Math.max(origin.last, index);
+        if (!drag) {
+          // Leave clicks and presses dragged off the button on the other axis native.
+          if (first === origin.first && last === origin.last) return;
+          suppressClick = true;
+          close();
+          hovered = null;
+          button.classList.add('is-dragging');
+          if (button.isConnected && event.isTrusted) button.setPointerCapture(down.pointerId);
+        }
+        if (drag?.first !== first || drag.last !== last) {
+          drag = { edge, first, last };
+          commands.preview(drag);
+        } else if (!scrolling) return;
+        project();
+      };
+      const scroll = tableDragScroll(table, edge, event => update(event, true));
+      const finish = (commit = false) => {
+        cancelPress = undefined;
+        events.abort();
+        scroll.stop();
+        if (!commit) suppressClick = true;
+        if (!drag) return;
+        drag = undefined;
+        button.classList.remove('is-dragging');
+        if (button.hasPointerCapture(down.pointerId)) button.releasePointerCapture(down.pointerId);
+        commands.preview(null);
+        overControls = false;
+        if (commit) open(edge);
+        else refresh();
+      };
+      cancelPress = () => finish();
+      window.addEventListener('pointermove', event => {
+        if (event.pointerId !== down.pointerId) return;
+        if (!event.buttons) { finish(); return; }
+        update(event);
+        if (drag) scroll.move(event);
+      }, opts);
+      window.addEventListener('pointerup', event => {
+        if (event.pointerId !== down.pointerId) return;
+        if (drag) update(event);
+        finish(true);
+      }, opts);
+      window.addEventListener('pointercancel', event => {
+        if (event.pointerId === down.pointerId) finish();
+      }, opts);
+      button.addEventListener('lostpointercapture', cancelPress, opts);
+      window.addEventListener('blur', cancelPress, { signal: events.signal });
+      window.addEventListener('pointerdown', cancelPress, opts);
+    };
+  }
   function track() {
     if (tracking) return;
     tracking = new AbortController();
@@ -398,6 +475,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     // Focus can cycle through the host before, during or after a click.
     // CSS :hover and :active may both disappear during that handoff.
     window.addEventListener('pointermove', event => {
+      if (cancelPress) return;
       const target = event.target as Node;
       const wasOver = overControls;
       overControls = !!inside(target);
@@ -431,6 +509,12 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       else dismiss();
     }, opts);
     window.addEventListener('keydown', event => {
+      if (cancelPress && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        cancelPress();
+        return;
+      }
       if (popup && keyboardOwner && !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey &&
         ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' '].includes(event.key)) {
         event.preventDefault();
@@ -465,8 +549,12 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       }
     }, opts);
     window.addEventListener('scroll', event => {
+      if (drag) return;
       // A textarea or sticky copy scrolling internally does not move the table.
       const target = event.target;
+      // The last drag frame's scroll event can arrive after pointerup opened the menu.
+      if (popup && (target === viewport || target === wrap) &&
+        popup.top === viewport.scrollTop && popup.left === wrap.scrollLeft) return;
       if (target === window || (target instanceof Node && target.contains(table))) dismiss();
     }, opts);
     window.addEventListener('resize', dismiss, opts);
@@ -486,7 +574,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     for (const { button } of controls.values()) button.style.removeProperty('pointer-events');
     const state = commands.state();
     if (!hovered?.isConnected) hovered = null;
-    if (!popup && !state.active && !hovered) {
+    if (!drag && !popup && !state.active && !hovered) {
       if (!overControls) reset();
       return;
     }
@@ -521,10 +609,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       const button = current && current.button !== popup?.trigger ? current.button : marker(edge);
       if (!button.isConnected) {
         // Handles live outside the editor DOM and bypass its border hit policy.
-        button.onpointerdown = event => {
-          if (event.button === 0) commands.preserveFocus(event.pointerId);
-        };
-        button.onclick = () => popup?.trigger === button ? close() : open(edge);
+        bindHandle(button, edge);
         tableControlHost(shell).append(button);
       }
       button.classList.toggle('is-header-row', edge === 'row' && scope.last === 0);
@@ -534,14 +619,16 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       button.style.top = y + 'px';
       if (button.getAttribute('aria-label') !== name) button.setAttribute('aria-label', name);
       const hint = actionHint(scope, zh);
-      if (button.dataset.tooltip !== hint) button.dataset.tooltip = hint;
+      if (drag) delete button.dataset.tooltip;
+      else if (button.dataset.tooltip !== hint) button.dataset.tooltip = hint;
       controls.set(edge, { button, scope, band });
     };
     const showHeader = head.top >= view.top - 1 && head.top < view.bottom && right > left;
-    const col = hovered && (hovered.tagName === 'TH' || (popup && popup.scope.edge !== 'column' && !state.active)) ? hovered.cellIndex
+    const col = drag ? (drag.edge === 'column' ? drag.first : null)
+      : hovered && (hovered.tagName === 'TH' || (popup && popup.scope.edge !== 'column' && !state.active)) ? hovered.cellIndex
       : state.active ? state.axis === 'row' ? state.target.column : range?.fromColumn ?? state.target.column : null;
     if (showHeader && col !== null) {
-      const scope = scopeFor('column', col, state);
+      const scope = drag ?? scopeFor('column', col, state);
       const start = header.cells[scope.first], end = header.cells[scope.last];
       const x1 = Math.max(left, start?.getBoundingClientRect().left ?? Infinity);
       const x2 = Math.min(right, end?.getBoundingClientRect().right ?? -Infinity);
@@ -553,14 +640,15 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
       } else remove('column');
     } else if (!popup) remove('column');
     // The floating header is a navigation copy. Only real rows own row actions.
-    const row = hovered && !(floating && hovered.tagName === 'TH')
+    const row = drag ? (drag.edge === 'row' ? drag.first : null)
+      : hovered && !(floating && hovered.tagName === 'TH')
       ? hovered.tagName === 'TH' ? 0 : Number(hovered.dataset.tableRow)
       : state.active ? state.axis === 'column' ? state.target.row : range?.fromRow ?? state.target.row : null;
     if (row === null || !Number.isInteger(row)) {
       if (popup?.scope.edge !== 'row') remove('row');
       return;
     }
-    const scope = scopeFor('row', row, state);
+    const scope = drag ?? scopeFor('row', row, state);
     if (floating && scope.last === 0) { remove('row'); return; }
     const first = commands.cell(scope.first, 0);
     const last = commands.cell(scope.last, 0);
