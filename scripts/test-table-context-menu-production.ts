@@ -309,18 +309,22 @@ async function checkDragSelection(page: import('puppeteer-core').Page, large: bo
   assert.equal(await page.$eval(menu, el => el.ariaLabel), '列操作（2列）');
   await page.screenshot({ path: path.resolve('tmp/table-drag-' + (large ? 'large' : 'ordinary') + '.png') });
   assert.ok(await page.$(cell(0, 0) + selected));
-  await press(col);
-  await page.mouse.move(d.x, b.y);
-  await waitForFrames(page, 2);
-  assert.equal(await page.$(menu), null);
-  assert.equal((await page.$$(table + ' th' + selected)).length, 4);
-  assert.equal(await readCount(), '4 列');
-  await page.keyboard.press('Escape');
-  assert.equal(await page.$(count), null);
-  await page.mouse.up();
-  await waitForFrames(page, 2);
-  assert.equal(await page.$(menu), null);
-  assert.equal((await page.$$(table + ' th' + selected)).length, 2);
+  // A focus cycle may preserve a click, but must cancel a real drag.
+  for (const cancel of ['Escape', 'blur']) {
+    await press(col);
+    await page.mouse.move(d.x, b.y);
+    await waitForFrames(page, 2);
+    assert.equal(await page.$(menu), null);
+    assert.equal((await page.$$(table + ' th' + selected)).length, 4);
+    assert.equal(await readCount(), '4 列');
+    if (cancel === 'Escape') await page.keyboard.press('Escape');
+    else await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    assert.equal(await page.$(count), null);
+    await page.mouse.up();
+    await waitForFrames(page, 2);
+    assert.equal(await page.$(menu), null);
+    assert.equal((await page.$$(table + ' th' + selected)).length, 2);
+  }
   await page.hover(cell(2, 1));
   const r = await press(row);
   await page.mouse.move(r.x, end.y);

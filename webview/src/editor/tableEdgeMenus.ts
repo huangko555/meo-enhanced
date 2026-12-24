@@ -480,7 +480,15 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         if (event.pointerId === down.pointerId) finish();
       }, opts);
       button.addEventListener('lostpointercapture', cancelPress, opts);
-      window.addEventListener('blur', cancelPress, { signal: events.signal });
+      window.addEventListener('blur', () => {
+        // Activation can blur mid-click. Cancel an actual drag or edge scroll,
+        // but keep a pending click and disarm scrolling until the next move.
+        if (suppressClick) finish();
+        else {
+          feedback.stop();
+          feedback.begin(down);
+        }
+      }, { signal: events.signal });
       window.addEventListener('pointerdown', cancelPress, opts);
     };
   }
