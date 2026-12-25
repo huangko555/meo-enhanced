@@ -1,12 +1,11 @@
-import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import type { Page } from 'puppeteer-core';
+import type { HTTPRequest, Page } from 'puppeteer-core';
+import { serveBrowserFixture } from './browser-test-helpers';
 
 const dist = path.resolve(import.meta.dir, '../webview/dist');
 let origin: string | undefined;
-let ready: Promise<string> | undefined;
 
 /** Bounded fixture evidence for a packaged-runtime load failure. */
 export interface MermaidRuntimeInstallObservation {
@@ -23,7 +22,7 @@ export interface PackagedMermaidInstallOptions {
 }
 
 /** Serve the same local asset graph used by the installed extension. */
-export function readMermaidTestAsset(url: string, base: string): Buffer | undefined {
+export function readMermaidTestAsset(url: string, base: string): Buffer<ArrayBuffer> | undefined {
   if (!url.startsWith(base)) return undefined;
   const name = decodeURIComponent(new URL(url).pathname.slice(new URL(base).pathname.length));
   const file = path.resolve(dist, name);
@@ -35,48 +34,48 @@ export function isMermaidTestRequest(url: string): boolean {
   return origin !== undefined && url.startsWith(origin);
 }
 
-async function assetOrigin(options?: PackagedMermaidInstallOptions): Promise<string> {
+function assetOrigin(options?: PackagedMermaidInstallOptions): string {
   const observe = (observation: MermaidRuntimeInstallObservation) => options?.observe?.(observation);
   if (origin !== undefined) {
     observe({ stage: 'server-reused', origin });
     return origin;
   }
-  ready ??= new Promise((resolve, reject) => {
-    observe({ stage: 'server-creating' });
-    const server = createServer((request, response) => {
-      const currentOrigin = origin;
-      const url = currentOrigin ? new URL(request.url ?? '/', currentOrigin).href : undefined;
-      const asset = currentOrigin && url ? readMermaidTestAsset(url, currentOrigin) : undefined;
+  observe({ stage: 'server-creating' });
+  try {
+    const server = serveBrowserFixture(({ url }) => {
+      const asset = origin && readMermaidTestAsset(url, origin);
       const status = asset ? 200 : 404;
       const contentType = 'text/javascript';
       observe({ stage: 'server-request', origin, url, status, contentType });
-      response.writeHead(status, { 'Content-Type': contentType, 'Access-Control-Allow-Origin': '*' });
-      response.end(asset || 'Missing Mermaid asset');
+      const response = new Response(asset || 'Missing Mermaid asset', {
+        status, headers: { 'Content-Type': contentType, 'Access-Control-Allow-Origin': '*' }
+      });
       observe({ stage: 'server-response', origin, url, status, contentType });
+      return response;
     });
-    server.on('error', error => {
-      observe({ stage: 'server-error', error: String(error) });
-      reject(error);
-    });
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      if (!address || typeof address === 'string') { reject(new Error('Missing Mermaid fixture address')); return; }
-      origin = `http://127.0.0.1:${address.port}/`;
-      observe({ stage: 'server-listening', origin });
-      server.unref();
-      resolve(origin);
-    });
-  });
-  const resolvedOrigin = await ready;
-  observe({ stage: 'server-reused', origin: resolvedOrigin });
-  return resolvedOrigin;
+    server.unref();
+    origin = server.url.href;
+    observe({ stage: 'server-listening', origin });
+    return origin;
+  } catch (error) {
+    observe({ stage: 'server-error', error: String(error) });
+    throw error;
+  }
 }
 
 export async function installPackagedMermaid(page: Page, options?: PackagedMermaidInstallOptions): Promise<void> {
-  const assetUrl = new URL('mermaid.min.js', await assetOrigin(options)).href;
+  const assetUrl = new URL('mermaid.min.js', assetOrigin(options)).href;
   options?.observe?.({ stage: 'script-loading', origin, url: assetUrl });
-  await page.addScriptTag({ url: assetUrl });
-  await page.evaluate(() => (window as typeof window & { __MEO_MERMAID_READY__: Promise<unknown> }).__MEO_MERMAID_READY__);
+  const onFailure = (request: HTTPRequest) => {
+    if (isMermaidTestRequest(request.url())) console.error('Mermaid fixture request failed', request.url(), request.failure()?.errorText);
+  };
+  page.on('requestfailed', onFailure);
+  try {
+    await page.addScriptTag({ url: assetUrl });
+    await page.evaluate(() => (window as typeof window & { __MEO_MERMAID_READY__: Promise<unknown> }).__MEO_MERMAID_READY__);
+  } finally {
+    page.off('requestfailed', onFailure);
+  }
 }
 
 export async function assertMermaidLabelLayout(
