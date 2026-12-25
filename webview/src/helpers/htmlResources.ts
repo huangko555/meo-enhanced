@@ -1,4 +1,5 @@
 import { mapHtmlSrcset } from '../../../src/shared/htmlPolicy';
+import { isLocalImagePath } from '../../../src/foundation/linkDestination';
 import { htmlStyleHasResources, withoutHtmlStyleResources } from '../../../src/shared/htmlStyleResources';
 import { resolveHtmlStyles } from '../adapters/htmlStylesTransport';
 
@@ -6,6 +7,24 @@ const pendingResources = new WeakMap<Element, Map<string, { source: string; sign
 const resolvedStyles = new WeakMap<Element, string>();
 const authoredStyles = new WeakMap<Element, string>();
 const pendingStyles = new WeakMap<Element, { source: string; signal: AbortSignal }>();
+const nativeImageSources = new WeakMap<Element, Map<string, { source: string; resolved: string | null }>>();
+
+// Native picture candidates lose their authored attributes after resolution.
+// Restore only local image inputs, never the browser-selected Webview URLs.
+export function restoreNativeImageSources(root: ParentNode): boolean {
+  let restored = false;
+  for (const element of root.querySelectorAll('picture source, img, svg image, video')) {
+    const inputs = nativeImageSources.get(element);
+    if (!inputs) continue;
+    for (const [name, { source, resolved }] of inputs) {
+      const key = 'data-meo-html-' + name;
+      if (element.hasAttribute(key) || element.getAttribute(name) !== resolved) continue;
+      element.setAttribute(key, source);
+      restored = true;
+    }
+  }
+  return restored;
+}
 
 export function preserveHtmlStyleResources(from: Element, to: Element): void {
   const authored = authoredStyles.get(from), resolved = resolvedStyles.get(from);
@@ -38,6 +57,7 @@ export function resolveHtmlStylesElement(element: HTMLStyleElement, options: { s
  * picture's direct img child without breaking browser source selection. */
 export function resolveHtmlResources(root: ParentNode, options: {
   resolve(source: string, signal: AbortSignal): Promise<string | null>;
+  imageSource?: (resolved: string, authored: string) => string;
   signal: AbortSignal;
   commit(apply: () => void, element?: Element): void;
 }): void {
@@ -54,6 +74,15 @@ export function resolveHtmlResources(root: ParentNode, options: {
       if (!pending) pendingResources.set(element, pending = new Map());
       const request = { source, signal: options.signal };
       pending.set(name, request);
+      let hasLocalImage = false;
+      const resolveUrl = (url: string) => {
+        const resolved = options.resolve(url, options.signal);
+        const image = name === 'srcset' || name === 'poster' || name === 'href' || element.localName === 'img';
+        const transform = options.imageSource;
+        if (!image || !transform || !isLocalImagePath(url)) return resolved;
+        hasLocalImage = true;
+        return resolved.then(value => value && transform(value, url));
+      };
       const resolve = async () => {
         if (name === 'style') {
           const resolved = await resolveHtmlStyles(`x{${source}}`, options.signal);
@@ -61,10 +90,10 @@ export function resolveHtmlResources(root: ParentNode, options: {
           const css = resolved ?? withoutHtmlStyleResources(`x{${source}}`);
           return css.slice(css.indexOf('{') + 1, css.lastIndexOf('}'));
         }
-        if (name !== 'srcset') return options.resolve(source, options.signal);
+        if (name !== 'srcset') return resolveUrl(source);
         const urls = new Map<string, string>();
         mapHtmlSrcset(source, url => { urls.set(url, ''); return url; });
-        await Promise.all([...urls.keys()].map(async url => urls.set(url, await options.resolve(url, options.signal) ?? '')));
+        await Promise.all([...urls.keys()].map(async url => urls.set(url, await resolveUrl(url) ?? '')));
         return mapHtmlSrcset(source, url => urls.get(url) ?? '');
       };
       void resolve().then(value => {
@@ -76,6 +105,11 @@ export function resolveHtmlResources(root: ParentNode, options: {
           if (options.signal.aborted || !element.isConnected) return;
           if (name === 'style' && element.getAttribute('style') !== source) return;
           if (value) element.setAttribute(name, value); else element.removeAttribute(name);
+          if (hasLocalImage) {
+            let inputs = nativeImageSources.get(element);
+            if (!inputs) nativeImageSources.set(element, inputs = new Map());
+            inputs.set(name, { source, resolved: value || null });
+          } else nativeImageSources.get(element)?.delete(name);
           if (name === 'style') resolvedStyles.set(element, value ?? '');
           element.removeAttribute(key);
           const media = element.closest<HTMLMediaElement>('audio,video');

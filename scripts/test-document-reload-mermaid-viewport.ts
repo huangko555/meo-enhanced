@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Browser } from 'puppeteer-core';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
-import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
+import { closeTestBrowser, launchTestBrowser, serveBrowserFixture } from './browser-test-helpers';
 import { checkHtmlDocumentReload } from './html-document-reload';
 
 const repoRoot = path.resolve(import.meta.dir, '..');
@@ -18,7 +18,7 @@ async function waitForFrames(page: import('puppeteer-core').Page, count = 10): P
   }, count);
 }
 
-async function openReloadPage(browser: Browser, diskText: string) {
+async function openReloadPage(browser: Browser, diskText: string, imageRoot?: string) {
   const page = await browser.newPage();
   await page.setViewport({ width: 920, height: 520, deviceScaleFactor: 1 });
   await page.setContent('<!doctype html><body><div id="app"></div></body>');
@@ -28,9 +28,19 @@ async function openReloadPage(browser: Browser, diskText: string) {
     window.__diskText = ${JSON.stringify(diskText)};
     window.__reloadRequests = [];
     window.__reloadCompletions = [];
+    window.__imageRoot = ${JSON.stringify(imageRoot)};
+    window.__imageResolutions = [];
     window.__nextReloadId = 1;
     window.acquireVsCodeApi = () => ({
       postMessage(message) {
+        if (message.type === 'resolveImageSrc' && window.__imageRoot) {
+          window.__imageResolutions.push(message.url);
+          const path = message.url.startsWith('meo-wiki-image:') ? 'wiki.svg' : message.url;
+          queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', { data: {
+            type: 'resolvedImageSrc', requestId: message.requestId,
+            result: { ok: true, value: { resolvedUrl: new URL(path, window.__imageRoot).href } }
+          }})));
+        }
         if (message.type === 'reloadDocumentFromDisk') {
           window.__reloadRequests.push(message);
           const reloadId = window.__nextReloadId++;
@@ -67,6 +77,56 @@ async function openReloadPage(browser: Browser, diskText: string) {
     outlineVisible: false, outlineWidth: 260, vscodeTheme: null
   }})), diskText);
   return page;
+}
+
+async function checkImageReload(browser: Browser) {
+  let height = 40;
+  const server = serveBrowserFixture(() => new Response(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="${height}"/>`,
+    { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=3600' } }
+  ));
+  const remote = new URL('/remote.svg?signature=keep#icon', server.url).href;
+  // Chromium may prefer a cached 2x candidate even on a 1x display.
+  const retina = new URL('/retina.svg?signature=keep#icon', server.url).href;
+  const text = ['Start', '![local](local.svg)', '![[wiki.svg]]', `![remote](${remote})`,
+    '| Image |\n| --- |\n| ![repeat](local.svg) |',
+    `<picture><source srcset="native.svg 1x, ${retina} 2x"><img alt="native" src="fallback.svg"></picture>`].join('\n\n');
+  const page = await openReloadPage(browser, text, server.url.href);
+  try {
+    const images = () => page.$$eval('.meo-md-image-img', nodes => nodes.map(node => (node as HTMLImageElement).src));
+    await page.waitForFunction(() => document.querySelectorAll('.meo-md-image-img').length === 4);
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('picture img')?.naturalHeight === 40);
+    assert.equal(await page.$eval('picture img', image => image.currentSrc), new URL('/native.svg', server.url).href);
+    const initial = await images();
+    assert.ok(initial.includes(remote));
+    const count = await page.evaluate(() => (window as any).__imageResolutions.length);
+    height = 64;
+    await page.click('[data-action="discard"]');
+    await waitForFrames(page, 3);
+    assert.deepEqual(await images(), initial, 'arming the reload does not refresh any resource');
+    await page.click('[data-action="discard"]');
+    await page.waitForFunction(() => (window as any).__reloadCompletions[0]?.presented);
+    await page.waitForFunction(() => Array.from(document.querySelectorAll<HTMLImageElement>('.meo-md-image-img'))
+      .filter(image => image.naturalHeight === 64).length === 3, { timeout: 5000 });
+    const updated = await images();
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('picture img')?.naturalHeight === 64, { timeout: 5000 });
+    assert.match(await page.$eval('picture img', image => image.currentSrc), /native\.svg\?meoReload=\d+$/);
+    assert.ok(await page.$eval('picture source', (source, url) => source.srcset.includes(url + ' 2x'), retina));
+    assert.ok(updated.includes(remote), 'remote URL and signature stay unchanged');
+    assert.equal(updated.filter(url => url.includes('meoReload=')).length, 3);
+    assert.deepEqual(await page.evaluate(count => (window as any).__imageResolutions.slice(count).sort(), count),
+      ['fallback.svg', 'local.svg', 'meo-wiki-image:wiki.svg', 'native.svg'], 'one resolution per local image including repeated table references');
+    await page.evaluate(() => {
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'documentReloadFromDiskFailed', message: 'Test failure' } }));
+      window.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'documentReloadedFromDisk', reloadId: 2, version: 1, text: 'stale', topLine: 1, topLineOffset: 0
+      } }));
+    });
+    await page.waitForFunction(() => (window as any).__reloadCompletions[1]?.presented === false);
+    await waitForFrames(page);
+    assert.deepEqual(await images(), updated, 'failed and stale reloads leave the displayed images alone');
+    assert.equal(await page.evaluate(() => (window as any).__imageResolutions.length), count + 4);
+  } finally { await page.close(); server.stop(true); }
 }
 
 async function checkTableReload(browser: Browser, large: boolean) {
@@ -123,6 +183,7 @@ async function main(): Promise<void> {
 
   const browser = await launchTestBrowser();
   try {
+    await checkImageReload(browser);
     for (const large of [false, true]) await checkTableReload(browser, large);
     await checkHtmlDocumentReload(browser, path.join(tempDir, 'bundle.js'));
     const prefix = Array.from({ length: 24 }, (_, index) => `prefix line ${index + 1}`);

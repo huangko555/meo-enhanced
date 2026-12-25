@@ -392,6 +392,19 @@ try {
     await waitImage('local', 420);
     await waitImage('jump', 420);
     tall = false;
+    const remoteBefore = await frame.$eval('img[alt="html"]', image => image.src);
+    const remoteRequests = () => messages.filter(message => message.type === 'resolveImageSrc' && message.url.includes('/remote.svg')).length;
+    const beforeDisk = remoteRequests();
+    await page.evaluate(() => {
+      const scope = window as any;
+      scope.__previewController.setVisible(false);
+      scope.__imageReload.diskReloaded();
+      scope.__previewController.setVisible(true);
+    });
+    await waitImage('local', 240);
+    await waitImage('jump', 240);
+    assert.equal(await frame.$eval('img[alt="html"]', image => image.src), remoteBefore);
+    assert.equal(remoteRequests(), beforeDisk, 'revealing a retained preview only reloads local images');
     if (large && layout === 'full') {
       // A decoded image can be awaiting the shared reading budget when Preview
       // is hidden. Cancellation must retain that result for the next reveal.
@@ -445,8 +458,25 @@ try {
       console.log('Pending decoded image survives reading cancellation and reveal');
     }
     if (!large) {
-      await page.evaluate(layout => (window as any).__previewController.requestRender('![[assets/wiki.svg]]', { layout }), layout);
+      const signedUrl = new URL('/remote.svg?signature=keep', server.url).href;
+      const wikiText = `![[assets/wiki.svg]]\n\n![signed](${signedUrl})\n\n<img alt="native" srcset="native.svg 1x" src="fallback.svg">`;
+      await page.evaluate((text, layout) => (window as any).__previewController.requestRender(text, { layout }), wikiText, layout);
       await waitImage('wiki.svg');
+      await waitImage('signed');
+      await frame.waitForFunction(() => document.querySelector<HTMLImageElement>('img[alt=native]')?.naturalHeight === 240);
+      const remoteCount = remoteRequests();
+      const signed = await frame.$eval('img[alt="signed"]', image => image.src);
+      assert.equal(signed, signedUrl, 'a previous manual batch must not modify newly mounted signed URLs after disk reload');
+      tall = true;
+      await page.evaluate((text, layout) => {
+        const scope = window as any;
+        scope.__imageReload.diskReloaded();
+        return scope.__previewController.requestRender(text, { layout, force: true, preserveViewport: true });
+      }, wikiText, layout);
+      await waitImage('wiki.svg', 420);
+      await frame.waitForFunction(() => document.querySelector<HTMLImageElement>('img[alt=native]')?.naturalHeight === 420);
+      assert.equal(await frame.$eval('img[alt="signed"]', image => image.src), signed);
+      assert.equal(remoteRequests(), remoteCount, 'same-text disk reload preserves the signed network image');
       await clickAction('wiki.svg', 'address');
       await page.waitForFunction(() => (window as any).__previewMessages.filter((message: any) => message.type === 'copyImageAbsolutePath').length === 2);
       assert.equal(messages.filter(message => message.type === 'copyImageAbsolutePath').at(-1).url, wikiImageSrc('assets/wiki.svg'));

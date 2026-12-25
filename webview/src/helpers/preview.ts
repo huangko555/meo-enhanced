@@ -72,7 +72,7 @@ import { collectUnmountedImages, imageInBlock } from './previewGallery';
 import { createPreviewImageActions, previewImageActionStyles } from './previewImageActions';
 import { cacheBustedImageSource, DocumentImageReload } from '../editor/imageReload';
 import { mapHtmlSrcset } from '../../../src/shared/htmlPolicy';
-import { resolveHtmlResources, resolveHtmlStylesElement } from './htmlResources';
+import { resolveHtmlResources, resolveHtmlStylesElement, restoreNativeImageSources } from './htmlResources';
 import { htmlStyleHasResources } from '../../../src/shared/htmlStyleResources';
 import { githubPictureMedia } from '../../../src/shared/githubPicture';
 import {
@@ -1536,7 +1536,7 @@ export function createPreviewController({
       return false;
     };
     const resolveReadingImage = async (source: string, signal: AbortSignal) =>
-      imageReload.source(await resolveEmbeddedImageSrc(source, signal));
+      imageReload.source(await resolveEmbeddedImageSrc(source, signal), source);
     const resourcePreparation = createPreviewResourcePreparation(frameDocument, {
       signal: abortController.signal, resolveImage: resolveReadingImage, resolveHtml: resolveConfiguredImageSrc,
       changed: () => scheduleViewportHighlight(frameDocument, 'resources')
@@ -1563,6 +1563,9 @@ export function createPreviewController({
       }
       return admitted;
     };
+    const resolveFrameHtml = () => resolveHtmlResources(frameDocument, {
+      signal: abortController.signal, resolve: resourcePreparation.resolveHtml, imageSource: imageReload.source, commit: enqueueCommit
+    });
     const refreshResources = () => {
       // A window reconciliation retains most reading elements. Their pending
       // preparation belongs to the frame/element, not to that reconciliation.
@@ -1575,7 +1578,7 @@ export function createPreviewController({
         observer?.unobserve(image);
         observedImages.delete(image);
       }
-      resolveHtmlResources(frameDocument, { signal: abortController.signal, resolve: resourcePreparation.resolveHtml, commit: enqueueCommit });
+      resolveFrameHtml();
       const authorStyle = frameDocument.querySelector<HTMLStyleElement>('style[data-meo-preview-styles]');
       if (authorStyle) resolveHtmlStylesElement(authorStyle, {signal:frameEvents?.signal ?? abortController.signal,commit:apply => {
         const publish = () => {
@@ -1630,8 +1633,8 @@ export function createPreviewController({
       previewImageActions?.sync();
     };
     const imageLoads = new WeakMap<HTMLImageElement, number>();
-    const loadImage = async (image: HTMLImageElement, reload?: (source: string) => string) => {
-      const forceReload = !!reload;
+    const loadImage = async (image: HTMLImageElement, reason?: 'single' | 'all' | 'disk') => {
+      const forceReload = !!reason;
       if (!forceReload && image.dataset.meoPreviewImageRefreshing === 'true') return;
       imageControllers.get(image)?.abort();
       const controller = new AbortController();
@@ -1666,6 +1669,7 @@ export function createPreviewController({
       const prepared = warmed ?? image.cloneNode(false) as HTMLImageElement;
       if (!warmed) prepared.removeAttribute('src');
       prepared.loading = 'eager';
+      const reload = reason === 'single' ? cacheBustedImageSource : reason === 'all' ? imageReload.source : null;
       const refreshedSrcset = reload && image.hasAttribute('srcset')
         ? mapHtmlSrcset(image.getAttribute('srcset')!, reload) : null;
       if (refreshedSrcset !== null) prepared.srcset = refreshedSrcset;
@@ -1686,7 +1690,8 @@ export function createPreviewController({
         frameDocument.body.append(preparedPicture);
       }
       if (!warmed) await decodePreviewImage(prepared,
-        (reload ?? imageReload.source)(resolvedSrc), loadSignal).finally(() => preparedPicture?.remove());
+        reason === 'single' ? cacheBustedImageSource(resolvedSrc) : imageReload.source(resolvedSrc, rawSrc),
+        loadSignal).finally(() => preparedPicture?.remove());
       if (loadSignal.aborted || disposed || activeFrameDocument !== frameDocument
         || !image.isConnected || imageLoads.get(image) !== ticket) return;
       if (forceReload && prepared.naturalWidth === 0) {
@@ -1739,20 +1744,22 @@ export function createPreviewController({
       if (forceReload) withViewportTransaction(() => { commitImage(); refitImageTables(); sourceMapDirty = true; });
       else enqueueCommit(commitImage, image);
     };
-    const refresh = async (image: HTMLImageElement, reload: (source: string) => string) => {
+    const refresh = async (image: HTMLImageElement, reason: 'single' | 'all' | 'disk') => {
       image.dataset.meoPreviewImageRefreshing = 'true';
-      try { await loadImage(image, reload); }
+      try { await loadImage(image, reason); }
       catch { if (image.isConnected) previewImageActions?.reportRefreshFailure(image); }
       finally {
         delete image.dataset.meoPreviewImageRefreshing;
         imageControllers.delete(image);
       }
     };
-    refreshPreviewImage = image => refresh(image, cacheBustedImageSource);
+    refreshPreviewImage = image => refresh(image, 'single');
     applyImageReload = () => {
       if (appliedImageRevision === imageReload.revision) return;
       appliedImageRevision = imageReload.revision;
       resourcePreparation.invalidateImages();
+      const reason = imageReload.refreshScope;
+      if (reason === 'disk' && restoreNativeImageSources(frameDocument)) resolveFrameHtml();
       // Only refresh images already admitted by the reading window. Deferred
       // and virtualized images use the same revision on their next load.
       const targets = frameDocument.querySelectorAll<HTMLImageElement>(
@@ -1764,7 +1771,8 @@ export function createPreviewController({
       const worker = async () => {
         while (!abortController.signal.aborted && next < targets.length) {
           const image = targets[next++]!;
-          if (image.isConnected && !image.dataset.meoPreviewImageRefreshing) await refresh(image, imageReload.source);
+          if (image.isConnected && !image.dataset.meoPreviewImageRefreshing
+            && imageReload.includes(image.dataset.meoPreviewImageSource!)) await refresh(image, reason);
         }
       };
       void Promise.all([worker(), worker()]).finally(() => actions?.setRefreshingAll(false));

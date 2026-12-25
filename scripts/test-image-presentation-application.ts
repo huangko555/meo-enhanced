@@ -40,7 +40,7 @@ const loadCurrent = (
     type: 'sourceResolved',
     presentationId,
     resolvedSrc
-  }), [{ type: 'loadImage', presentationId, resolvedSrc }]);
+  }), [{ type: 'loadImage', presentationId, rawSrc: application.getState().current!.rawSrc, resolvedSrc }]);
   return application.dispatch({ type: 'imageLoaded', presentationId });
 };
 

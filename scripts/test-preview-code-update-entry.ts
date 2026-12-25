@@ -8,7 +8,7 @@ import { initializeMermaidEditorRuntime, renderMermaidRuntime } from '../webview
 import { createPreviewScrollRange } from '../webview/src/helpers/previewScrollRange';
 import { createPreviewViewport } from '../webview/src/helpers/previewViewport';
 import { createPreviewSourceGeometry } from '../webview/src/helpers/previewSourceGeometry';
-import { initializeImageHandling, settleImageSrcRequest } from '../webview/src/helpers/images';
+import { initializeImageHandling, resolveImageSrc, setImageSrcResolver, settleImageSrcRequest } from '../webview/src/helpers/images';
 import { applyUiTheme } from '../webview/src/helpers/uiTheme';
 import { observeReadingViewport } from '../webview/src/editor/readingViewportObserver';
 
@@ -56,7 +56,10 @@ scope.__writePreviewFrame = writePreviewFrame;
 scope.__createPreviewScrollRange = createPreviewScrollRange;
 scope.__createPreviewViewport = createPreviewViewport;
 scope.__createPreviewSourceGeometry = createPreviewSourceGeometry;
-scope.__initializeImageHandling = initializeImageHandling;
+scope.__initializeImageHandling = host => {
+  initializeImageHandling(host);
+  setImageSrcResolver(resolveImageSrc);
+};
 scope.__settleImageSrcRequest = settleImageSrcRequest;
 scope.__applyUiTheme = applyUiTheme;
 scope.__observeReadingViewport = observeReadingViewport;

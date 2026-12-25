@@ -359,7 +359,7 @@ function liveGallery(view: EditorView, active: ImageMount, origin: GalleryImage,
   if (!entries.some(entry => entry.image === origin)) return [origin];
   const add = (from: number, url: string, alt: string) => {
     if (url) entries.push({ from, image: {
-      alt, source: async signal => reload.source(await resolveConfiguredImageSrc(url, signal) ?? ''), locate: () => locate(from)
+      alt, source: async signal => reload.source(await resolveConfiguredImageSrc(url, signal) ?? '', url), locate: () => locate(from)
     } });
   };
   const template = document.createElement('template');

@@ -37,7 +37,7 @@ export type ImagePresentationResourcePool = {
   invalidateResource(contextKey: string, rawSrc: string, resolvedSrc: string | null): void;
   resolve(contextKey: string, rawSrc: string): Promise<string | null>;
   getResolved(contextKey: string, rawSrc: string): string | null;
-  load(contextKey: string, resolvedSrc: string): Promise<HTMLImageElement | null>;
+  load(contextKey: string, resolvedSrc: string, rawSrc?: string): Promise<HTMLImageElement | null>;
   getLoaded(contextKey: string, resolvedSrc: string): HTMLImageElement | null;
   /** Transfers the decoded node once; later projections get independent nodes. */
   claimLoadedImage(contextKey: string, resolvedSrc: string): HTMLImageElement | null;
@@ -55,7 +55,8 @@ export type ImagePresentationResourcePoolOptions = {
   readonly loadImage: (
     resolvedSrc: string,
     signal: AbortSignal,
-    forceReload: boolean
+    forceReload: boolean,
+    rawSrc: string
   ) => Promise<HTMLImageElement | null>;
   readonly now?: () => number;
   readonly maxConcurrentLoads?: number;
@@ -263,7 +264,7 @@ export function createImagePresentationResourcePool(
     return resolution;
   };
 
-  const load = (contextKey: string, resolvedSrc: string): Promise<HTMLImageElement | null> => {
+  const load = (contextKey: string, resolvedSrc: string, rawSrc = resolvedSrc): Promise<HTMLImageElement | null> => {
     const generation = currentGeneration;
     if (!generation || generation.released) return Promise.resolve(null);
     const key = cacheKey(contextKey, resolvedSrc);
@@ -291,7 +292,7 @@ export function createImagePresentationResourcePool(
     const forceReload = generation.forcedReloads.delete(key);
     const browserLoad = schedule(
       generation,
-      () => options.loadImage(resolvedSrc, generation.abortController.signal, forceReload)
+      () => options.loadImage(resolvedSrc, generation.abortController.signal, forceReload, rawSrc)
     );
     const loading = Promise.race([browserLoad, generation.releasedResult])
       .then((image) => {
@@ -558,7 +559,7 @@ export function createCodeMirrorDomImagePresentationAdapter(
             };
           }
           return completion(
-            options.resources.load(options.resourceContextKey, effect.resolvedSrc).then((image) => (
+            options.resources.load(options.resourceContextKey, effect.resolvedSrc, effect.rawSrc).then((image) => (
               image
                 ? { type: 'imageLoaded', presentationId: effect.presentationId }
                 : { type: 'imageFailed', presentationId: effect.presentationId }
@@ -597,7 +598,8 @@ export function createImagePresentationFactory(
   const changedResources = new Set<string>();
   let disposed = false;
 
-  const unsubscribe = imageReload.subscribe(() => {
+  const unsubscribe = imageReload.subscribe(scope => {
+    if (scope === 'disk') return; // externalDocumentPresented already invalidated this pool.
     // Retire warm and in-flight resources once, so repeated references share
     // the new resolution and decode, including after a virtualized remount.
     options.resources.invalidate();
@@ -630,7 +632,7 @@ export function createImagePresentationFactory(
         const revision = imageReload.revision;
         const resolved = await options.resources.resolve(options.resourceContextKey, before.rawSrc);
         if (!active || revision !== imageReload.revision) return;
-        const loaded = resolved && await options.resources.load(options.resourceContextKey, resolved);
+        const loaded = resolved && await options.resources.load(options.resourceContextKey, resolved, before.rawSrc);
         if (!active || revision !== imageReload.revision ||
           application.getState().current?.presentationId !== before.presentationId) return;
         if (!loaded) { view.reportRefreshFailure?.(); return; }
@@ -677,7 +679,7 @@ export function createImagePresentationFactory(
       if (disposed) return;
       const resolved = await options.resources.resolve(options.resourceContextKey, rawSrc);
       if (!resolved || disposed) return;
-      await options.resources.load(options.resourceContextKey, resolved);
+      await options.resources.load(options.resourceContextKey, resolved, rawSrc);
     },
     getIntrinsicSize(rawSrc) {
       return options.resources.getIntrinsicSize(options.resourceContextKey, rawSrc);

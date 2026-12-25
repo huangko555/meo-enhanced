@@ -180,7 +180,7 @@ import { getLiveRenderedBlocks } from './helpers/liveRenderedBlocks';
 import { parseBlockLinePrefix } from './helpers/blockIndent';
 import { canFormatDisplayMathSource, formatActiveDisplayMathSource, displayMathPasteText, indentDisplayMathSource, insertDisplayMathNewline, selectedDisplayMathBody, isDisplayMathEditing } from './helpers/displayMathEditing';
 import { createHtmlSourceEditing } from './editor/htmlSource';
-import { formatActiveHtmlSource, getHtmlEditingRange } from './helpers/htmlContent';
+import { formatActiveHtmlSource, getHtmlEditingRange, reloadHtmlImages } from './helpers/htmlContent';
 import { supportedHtmlTags } from '../../src/shared/htmlPolicy';
 import { getDisplayMathSource, getMathCompletionBody } from './helpers/displayMathBlocks';
 import {
@@ -2543,7 +2543,7 @@ function* createEditorSteps({
   };
   const imagePresentationResourcePool = createImagePresentationResourcePool({
     resolveSource: (_contextKey, rawSrc, signal) => resolveConfiguredImageSrc(rawSrc, signal),
-    loadImage: (source, signal, force) => loadBrowserImage(force ? source : imageReload.source(source), signal, force)
+    loadImage: (source, signal, force, rawSrc) => loadBrowserImage(force ? source : imageReload.source(source, rawSrc), signal, force)
   });
   const imagePresentationFactory = createImagePresentationFactory({
     imageReload,
@@ -3074,7 +3074,10 @@ function* createEditorSteps({
     ]
   });
 
-  const unsubscribeImageReload = imageReload.subscribe(() => documentReadingPreparation?.resourceContextChanged());
+  const unsubscribeImageReload = imageReload.subscribe(scope => {
+    if (scope === 'all') documentReadingPreparation?.resourceContextChanged();
+    reloadHtmlImages(view);
+  });
   const releasePresentationResources = () => {
     unsubscribeImageReload();
     mermaidDiagramPresentationConsumer.dispose();
