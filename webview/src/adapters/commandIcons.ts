@@ -4,7 +4,7 @@ import {
   BetweenHorizontalEnd, BetweenHorizontalStart, Bold, BookOpen, Brackets, BrushCleaning, ChevronDown,
   ChevronUp, ChevronsDown, ChevronsDownUp, ChevronsUp, ChevronsUpDown, Clipboard, X,
   ClockArrowLeft, Code, Copy, CornerDownLeft, Ellipsis, Eye, FileCheck2, FilePenLine, FolderInput,
-  FolderTree, Hash, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Highlighter, History, Image,
+  FolderTree, Funnel, Hash, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Highlighter, History, Image,
   Italic, Keyboard, LayoutTemplate, Link, List, ListChecks, ListCollapse, ListFilter, ListOrdered,
   ListTree, Maximize, MessageSquare, MessageSquareText, Minimize, Minus, PanelTop, Pencil, Quote,
   Redo2, Search, SlidersHorizontal, Sigma, SquareCheck, SquareCode, Strikethrough, Subscript,
@@ -13,7 +13,7 @@ import {
 } from 'lucide';
 import type { ActionCommandId, exportActions } from '../application/operationMenu';
 import type { TableShortcutId } from '../application/tableCommand';
-import { findCodicons } from './findCodicons';
+import { kubaiIcons } from './kubaiIcons';
 export type ActionIcon = IconNode | (() => SVGElement | HTMLImageElement);
 
 export const historyIcons = {
@@ -48,8 +48,8 @@ export const findIcons = {
     ['circle', { cx: '5', cy: '18.5', r: '2.5', fill: 'currentColor', stroke: 'none' }],
     ['path', { d: 'M15 2v14M9 5.5l12 7M9 12.5l12-7' }]
   ],
-  replaceAll: findCodicons.replaceAll,
-  review: findCodicons.diffSingle,
+  replaceAll: kubaiIcons.replaceAll,
+  review: Funnel,
   clear: X,
   close: [['path', { d: 'M5 5l14 14M19 5 5 19' }]]
 } satisfies Record<string, IconNode>;
@@ -72,7 +72,7 @@ export const commandIcons = {
   openTableMenu: Ellipsis,
   completeHtml: Code,
   undo: Undo2, redo: Redo2, plain: Clipboard, find: Search,
-  replace: findCodicons.replace,
+  replace: kubaiIcons.replace,
   findPrevious: [['path', { d: 'M12 21V3M4 11l8-8 8 8' }]],
   findNext: [['path', { d: 'M12 3v18M4 13l8 8 8-8' }]],
   checkDocument: FileCheck2, viewHistory: History, organizeAttachments: FolderInput,
