@@ -5072,6 +5072,9 @@ function* createEditorSteps({
     getScrollElement() {
       return view.scrollDOM;
     },
+    scrollSearchBy(top: number) {
+      viewportController.navigateBy({ top });
+    },
     canNavigate(action: NavigationAction, line?: number) {
       const position = line ? view.state.doc.line(Math.min(line, view.state.doc.lines)).from : navigationOrigin();
       return navigation.can(action, position);

@@ -1025,6 +1025,7 @@ export function createPreviewController({
   });
   const searchTarget = () => previewDocumentSearch?.adapter ?? search.adapter;
   const searchAdapter: typeof search.adapter = {
+    getActivePreviewMatch: search.adapter.getActivePreviewMatch,
     setSearchQuery(text, options = {}) {
       if (text !== searchQuery || Boolean(options.wholeWord) !== Boolean(searchOptions.wholeWord)
         || Boolean(options.caseSensitive) !== Boolean(searchOptions.caseSensitive)) searchAnchor = null;

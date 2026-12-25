@@ -6,6 +6,7 @@ import type { SearchMatchAnchor } from '../application/searchMatchAnchor';
 import type { ReplaceReview } from '../application/replaceReview';
 import { getUiStrings, type UiLanguage, type UiStrings } from '../application/uiLanguage';
 import { createReplaceReviewDialog } from './replaceReviewDialog';
+import { createFindClearance } from './findClearance';
 
 const createFindIcon = (icon: IconNode) => createElement(icon, { width: 16, height: 16, 'aria-hidden': 'true' });
 
@@ -213,6 +214,7 @@ export const createFindPanelController = (
 ) => {
   let uiStrings = getUiStrings(initialUiLanguage);
   let visible = false;
+  const clearance = createFindClearance(elements.panel, getEditor);
   let surfaceRefreshFrame: number | null = null;
   let surfaceRefreshTimer: number | null = null;
   let activeSearchAnchor: SearchMatchAnchor | null = null;
@@ -346,6 +348,7 @@ export const createFindPanelController = (
     if (!searchOptions) return;
     editor.setSearchQuery(query, searchOptions);
     if (!query) {
+      clearance.clear();
       clearSurfaceSearch();
       setFindStatus('');
       return;
@@ -361,6 +364,7 @@ export const createFindPanelController = (
       return;
     }
     setFindStatus(uiStrings.findMatches(total));
+    if (editor.getActivePreviewMatch?.()) clearance.schedule();
   };
 
   const refreshForModeChange = (): void => {
@@ -374,6 +378,7 @@ export const createFindPanelController = (
       if (!editor || editor.isSearchReady?.() === false) return;
       updateFindStatusSummary();
       editor.setSearchAnchor?.(activeSearchAnchor);
+      clearance.schedule();
     };
     surfaceRefreshFrame = window.requestAnimationFrame(() => {
       surfaceRefreshFrame = window.requestAnimationFrame(() => {
@@ -384,6 +389,7 @@ export const createFindPanelController = (
   };
 
   const close = (): void => {
+    clearance.clear();
     replacementReview.close();
     cancelSurfaceRefresh();
     activeSearchAnchor = null;
@@ -435,6 +441,7 @@ export const createFindPanelController = (
     const input = target === 'replace' ? elements.replaceInput : elements.findInput;
     input.focus();
     input.select();
+    if (selectedText) clearance.schedule();
   };
 
   const applyFindResult = (result: { found?: boolean; current?: number; total?: number } | null): boolean => {
@@ -443,6 +450,7 @@ export const createFindPanelController = (
       return false;
     }
     setFindStatus(`${result.current}/${result.total}`);
+    clearance.schedule();
     return true;
   };
 
@@ -506,6 +514,7 @@ export const createFindPanelController = (
     }
     if (result.found) {
       setFindStatus(uiStrings.replacedCurrent(result.current ?? 0, result.total ?? 0));
+      clearance.schedule();
       return true;
     }
 
@@ -565,6 +574,7 @@ export const createFindPanelController = (
   const updateAnchor = () => {
     if (visible) {
       updateFindPanelAnchor();
+      clearance.schedule();
     }
   };
 

@@ -191,6 +191,51 @@ try {
   assert.equal(await page.$eval('.find-input', input => (input as HTMLInputElement).value), 'Section',
     'A fresh Preview selection with identical text must still seed Find');
   await page.click('.find-close-button');
+
+  // The first heading cannot scroll any higher. A narrow panel covers the
+  // match in all three modes, while a wide panel leaves it visible on the left.
+  for (const mode of ['preview', 'source', 'live']) {
+    await page.setViewport({ width: 380, height: 550 });
+    await page.click(`button[data-mode="${mode}"]`);
+    await page.waitForFunction(mode => mode === 'preview'
+      ? !document.querySelector<HTMLElement>('.preview-host')?.hidden
+      : !document.querySelector<HTMLElement>('.editor-host')?.inert && document.querySelector('.cm-editor.meo-mode-' + mode), {}, mode);
+    await page.click('[data-action="find"]');
+    const initial = await page.$eval('.find-panel', panel => panel.getBoundingClientRect().toJSON());
+    await page.$eval('.find-input', input => {
+      (input as HTMLInputElement).value = 'Section 0';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await waitForMatchCount(1);
+    await page.click('.find-next');
+    await page.waitForFunction(mode => {
+      const frame = mode === 'preview' ? document.querySelector<HTMLIFrameElement>('.preview-frame') : null;
+      const hit = frame ? frame.contentDocument?.querySelector('.meo-preview-search-match.is-active')
+        : document.querySelector('.editor-host .meo-search-match-active');
+      if (!hit) return false;
+      const rect = hit.getBoundingClientRect(), panel = document.querySelector('.find-panel')!.getBoundingClientRect();
+      const top = rect.top + (frame?.getBoundingClientRect().top ?? 0);
+      return rect.right > panel.left && top >= panel.bottom && top + rect.height <= innerHeight;
+    }, {}, mode);
+    assert.deepEqual(await page.$eval('.find-panel', panel => panel.getBoundingClientRect().toJSON()), initial,
+      mode + ': navigation must not move the panel');
+    await page.click('.find-close-button');
+    assert.equal(await page.evaluate(mode => {
+      const root = mode === 'preview' ? document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.documentElement
+        : document.querySelector<HTMLElement>('.editor-host .cm-scroller')!;
+      return getComputedStyle(root).paddingTop;
+    }, mode), '0px', mode + ': closing Find must remove the temporary inset');
+  }
+  await page.setViewport({ width: 1100, height: 650 });
+  await page.click('[data-action="find"]');
+  await page.click('.find-next');
+  await page.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); });
+  assert.ok(await page.evaluate(() => {
+    const hit = document.querySelector('.editor-host .meo-search-match-active')!.getBoundingClientRect();
+    const panel = document.querySelector('.find-panel')!.getBoundingClientRect();
+    return hit.right < panel.left && hit.top < panel.bottom;
+  }), 'A visible first-line match beside the panel must stay in place');
+  await page.click('.find-close-button');
   const largeMatchCount = await page.evaluate(async () => {
     const frame = document.createElement('iframe');
     document.body.append(frame);

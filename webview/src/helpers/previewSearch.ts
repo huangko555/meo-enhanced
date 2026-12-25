@@ -6,6 +6,7 @@ type SearchOptions = { wholeWord?: boolean; caseSensitive?: boolean };
 type Match = { element: HTMLElement; anchor: SearchMatchAnchor };
 
 export const previewSearchStyles = [
+  'html{padding-top:var(--meo-find-inset,0px)}',
   '.meo-preview-search-match{background:#ffff00!important;color:#000000!important;-webkit-text-fill-color:#000000!important;outline:none}',
   '.meo-preview-search-match.is-active{background:#ff9632!important}',
   '.meo-preview-search-overview-ruler{position:fixed;top:0;right:3px;bottom:0;width:6px;pointer-events:none;z-index:6}',
@@ -366,6 +367,7 @@ export function createPreviewSearchController({
       if (!dirty) applyAnchor();
     },
     adapter: {
+      getActivePreviewMatch: () => activeElement,
       setSearchQuery,
       isSearchReady: canRun,
       isSearchPending: () => dirty,
