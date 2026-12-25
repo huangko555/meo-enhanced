@@ -135,9 +135,9 @@ try {
       await page.keyboard.press('Tab');
       const focus = await page.$eval('.outline-header-button[data-action="toggle-mode"]', button => {
         const style = getComputedStyle(button);
-        return [button.matches(':focus-visible'), style.outlineStyle, style.outlineWidth, style.outlineOffset];
+        return [button.matches(':focus-visible'), style.outlineStyle, style.outlineWidth, style.outlineOffset, style.opacity];
       });
-      assert.deepEqual(focus, [true, 'solid', '1px', '-1px'], 'Tab exposes an inset focus ring on the outline panel');
+      assert.deepEqual(focus, [true, 'solid', '1px', '-1px', '1'], 'Tab immediately exposes the button and inset focus ring');
     };
     const uiSurface = (await snapshot()).uiSurface;
     for (const view of ['live', 'source', 'source+preview', 'preview'] as const) {
@@ -295,6 +295,7 @@ try {
 
     await setOutline('right', 'fixed');
     await page.hover('.outline-header');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.outline-header-button')!).opacity === '1');
     assert.equal(await page.$eval('.outline-content', element => getComputedStyle(element, '::-webkit-scrollbar-thumb').backgroundColor),
       (await snapshot()).scrollbar, 'the actual scrollbar consumes the adjacent palette');
     const beforeFocus = await snapshot();

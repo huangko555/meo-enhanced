@@ -6211,6 +6211,7 @@ html[data-editor-appearance='light'] .meo-visual-surface {
 
 /* #region Outline, visibility and resizing */
 .outline-sidebar {
+  --meo-outline-hover-delay: 0ms;
   position: relative;
   width: 260px;
   height: 100%;
@@ -6223,6 +6224,10 @@ html[data-editor-appearance='light'] .meo-visual-surface {
   color: var(--meo-outline-foreground, var(--meo-ui-text));
   user-select: none;
   z-index: var(--meo-layer-document-chrome);
+}
+
+@media (hover: hover) {
+  .outline-sidebar { --meo-outline-hover-delay: 160ms; }
 }
 
 .editor-root.outline-visible .outline-sidebar {
@@ -6254,8 +6259,13 @@ html[data-editor-appearance='light'] .meo-visual-surface {
   left: 0;
 }
 
-.version-history.is-comparing .editor-wrapper[data-outline-mode='fixed'] .outline-sidebar::after,
 .editor-wrapper[data-outline-mode='fixed'] .outline-sidebar:hover::after {
+  transition-delay: var(--meo-outline-hover-delay);
+  opacity: 1;
+}
+
+.version-history.is-comparing .editor-wrapper[data-outline-mode='fixed'] .outline-sidebar::after {
+  transition-delay: 0s;
   opacity: 1;
 }
 
@@ -6324,8 +6334,14 @@ html[data-editor-appearance='light'] .meo-visual-surface {
   transition: opacity 120ms ease;
 }
 
-.editor-wrapper[data-outline-mode='fixed'] .outline-sidebar:hover .outline-header-button,
-.editor-wrapper[data-outline-mode='fixed'] .outline-header-button:focus-visible {
+.editor-wrapper[data-outline-mode='fixed'] .outline-sidebar:hover .outline-header-button {
+  transition-delay: var(--meo-outline-hover-delay);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.editor-wrapper[data-outline-mode='fixed'] .outline-sidebar .outline-header-button:is(:focus-visible, :active) {
+  transition: none;
   opacity: 1;
   pointer-events: auto;
 }
@@ -6530,8 +6546,13 @@ html[data-editor-appearance='light'] .meo-visual-surface {
   transform: none;
 }
 
-.outline-resizer:hover::before,
+.outline-resizer:hover::before {
+  transition-delay: var(--meo-outline-hover-delay);
+  background: #316dca;
+}
+
 body.outline-resizing .outline-resizer::before {
+  transition: none;
   background: #316dca;
 }
 

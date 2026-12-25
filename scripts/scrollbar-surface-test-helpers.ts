@@ -146,13 +146,55 @@ async function checkOutlineThumb(page: Page, label: string) {
     assert.deepEqual(await geometry(), initial, label + ': visibility preserves layout and scroll position');
   };
   await visible('outside', false);
+  // Sample a brief pass at a fixed point in the animation, regardless of screenshot latency.
+  const samplePass = () => page.$eval('.outline-sidebar', sidebar => {
+    for (const animation of sidebar.getAnimations({ subtree: true })) {
+      animation.pause();
+      animation.currentTime = 80;
+    }
+    return {
+      button: getComputedStyle(sidebar.querySelector('.outline-header-button')!).opacity,
+      line: getComputedStyle(sidebar.querySelector('.outline-resizer')!, '::before').backgroundColor
+    };
+  });
+  const leave = async () => {
+    await page.mouse.move(0, 0);
+    await page.$eval('.outline-sidebar', sidebar => {
+      for (const animation of sidebar.getAnimations({ subtree: true })) {
+        if (animation.playState === 'paused') animation.play();
+      }
+    });
+  };
+  if (label.endsWith('left-fixed')) {
+    await page.mouse.move(x + 12, y);
+    assert.ok(await page.$eval('.outline-resizer', handle => handle.matches(':hover')));
+    assert.deepEqual(await samplePass(), { button: '0', line: 'rgba(0, 0, 0, 0)' });
+    await page.mouse.down();
+    assert.equal(await page.$eval('.outline-resizer', handle => getComputedStyle(handle, '::before').backgroundColor),
+      'rgb(49, 109, 202)', 'pressing the handle bypasses the delay');
+    await page.mouse.up();
+    await leave();
+  }
+  await page.mouse.move(x, y);
+  const crossing = await samplePass();
+  if (label.endsWith('fixed')) assert.equal(crossing.button, '0', label + ': no button flash');
+  await visible('crossing', false);
+  await leave();
   await page.hover('.outline-header');
+  await page.waitForFunction(() => document.querySelector('.outline-sidebar')!.getAnimations({ subtree: true })
+    .every(animation => animation.playState === 'finished'), { timeout: 1500 });
+  assert.equal(await page.$eval('.outline-header-button', button => getComputedStyle(button).opacity), '1');
   await visible('header', true);
   await page.mouse.move(x - 50, y);
   await visible('content', true);
   await page.mouse.move(0, 0);
   await visible('leave', false);
   await page.mouse.move(x, y);
+  if (label.endsWith('left-fixed')) {
+    await page.waitForFunction(() => document.querySelector('.outline-content')!.getAnimations()
+      .every(animation => animation.playState === 'finished'), { timeout: 1500 });
+    await visible('thumb-hover', true);
+  }
   await page.mouse.down();
   await page.mouse.move(x, y + 48, { steps: 4 });
   await page.waitForFunction(() => document.querySelector('.outline-content')!.scrollTop > 0);

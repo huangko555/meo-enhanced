@@ -108,9 +108,20 @@ const editorScrollbarStyles = `
 }
 ${nativeScrollbarStyles}
 @media (hover: hover) and (forced-colors: none) {
-  /* Hide only the resting thumb. Native hover and drag states keep priority. */
-  :where(.outline-sidebar:not(:hover) .outline-content)::-webkit-scrollbar-thumb {
-    background-color: transparent;
+  /* Native scrollbar parts cannot run transitions. Delay their idle and hover
+     colors on the scroll container, leaving pressed and dragged thumbs live. */
+  @keyframes meo-outline-reveal-scrollbar {
+    to {
+      --outline-rest: var(--meo-bar-rest);
+      --outline-hover: var(--meo-bar-hover);
+    }
+  }
+  .outline-sidebar:hover .outline-content {
+    animation: meo-outline-reveal-scrollbar 0s var(--meo-outline-hover-delay) forwards;
+  }
+  .outline-content::-webkit-scrollbar-thumb, .outline-content::-webkit-scrollbar-track {
+    --meo-bar-rest: var(--outline-rest, transparent);
+    --meo-bar-hover: var(--outline-hover, transparent);
   }
 }
 `;
