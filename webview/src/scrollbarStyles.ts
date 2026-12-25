@@ -107,6 +107,12 @@ const editorScrollbarStyles = `
   --meo-scrollbar-thumb-active: var(--meo-ui-scrollbar-active);
 }
 ${nativeScrollbarStyles}
+@media (hover: hover) and (forced-colors: none) {
+  /* Hide only the resting thumb. Native hover and drag states keep priority. */
+  :where(.outline-sidebar:not(:hover) .outline-content)::-webkit-scrollbar-thumb {
+    background-color: transparent;
+  }
+}
 `;
 
 const overlayScrollbarStyles = `

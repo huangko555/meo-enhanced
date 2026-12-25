@@ -126,6 +126,43 @@ async function checkSearchScrollbar(page: Page, appearance: string) {
   await page.evaluate(() => document.querySelector('.editor-host .cm-scroller')!.scrollTop = 0);
 }
 
+async function checkOutlineThumb(page: Page, label: string) {
+  const geometry = () => page.$eval('.outline-content', element => {
+    const rect = element.getBoundingClientRect();
+    return { x: Math.floor(rect.right - 9), y: Math.floor(rect.top + 12), width: element.clientWidth,
+      top: element.scrollTop, height: element.scrollHeight };
+  });
+  const initial = await geometry();
+  const { x, y } = initial;
+  assert.equal(initial.top, 0, label + ': thumb starts at the top');
+  const visible = async (state: string, expected: boolean) => {
+    const image = await page.screenshot();
+    if (process.env.MEO_TEST_SCREENSHOTS) {
+      await Bun.write(path.join(process.env.MEO_TEST_SCREENSHOTS, `${label}-${state}.png`), image);
+    }
+    // Compare the center of the thumb with the transparent edge of its gutter.
+    const row = await sharp(image).extract({ left: x - 8, top: y, width: 9, height: 1 }).greyscale().raw().toBuffer();
+    assert.equal(Math.abs(row[0]! - row[8]!) > 20, expected, `${label}: painted thumb ${state}`);
+    assert.deepEqual(await geometry(), initial, label + ': visibility preserves layout and scroll position');
+  };
+  await visible('outside', false);
+  await page.hover('.outline-header');
+  await visible('header', true);
+  await page.mouse.move(x - 50, y);
+  await visible('content', true);
+  await page.mouse.move(0, 0);
+  await visible('leave', false);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 48, { steps: 4 });
+  await page.waitForFunction(() => document.querySelector('.outline-content')!.scrollTop > 0);
+  await page.mouse.move(x, 5, { steps: 4 });
+  await page.waitForFunction(() => document.querySelector('.outline-content')!.scrollTop === 0);
+  await visible('drag-outside', true);
+  await page.mouse.up();
+  await visible('released', false);
+}
+
 // Sample the compositor: computed scrollbar-track colors do not describe the
 // reserved gutter when overflow is absent.
 async function checkPaint(page: Page, label: string, overflow: boolean) {
@@ -270,6 +307,7 @@ export async function checkScrollbarSurfaces(browser: Browser, bundle: string) {
               }
               await page.mouse.move(0, 0);
               await checkPaint(page, `${appearance}/${overflow ? 'overflow' : 'short'}/${view}/${position}/${outline}`, overflow);
+              if (overflow && view === 'live') await checkOutlineThumb(page, `${appearance}-${position}-${outline}`);
             }
           }
         }
