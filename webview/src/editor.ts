@@ -5350,18 +5350,26 @@ function* createEditorSteps({
       }
       // Both jumps issue a native scroll. Retire the old reading correction
       // before CodeMirror lands, even when the controller then sees no delta.
-      if (align === 'top' || align === 'center') viewportController.markInteraction();
+      const jumpToLine = (y: 'start' | 'center') => {
+        viewportController.markInteraction();
+        const current = viewportController.beginNavigationReveal();
+        // Mount distant Live styles with the selection and scroll. Waiting for
+        // the next reading window exposes undecorated text on the first paint.
+        const band = currentMode === 'live' && navigationPresentationEffect(view.state, line.from);
+        const scroll = editorScrollIntoView(line.from, { y });
+        view.dispatch({
+          selection: { anchor: line.from, head: line.from },
+          effects: band ? [band, scroll] : scroll
+        });
+        view.focus();
+        return current;
+      };
       if (align === 'top') {
         // Let CodeMirror choose the first atomic landing for content and
         // gutters, then retain that exact on-screen Y while late height-map
         // measurements settle. A second forced line-top restore would expose
         // two nearby target positions on consecutive frames.
-        const isRevealCurrent = viewportController.beginNavigationReveal();
-        view.dispatch({
-          selection: { anchor: line.from, head: line.from },
-          effects: editorScrollIntoView(line.from, { y: 'start' })
-        });
-        view.focus();
+        const isRevealCurrent = jumpToLine('start');
         requestAnimationFrame(() => {
           if (!isRevealCurrent()) return;
           const targetLine = view.state.doc.line(Math.min(line.number, view.state.doc.lines));
@@ -5388,12 +5396,7 @@ function* createEditorSteps({
         // scroll in one CodeMirror transaction so a stale virtual viewport
         // cannot leave the new target unmounted; the controller owns only the
         // following height-map settlement.
-        const isRevealCurrent = viewportController.beginNavigationReveal();
-        view.dispatch({
-          selection: { anchor: line.from, head: line.from },
-          effects: editorScrollIntoView(line.from, { y: 'center' })
-        });
-        view.focus();
+        const isRevealCurrent = jumpToLine('center');
         viewportController.revealPositionUntilStable(
           line.from,
           { y: 'center' },
