@@ -1,6 +1,7 @@
 import { addBlockMenu } from './blockActions';
 import { markdownLanguage } from '@codemirror/lang-markdown';
-import { imageAsMarkdown, imageCopyActions, imageMarkdownRange } from './imageActions';
+import { imageAsMarkdown, imageCopyActions, imageMarkdownRange, isLocalImageSource } from './imageActions';
+import { selectedImageSource } from './htmlResources';
 import { previewMarkdown } from './previewCodeSource';
 import { createLinkOpenIcon } from './linkOpenButton';
 import { AppWindow, createElement, Maximize2, RefreshCw } from 'lucide';
@@ -19,6 +20,8 @@ type ImageActions = {
   refreshAll: HTMLElement;
   retry: HTMLElement;
   copy: HTMLElement;
+  address: HTMLElement;
+  external: HTMLElement;
   fullscreen: HTMLElement;
   events: AbortController;
 };
@@ -32,11 +35,15 @@ function previewImageMarkdown(image: HTMLImageElement, source: string): string {
   const block = image.closest<HTMLElement>('[data-source-line]');
   const text = block && previewMarkdown(block);
   if (block && text?.includes('![')) {
-    // Match by position, including repeated URLs and labels. Only parse the
-    // owning block on demand, and avoid guessing when HTML images are mixed in.
+    // Count native img tags in the same sequence, but never copy a Markdown
+    // token for them. Their URL or alt can be identical to a reference image.
     const images = Array.from(block.querySelectorAll('img'));
-    const ranges: { from: number; to: number }[] = [];
+    const ranges: ({ from: number; to: number } | null)[] = [];
     markdownLanguage.parser.parse(text).iterate({ enter(node) {
+      if (node.name === 'HTMLTag' && /^<img\b/i.test(text.slice(node.from, node.to))) {
+        ranges.push(null);
+        return false;
+      }
       if (node.name !== 'Image') return;
       ranges.push(imageMarkdownRange(node.node));
       return false;
@@ -66,13 +73,14 @@ export function createPreviewImageActions(owner: Document, options: {
   let viewing: ImageActions | null = null;
   let hovered: ImageActions | null = null;
   let frame: number | null = null;
-  const source = (image: HTMLImageElement) => image.dataset.meoPreviewImageSource ?? image.dataset.meoDeferredImageSrc ?? '';
+  const source = selectedImageSource;
   const strings = () => getUiStrings(options.language());
-  const externalLabel = (image: HTMLImageElement) => /^https?:/i.test(source(image))
+  const externalLabel = (image: HTMLImageElement) => /^(?:https?:)?\/\//i.test(source(image))
     ? strings().openImageInBrowser : strings().openWithSystemApp;
   const canOpenExternally = (image: HTMLImageElement) => !/^(?:data:|blob:)/i.test(source(image));
   const ready = (image: HTMLImageElement) => image.complete && image.naturalWidth > 0
-    && !image.hasAttribute('data-meo-deferred-image-src') && image.dataset.meoPreviewImageReady === 'true';
+    && !image.hasAttribute('data-meo-deferred-image-src') && (image.dataset.meoPreviewImageReady === 'true'
+      || image.hasAttribute('srcset') || (!!image.currentSrc && image.currentSrc !== image.src && !!image.closest('picture')));
   const position = (record: ImageActions) => {
     record.controls.hidden = !placeImageToolbar(record.image, record.controls, null, 4);
   };
@@ -159,7 +167,7 @@ export function createPreviewImageActions(owner: Document, options: {
         const block = Number(item.closest<HTMLElement>('[data-meo-preview-block]')?.dataset.meoPreviewBlock);
         mounted.add(block);
         const raw = source(item);
-        if (!raw || item.dataset.meoPreviewImageReady === 'false' || item.closest('[hidden]')) return [];
+        if (!raw || (item.dataset.meoPreviewImageReady === 'false' && !ready(item)) || item.closest('[hidden]')) return [];
         const line = Number(item.closest<HTMLElement>('[data-source-line]')?.dataset.sourceLine);
         const entry: GalleryImage = {
           alt: item.alt,
@@ -196,8 +204,8 @@ export function createPreviewImageActions(owner: Document, options: {
     const retry = button(RefreshCw, strings().refreshImage, runRefresh);
     const imageSource = source(image);
     const [copy, address, markdown] = imageCopyActions(controls, options.language(), () => ready(image) ? image : null,
-      imageSource, options.copyPath, () => previewImageMarkdown(image, imageSource));
-    const record: ImageActions = { image, controls, linkHref, imageSource, refresh, refreshAll, retry, copy, fullscreen, events: imageEvents };
+      () => source(image), options.copyPath, () => previewImageMarkdown(image, source(image)), () => options.resolve(source(image), signal));
+    const record: ImageActions = { image, controls, linkHref, imageSource, refresh, refreshAll, retry, copy, address, external, fullscreen, events: imageEvents };
     addBlockMenu(controls, options.language(), [refresh, refreshAll, external, copy, address, markdown]);
     const enter = () => hover(record);
     const leave = (event: PointerEvent) => {
@@ -206,6 +214,9 @@ export function createPreviewImageActions(owner: Document, options: {
       if (hovered === record) hover(null);
     };
     image.addEventListener('pointerenter', enter, { signal });
+    // Hiding and restoring the same frame can clear our controls without
+    // another pointerenter. hover() is a no-op while this record is active.
+    image.addEventListener('pointermove', enter, { signal, passive: true });
     image.addEventListener('pointerleave', leave, { signal });
     controls.addEventListener('pointerenter', enter, { signal });
     controls.addEventListener('pointerleave', leave, { signal });
@@ -219,13 +230,18 @@ export function createPreviewImageActions(owner: Document, options: {
       const button = (event.target as Element).closest<HTMLElement>('[role="button"]');
       if (button) focusRenderedBlockAction(button, true);
     }, { signal });
-    image.addEventListener('load', () => update(record), { signal });
-    image.addEventListener('error', () => update(record), { signal });
     const anchor = image.closest('a') ?? image.closest('picture') ?? image;
     anchor.after(controls);
     records.set(image, record); update(record);
   };
   const update = (record: ImageActions) => {
+    const current = source(record.image);
+    if (current !== record.imageSource) {
+      record.imageSource = current;
+      record.address.setAttribute('aria-label', isLocalImageSource(current) ? strings().copyAbsolutePath : strings().copyImageAddress);
+      record.external.setAttribute('aria-label', externalLabel(record.image));
+      record.external.setAttribute('aria-disabled', String(!canOpenExternally(record.image)));
+    }
     record.refreshAll.setAttribute('aria-disabled', String(refreshingAll));
     record.refresh.setAttribute('aria-disabled', String(refreshingAll || record.image.dataset.meoPreviewImageRefreshing === 'true'));
     const enabled = ready(record.image);
@@ -238,6 +254,11 @@ export function createPreviewImageActions(owner: Document, options: {
     record.copy.setAttribute('aria-disabled', String(!enabled));
   };
   return {
+    settled(image: HTMLImageElement) {
+      const record = records.get(image);
+      if (record) update(record);
+      else if (image.closest('main.meo-export-doc') && source(image)) attach(image);
+    },
     setRefreshingAll(active: boolean) {
       refreshingAll = active;
       for (const record of records.values()) {
@@ -248,7 +269,7 @@ export function createPreviewImageActions(owner: Document, options: {
     sync() {
       for (const record of records.values()) {
         if (!record.image.isConnected || !record.controls.isConnected || record.controls.lang !== options.language()
-          || record.linkHref !== imageLinkHref(record.image) || record.imageSource !== source(record.image)) remove(record);
+          || record.linkHref !== imageLinkHref(record.image) || !source(record.image)) remove(record);
       }
       for (const image of owner.querySelectorAll<HTMLImageElement>('main.meo-export-doc img')) {
         if (source(image) && !records.has(image)) attach(image);

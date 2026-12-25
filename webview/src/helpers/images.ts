@@ -774,6 +774,7 @@ export class ImageWidget extends WidgetType {
     controls.addEventListener('focusin', show, { signal: lifetime.signal });
     controls.addEventListener('focusout', () => { if (!container.matches(':hover, :focus-within')) hide(); }, { signal: lifetime.signal });
     container.addEventListener('pointerenter', show, { signal: lifetime.signal });
+    container.addEventListener('pointermove', show, { signal: lifetime.signal, passive: true });
     container.addEventListener('pointerleave', hide, { signal: lifetime.signal });
     if (container.matches(':hover')) show();
     return () => {

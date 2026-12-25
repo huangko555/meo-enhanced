@@ -14,7 +14,8 @@ export function decodePreviewImage(image: HTMLImageElement, source: string, sign
     image.onload = () => { void image.decode().catch(() => undefined).then(finish); };
     image.onerror = finish;
     signal.addEventListener('abort', abort, { once: true });
-    image.src = source;
+    if (source) image.src = source;
+    else void image.decode().then(finish, finish); // Only native srcset candidates, no fallback.
   });
 }
 
@@ -52,8 +53,12 @@ export function createPreviewResourcePreparation(document: Document, options: {
     return true;
   };
   return {
-    invalidateImages() {
-      for (const key of entries.keys()) if (key.startsWith('image:')) entries.delete(key);
+    invalidateImages(includes: (source: string) => boolean) {
+      // HTML image inputs use the same disk revision as Markdown images.
+      for (const [key, entry] of entries) if (includes(key.slice(key.indexOf(':') + 1))) {
+        entry.preload?.remove();
+        entries.delete(key);
+      }
     },
     prepareImage(source: string): boolean {
       return prepare('image:' + source, async () => {

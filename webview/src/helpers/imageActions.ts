@@ -39,8 +39,12 @@ function imagePng(image: HTMLImageElement): Promise<Blob> {
   });
 }
 
+export function isLocalImageSource(source: string): boolean {
+  return source.startsWith(WIKI_IMAGE_SCHEME) || isLocalImagePath(source);
+}
+
 export function imageCopyActions(actions: HTMLElement, language: UiLanguage, getImage: () => HTMLImageElement | null,
-  source: string, copyPath: (source: string) => void, markdown: () => string, resolveForCopy?: () => Promise<string>): HTMLElement[] {
+  source: string | (() => string), copyPath: (source: string) => void, markdown: () => string, resolveForCopy?: () => Promise<string>): HTMLElement[] {
   const strings = getUiStrings(language);
   const copy = blockAction(actions.ownerDocument, Image, strings.copyImage, async () => {
     const image = getImage();
@@ -64,10 +68,12 @@ export function imageCopyActions(actions: HTMLElement, language: UiLanguage, get
   });
   copy.className = 'meo-copy-picture-btn';
   copy.setAttribute('aria-disabled', String(!getImage()));
-  const local = source.startsWith(WIKI_IMAGE_SCHEME) || isLocalImagePath(source);
+  const readSource = typeof source === 'string' ? () => source : source;
+  const local = isLocalImageSource(readSource());
   const address = blockAction(actions.ownerDocument, Link, local ? strings.copyAbsolutePath : strings.copyImageAddress, () => {
-    if (local) copyPath(source);
-    else void copyBlockText(source.startsWith('//') ? 'https:' + source : source);
+    const current = readSource();
+    if (isLocalImageSource(current)) copyPath(current);
+    else void copyBlockText(current.startsWith('//') ? 'https:' + current : current);
   });
   address.className = 'meo-copy-image-address-btn';
   return [copy, address, copyMarkdown(actions.ownerDocument, language, markdown)];

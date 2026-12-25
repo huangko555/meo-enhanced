@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Browser } from 'puppeteer-core';
+import { createPreviewDocument } from '../src/export/previewDocument';
+import exportRuntime from '../src/export/runtime';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
 import { closeTestBrowser, launchTestBrowser, serveBrowserFixture } from './browser-test-helpers';
 import { checkHtmlDocumentReload } from './html-document-reload';
@@ -18,8 +20,23 @@ async function waitForFrames(page: import('puppeteer-core').Page, count = 10): P
   }, count);
 }
 
-async function openReloadPage(browser: Browser, diskText: string, imageRoot?: string) {
+async function openReloadPage(browser: Browser, diskText: string, imageRoot?: string, withPreview = false) {
   const page = await browser.newPage();
+  if (withPreview) {
+    const documents = new Map<string, ReturnType<typeof createPreviewDocument>>();
+    await page.setRequestInterception(true);
+    page.on('request', request => { void (request.url().startsWith('https://example.invalid/') ? request.abort() : request.continue()); });
+    await page.exposeFunction('__previewHost', async (message: any) => {
+      if (message.type === 'requestPreviewDocument') return { type: 'previewDocumentResult', requestId: message.requestId,
+        documentId: message.documentId, result: { ok: true, value: await documents.get(message.documentId)!.run(message.operation) } };
+      const options = { markdownText: message.text, sourceDocumentPath: 'C:/fixture/reload.md', uiLanguage: message.uiLanguage,
+        layout: message.layout, styleEnvironment: message.environment };
+      const parsed = message.window ? createPreviewDocument(message.requestId, options) : undefined;
+      if (parsed) documents.set(message.requestId, parsed);
+      return { type: 'previewRenderResult', requestId: message.requestId, result: { ok: true,
+        value: parsed ? parsed.open(message.window.anchorLine) : exportRuntime.renderPreviewDocument(options) } };
+    });
+  }
   await page.setViewport({ width: 920, height: 520, deviceScaleFactor: 1 });
   await page.setContent('<!doctype html><body><div id="app"></div></body>');
   await page.addStyleTag({ content: 'html,body,#app{height:100%;margin:0}#app{display:flex;flex-direction:column}' });
@@ -33,12 +50,33 @@ async function openReloadPage(browser: Browser, diskText: string, imageRoot?: st
     window.__nextReloadId = 1;
     window.acquireVsCodeApi = () => ({
       postMessage(message) {
-        if (message.type === 'resolveImageSrc' && window.__imageRoot) {
+        if (message.type === 'requestPreviewRender' || message.type === 'requestPreviewDocument') {
+          window.__previewHost?.(message).then(data => window.dispatchEvent(new MessageEvent('message', { data })));
+        }
+        if (message.type === 'resolveHtmlStyles') {
+          const color = window.__backgroundColor || 'red';
+          const url = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="' + color + '"/></svg>');
+          const css = message.css.replaceAll('back.svg', url).replaceAll('https://example.invalid/signed.svg', url);
+          if (message.css.startsWith('x{') && message.css.includes('signed.svg')) window.__remoteReads = (window.__remoteReads || 0) + 1;
+          const rejected = !!window.__rejectStyles;
+          if (rejected && message.css.includes('sheet-bg')) window.__rejectedSheets++;
+          const send = () => window.dispatchEvent(new MessageEvent('message', { data: {
+            type: 'resolvedHtmlStyles', requestId: message.requestId, result: rejected
+              ? { ok: false, error: { code: 'operation-failed', message: 'Stylesheet unavailable' } }
+              : { ok: true, value: { css } }
+          }}));
+          if (window.__heldStyles) window.__heldStyles.push(send);
+          else queueMicrotask(send);
+        }
+        if (message.type === 'resolveImageSrc' && (window.__imageRoot || message.url === 'front.svg')) {
           window.__imageResolutions.push(message.url);
           const path = message.url.startsWith('meo-wiki-image:') ? 'wiki.svg' : message.url;
+          const resolvedUrl = path === 'front.svg'
+            ? 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="32"/>')
+            : new URL(path, window.__imageRoot).href;
           queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', { data: {
             type: 'resolvedImageSrc', requestId: message.requestId,
-            result: { ok: true, value: { resolvedUrl: new URL(path, window.__imageRoot).href } }
+            result: { ok: true, value: { resolvedUrl } }
           }})));
         }
         if (message.type === 'reloadDocumentFromDisk') {
@@ -129,6 +167,109 @@ async function checkImageReload(browser: Browser) {
   } finally { await page.close(); server.stop(true); }
 }
 
+async function checkBackgroundReload(browser: Browser, large: boolean) {
+  const text = ['Start', '<style>#sheet-bg { background-image:url(back.svg) }</style>',
+    '<div id="inline-bg" style="height:42px;background-image:url(back.svg)">Local</div>',
+    '<div id="sheet-bg">Stylesheet</div>',
+    '<img id="image-bg" src="front.svg" alt="Foreground" style="background-image:url(back.svg)">',
+    '<div id="signed-bg" style="height:42px;background-image:url(https://example.invalid/signed.svg)">Remote</div>',
+    'Reading content.\n'.repeat(large ? 8200 : 20)].join('\n\n');
+  const page = await openReloadPage(browser, text, undefined, true);
+  try {
+    const waitBackground = (preview: boolean, color: string) => page.waitForFunction((preview, color) => {
+      const doc = preview ? document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument : document;
+      return ['inline-bg', 'sheet-bg', 'signed-bg', 'image-bg'].every(id => {
+        const node = doc?.getElementById(id);
+        const url = node && doc!.defaultView!.getComputedStyle(node).backgroundImage;
+        const data = url?.match(/base64,([a-zA-Z0-9+/=]+)/)?.[1];
+        return data && atob(data).includes('fill="' + (id === 'signed-bg' ? 'red' : color) + '"');
+      });
+    }, { timeout: 7000 }, preview, color);
+    await waitBackground(false, 'red');
+    assert.equal(await page.evaluate(() => (window as any).__viewportTestLargeBudget()), large);
+    await page.click('button[data-mode="preview"]');
+    await waitBackground(true, 'red');
+    assert.equal(await page.evaluate(() => document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!
+      .documentElement.dataset.meoPreviewLargeDocument), String(large));
+    await page.click('button[data-mode="live"]');
+    await waitBackground(false, 'red');
+    const remote = await page.evaluate(() => {
+      const scope = window as any;
+      scope.__heldStyles = []; scope.__backgroundColor = 'green';
+      return scope.__remoteReads;
+    });
+    const reload = async (index: number) => {
+      await page.click('[data-action="discard"]'); await page.click('[data-action="discard"]');
+      await page.waitForFunction(index => (window as any).__reloadCompletions[index]?.presented, {}, index);
+    };
+    await reload(0);
+    await waitBackground(false, 'red');
+    assert.ok(await page.evaluate(() => (window as any).__heldStyles.length >= 3), 'reload rereads inline and stylesheet backgrounds');
+    await page.evaluate(() => {
+      const scope = window as any;
+      scope.__staleStyles = scope.__heldStyles; scope.__heldStyles = null; scope.__backgroundColor = 'blue';
+    });
+    await reload(1);
+    await waitBackground(false, 'blue');
+    await page.evaluate(() => (window as any).__staleStyles.forEach((send: () => void) => send()));
+    await waitForFrames(page, 2);
+    await waitBackground(false, 'blue');
+    await page.click('button[data-mode="preview"]');
+    await waitBackground(true, 'blue');
+    assert.equal(await page.evaluate(() => (window as any).__remoteReads), remote, 'disk reload leaves remote-only styles intact');
+    await page.click('button[data-mode="live"]');
+    await page.evaluate(() => {
+      const scope = window as any;
+      scope.__rejectStyles = true; scope.__rejectedSheets = 0;
+    });
+    await reload(2);
+    await page.waitForFunction(() => (window as any).__rejectedSheets > 0);
+    await waitForFrames(page, 2);
+    await waitBackground(false, 'blue');
+    const rejectedLive = await page.evaluate(() => (window as any).__rejectedSheets as number);
+    await page.click('button[data-mode="preview"]');
+    await page.waitForFunction(count => (window as any).__rejectedSheets > count, {}, rejectedLive);
+    await waitForFrames(page, 2);
+    await waitBackground(true, 'blue');
+    await page.click('button[data-mode="live"]');
+    await page.evaluate(() => {
+      const scope = window as any;
+      scope.__rejectStyles = false; scope.__backgroundColor = 'purple';
+    });
+    await reload(3);
+    await waitBackground(false, 'purple');
+    // A pending read must not bring back a sheet the author has removed.
+    await page.evaluate(() => {
+      const scope = window as any;
+      scope.__heldStyles = []; scope.__backgroundColor = 'orange';
+    });
+    await reload(4);
+    await page.waitForFunction(() => (window as any).__heldStyles.length >= 3);
+    await waitBackground(false, 'purple');
+    await page.evaluate(() => {
+      const scope = window as any;
+      scope.__staleStyles = scope.__heldStyles; scope.__heldStyles = null;
+      scope.__diskText = scope.__diskText.replace(/<style>.*?<\/style>/, 'Removed stylesheet');
+    });
+    await reload(5);
+    await page.waitForFunction(() => {
+      const target = document.getElementById('sheet-bg');
+      return target && getComputedStyle(target).backgroundImage === 'none'
+        && (window as any).__viewportTestText().includes('Removed stylesheet');
+    });
+    await page.evaluate(() => (window as any).__staleStyles.forEach((send: () => void) => send()));
+    await waitForFrames(page, 2);
+    assert.equal(await page.$eval('#sheet-bg', target => getComputedStyle(target).backgroundImage), 'none');
+    await page.click('button[data-mode="preview"]');
+    await page.waitForFunction(() => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument;
+      const target = doc?.getElementById('sheet-bg');
+      return target && doc!.body.textContent?.includes('Removed stylesheet')
+        && doc!.defaultView!.getComputedStyle(target).backgroundImage === 'none';
+    });
+  } finally { await page.close(); }
+}
+
 async function checkTableReload(browser: Browser, large: boolean) {
   const disk = 'Before\n\n| A | B |\n| --- | --- |\n| - **One**<br>- **Two** | **Next** |\n\nAfter'
     + (large ? '\n\n' + 'padding text\n'.repeat(8100) : '');
@@ -184,6 +325,7 @@ async function main(): Promise<void> {
   const browser = await launchTestBrowser();
   try {
     await checkImageReload(browser);
+    for (const large of [false, true]) await checkBackgroundReload(browser, large);
     for (const large of [false, true]) await checkTableReload(browser, large);
     await checkHtmlDocumentReload(browser, path.join(tempDir, 'bundle.js'));
     const prefix = Array.from({ length: 24 }, (_, index) => `prefix line ${index + 1}`);

@@ -985,7 +985,7 @@ const htmlResourceControllers = new WeakMap<HTMLElement, AbortController>();
 const htmlBlockWidgets = new WeakMap<HTMLElement, HtmlBlockWidget>();
 const boundHtmlDetails = new WeakSet<HTMLDetailsElement>();
 
-function attachHtmlResources(root: HTMLElement, view: EditorView): void {
+function attachHtmlResources(root: HTMLElement, view: EditorView, reloadLocal = false): void {
   let controller = htmlResourceControllers.get(root);
   if (!controller) {
     controller = new AbortController();
@@ -993,7 +993,7 @@ function attachHtmlResources(root: HTMLElement, view: EditorView): void {
     root.addEventListener('submit', event => event.preventDefault(), { signal: controller.signal });
   }
   const signal = controller.signal;
-  resolveHtmlResources(root, { signal,
+  resolveHtmlResources(root, { signal, reloadLocal,
     resolve: resolveConfiguredImageSrc,
     imageSource: view.state.facet(imagePresentationFactoryFacet)?.reload.source,
     commit: apply => {
@@ -1004,10 +1004,15 @@ function attachHtmlResources(root: HTMLElement, view: EditorView): void {
     } });
 }
 
+const documentStyles = createHtmlDocumentStyles(state => resolvedSyntaxTree(state), state => usesBackgroundMarkdownStructure(state));
+
 export function reloadHtmlImages(view: EditorView): void {
+  view.plugin(documentStyles)?.reloadLocal();
   for (const content of view.dom.querySelectorAll<HTMLElement>('.meo-md-html-content')) {
     const root = content.parentElement;
-    if (root && htmlResourceControllers.has(root) && restoreNativeImageSources(root)) attachHtmlResources(root, view);
+    if (!root || !htmlResourceControllers.has(root)) continue;
+    restoreNativeImageSources(root);
+    attachHtmlResources(root, view, true);
   }
 }
 
@@ -1589,5 +1594,5 @@ const htmlSourceInputHandlers = Prec.highest(EditorView.domEventHandlers({
 export function htmlContentExtensions() {
   return [htmlEditingRangeField, htmlPasteSourceEditing, htmlSourceEditingHistory,
     htmlEscapeKeymap, htmlBlockLineNumberMarker, htmlSourceInputHandlers,
-    createHtmlDocumentStyles(resolvedSyntaxTree, usesBackgroundMarkdownStructure)];
+    documentStyles];
 }

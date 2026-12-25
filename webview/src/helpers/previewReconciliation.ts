@@ -1,4 +1,5 @@
 import morphdom from 'morphdom';
+import { preserveHtmlStyleResources, retainedImageAttributes } from './htmlResources';
 import { previewSourceMorphKeys, type PreviewSourceLineMapper } from './previewSourceIdentity';
 import { addPreviewCodeCopyControls, previewCopyBlockSelector, previewCopyBlockKind } from './previewBlockActions';
 import { hasBoundedPreviewResources } from './previewViewportResources';
@@ -157,22 +158,28 @@ function areEquivalentPreviewElements(left: HTMLElement, right: HTMLElement): bo
   return areEquivalentPreviewNodes(left, right, left.matches('code.hljs') && right.matches('code.hljs'));
 }
 
-function preserveLoadedPreviewImage(fromImage: HTMLImageElement, toImage: HTMLImageElement): boolean {
+function preserveLoadedPreviewImage(fromImage: HTMLElement, toImage: HTMLElement): boolean {
   const loadedSource = fromImage.dataset.meoPreviewImageSource;
   const nextSource = toImage.dataset.meoDeferredImageSrc;
-  if (!loadedSource || loadedSource !== nextSource) return false;
+  let retained = retainedImageAttributes(fromImage, toImage);
+  if (loadedSource && loadedSource === nextSource) {
+    retained ??= new Set();
+    retained.add('src');
+    retained.add('data-meo-deferred-image-src');
+  }
+  if (!retained) return false;
+  if (retained.has('src')) {
+    retained.add('data-meo-preview-image-source');
+    retained.add('data-meo-preview-image-ready');
+    retained.add('data-meo-preview-image-refreshing');
+  }
   for (const attribute of Array.from(fromImage.attributes)) {
-    if (
-      attribute.name !== 'src'
-      && attribute.name !== 'data-meo-preview-image-source'
-      && attribute.name !== 'data-meo-preview-image-ready'
-      && !toImage.hasAttribute(attribute.name)
-    ) {
+    if (!retained.has(attribute.name) && !toImage.hasAttribute(attribute.name)) {
       fromImage.removeAttribute(attribute.name);
     }
   }
   for (const attribute of Array.from(toImage.attributes)) {
-    if (attribute.name !== 'src' && attribute.name !== 'data-meo-deferred-image-src') {
+    if (!retained.has(attribute.name) && fromImage.getAttribute(attribute.name) !== attribute.value) {
       fromImage.setAttribute(attribute.name, attribute.value);
     }
   }
@@ -280,6 +287,7 @@ function morphPreviewMain(
         return node !== retainedPositionMarker;
       },
       onBeforeElUpdated(fromElement, toElement) {
+        if (toElement.hasAttribute('style')) preserveHtmlStyleResources(fromElement, toElement);
         // The host sends rendered Markdown without the reading controls. Pair
         // them with the existing heading before comparing unchanged subtrees.
         if (fromElement.hasAttribute('data-meo-fold-heading') && fromElement.tagName === toElement.tagName) {
@@ -303,12 +311,9 @@ function morphPreviewMain(
           && toElement.classList.contains('meo-preview-code-actions')
         ) return false;
         if (
-          fromElement.tagName === 'IMG'
-          && toElement.tagName === 'IMG'
-          && preserveLoadedPreviewImage(
-            fromElement as HTMLImageElement,
-            toElement as HTMLImageElement
-          )
+          (fromElement.tagName === 'IMG' || fromElement.tagName === 'SOURCE')
+          && toElement.tagName === fromElement.tagName
+          && preserveLoadedPreviewImage(fromElement, toElement)
         ) {
           return false;
         }

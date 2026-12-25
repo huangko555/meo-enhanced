@@ -71,8 +71,10 @@ import { resolveEmbeddedImageSrc, resolveConfiguredImageSrc } from './images';
 import { collectUnmountedImages, imageInBlock } from './previewGallery';
 import { createPreviewImageActions, previewImageActionStyles } from './previewImageActions';
 import { cacheBustedImageSource, DocumentImageReload } from '../editor/imageReload';
-import { mapHtmlSrcset } from '../../../src/shared/htmlPolicy';
-import { resolveHtmlResources, resolveHtmlStylesElement, restoreNativeImageSources } from './htmlResources';
+import {
+  applyImageSrcset, imageFallbackSource, mountedHtmlSources, refreshedSrcset,
+  resolveHtmlResources, resolveHtmlStylesElement, restoreNativeImageSources, setHtmlStylesheet, transferHtmlImageResources
+} from './htmlResources';
 import { htmlStyleHasResources } from '../../../src/shared/htmlStyleResources';
 import { githubPictureMedia } from '../../../src/shared/githubPicture';
 import {
@@ -1482,7 +1484,7 @@ export function createPreviewController({
     disposePreviewResources();
     const abortController = new AbortController();
     const pendingCommits: Array<() => void> = [];
-    const pendingImages = new Map<HTMLElement, { attribute: string; source: string }>();
+    const pendingImages = new Map<HTMLImageElement, string>();
     const changedImageTables = new Set<HTMLTableElement>();
     const recordTableImageChange = (image: HTMLImageElement) => {
       const table = image.closest('table');
@@ -1552,10 +1554,11 @@ export function createPreviewController({
         if ([...frameDocument.images].some(mounted => mounted.dataset.meoPreviewImageSource === source)) continue;
         if (!resourcePreparation.prepareImage(source)) admitted = false;
       }
+      let mounted: Set<string> | undefined;
       for (const element of root.querySelectorAll<HTMLElement>('[data-meo-html-src],[data-meo-html-poster]')) {
         for (const attribute of ['data-meo-html-src', 'data-meo-html-poster']) {
           const source = element.getAttribute(attribute);
-          if (!source || [...frameDocument.querySelectorAll(`[${attribute}]`)].some(mounted => mounted.getAttribute(attribute) === source)) continue;
+          if (!source || (mounted ??= mountedHtmlSources(frameDocument)).has(source)) continue;
           const preloadImage = attribute === 'data-meo-html-poster' || (
             element.localName === 'img' && !element.closest('picture') &&
             !element.hasAttribute('srcset') && !element.hasAttribute('data-meo-html-srcset')
@@ -1565,24 +1568,13 @@ export function createPreviewController({
       }
       return admitted;
     };
-    const resolveFrameHtml = () => resolveHtmlResources(frameDocument, {
-      signal: abortController.signal, resolve: resourcePreparation.resolveHtml, imageSource: imageReload.source, commit: enqueueCommit
-    });
-    const refreshResources = () => {
-      // A window reconciliation retains most reading elements. Their pending
-      // preparation belongs to the frame/element, not to that reconciliation.
-      for (const [image, controller] of imageControllers) if (!image.isConnected) {
-        controller.abort();
-        imageControllers.delete(image);
-      }
-      for (const element of pendingImages.keys()) if (!element.isConnected) pendingImages.delete(element);
-      for (const image of observedImages) if (!image.isConnected) {
-        observer?.unobserve(image);
-        observedImages.delete(image);
-      }
-      resolveFrameHtml();
+    const resolveFrameHtml = (reloadLocal = false) => {
+      resolveHtmlResources(frameDocument, {
+        signal: abortController.signal, resolve: resourcePreparation.resolveHtml, imageSource: imageReload.source, commit: enqueueCommit,
+        reloadLocal
+      });
       const authorStyle = frameDocument.querySelector<HTMLStyleElement>('style[data-meo-preview-styles]');
-      if (authorStyle) resolveHtmlStylesElement(authorStyle, {signal:frameEvents?.signal ?? abortController.signal,commit:apply => {
+      if (authorStyle) resolveHtmlStylesElement(authorStyle, { reloadLocal, signal: frameEvents?.signal ?? abortController.signal, commit: apply => {
         const publish = () => {
           if (disposed || activeFrameDocument !== frameDocument) return;
           apply(); sourceMapDirty = true;
@@ -1595,20 +1587,27 @@ export function createPreviewController({
         } else if (host.hidden) publish();
         else withViewportTransaction(publish);
       }});
-      for (const source of frameDocument.querySelectorAll<HTMLSourceElement>('picture source[data-meo-deferred-image-srcset]')) {
-        const rawSrc = source.getAttribute('data-meo-deferred-image-srcset') ?? '';
-        source.removeAttribute('data-meo-deferred-image-srcset');
-        source.dataset.meoPreviewImageSource = rawSrc;
-        pendingImages.set(source, { attribute: 'data-meo-deferred-image-srcset', source: rawSrc });
-        void resolveReadingImage(rawSrc, abortController.signal).then(resolved => {
-          if (abortController.signal.aborted || disposed || activeFrameDocument !== frameDocument) return;
-          enqueueCommit(() => {
-            if (resolved) source.srcset = resolved;
-            else source.removeAttribute('srcset');
-            pendingImages.delete(source);
-          });
-        });
+    };
+    const refreshResources = () => {
+      // A window reconciliation retains most reading elements. Their pending
+      // preparation belongs to the frame/element, not to that reconciliation.
+      for (const [image, controller] of imageControllers) if (!image.isConnected) {
+        controller.abort();
+        imageControllers.delete(image);
       }
+      for (const element of pendingImages.keys()) if (!element.isConnected) pendingImages.delete(element);
+      for (const image of observedImages) if (!image.isConnected) {
+        observer?.unobserve(image);
+        observedImages.delete(image);
+      }
+      // GitHub sanitizes picture sources to a single URL. Let the native
+      // srcset resolver own its lifetime too, and show the fallback while it loads.
+      for (const source of frameDocument.querySelectorAll<HTMLSourceElement>('picture source[data-meo-deferred-image-srcset]')) {
+        source.setAttribute('data-meo-html-srcset', source.getAttribute('data-meo-deferred-image-srcset')!);
+        source.removeAttribute('data-meo-deferred-image-srcset');
+        source.removeAttribute('srcset');
+      }
+      resolveFrameHtml();
       const images = Array.from(frameDocument.querySelectorAll<HTMLImageElement>(
         'img[data-meo-deferred-image-src]'
       ));
@@ -1634,59 +1633,62 @@ export function createPreviewController({
       }
       previewImageActions?.sync();
     };
-    const imageLoads = new WeakMap<HTMLImageElement, number>();
-    const loadImage = async (image: HTMLImageElement, reason?: 'single' | 'all' | 'disk') => {
+    const loadImage = async (image: HTMLImageElement, reason?: 'single' | 'all' | 'disk', controller = new AbortController()) => {
       const forceReload = !!reason;
       if (!forceReload && image.dataset.meoPreviewImageRefreshing === 'true') return;
       imageControllers.get(image)?.abort();
-      const controller = new AbortController();
       imageControllers.set(image, controller);
       const loadSignal = controller.signal;
-      const ticket = (imageLoads.get(image) ?? 0) + 1;
-      imageLoads.set(image, ticket);
-      const rawSrc = image.getAttribute('data-meo-deferred-image-src') ?? image.dataset.meoPreviewImageSource ?? '';
+      const current = () => !loadSignal.aborted && !disposed && activeFrameDocument === frameDocument
+        && image.isConnected && imageControllers.get(image) === controller;
+      const rawSrc = imageFallbackSource(image);
       if (!forceReload) image.removeAttribute('data-meo-deferred-image-src');
       image.dataset.meoPreviewImageSource = rawSrc;
-      if (!forceReload) pendingImages.set(image, { attribute: 'data-meo-deferred-image-src', source: rawSrc });
+      if (!forceReload) pendingImages.set(image, rawSrc);
       const warmed = !forceReload && !image.closest('picture') && !image.hasAttribute('srcset')
         ? await resourcePreparation.takeImage(rawSrc) : null;
-      const resolvedSrc = warmed?.src ?? await resolveEmbeddedImageSrc(rawSrc, loadSignal);
-      if (
-        loadSignal.aborted ||
-        disposed ||
-        activeFrameDocument !== frameDocument || !image.isConnected || imageLoads.get(image) !== ticket
-      ) return;
-      if (!resolvedSrc) {
-        pendingImages.delete(image);
-        imageControllers.delete(image);
+      const resolvedSrc = warmed?.src ?? (rawSrc ? await resolveEmbeddedImageSrc(rawSrc, loadSignal) : '');
+      if (!current()) return;
+      const reload = reason === 'single' ? (url: string) => cacheBustedImageSource(url) : reason === 'all' ? imageReload.source : null;
+      const previousSet = image.getAttribute('srcset');
+      const picture = image.closest('picture');
+      // The fallback can be absent or unavailable while the browser displays a
+      // working candidate. Disk reloads update native sources independently.
+      if (!resolvedSrc && !(reload && (previousSet || picture?.querySelector('source[srcset]')))) {
+        if (reason === 'disk' && picture && image.currentSrc && image.currentSrc !== image.src && image.naturalWidth) return;
         if (forceReload) throw new Error('Image resolution failed');
         enqueueCommit(() => {
+          if (!current()) return;
+          pendingImages.delete(image);
+          imageControllers.delete(image);
           image.removeAttribute('src');
+          image.dataset.meoPreviewImageReady = 'false';
+          previewImageActions?.settled(image);
           recordTableImageChange(image);
         }, image);
         return;
       }
+      const resolveCandidate = (url: string) => resolveConfiguredImageSrc(url, loadSignal);
+      const nextSet = reload && previousSet ? await refreshedSrcset(image, resolveCandidate, reload) : null;
+      const sourceUpdates = picture && reload ? await Promise.all(Array.from(
+        picture.querySelectorAll<HTMLSourceElement>('source[srcset]'), async source => ({
+          source, previous: source.getAttribute('srcset')!, next: await refreshedSrcset(source, resolveCandidate, reload)
+        })
+      )) : [];
+      if (!current()) return;
       // Load outside the reading layout so intrinsic dimensions do not change
       // before the shared viewport owner can capture the current reading anchor.
       const prepared = warmed ?? image.cloneNode(false) as HTMLImageElement;
       if (!warmed) prepared.removeAttribute('src');
       prepared.loading = 'eager';
-      const reload = reason === 'single' ? cacheBustedImageSource : reason === 'all' ? imageReload.source : null;
-      const refreshedSrcset = reload && image.hasAttribute('srcset')
-        ? mapHtmlSrcset(image.getAttribute('srcset')!, reload) : null;
-      if (refreshedSrcset !== null) prepared.srcset = refreshedSrcset;
-      const picture = reload ? image.closest('picture') : null;
+      if (nextSet) prepared.srcset = nextSet.resolved ?? '';
       let preparedPicture: HTMLPictureElement | null = null;
-      const sourceUpdates: Array<{ source: HTMLSourceElement; previous: string; next: string }> = [];
       if (picture && reload) {
         preparedPicture = frameDocument.createElement('picture');
         preparedPicture.style.cssText = `position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none;width:${image.getBoundingClientRect().width}px`;
-        for (const source of picture.querySelectorAll('source[srcset]')) {
-          const previous = source.getAttribute('srcset')!;
-          const next = mapHtmlSrcset(previous, reload);
+        for (const { source, next } of sourceUpdates) {
           const clone = source.cloneNode(false) as HTMLSourceElement;
-          clone.srcset = next; preparedPicture.append(clone);
-          sourceUpdates.push({ source: source as HTMLSourceElement, previous, next });
+          clone.srcset = next.resolved ?? ''; preparedPicture.append(clone);
         }
         preparedPicture.append(prepared);
         frameDocument.body.append(preparedPicture);
@@ -1694,8 +1696,7 @@ export function createPreviewController({
       if (!warmed) await decodePreviewImage(prepared,
         reason === 'single' ? cacheBustedImageSource(resolvedSrc) : imageReload.source(resolvedSrc, rawSrc),
         loadSignal).finally(() => preparedPicture?.remove());
-      if (loadSignal.aborted || disposed || activeFrameDocument !== frameDocument
-        || !image.isConnected || imageLoads.get(image) !== ticket) return;
+      if (!current()) return;
       if (forceReload && prepared.naturalWidth === 0) {
         pendingImages.delete(image);
         throw new Error('Image loading failed');
@@ -1708,7 +1709,7 @@ export function createPreviewController({
       for (const attribute of Array.from(image.attributes)) {
         if (attribute.name !== 'src') prepared.setAttribute(attribute.name, attribute.value);
       }
-      if (refreshedSrcset !== null) prepared.srcset = refreshedSrcset;
+      if (nextSet) applyImageSrcset(prepared, nextSet);
       prepared.removeAttribute('data-meo-deferred-image-src');
       prepared.removeAttribute('data-meo-preview-image-refreshing');
       prepared.dataset.meoPreviewImageReady = String(prepared.naturalWidth > 0);
@@ -1720,10 +1721,10 @@ export function createPreviewController({
         prepared.style.removeProperty('aspect-ratio');
       }
       const commitImage = () => {
-        if (loadSignal.aborted || activeFrameDocument !== frameDocument || !image.isConnected
-          || imageLoads.get(image) !== ticket || image.dataset.meoPreviewImageSource !== rawSrc
+        if (!current() || image.dataset.meoPreviewImageSource !== rawSrc || image.getAttribute('srcset') !== previousSet
           || sourceUpdates.some(({ source, previous }) => !source.isConnected || source.getAttribute('srcset') !== previous)) return;
-        for (const { source, next } of sourceUpdates) source.srcset = next;
+        for (const { source, next } of sourceUpdates) applyImageSrcset(source, next);
+        transferHtmlImageResources(image, prepared);
         image.replaceWith(prepared);
         if (navigationDestination === image) navigationDestination = prepared;
         // The reading transaction restores its old anchor after inserting the
@@ -1747,37 +1748,58 @@ export function createPreviewController({
       else enqueueCommit(commitImage, image);
     };
     const refresh = async (image: HTMLImageElement, reason: 'single' | 'all' | 'disk') => {
+      const controller = new AbortController();
       image.dataset.meoPreviewImageRefreshing = 'true';
-      try { await loadImage(image, reason); }
-      catch { if (image.isConnected) previewImageActions?.reportRefreshFailure(image); }
+      try { await loadImage(image, reason, controller); }
+      catch { if (!controller.signal.aborted && image.isConnected) previewImageActions?.reportRefreshFailure(image); }
       finally {
-        delete image.dataset.meoPreviewImageRefreshing;
-        imageControllers.delete(image);
+        if (imageControllers.get(image) === controller) {
+          delete image.dataset.meoPreviewImageRefreshing;
+          pendingImages.delete(image);
+          imageControllers.delete(image);
+        }
       }
     };
     refreshPreviewImage = image => refresh(image, 'single');
     applyImageReload = () => {
       if (appliedImageRevision === imageReload.revision) return;
-      appliedImageRevision = imageReload.revision;
-      resourcePreparation.invalidateImages();
+      const revision = appliedImageRevision = imageReload.revision;
+      resourcePreparation.invalidateImages(source => imageReload.includes(source));
       const reason = imageReload.refreshScope;
-      if (reason === 'disk' && restoreNativeImageSources(frameDocument)) resolveFrameHtml();
+      if (reason === 'disk') {
+        restoreNativeImageSources(frameDocument);
+        // Native candidates commit in place, outside the workers below. Retire
+        // any explicit replacement of the same image before its old decode wins.
+        for (const [image, controller] of imageControllers) {
+          if (image.dataset.meoPreviewImageRefreshing && (image.matches('[data-meo-html-src],[data-meo-html-srcset]')
+            || image.closest('picture')?.querySelector('source[data-meo-html-srcset]'))) controller.abort();
+        }
+      }
+      resolveFrameHtml(true);
       // Only refresh images already admitted by the reading window. Deferred
       // and virtualized images use the same revision on their next load.
-      const targets = frameDocument.querySelectorAll<HTMLImageElement>(
-        'main.meo-export-doc img[data-meo-preview-image-source]:not([data-meo-deferred-image-src])'
-      );
+      const targets = [...frameDocument.querySelectorAll<HTMLImageElement>(
+        'main.meo-export-doc img:is([data-meo-preview-image-source],[srcset],picture > img):not([data-meo-deferred-image-src])'
+      )].filter(image => {
+        const source = imageFallbackSource(image);
+        // Native srcsets are already re-resolved in place on a disk reload.
+        if (reason === 'all' && image.closest('picture')?.querySelector('source[srcset]')) return true;
+        return source && imageReload.includes(source) && (reason !== 'disk' || !image.hasAttribute('srcset'));
+      });
+      // Retire the entire older batch before waiting for either worker. A late
+      // decode for a queued image must not replace the node we are about to use.
+      for (const image of targets) imageControllers.get(image)?.abort();
       const actions = previewImageActions;
+      const current = () => !abortController.signal.aborted && appliedImageRevision === revision;
       actions?.setRefreshingAll(true);
       let next = 0;
       const worker = async () => {
-        while (!abortController.signal.aborted && next < targets.length) {
+        while (current() && next < targets.length) {
           const image = targets[next++]!;
-          if (image.isConnected && !image.dataset.meoPreviewImageRefreshing
-            && imageReload.includes(image.dataset.meoPreviewImageSource!)) await refresh(image, reason);
+          if (image.isConnected) await refresh(image, reason);
         }
       };
-      void Promise.all([worker(), worker()]).finally(() => actions?.setRefreshingAll(false));
+      void Promise.all([worker(), worker()]).finally(() => { if (current()) actions?.setRefreshingAll(false); });
     };
     previewImageActions ??= createPreviewImageActions(frameDocument, {
       language: () => uiLanguage,
@@ -1815,7 +1837,9 @@ export function createPreviewController({
     }, null, 'idle-cache');
     const imageSettled = (event: Event) => {
       const image = event.target as HTMLImageElement | null;
-      if (image?.localName === 'img' && image.closest('table')) enqueueCommit(() => recordTableImageChange(image), image);
+      if (image?.localName !== 'img') return;
+      previewImageActions?.settled(image);
+      if (image.closest('table')) enqueueCommit(() => recordTableImageChange(image), image);
     };
     const imageEvents = { capture: true, signal: abortController.signal };
     frameDocument.addEventListener('load', imageSettled, imageEvents);
@@ -1834,9 +1858,13 @@ export function createPreviewController({
       observer?.disconnect();
       observedImages.clear();
       abortController.abort();
-      for (const controller of imageControllers.values()) controller.abort();
+      for (const [image, controller] of imageControllers) {
+        controller.abort();
+        delete image.dataset.meoPreviewImageRefreshing;
+      }
+      previewImageActions?.setRefreshingAll(false);
       imageControllers.clear();
-      for (const [element, pending] of pendingImages) if (element.isConnected) element.setAttribute(pending.attribute, pending.source);
+      for (const [image, source] of pendingImages) if (image.isConnected) image.dataset.meoDeferredImageSrc = source;
       pendingImages.clear();
       pendingCommits.length = 0;
       if (commitFrame !== null) frameDocument.defaultView?.cancelAnimationFrame(commitFrame);
@@ -2216,9 +2244,7 @@ export function createPreviewController({
       // first commit. Constructing it with the previous style lets the first
       // ResizeObserver replace its height map while the old prefix gaps remain.
       const styleElement = frameDocument.querySelector<HTMLStyleElement>('style[data-meo-preview-styles]');
-      if (styleElement && styleElement.textContent !== payload.styles[appearance]) {
-        styleElement.textContent = payload.styles[appearance];
-      }
+      if (styleElement) setHtmlStylesheet(styleElement, payload.styles[appearance]);
       previewTableLayout?.dispose();
       frameDocument.documentElement.dataset.meoPreviewPreset = payload.preset ?? 'default';
       frameDocument.documentElement.dataset.meoPreviewPresetRevision = payload.presetRevision ?? '';
@@ -2689,7 +2715,7 @@ export function createPreviewController({
     if (visualAnchor && visualAnchor !== previewContent) layoutObserver?.observe(visualAnchor);
     // This is a presentation-only update of the same frame and document. A
     // cross-surface semantic projection would race this exact reading offset.
-    styleElement.textContent = payload.styles[appearance];
+    setHtmlStylesheet(styleElement, payload.styles[appearance]);
     if (frameEvents) resolveHtmlStylesElement(styleElement, { signal: frameEvents.signal, force: forceAuthorStyles, commit: apply => {
       if (isCurrent()) withViewportTransaction(() => { apply(); sourceMapDirty = true; keepPosition(); });
     } });

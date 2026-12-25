@@ -3,9 +3,9 @@ import { EditorView, ViewPlugin } from '@codemirror/view';
 import { IterMode, type Tree } from '@lezer/common';
 import { inspectHtmlStylesheets } from '../../../src/shared/htmlStylesheet';
 import { isCompleteMarkdownStructure, markdownStructureIdentity } from '../editor/markdownStructure';
-import { htmlStyleHasResources, withoutHtmlStyleResources } from '../../../src/shared/htmlStyleResources';
-import { resolveHtmlStyles } from '../adapters/htmlStylesTransport';
+import { htmlStyleHasResources } from '../../../src/shared/htmlStyleResources';
 import { getViewportController } from './viewportController';
+import { htmlStyleHasLocalResources, resolveHtmlStylesElement, setHtmlStylesheet } from './htmlResources';
 
 const cache = new WeakMap<Text, { tree: Tree; css: string }>();
 
@@ -40,13 +40,17 @@ export function readHtmlDocumentStyles(doc: Text, tree: Tree): string | undefine
 export function createHtmlDocumentStyles(readTree: (state: EditorState) => Tree, usesWorker: (state: EditorState) => boolean) {
   return ViewPlugin.fromClass(class {
     readonly element: HTMLStyleElement;
-    source = '';
+    source: string | undefined;
     pending: AbortController | undefined;
     readonly resourceChanged = () => {
-      if (!htmlStyleHasResources(this.source)) return;
-      this.source = '';
+      if (!this.source || !htmlStyleHasResources(this.source)) return;
+      this.pending?.abort();
+      this.source = undefined;
       this.refresh();
     };
+    reloadLocal(): void {
+      if (this.source && htmlStyleHasLocalResources(this.source)) this.resourceChanged();
+    }
     constructor(readonly view: EditorView) {
       this.element = view.dom.ownerDocument.createElement('style');
       view.dom.append(this.element);
@@ -64,16 +68,14 @@ export function createHtmlDocumentStyles(readTree: (state: EditorState) => Tree,
       if (css === undefined || css === this.source) return;
       this.source = css;
       this.pending?.abort();
-      if (!htmlStyleHasResources(css)) { this.element.textContent = css; return; }
+      if (!htmlStyleHasResources(css)) { setHtmlStylesheet(this.element, css); return; }
       const pending = this.pending = new AbortController();
-      void resolveHtmlStyles(css, pending.signal).then(resolved => {
-        if (pending.signal.aborted || this.source !== css || !this.element.isConnected) return;
-        const accepted = resolved ?? withoutHtmlStyleResources(css);
-        const apply = () => { this.element.textContent = accepted; this.view.requestMeasure(); };
+      resolveHtmlStylesElement(this.element, { authored: css, signal: pending.signal, force: true, commit: update => {
+        const apply = () => { update(); this.view.requestMeasure(); };
         const viewport = getViewportController(this.view);
         if (viewport) viewport.preserveDocumentAnchorWhileMutation(apply, true);
         else apply();
-      });
+      }});
     }
     destroy(): void {
       this.view.dom.ownerDocument.defaultView?.removeEventListener('meo-html-styles-changed', this.resourceChanged);

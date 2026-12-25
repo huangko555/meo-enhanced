@@ -38,14 +38,33 @@ try {
     await page.addStyleTag({ content: '.preview-host:not([hidden]){height:100%;display:flex;flex-direction:column}.preview-frame{width:100%;height:100%;flex:1}' });
     await page.addScriptTag({ content: await build.outputs[0]!.text() });
     const messages: any[] = [], documents = new Map<string, ReturnType<typeof createPreviewDocument>>();
+    let heldSource: string | undefined, releaseLocal = () => {}, slowCandidates = false;
     await page.exposeFunction('__imageHost', async (message: any) => {
       messages.push(message);
+      if (slowCandidates && message.type === 'resolveImageSrc' && ['actual.svg', 'base.svg', 'chosen.svg', 'retina.svg'].includes(message.url)) {
+        await Bun.sleep(500);
+      }
+      if (message.type === 'resolveImageSrc' && message.url === heldSource) {
+        heldSource = undefined;
+        await new Promise<void>(resolve => { releaseLocal = resolve; });
+        const resolvedUrl = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300"/>');
+        return { type: 'resolvedImageSrc', requestId: message.requestId, result: { ok: true, value: { resolvedUrl } } };
+      }
+      if (message.type === 'resolveImageSrc' && message.url === 'unavailable.svg') {
+        return { type: 'resolvedImageSrc', requestId: message.requestId, result: { ok: false,
+          error: { code: 'operation-failed', message: 'Missing fallback' } } };
+      }
+      if (message.type === 'resolveImageSrc' && message.url === 'embedded.svg') {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="${tall ? 420 : 240}"/>`;
+        const resolvedUrl = 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+        return { type: 'resolvedImageSrc', requestId: message.requestId, result: { ok: true, value: { resolvedUrl } } };
+      }
       if (message.type === 'resolveImageSrc') return { type: 'resolvedImageSrc', requestId: message.requestId,
         result: { ok: true, value: { resolvedUrl: new URL(message.url === wikiImageSrc('assets/wiki.svg') ? 'wiki.svg' : message.url, server.url).href } } };
       if (message.type === 'requestPreviewDocument') return { type: 'previewDocumentResult', requestId: message.requestId,
         documentId: message.documentId, result: { ok: true, value: await documents.get(message.documentId)!.run(message.operation) } };
       if (message.type !== 'requestPreviewRender') return null;
-      const options = { markdownText: message.text, sourceDocumentPath: 'C:/fixture/images.md', uiLanguage: message.uiLanguage,
+      const options = { markdownText: message.text, sourceDocumentPath: 'C:/fixture/images.md', uiLanguage: message.uiLanguage, preset: message.preset,
         layout: message.layout, styleEnvironment: message.environment };
       const parsed = message.window ? createPreviewDocument(message.requestId, options) : undefined;
       if (parsed) documents.set(message.requestId, parsed);
@@ -84,7 +103,15 @@ try {
     const waitImage = (alt: string, height?: number) => page.waitForFunction((alt, height) => {
       const image = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.querySelector<HTMLImageElement>(`img[alt="${alt}"]`);
       return image?.dataset.meoPreviewImageReady === 'true' && (height === undefined || image.naturalHeight === height);
-    }, {}, alt, height);
+    }, {}, alt, height).catch(async error => {
+      const state = await frame.$$eval(`img[alt="${alt}"]`, images => images.map(node => {
+        const image = node as HTMLImageElement;
+        return { ready: image.dataset.meoPreviewImageReady, refreshing: image.dataset.meoPreviewImageRefreshing,
+          complete: image.complete, height: image.naturalHeight, src: image.currentSrc.slice(0, 120) };
+      }));
+      console.error('Waiting for preview image', { large, layout, alt, height, state, errors });
+      throw error;
+    });
     await waitImage('local');
     assert.equal(await frame.$eval('html', element => element.getAttribute('data-meo-preview-large-document')), String(large));
     assert.equal(messages.filter(message => message.type === 'requestPreviewRender').at(-1).window !== undefined, large);
@@ -118,7 +145,8 @@ try {
         : index === 'markdown' ? ' .meo-block-menu:popover-open .meo-copy-markdown-btn'
         : index === 'address' ? ' .meo-block-menu:popover-open .meo-copy-image-address-btn'
         : ' .meo-block-menu:popover-open > [role=menuitem]:nth-child(' + (index === 'refresh' ? 1 : index === 'all' ? 2 : 3) + ')'));
-      const point = await action!.boundingBox(); assert.ok(point);
+      assert.ok(action, `${alt}: the ${index} action should be available`);
+      const point = await action.boundingBox(); assert.ok(point);
       const hit = await action!.evaluate(button => {
         const rect = button.getBoundingClientRect();
         const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -395,16 +423,34 @@ try {
     const remoteBefore = await frame.$eval('img[alt="html"]', image => image.src);
     const remoteRequests = () => messages.filter(message => message.type === 'resolveImageSrc' && message.url.includes('/remote.svg')).length;
     const beforeDisk = remoteRequests();
-    await page.evaluate(() => {
+    const reloadDisk = () => page.evaluate(() => {
       const scope = window as any;
       scope.__previewController.setVisible(false);
       scope.__imageReload.diskReloaded();
       scope.__previewController.setVisible(true);
     });
+    await reloadDisk();
     await waitImage('local', 240);
     await waitImage('jump', 240);
     assert.equal(await frame.$eval('img[alt="html"]', image => image.src), remoteBefore);
     assert.equal(remoteRequests(), beforeDisk, 'revealing a retained preview only reloads local images');
+    // A slow disk read from the previous revision must never win, even if the
+    // same image is still busy when the retained document is revealed again.
+    heldSource = 'local.svg';
+    await reloadDisk();
+    await frame.waitForSelector('img[alt="local"][data-meo-preview-image-refreshing]');
+    assert.equal(heldSource, undefined);
+    assert.equal(await frame.$eval('img[alt="local"]', image => image.naturalHeight), 240);
+    tall = true;
+    await reloadDisk();
+    releaseLocal();
+    await frame.waitForSelector('img[alt="local"]:not([data-meo-preview-image-refreshing])');
+    assert.equal(await frame.$eval('img[alt="local"]', image => image.naturalHeight), 420,
+      'a newer disk reload supersedes an in-flight request and keeps the old image until ready');
+    assert.equal(remoteRequests(), beforeDisk);
+    tall = false;
+    await reloadDisk();
+    await waitImage('local', 240);
     if (large && layout === 'full') {
       // A decoded image can be awaiting the shared reading budget when Preview
       // is hidden. Cancellation must retain that result for the next reveal.
@@ -416,13 +462,19 @@ try {
         .querySelector('img[alt="late"]'));
       await page.waitForFunction(() => !document.querySelector('.preview-loading:not([hidden])'));
       await frame.$eval('img[alt="late"]', image => image.scrollIntoView({ block: 'center' }));
-      await frame.evaluate(() => {
+      await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!
+        .querySelector('img[alt="late"][data-meo-preview-image-source="late.svg"]'));
+      await frame.evaluate(lateUrl => {
         const scope = window as any, decode = HTMLImageElement.prototype.decode;
         scope.__restoreImageDecode = () => { HTMLImageElement.prototype.decode = decode; };
         HTMLImageElement.prototype.decode = function() {
-          return decode.call(this).then(() => { if (this.alt === 'late') scope.__lateImageDecoded = true; });
+          // The window can predecode a detached image before copying its alt.
+          // Track the actual decoded node and verify that same node is committed.
+          return decode.call(this).then(() => {
+            if ((this.currentSrc || this.src).split('?')[0] === lateUrl) scope.__lateImageDecoded = this;
+          });
         };
-      });
+      }, new URL('/late.svg', server.url).href);
       // Observe the scriptless Preview frame from the parent's realm, as its
       // production input callbacks do.
       await page.evaluate(() => {
@@ -451,6 +503,8 @@ try {
           'A held reading gesture must defer the decoded image commit');
         await page.evaluate(() => (window as any).__previewController.setVisible(false));
         await waitImage('late');
+        assert.ok(await frame.$eval('img[alt="late"]', image => image === (window as any).__lateImageDecoded),
+          'Hiding the reading surface must commit the decoded node without another load');
       } finally { await page.mouse.up(); }
       await page.evaluate(() => (window as any).__previewController.setVisible(true));
       await waitImage('late');
@@ -482,6 +536,161 @@ try {
       assert.equal(messages.filter(message => message.type === 'copyImageAbsolutePath').at(-1).url, wikiImageSrc('assets/wiki.svg'));
       assert.equal(await page.evaluate(() => (window as any).__markdown), new URL('/remote.svg?v=2#icon', server.url).href);
     }
+    // Exercise browser-selected sources after a refresh, a media change and a
+    // disk reload. The resolved local URL is also HTTP in this fixture.
+    const cloud = new URL('/cloud.svg?signature=signed&part=6#ref', server.url).href;
+    const mixed = ['# Authored image sources',
+      '<picture><source media="(min-width: 450px)" srcset="chosen.svg 1x, retina.svg 2x">' +
+        '<source srcset="' + cloud + ' 1x"><img src="spare.svg" width="180" alt="choice"></picture>',
+      '<img src="base.svg" srcset="actual.svg 1x" alt="set" width="170">',
+      '<picture><source srcset="valid.svg 1x"><img alt="valid" src="unavailable.svg" width="150"></picture>',
+      '![logo][asset] <img src="chosen.svg" alt="neighbor" width="100"> [![linked-ref][asset]](#target)',
+      '[asset]: chosen.svg "title"', '## Target', large ? text : 'End'].join('\n\n');
+    tall = false;
+    await page.evaluate((text, layout) => (window as any).__previewController.requestRender(text, { layout }), mixed, layout);
+    await waitImage('choice');
+    await waitImage('logo');
+    await waitImage('linked-ref');
+    const selected = (alt: string) => frame.$eval('img[alt="' + alt + '"]', image => (image as HTMLImageElement).currentSrc);
+    const waitSelected = (alt: string, file: string) => page.waitForFunction((alt, file) => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+      const image = doc.querySelector<HTMLImageElement>('img[alt="' + alt + '"]');
+      return image?.complete && image.naturalWidth > 0 && image.currentSrc.includes(file) && !image.dataset.meoPreviewImageRefreshing;
+    }, {}, alt, file);
+    const copied = () => page.evaluate(() => (window as any).__markdown);
+    const lastPath = () => page.evaluate(() => (window as any).__previewMessages
+      .filter((message: any) => message.type === 'copyImageAbsolutePath').at(-1).url);
+    const lastOpened = () => page.evaluate(() => (window as any).__previewMessages
+      .filter((message: any) => message.type === 'openImageExternally').at(-1).url);
+    await waitSelected('set', 'actual.svg');
+    await waitSelected('choice', 'chosen.svg');
+    const edited = mixed.replace('Authored image sources', 'Edited heading');
+    const beforeEdit = messages.length;
+    slowCandidates = true;
+    const editFrames = await page.evaluate(async (text, layout) => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+      const images = () => ['choice', 'set'].map(alt => doc.querySelector<HTMLImageElement>('img[alt="' + alt + '"]')!);
+      const original = images();
+      const sample = () => images().map((image, index) => [original[index] === image, image.currentSrc, image.getBoundingClientRect().height]);
+      const before = sample(), changed = [];
+      void (window as any).__previewController.requestRender(text, { layout, preserveViewport: true });
+      let presented = 0;
+      for (let i = 0; i < 180 && presented < 6; i++) {
+        await new Promise(requestAnimationFrame);
+        const state = sample();
+        if (JSON.stringify(state) !== JSON.stringify(before)) changed.push(state);
+        if (doc.querySelector('h1')?.textContent?.includes('Edited heading')) presented++;
+      }
+      return { presented, changed };
+    }, edited, layout);
+    slowCandidates = false;
+    assert.equal(editFrames.presented, 6);
+    assert.deepEqual(editFrames.changed, [], 'unrelated edits preserve the selected picture, decoded image and row height in every frame');
+    assert.deepEqual(messages.slice(beforeEdit).filter(message => message.type === 'resolveImageSrc'
+      && ['actual.svg', 'base.svg', 'retina.svg'].includes(message.url)), [], 'unchanged native inputs need no repeat lookup');
+    assert.match(await selected('choice'), /\/chosen\.svg/);
+    await clickAction('choice', 'address');
+    assert.equal(await lastPath(), 'chosen.svg', 'picture actions use the selected local candidate, not the fallback');
+    await clickAction('choice', 'external');
+    assert.equal(await lastOpened(), 'chosen.svg');
+    await clickAction('choice', 'markdown');
+    assert.equal(await copied(), '![choice](chosen.svg)');
+    await clickAction('choice', 'refresh');
+    await frame.waitForSelector('img[alt="choice"]:not([data-meo-preview-image-refreshing])');
+    assert.equal(new URL(await selected('choice')).searchParams.getAll('meoReload').length, 1);
+    await clickAction('choice', 'address');
+    assert.equal(await lastPath(), 'chosen.svg');
+    await page.setViewport({ width: 390, height: 800 });
+    await waitSelected('choice', 'cloud.svg');
+    await clickAction('choice', 'address');
+    assert.equal(await copied(), cloud, 'changing the selected source preserves the authored query string and fragment');
+    await clickAction('choice', 'external');
+    assert.equal(await lastOpened(), cloud);
+    const network = await selected('choice');
+    await reloadDisk();
+    await frame.waitForSelector('img[alt="choice"]:not([data-meo-preview-image-refreshing])');
+    assert.equal(await selected('choice'), network, 'a local fallback does not invalidate a displayed network image');
+    await page.setViewport({ width: layout === 'side' ? 620 : 1000, height: 800 });
+    await waitSelected('choice', 'chosen.svg');
+    await waitSelected('set', 'actual.svg');
+    await clickAction('set', 'address');
+    assert.equal(await lastPath(), 'actual.svg');
+    await clickAction('set', 'refresh');
+    await frame.waitForSelector('img[alt="set"]:not([data-meo-preview-image-refreshing])');
+    await clickAction('set', 'markdown');
+    assert.equal(await copied(), '![set](actual.svg)');
+    // The disk reload uses native attributes, while an explicit refresh was
+    // decoding a replacement. Both candidate and fallback must keep the newer revision.
+    const sources = () => frame.$eval('img[alt=set]', image => [image.src, image.currentSrc]);
+    const beforeReload = await sources();
+    heldSource = 'base.svg';
+    await clickAction('set', 'refresh');
+    await frame.waitForSelector('img[alt=set][data-meo-preview-image-refreshing]');
+    assert.equal(heldSource, undefined);
+    await reloadDisk();
+    await page.waitForFunction(before => {
+      const img = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.querySelector<HTMLImageElement>('img[alt=set]')!;
+      return img.complete && img.src.includes('base.svg') && img.currentSrc.includes('actual.svg')
+        && img.src !== before[0] && img.currentSrc !== before[1];
+    }, { timeout: 5000 }, beforeReload);
+    const acceptedSources = await sources();
+    releaseLocal();
+    await waitSelected('set', 'actual.svg');
+    assert.deepEqual(await sources(), acceptedSources, 'a late manual response cannot replace reloaded native sources');
+    await waitSelected('valid', 'valid.svg');
+    assert.equal(await frame.$eval('picture:has(img[alt=valid]) + .meo-preview-image-actions > [role=button]:not([hidden])',
+      button => button.getAttribute('aria-label')), language === 'en' ? 'Fullscreen image' : '全屏查看图片',
+      'a failed fallback must not hide the actions of a working picture candidate');
+    await clickAction('valid', 'address');
+    assert.equal(await lastPath(), 'valid.svg');
+    await clickAction('valid', 'fullscreen');
+    await page.waitForSelector('.meo-md-image-fullscreen-img[alt="valid"]:not([hidden])', { timeout: 5000 });
+    await page.keyboard.press('Escape');
+    const previousCandidate = await selected('valid');
+    await clickAction('valid', 'refresh');
+    await waitSelected('valid', 'valid.svg');
+    assert.notEqual(await selected('valid'), previousCandidate, 'refresh works even if the fallback is missing');
+    assert.equal(await frame.$('picture:has(img[alt=valid]) + .meo-preview-image-actions [role=status]'), null);
+    for (const [alt, expected] of [['logo', '![logo][asset]'], ['neighbor', '![neighbor](chosen.svg)'],
+      ['linked-ref', '[![linked-ref][asset]](#target)']] as const) {
+      await clickAction(alt, 'markdown');
+      assert.equal(await copied(), expected, 'HTML and Markdown with the same destination keep their own source');
+    }
+    await page.evaluate((text, layout) => (window as any).__previewController.requestRender(text, { layout }),
+      edited.replace('actual.svg 1x', 'embedded.svg 1x'), layout);
+    await waitSelected('set', 'data:image/svg+xml');
+    await clickAction('set', 'address');
+    assert.equal(await lastPath(), 'embedded.svg', 'an actual source change replaces the old candidate and its actions');
+    assert.equal(await frame.$eval('img[alt=set]', image => image.naturalHeight), 240);
+    tall = true;
+    await clickAction('set', 'refresh');
+    await waitSelected('set', 'data:image/svg+xml');
+    assert.equal(await frame.$eval('img[alt=set]', image => image.naturalHeight), 420,
+      'manual refresh rereads a local candidate delivered as embedded data');
+    // GitHub's constrained single-URL picture source is deferred separately by
+    // the exporter, but must obey the same loading and revision rules.
+    tall = false;
+    heldSource = 'github.svg';
+    const readme = ['# Deferred picture',
+      '<picture><source srcset="github.svg"><img src="fallback.svg" width="180" alt="readme"></picture>',
+      large ? text : 'End'].join('\n\n');
+    await page.evaluate((text, layout) => {
+      const controller = (window as any).__previewController;
+      controller.setPreset('github-readme', { persist: false, render: false });
+      void controller.requestRender(text, { layout });
+    }, readme, layout);
+    await waitImage('readme');
+    assert.equal(heldSource, undefined);
+    assert.equal(await frame.$eval('html', root => root.dataset.meoPreviewPreset), 'github-readme');
+    assert.equal(await frame.$eval('html', root => root.dataset.meoPreviewLargeDocument), String(large));
+    assert.match(await selected('readme'), /fallback\.svg/, 'do not mask a working fallback with the deferred placeholder');
+    tall = true;
+    await reloadDisk();
+    releaseLocal();
+    await waitSelected('readme', 'github.svg');
+    assert.equal(await frame.$eval('img[alt=readme]', image => image.naturalHeight), 420);
+    await clickAction('readme', 'address');
+    assert.equal(await lastPath(), 'github.svg');
     await page.evaluate(() => (window as any).__previewController.dispose());
     assert.equal(await page.$('.meo-md-image-fullscreen'), null);
     assert.deepEqual(errors, []);
