@@ -206,7 +206,7 @@ export function createPreviewImageActions(owner: Document, options: {
     const [copy, address, markdown] = imageCopyActions(controls, options.language(), () => ready(image) ? image : null,
       () => source(image), options.copyPath, () => previewImageMarkdown(image, source(image)), () => options.resolve(source(image), signal));
     const record: ImageActions = { image, controls, linkHref, imageSource, refresh, refreshAll, retry, copy, address, external, fullscreen, events: imageEvents };
-    addBlockMenu(controls, options.language(), [refresh, refreshAll, external, copy, address, markdown]);
+    addBlockMenu(controls, options.language(), [refresh, refreshAll, external], [copy, address, markdown]);
     const enter = () => hover(record);
     const leave = (event: PointerEvent) => {
       const next = event.relatedTarget as Node | null;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
+import { checkBlockMenuOverflow, checkShortBlockMenu } from './block-menu-checks';
 import exportRuntime from '../src/export/runtime';
 import { createPreviewDocument } from '../src/export/previewDocument';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
@@ -133,6 +134,7 @@ try {
       const primary = index === 'fullscreen' || alt === 'broken' && index === 'refresh';
       if (!primary) await frame.click(bar + ' .meo-block-more');
       if (index === 'markdown') {
+        await checkBlockMenuOverflow(frame, false);
         assert.equal(await frame.$eval(bar + ' .meo-block-menu:popover-open', menu => {
           const ctx = document.createElement('canvas').getContext('2d')!;
           ctx.fillStyle = getComputedStyle(menu).backgroundColor;
@@ -691,6 +693,10 @@ try {
     assert.equal(await frame.$eval('img[alt=readme]', image => image.naturalHeight), 420);
     await clickAction('readme', 'address');
     assert.equal(await lastPath(), 'github.svg');
+    await page.setViewport({ width: layout === 'side' ? 620 : 1000, height: 160 });
+    await frame.$eval('img[alt=readme]', image => image.scrollIntoView({ block: 'center' }));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await checkShortBlockMenu(page, frame, 'picture:has(img[alt=readme]) + .meo-preview-image-actions .meo-block-more');
     await page.evaluate(() => (window as any).__previewController.dispose());
     assert.equal(await page.$('.meo-md-image-fullscreen'), null);
     assert.deepEqual(errors, []);

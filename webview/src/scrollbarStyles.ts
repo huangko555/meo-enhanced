@@ -77,17 +77,21 @@ export const nativeScrollbarStyles = `
 }
 `;
 
-const editorScrollbarStyles = `
-:root, dialog, [role="menu"], [role="listbox"], .cm-tooltip, .meo-input-suggestions, [data-meo-scrollbar="ui"] {
+const uiBar = `
   --meo-bar-width: 10px;
   --meo-bar-height: 10px;
   --meo-rest-inset: 0px;
   --meo-hover-inset: 0px;
   --meo-thumb-size: 3px;
   --meo-thumb-hover-size: 8px;
-  --meo-bar-rest: var(--meo-ui-scrollbar);
-  --meo-bar-hover: var(--meo-ui-scrollbar-hover);
-  --meo-bar-active: var(--meo-ui-scrollbar-active);
+  --meo-bar-rest: var(--meo-ui-scrollbar, var(--meo-scrollbar-thumb));
+  --meo-bar-hover: var(--meo-ui-scrollbar-hover, var(--meo-scrollbar-thumb-hover));
+  --meo-bar-active: var(--meo-ui-scrollbar-active, var(--meo-scrollbar-thumb-active));
+`;
+
+const editorScrollbarStyles = `
+:root, dialog, [role="menu"], [role="listbox"], .cm-tooltip, .meo-input-suggestions, [data-meo-scrollbar="ui"] {
+  ${uiBar}
 }
 .cm-scroller, .mm-view-canvas, .outline-content, .meo-check-list, [data-meo-scrollbar="document"] {
   ${documentBar}
@@ -103,6 +107,9 @@ const editorScrollbarStyles = `
   --meo-scrollbar-thumb-active: var(--meo-ui-scrollbar-active);
 }
 ${nativeScrollbarStyles}
+`;
+
+const overlayScrollbarStyles = `
 /* The rail floats over the existing end padding, so neither the option width
    nor the number of visible rows depends on whether a scrollbar is needed. */
 @media not (forced-colors: active) {
@@ -141,7 +148,11 @@ export const previewScrollbarStyles = `
 html {
   ${documentBar}
 }
+.meo-block-menu {
+  ${uiBar}
+}
 ${nativeScrollbarStyles}
+${overlayScrollbarStyles}
 /* The iframe gutter must cover the host, even with an opposite-theme preset. */
 @media not (forced-colors: active) {
   html::-webkit-scrollbar, body::-webkit-scrollbar { height: 0; }
@@ -153,6 +164,6 @@ export function installEditorScrollbars(): void {
   if (document.getElementById('meo-scrollbar-styles')) return;
   const style = document.createElement('style');
   style.id = 'meo-scrollbar-styles';
-  style.textContent = editorScrollbarStyles;
+  style.textContent = editorScrollbarStyles + overlayScrollbarStyles;
   document.head.append(style);
 }

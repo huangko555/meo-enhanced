@@ -1,4 +1,5 @@
 import { createElement, Ellipsis, FileCode2, type IconNode } from 'lucide';
+import { bindCommandMenu } from '../adapters/commandMenu';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { CODE_COPY_FAILED_EVENT } from './codeBlockControls';
 
@@ -7,7 +8,8 @@ import { CODE_COPY_FAILED_EVENT } from './codeBlockControls';
 const menuStyles = `
 .meo-block-menu[popover] {
   position: fixed; inset: auto; margin: 0; box-sizing: border-box; padding: 3px 0; width: max-content;
-  max-width: calc(100vw - 12px); max-height: calc(100vh - 12px); overflow: auto;
+  max-width: calc(100vw - 12px); max-height: calc(100dvh - 12px);
+  overflow: hidden auto; overscroll-behavior: contain;
   --menu-surface: var(--meo-ui-surface-raised, var(--meo-bg, var(--meo-background, Canvas)));
   color: var(--meo-ui-text, var(--meo-fg, var(--meo-foreground, CanvasText)));
   background: var(--menu-surface);
@@ -21,22 +23,26 @@ html body .meo-block-menu[popover] > [role=menuitem] {
   box-sizing: border-box; display: flex; position: static; justify-content: flex-start; align-items: center;
   width: 100%; min-height: 28px; height: auto; padding: 3px 12px;
   border: solid transparent; border-width: 1px 4px; border-radius: 10px / 7px; background-clip: padding-box !important;
-  font: inherit; color: inherit; background: transparent; cursor: pointer; outline: none;
+  font: inherit; text-align: left; color: inherit; background: transparent; cursor: pointer; outline: none;
 }
 html body .meo-block-menu[popover] > [role=menuitem][hidden] { display: none; }
 html body .meo-block-menu[popover] > [role=menuitem] > svg { display: none; }
 .meo-block-menu [role=menuitem]::after { content: attr(aria-label); white-space: normal; overflow-wrap: anywhere; }
-html body .meo-block-menu[popover] > [role=menuitem] + .meo-copy-picture-btn {
-  margin-top: 7px; position: relative;
-}
-.meo-block-menu [role=menuitem] + .meo-copy-picture-btn::before {
-  content: ''; position: absolute; inset: -5px -4px auto; height: 1px;
-  background: var(--meo-ui-separator, color-mix(in srgb, currentColor 14%, transparent));
+/* The row borders snap to device pixels. Size separators from the menu itself. */
+.meo-block-menu[popover] > [role=separator] {
+  display: block; margin: 3px 0;
+  border-top: 1px solid var(--meo-ui-separator, color-mix(in srgb, currentColor 14%, transparent));
 }
 html[data-meo-ui-contrast=high] .meo-block-menu[popover] { border: 1px solid var(--meo-ui-border-float, currentColor); }
-@media (forced-colors: active) { .meo-block-menu[popover] { border: 1px solid CanvasText; } }
+@media (forced-colors: active) {
+  .meo-block-menu[popover] { border: 1px solid CanvasText; }
+  html body .meo-block-menu[popover] > [role=menuitem] { border-color: Canvas; }
+  html body .meo-block-menu[popover] > [role=menuitem]:is(:hover,:focus-visible):not(:disabled,[aria-disabled=true]) {
+    outline: 2px solid Highlight !important; outline-offset: -2px;
+  }
+}
 html body .meo-block-menu[popover] > [role=menuitem]:focus-visible {
-  outline: 2px solid var(--meo-ui-focus, currentColor); outline-offset: -2px;
+  outline: 2px solid var(--meo-ui-focus, currentColor) !important; outline-offset: -2px;
 }
 html body .meo-block-menu[popover] > [role=menuitem]:is(:hover,:focus-visible) {
   background: var(--meo-ui-surface-hover, color-mix(in srgb, currentColor 6%, transparent));
@@ -83,7 +89,7 @@ export function reportBlockFailure(actions: HTMLElement, message: string): void 
   setTimeout(() => status.remove(), 4000);
 }
 
-export function addBlockMenu(actions: HTMLElement, language: UiLanguage, items: HTMLElement[]): void {
+export function addBlockMenu(actions: HTMLElement, language: UiLanguage, ...groups: HTMLElement[][]): void {
   const owner = actions.ownerDocument;
   if (!owner.head.querySelector('style[data-meo-block-menu]')) {
     const style = owner.createElement('style');
@@ -108,15 +114,22 @@ export function addBlockMenu(actions: HTMLElement, language: UiLanguage, items: 
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', label);
   trigger.popoverTargetElement = menu;
-  for (const item of items) {
-    item.setAttribute('role', 'menuitem');
-    item.tabIndex = -1;
-    if (!item.dataset.tooltipCommand) item.removeAttribute('data-tooltip');
-    menu.append(item);
+  for (const group of groups) {
+    if (!group.length) continue;
+    if (menu.childElementCount) {
+      const separator = owner.createElement('span');
+      separator.setAttribute('role', 'separator');
+      menu.append(separator);
+    }
+    for (const item of group) {
+      item.setAttribute('role', 'menuitem');
+      item.tabIndex = -1;
+      if (!item.dataset.tooltipCommand) item.removeAttribute('data-tooltip');
+      menu.append(item);
+    }
   }
   actions.append(trigger, menu);
-  const available = () => items.filter(item => !item.hidden && !item.matches(':disabled,[aria-disabled=true]'));
-  const focus = (target?: HTMLElement) => target?.focus({ preventScroll: true });
+  const openMenu = bindCommandMenu(menu);
   let events: AbortController | undefined;
   const close = () => { if (menu.matches(':popover-open')) menu.hidePopover(); };
   menu.addEventListener('beforetoggle', event => {
@@ -133,15 +146,16 @@ export function addBlockMenu(actions: HTMLElement, language: UiLanguage, items: 
         e.preventDefault(); e.stopPropagation();
         const restore = menu.contains(owner.activeElement);
         close();
-        if (restore) focus(trigger);
+        if (restore) trigger.focus({ preventScroll: true });
       } else if (e.key === 'Tab') close();
     }, { capture: true, signal });
     const observer = new MutationObserver(() => { if (!menu.isConnected) events?.abort(); });
     observer.observe(owner.body, { childList: true, subtree: true });
     signal.addEventListener('abort', () => observer.disconnect());
   });
-  const open = (keyboard: boolean) => {
+  const open = (start?: 'first' | 'last') => {
     if (!menu.matches(':popover-open')) menu.showPopover();
+    openMenu(start);
     const rect = trigger.getBoundingClientRect();
     const { clientWidth, clientHeight } = owner.documentElement;
     const below = rect.bottom + 4;
@@ -149,7 +163,6 @@ export function addBlockMenu(actions: HTMLElement, language: UiLanguage, items: 
     const space = clientHeight - menu.offsetHeight - 6;
     const above = rect.top - menu.offsetHeight - 4;
     menu.style.top = Math.max(6, below <= space ? below : above >= 6 ? above : space) + 'px';
-    if (keyboard) focus(available()[0]);
   };
   for (const type of ['pointerdown', 'mousedown']) actions.addEventListener(type, event => {
     event.preventDefault(); event.stopPropagation();
@@ -157,30 +170,24 @@ export function addBlockMenu(actions: HTMLElement, language: UiLanguage, items: 
   trigger.addEventListener('click', event => {
     event.preventDefault(); event.stopPropagation();
     if (menu.matches(':popover-open')) close();
-    else open(event.detail === 0);
+    else open(event.detail === 0 ? 'first' : undefined);
   });
   trigger.addEventListener('keydown', event => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault(); event.stopPropagation(); open(true);
-      if (event.key === 'ArrowUp') focus(available().at(-1));
+      event.preventDefault(); event.stopPropagation(); open(event.key === 'ArrowUp' ? 'last' : 'first');
     }
   });
   menu.addEventListener('keydown', event => {
-    const enabled = available();
-    const index = enabled.indexOf(owner.activeElement as HTMLElement);
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+    if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault(); event.stopPropagation();
-      focus(event.key === 'Home' ? enabled[0] : event.key === 'End' ? enabled.at(-1)
-        : enabled[(index + (event.key === 'ArrowDown' ? 1 : -1) + enabled.length) % enabled.length]);
-    } else if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault(); event.stopPropagation(); enabled[index]?.click();
+      (event.target as Element).closest<HTMLElement>('[role=menuitem]:not([hidden],:disabled,[aria-disabled=true])')?.click();
     }
   }, true);
   menu.addEventListener('click', event => {
     const item = (event.target as Element).closest<HTMLElement>('[role=menuitem]');
-    if (!item || !available().includes(item)) { event.stopPropagation(); return; }
+    if (!item || item.matches('[hidden],:disabled,[aria-disabled=true]')) { event.stopPropagation(); return; }
     const restore = menu.contains(owner.activeElement);
     close();
-    if (restore) focus(trigger);
+    if (restore) trigger.focus({ preventScroll: true });
   }, true);
 }

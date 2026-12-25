@@ -2,10 +2,57 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { launchTestBrowser } from './browser-test-helpers';
+import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
+import { checkBlockMenuOverflow, checkShortBlockMenu } from './block-menu-checks';
+import { assessLargeDocument } from '../src/foundation/largeDocument';
 
 const repoRoot = path.resolve(import.meta.dir, '..');
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'meo-image-presentation-production-'));
+
+async function checkFractionalImageMenus() {
+  // A viewport scale alone only scales the screenshot. Use fractional layout
+  // pixels and real scrollbars, including at the height where only the rows fit.
+  const browser = await launchTestBrowser(undefined, 1.8, true);
+  try {
+    for (const large of [false, true]) {
+      const page = await browser.newPage();
+      const viewport = { width: 480, height: 224, deviceScaleFactor: 1.8 };
+      await page.setViewport(viewport);
+      await page.setContent('<!doctype html><style>:root {--vscode-font-family:"Segoe UI",sans-serif}</style><div id="app"></div>');
+      await page.addStyleTag({ path: path.join(repoRoot, 'webview', 'src', 'styles.css') });
+      await page.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
+      const text = (large ? '| A | B |\n|---|---|\n| ![sample](sample.svg) | Item |' : '![sample](sample.svg)')
+        + '\n\n' + 'More text\n'.repeat(large ? 8100 : 32);
+      assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+      const bounded = await page.evaluate(text => {
+        const harness = (window as any).TableStabilityHarness;
+        harness.applyUiTheme('dark', false);
+        harness.setImageSrcResolver(() => 'data:image/svg+xml,' + encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="80"><rect width="160" height="80" fill="teal"/></svg>'));
+        const editor = harness.createEditor({ parent: document.getElementById('app'), text, initialMode: 'live',
+          uiLanguage: 'zh-CN', onApplyChanges() {} });
+        return harness.usesLargeDocumentDerivedWorkBudget(editor.view.state);
+      }, text);
+      assert.equal(bounded, large);
+      const trigger = '.meo-md-image .meo-block-more';
+      await page.waitForSelector('.meo-md-image-img', { visible: true });
+      await page.hover('.meo-md-image-img');
+      await page.click(trigger);
+      await checkBlockMenuOverflow(page.mainFrame(), false);
+      await page.keyboard.press('Escape');
+      await page.setViewport({ ...viewport, height: 165 });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await checkShortBlockMenu(page, page.mainFrame(), trigger);
+      if (!large) {
+        const session = await page.createCDPSession();
+        await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+        assert.ok(await page.evaluate(() => matchMedia('(forced-colors: active)').matches));
+        await checkShortBlockMenu(page, page.mainFrame(), trigger);
+      }
+      await page.close();
+    }
+  } finally { await closeTestBrowser(browser); }
+}
 
 async function main(): Promise<void> {
   const collectTypeScript = (directory: string): string[] => fs.readdirSync(directory, { withFileTypes: true })
@@ -72,6 +119,7 @@ async function main(): Promise<void> {
   });
   if (!build.success) throw new Error(build.logs.map(String).join('\n'));
 
+  await checkFractionalImageMenus();
   const browser = await launchTestBrowser();
   try {
     const page = await browser.newPage();
