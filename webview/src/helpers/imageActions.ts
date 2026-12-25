@@ -1,7 +1,8 @@
 import { Image, Link } from 'lucide';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import type { SyntaxNode } from '@lezer/common';
-import { wikiTargetFromImageSrc } from '../../../src/foundation/wikiReference';
+import { isLocalImagePath } from '../../../src/foundation/linkDestination';
+import { WIKI_IMAGE_SCHEME, wikiTargetFromImageSrc } from '../../../src/foundation/wikiReference';
 import { blockAction, copyBlockText, copyMarkdown, reportBlockFailure } from './blockActions';
 
 export function imageMarkdownRange(image: SyntaxNode): SyntaxNode {
@@ -39,7 +40,7 @@ function imagePng(image: HTMLImageElement): Promise<Blob> {
 }
 
 export function imageCopyActions(actions: HTMLElement, language: UiLanguage, getImage: () => HTMLImageElement | null,
-  source: () => string, markdown: () => string, resolveForCopy?: () => Promise<string>): HTMLElement[] {
+  source: string, copyPath: (source: string) => void, markdown: () => string, resolveForCopy?: () => Promise<string>): HTMLElement[] {
   const strings = getUiStrings(language);
   const copy = blockAction(actions.ownerDocument, Image, strings.copyImage, async () => {
     const image = getImage();
@@ -63,7 +64,11 @@ export function imageCopyActions(actions: HTMLElement, language: UiLanguage, get
   });
   copy.className = 'meo-copy-picture-btn';
   copy.setAttribute('aria-disabled', String(!getImage()));
-  const address = blockAction(actions.ownerDocument, Link, strings.copyImageAddress, () => void copyBlockText(source()));
+  const local = source.startsWith(WIKI_IMAGE_SCHEME) || isLocalImagePath(source);
+  const address = blockAction(actions.ownerDocument, Link, local ? strings.copyAbsolutePath : strings.copyImageAddress, () => {
+    if (local) copyPath(source);
+    else void copyBlockText(source.startsWith('//') ? 'https:' + source : source);
+  });
   address.className = 'meo-copy-image-address-btn';
   return [copy, address, copyMarkdown(actions.ownerDocument, language, markdown)];
 }

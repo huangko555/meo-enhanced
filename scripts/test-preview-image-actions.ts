@@ -4,6 +4,7 @@ import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
 import { createPreviewDocument } from '../src/export/previewDocument';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
+import { wikiImageSrc } from '../src/foundation/wikiReference';
 import { imageCounterGeometry, imageViewerIcons } from './image-viewer-checks';
 
 const build = await Bun.build({ entrypoints: ['scripts/test-preview-code-update-entry.ts'], target: 'browser', format: 'iife' });
@@ -40,7 +41,7 @@ try {
     await page.exposeFunction('__imageHost', async (message: any) => {
       messages.push(message);
       if (message.type === 'resolveImageSrc') return { type: 'resolvedImageSrc', requestId: message.requestId,
-        result: { ok: true, value: { resolvedUrl: new URL(message.url, server.url).href } } };
+        result: { ok: true, value: { resolvedUrl: new URL(message.url === wikiImageSrc('assets/wiki.svg') ? 'wiki.svg' : message.url, server.url).href } } };
       if (message.type === 'requestPreviewDocument') return { type: 'previewDocumentResult', requestId: message.requestId,
         documentId: message.documentId, result: { ok: true, value: await documents.get(message.documentId)!.run(message.operation) } };
       if (message.type !== 'requestPreviewRender') return null;
@@ -63,7 +64,7 @@ try {
     });
     const text = ['# Image actions', 'Before the image.', '![local](local.svg)', 'Reading anchor below image. ' + 'Visible reading content remains in place while the image changes. '.repeat(24),
       '文字 [![linked](linked.svg "title")](https://example.com/image-link) 文字',
-      `<img src="${new URL('/remote.svg', server.url)}" width="160" alt="html">`,
+      `<img src="${new URL('/remote.svg?v=2#icon', server.url)}" width="160" alt="html">`,
       `<picture><source media="(min-width: 1px)" srcset="${new URL('/picture.svg', server.url)} 1x, ${new URL('/picture-2x.svg', server.url)} 2x"><img src="fallback.svg" width="160" alt="picture"></picture>`,
       '[![jump](jump.svg)](#image-actions)',
       '<img src="small.svg" width="18" alt="small">',
@@ -91,7 +92,7 @@ try {
     const buttons = 'img[alt="local"] + .meo-preview-image-actions > [role="button"]:not([hidden])';
     assert.deepEqual(await frame.$$eval(buttons, nodes => nodes.map(node => node.getAttribute('aria-label'))), language === 'en'
       ? ['Fullscreen image', 'More actions'] : ['全屏查看图片', '更多操作']);
-    const clickAction = async (alt: string, index: 'refresh' | 'all' | 'external' | 'fullscreen' | 'markdown') => {
+    const clickAction = async (alt: string, index: 'refresh' | 'all' | 'external' | 'fullscreen' | 'markdown' | 'address') => {
       const image = await frame.$(`img[alt="${alt}"]`); assert.ok(image);
       let box = await image.boundingBox(); assert.ok(box);
       const viewport = await (await page.$('.preview-frame'))!.boundingBox(); assert.ok(viewport);
@@ -115,6 +116,7 @@ try {
       }
       const action = await frame.$(bar + (primary ? ' > [role=button]:not([hidden],[data-tooltip-link-href])'
         : index === 'markdown' ? ' .meo-block-menu:popover-open .meo-copy-markdown-btn'
+        : index === 'address' ? ' .meo-block-menu:popover-open .meo-copy-image-address-btn'
         : ' .meo-block-menu:popover-open > [role=menuitem]:nth-child(' + (index === 'refresh' ? 1 : index === 'all' ? 2 : 3) + ')'));
       const point = await action!.boundingBox(); assert.ok(point);
       const hit = await action!.evaluate(button => {
@@ -131,6 +133,12 @@ try {
     assert.deepEqual(await frame.$$eval('img[alt="local"] + .meo-preview-image-actions [role=menuitem]',
       items => items.slice(0, 2).map(item => item.getAttribute('aria-label'))), language === 'en'
       ? ['Refresh this image', 'Refresh all images'] : ['刷新当前图片', '刷新全部图片']);
+    assert.equal(await frame.$eval('img[alt="local"] + .meo-preview-image-actions .meo-copy-image-address-btn',
+      node => node.getAttribute('aria-label')), language === 'en' ? 'Copy absolute path' : '复制绝对路径');
+    await clickAction('local', 'address');
+    await page.waitForFunction(() => (window as any).__previewMessages.some((message: any) => message.type === 'copyImageAbsolutePath'));
+    assert.equal(messages.filter(message => message.type === 'copyImageAbsolutePath').at(-1).url, 'local.svg');
+    assert.equal(await page.evaluate(() => (window as any).__markdown), undefined);
     await clickAction('local', 'markdown');
     assert.equal(await page.evaluate(() => (window as any).__markdown), '![local](local.svg)');
     await clickAction('linked', 'markdown');
@@ -296,6 +304,10 @@ try {
     assert.equal(await frame.$eval('img[alt="html"]', image => image.getAttribute('width')), '160');
     assert.equal(await frame.$eval(linkedActions('jump') + ' > [data-tooltip-link-href="#image-actions"]',
       button => button.getAttribute('aria-label')), language === 'en' ? 'Jump within document' : '在文档内跳转');
+    assert.equal(await frame.$eval('img[alt="html"] + .meo-preview-image-actions .meo-copy-image-address-btn',
+      node => node.getAttribute('aria-label')), language === 'en' ? 'Copy image address' : '复制图片地址');
+    await clickAction('html', 'address');
+    assert.equal(await page.evaluate(() => (window as any).__markdown), new URL('/remote.svg?v=2#icon', server.url).href);
     await clickAction('html', 'external');
     assert.equal(await frame.$('.meo-export-html-block .meo-preview-code-actions:not(.meo-preview-image-actions)'), null,
       'Embedded image controls remain independent of the HTML block');
@@ -431,6 +443,14 @@ try {
       await waitImage('late');
       await frame.evaluate(() => (window as any).__restoreImageDecode());
       console.log('Pending decoded image survives reading cancellation and reveal');
+    }
+    if (!large) {
+      await page.evaluate(layout => (window as any).__previewController.requestRender('![[assets/wiki.svg]]', { layout }), layout);
+      await waitImage('wiki.svg');
+      await clickAction('wiki.svg', 'address');
+      await page.waitForFunction(() => (window as any).__previewMessages.filter((message: any) => message.type === 'copyImageAbsolutePath').length === 2);
+      assert.equal(messages.filter(message => message.type === 'copyImageAbsolutePath').at(-1).url, wikiImageSrc('assets/wiki.svg'));
+      assert.equal(await page.evaluate(() => (window as any).__markdown), new URL('/remote.svg?v=2#icon', server.url).href);
     }
     await page.evaluate(() => (window as any).__previewController.dispose());
     assert.equal(await page.$('.meo-md-image-fullscreen'), null);

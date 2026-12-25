@@ -1774,6 +1774,7 @@ export function createPreviewController({
       refreshAll: () => { imageReload.refreshAll(); applyImageReload?.(); },
       refresh: image => refreshPreviewImage(image),
       openExternally: url => vscode.postMessage({ type: 'openImageExternally', url }),
+      copyPath: url => vscode.postMessage({ type: 'copyImageAbsolutePath', url }),
       reveal: (image, block = 'nearest') => {
         if (block === 'center') {
           notifyViewportInteraction();

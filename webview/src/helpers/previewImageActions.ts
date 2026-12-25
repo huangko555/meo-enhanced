@@ -14,6 +14,7 @@ type ImageActions = {
   image: HTMLImageElement;
   controls: HTMLElement;
   linkHref: string;
+  imageSource: string;
   refresh: HTMLElement;
   refreshAll: HTMLElement;
   retry: HTMLElement;
@@ -52,6 +53,7 @@ export function createPreviewImageActions(owner: Document, options: {
   refreshAll: () => void;
   refresh: (image: HTMLImageElement) => Promise<void>;
   openExternally: (source: string) => void;
+  copyPath: (source: string) => void;
   reveal: (image: HTMLImageElement, block?: ScrollLogicalPosition) => void;
   resolve: (source: string, signal: AbortSignal) => Promise<string>;
   revealLine: (line: number, image?: Pick<PreviewGalleryEntry, 'block' | 'ordinal'>) => void;
@@ -192,9 +194,10 @@ export function createPreviewImageActions(owner: Document, options: {
       viewing = record;
     });
     const retry = button(RefreshCw, strings().refreshImage, runRefresh);
+    const imageSource = source(image);
     const [copy, address, markdown] = imageCopyActions(controls, options.language(), () => ready(image) ? image : null,
-      () => source(image), () => previewImageMarkdown(image, source(image)));
-    const record: ImageActions = { image, controls, linkHref, refresh, refreshAll, retry, copy, fullscreen, events: imageEvents };
+      imageSource, options.copyPath, () => previewImageMarkdown(image, imageSource));
+    const record: ImageActions = { image, controls, linkHref, imageSource, refresh, refreshAll, retry, copy, fullscreen, events: imageEvents };
     addBlockMenu(controls, options.language(), [refresh, refreshAll, external, copy, address, markdown]);
     const enter = () => hover(record);
     const leave = (event: PointerEvent) => {
@@ -245,7 +248,7 @@ export function createPreviewImageActions(owner: Document, options: {
     sync() {
       for (const record of records.values()) {
         if (!record.image.isConnected || !record.controls.isConnected || record.controls.lang !== options.language()
-          || record.linkHref !== imageLinkHref(record.image)) remove(record);
+          || record.linkHref !== imageLinkHref(record.image) || record.imageSource !== source(record.image)) remove(record);
       }
       for (const image of owner.querySelectorAll<HTMLImageElement>('main.meo-export-doc img')) {
         if (source(image) && !records.has(image)) attach(image);

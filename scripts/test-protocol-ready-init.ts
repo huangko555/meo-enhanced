@@ -995,6 +995,7 @@ for (const command of [
   { type: 'setFindOptions', findOptions: { wholeWord: true, caseSensitive: false } },
   { type: 'openLink', href: 'docs/readme.md', source: 'preview' },
   { type: 'openImageExternally', url: 'file:///image.png' },
+  { type: 'copyImageAbsolutePath', url: 'assets/photo.png' },
   { type: 'reloadDocumentFromDisk', topLine: 1 },
 { type: 'exportDocument', format: 'pdf', includeTableOfContents: true },
 { type: 'setPreviewAppearance', appearance: 'auto' },
@@ -1006,6 +1007,8 @@ for (const command of [
   assert.notEqual(decodeEditorCommand(command), null, `Editor command was rejected: ${command.type}`);
 }
 assert.equal(decodeEditorCommand({ type: 'setMode', mode: 'unknown' }), null);
+assert.equal(decodeEditorCommand({ type: 'copyImageAbsolutePath', url: '' }), null);
+assert.equal(decodeEditorCommand({ type: 'copyImageAbsolutePath', url: 42 }), null);
 const saveDiagram = (data: string) => decodeEditorCommand({
   type: 'saveDiagramSvg', artifact: { kind: 'svg', data, width: 100, height: 40 }
 });
