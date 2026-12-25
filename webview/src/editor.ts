@@ -42,7 +42,7 @@ import type { SyntaxNode } from '@lezer/common';
 import { cursorDocStart, cursorPageDown, cursorPageUp, standardKeymap, simplifySelection, history, indentMore, indentLess, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { createHistorySource } from './editor/historySource';
 import { markdownKeymap } from '@codemirror/lang-markdown';
-import { boundedMarkdownInputPrefix, editorMarkdownLanguage, getEditorMarkdownLanguage } from './liveMode';
+import { boundedMarkdownInputPrefix, editorMarkdownLanguage, getEditorMarkdownLanguage, liveBlockMarginCaret } from './liveMode';
 import { indentUnit, syntaxTree, forceParsing, type Language } from '@codemirror/language';
 import { sourceHighlightStyle } from './theme';
 import { viewportSyntaxHighlighting } from './editor/viewportSyntaxHighlighting';
@@ -2783,6 +2783,13 @@ function* createEditorSteps({
             return false;
           }
 
+          const marginCaret = currentMode === 'live' && target === view.contentDOM && isPlainPrimaryPointerEvent(event)
+            ? liveBlockMarginCaret(view, event.clientY) : undefined;
+          if (marginCaret === null) {
+            event.preventDefault();
+            return true;
+          }
+
           inlineCodeClick = {
             pointerId: event.pointerId,
             ...(currentMode === 'live' ? { nativeHit: nativePointerCaretHit(view, event) } : {}),
@@ -2793,7 +2800,7 @@ function* createEditorSteps({
           };
 
           if (currentMode === 'live') {
-            const pointerPos = sourceLinePositionAtTarget(view, event.target)
+            const pointerPos = marginCaret ?? sourceLinePositionAtTarget(view, event.target)
               ?? view.posAtCoords({ x: event.clientX, y: event.clientY });
             const pointerLine = pointerPos === null ? null : view.state.doc.lineAt(pointerPos).number;
             const preservedLine = pointerLine !== null && view.state.selection.ranges.some(
@@ -2805,7 +2812,7 @@ function* createEditorSteps({
             view.dispatch({
               // pointerdown precedes CodeMirror's mousedown hit test. Hiding
               // the old source line here can move the glyph being clicked.
-              effects: setLivePointerSelectionActiveEffect.of({ active: true, preservedLine, awaitingSelection: true })
+              effects: setLivePointerSelectionActiveEffect.of({ active: true, preservedLine, awaitingSelection: true, marginCaret })
             });
           }
 
