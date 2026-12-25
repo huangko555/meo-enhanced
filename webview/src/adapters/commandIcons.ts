@@ -4,15 +4,16 @@ import {
   BetweenHorizontalEnd, BetweenHorizontalStart, Bold, BookOpen, Brackets, BrushCleaning, ChevronDown,
   ChevronUp, ChevronsDown, ChevronsDownUp, ChevronsUp, ChevronsUpDown, Clipboard, X,
   ClockArrowLeft, Code, Copy, CornerDownLeft, Ellipsis, Eye, FileCheck2, FilePenLine, FolderInput,
-  FolderTree, Hash, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Highlighter, History, Image,
+  FolderTree, Funnel, Hash, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Highlighter, History, Image,
   Italic, Keyboard, LayoutTemplate, Link, List, ListChecks, ListCollapse, ListFilter, ListOrdered,
   ListTree, Maximize, MessageSquare, MessageSquareText, Minimize, Minus, PanelTop, Pencil, Quote,
-  Redo2, Replace, Search, SlidersHorizontal, Sigma, SquareCheck, SquareCode, Strikethrough, Subscript,
+  Redo2, Search, SlidersHorizontal, Sigma, SquareCheck, SquareCode, Strikethrough, Subscript,
   Palette, Superscript, Table2, TableProperties, Terminal, TextCursorInput, TextSearch, TextSelect,
   Trash2, Underline, Undo2, BookOpenText, SkipForward, ArrowLeftToLine, ArrowRightToLine, Pin, PinOff, Unlink
 } from 'lucide';
 import type { ActionCommandId, exportActions } from '../application/operationMenu';
 import type { TableShortcutId } from '../application/tableCommand';
+import { kubaiIcons } from './kubaiIcons';
 export type ActionIcon = IconNode | (() => SVGElement | HTMLImageElement);
 
 export const historyIcons = {
@@ -33,6 +34,26 @@ export type ToolbarIcons = Record<keyof typeof stateIcons |
 
 type StaticCommand = Exclude<ActionCommandId, TableShortcutId | keyof ToolbarIcons>;
 
+export const findIcons = {
+  wholeWord: [
+    ['ellipse', { cx: '6.5', cy: '11', rx: '3.5', ry: '4' }],
+    ['ellipse', { cx: '17.5', cy: '11', rx: '3.5', ry: '4' }],
+    ['path', { d: 'M10 7v8M14 3v12M2 18v3h20v-3' }]
+  ],
+  caseSensitive: [
+    ['path', { d: 'M1.5 19 7 5l5.5 14M3.5 14h7M22 10v9' }],
+    ['ellipse', { cx: '18.5', cy: '14.5', rx: '3.5', ry: '4.5' }]
+  ],
+  regex: [
+    ['circle', { cx: '5', cy: '18.5', r: '2.5', fill: 'currentColor', stroke: 'none' }],
+    ['path', { d: 'M15 2v14M9 5.5l12 7M9 12.5l12-7' }]
+  ],
+  replaceAll: kubaiIcons.replaceAll,
+  review: Funnel,
+  clear: X,
+  close: [['path', { d: 'M5 5l14 14M19 5 5 19' }]]
+} satisfies Record<string, IconNode>;
+
 export const commandIcons = {
   undoSelection: Undo2,
   redoSelection: Redo2,
@@ -50,8 +71,11 @@ export const commandIcons = {
   indentSelection: AlignLeft,
   openTableMenu: Ellipsis,
   completeHtml: Code,
-  undo: Undo2, redo: Redo2, plain: Clipboard, find: Search, replace: Replace,
-  findPrevious: ArrowUp, findNext: ArrowDown, checkDocument: FileCheck2, viewHistory: History, organizeAttachments: FolderInput,
+  undo: Undo2, redo: Redo2, plain: Clipboard, find: Search,
+  replace: kubaiIcons.replace,
+  findPrevious: [['path', { d: 'M12 21V3M4 11l8-8 8 8' }]],
+  findNext: [['path', { d: 'M12 3v18M4 13l8 8 8-8' }]],
+  checkDocument: FileCheck2, viewHistory: History, organizeAttachments: FolderInput,
   boldItalic: Bold.map(([tag, attrs]) => [tag, { ...attrs, transform: 'translate(3 0) skewX(-12)' }]),
   bold: Bold, italic: Italic, inlineCode: Terminal, strike: Strikethrough, highlight: Highlighter,
   underline: Underline, kbd: Keyboard, link: Link, wikiLink: Brackets, image: Image,

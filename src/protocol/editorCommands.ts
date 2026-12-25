@@ -46,6 +46,7 @@ export type EditorCommand =
   | { readonly type: 'openLink'; readonly href: string; readonly source?: 'preview' }
   | { readonly type: 'saveDiagramSvg'; readonly artifact: ExportBlockArtifact }
   | { readonly type: 'openImageExternally'; readonly url: string }
+  | { readonly type: 'copyImageAbsolutePath'; readonly url: string }
   | { readonly type: 'reloadDocumentFromDisk'; readonly topLine: number; readonly topLineOffset?: number }
   | {
       readonly type: 'exportDocument';
@@ -140,6 +141,7 @@ export function decodeEditorCommand(value: unknown): EditorCommand | null {
         && isStaticDiagramSvg(value.artifact.data)
         ? value as EditorCommand : null;
     case 'openImageExternally':
+    case 'copyImageAbsolutePath':
       return typeof value.url === 'string' && value.url.length > 0 ? value as EditorCommand : null;
     case 'exportDocument':
       return (value.format === 'html' || value.format === 'pdf' || value.format === 'docx' || value.format === 'zip' && value.includeTableOfContents === false)

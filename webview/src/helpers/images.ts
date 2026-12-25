@@ -361,7 +361,7 @@ function liveGallery(view: EditorView, active: ImageMount, origin: GalleryImage,
   if (!entries.some(entry => entry.image === origin)) return [origin];
   const add = (from: number, url: string, alt: string) => {
     if (url) entries.push({ from, image: {
-      alt, source: async signal => reload.source(await resolveConfiguredImageSrc(url, signal) ?? ''), locate: () => locate(from)
+      alt, source: async signal => reload.source(await resolveConfiguredImageSrc(url, signal) ?? '', url), locate: () => locate(from)
     } });
   };
   const template = document.createElement('template');
@@ -883,8 +883,9 @@ export class ImageWidget extends WidgetType {
     const external = blockAction(document, AppWindow, /^https?:/i.test(this.url) ? strings.openImageInBrowser : strings.openWithSystemApp,
       () => openImageExternally(this.url));
     external.setAttribute('aria-disabled', String(/^(data|blob):/i.test(this.url)));
-    items.push(external, ...imageCopyActions(controls, this.uiLanguage, () => img,
-      () => wikiTargetFromImageSrc(this.url) ?? this.url, () => this.markdown(mount.sourceFrom(), view), () => resolveEmbeddedImageSrc(this.url)));
+    items.push(external, ...imageCopyActions(controls, this.uiLanguage, () => img, this.url,
+      url => vscodeApi?.postMessage({ type: 'copyImageAbsolutePath', url }),
+      () => this.markdown(mount.sourceFrom(), view), () => resolveEmbeddedImageSrc(this.url)));
     const primary = img ? blockAction(document, Maximize2, strings.fullscreenImage,
       () => this.openFullscreen(img.currentSrc || img.src, mount, view, primary)) : refresh;
     primary.className = 'meo-visual-control-btn meo-md-image-control-btn';

@@ -17,6 +17,14 @@ export function isLocalFileLinkDestination(destination: string): boolean {
   return /^file:/i.test(normalizeLinkDestination(destination));
 }
 
+// Image filenames like "photo.png" are local even when they resemble a hostname.
+// Preview can encode the separators of a Windows drive path before resolution.
+export function isLocalImagePath(destination: string): boolean {
+  const value = destination.trim();
+  return !!value && !value.startsWith('//') && (!/^[a-z][a-z0-9+.-]*:/i.test(value)
+    || /^file:/i.test(value) || /^[a-z]:(?:[\\/]|%5c|%2f)/i.test(value));
+}
+
 /** The same authored target must be local for both navigation and missing-link hints. */
 export function isLikelyLocalLinkDestination(destination: string): boolean {
   const href = normalizeLinkDestination(destination);

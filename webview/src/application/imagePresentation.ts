@@ -67,6 +67,7 @@ export type ImagePresentationEffect =
   | {
       readonly type: 'loadImage';
       readonly presentationId: number;
+      readonly rawSrc: string;
       readonly resolvedSrc: string;
     }
   | {
@@ -287,6 +288,7 @@ export function createImagePresentationApplication(): ImagePresentationApplicati
         return [{
           type: 'loadImage',
           presentationId: input.presentationId,
+          rawSrc: active.rawSrc,
           resolvedSrc: input.resolvedSrc
         }];
       }

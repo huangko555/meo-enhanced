@@ -68,6 +68,7 @@ import {
 import { selectInitialEditorMode } from '../application/largeDocumentPolicy';
 import { openingMermaidHints, shouldPrepareOpeningMath } from './webviewResourceHints';
 import {
+  copyImageAbsolutePath,
   openImageExternally,
   openLink,
   resolveImageSearchRoots,
@@ -1420,6 +1421,15 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       }
       case 'openImageExternally':
         await openImageExternally(raw.url, documentUri);
+        return;
+      case 'copyImageAbsolutePath':
+        try {
+          await copyImageAbsolutePath(raw.url, documentUri);
+        } catch {
+          void vscode.window.showErrorMessage(getUiLanguage() === 'zh-CN'
+            ? '无法复制图片的绝对路径，请检查图片是否指向可访问的本地文件。'
+            : 'Could not copy the absolute path. Check that the image points to an accessible local file.');
+        }
         return;
       case 'resolveHtmlStyles': {
         try {

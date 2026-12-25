@@ -264,10 +264,6 @@ async function main(): Promise<void> {
     const second = '.meo-md-image:has(img[alt=second])';
     await page.hover(second + ' img');
     await page.click(second + ' .meo-block-more');
-    await page.click('.meo-block-menu:popover-open .meo-copy-image-address-btn');
-    assert.equal(await page.evaluate(() => (window as any).__imageAddress), 'second.png');
-    await page.hover(second + ' img');
-    await page.click(second + ' .meo-block-more');
     await page.click('.meo-block-menu:popover-open .meo-copy-picture-btn');
     await page.waitForFunction(() => (window as any).__imageSize, { timeout: 3000 });
     assert.deepEqual(await page.evaluate(() => (window as any).__imageSize), [160, 80]);
@@ -276,6 +272,7 @@ async function main(): Promise<void> {
     await page.evaluate(() => {
       const harness = (window as any).TableStabilityHarness;
       harness.initializeImageHandling({ postMessage(message: any) {
+        if (message.type === 'copyImageAbsolutePath') (window as any).__copyPath = message;
         if (message.type !== 'saveImageFromClipboard') return;
         (window as any).__replacementData = message.imageData;
         harness.handleSavedImagePath({ type: 'savedImagePath', requestId: message.requestId,
@@ -303,6 +300,12 @@ async function main(): Promise<void> {
       if (process.env.MEO_TEST_SCREENSHOTS && alt === 'second') {
         await page.screenshot({ path: process.env.MEO_TEST_SCREENSHOTS + '/image-actions.png' });
       }
+      await page.evaluate(() => { (window as any).__copyPath = undefined; (window as any).__imageAddress = undefined; });
+      await page.click('.meo-block-menu:popover-open .meo-copy-image-address-btn[aria-label="Copy absolute path"]');
+      assert.deepEqual(await page.evaluate(() => (window as any).__copyPath), { type: 'copyImageAbsolutePath', url: 'second.png' });
+      assert.equal(await page.evaluate(() => (window as any).__imageAddress), undefined, 'never copy the relative source directly');
+      await page.hover(selector + ' img');
+      await page.click(selector + ' .meo-block-more');
       await page.click('.meo-block-menu:popover-open .meo-copy-markdown-btn');
       assert.equal(await page.evaluate(() => (window as any).__imageAddress),
         alt === 'linked' || alt === 'jump' ? original.slice('Before\n\n'.length) : '![' + alt + '](second.png)');

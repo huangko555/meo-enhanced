@@ -3274,6 +3274,7 @@ const presentDocumentText = async (
 ): Promise<boolean> => {
   if (!editor) {
     pendingInitialText = text;
+    if (source === 'disk-reload') imageReload.diskReloaded();
     scheduleDocumentDerivedUiRefresh(text);
     if (isPreviewSurfaceVisible()) previewAdapter.refreshVisible(text, { preserveViewport: true });
     return true;
@@ -3291,6 +3292,7 @@ const presentDocumentText = async (
       preservePendingNativeHistory: source === 'rebased-draft'
     });
     if (!presented) throw viewportPresentationFailed;
+    if (source === 'disk-reload') imageReload.diskReloaded();
     if (previewVisible) {
       if (source === 'disk-reload' && pendingReloadPreviewViewport) {
         const reloadHandle = pendingReloadViewport?.handle ?? null;

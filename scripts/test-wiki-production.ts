@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { launchTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
+import { wikiImageSrc } from '../src/foundation/wikiReference';
 
 const build = await Bun.build({ entrypoints: ['scripts/test-wiki-production-entry.ts'], target: 'browser', format: 'iife' });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
@@ -18,6 +19,9 @@ try {
   await page.evaluate(text => {
     const harness = (window as any).WikiHarness;
     const state = (window as any).__wiki = { resolutions: [] as string[], version: 1, editor: null as any };
+    harness.initializeImageHandling({ postMessage(message: any) {
+      if (message.type === 'copyImageAbsolutePath') (window as any).__wikiPath = message.url;
+    } });
     harness.setImageSrcResolver((url: string) => {
       state.resolutions.push(url);
       return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="${state.version === 1 ? '#468' : '#864'}"/></svg>`)}`;
@@ -34,6 +38,11 @@ try {
   assert.equal(live.images.find(img => img.width === '300px')?.height, '200px');
   assert.ok(live.images.every(img => img.natural === 1200));
   assert.equal(live.text, text, 'rendering never rewrites authored Wiki syntax');
+  await page.hover('.meo-md-image-img');
+  await page.click('.meo-md-image-controls .meo-block-more');
+  await page.click('.meo-block-menu:popover-open .meo-copy-image-address-btn');
+  assert.equal(await page.evaluate(() => (window as any).__wikiPath), wikiImageSrc('assets/中文 图片.png'),
+    'Live must preserve Wiki resolution semantics when requesting a path');
   assert.ok(live.links.some(href => href?.startsWith('meo-wiki:')), 'ordinary image references remain links');
   assert.ok(live.links.filter(href => href?.startsWith('meo-wiki:')).every(href => decodeURIComponent(href!.slice(9)) === 'assets/中文 图片.png'), 'escaped aliases in tables preserve the destination');
   assert.ok(await page.evaluate(() => (window as any).__wiki.resolutions.every((url: string) => url.startsWith('meo-wiki-image:') && !url.includes('literal') && !url.includes('code'))));

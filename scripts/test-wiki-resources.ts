@@ -41,6 +41,7 @@ const searches: string[] = [];
 const opened: string[] = [];
 const openRoutes: Array<{ command: string; editor: unknown }> = [];
 const warnings: string[] = [];
+const copiedPaths: string[] = [];
 let overflow: 'none' | 'assets' | 'all' = 'none';
 let standaloneAssets = false;
 let excludePrivate = true;
@@ -50,7 +51,7 @@ let workspaceEnabled = true;
 mock.module('vscode', () => ({
   Uri: { file: URI.file, parse: URI.parse, joinPath: Utils.joinPath },
   FileType: { File: 1, Directory: 2, SymbolicLink: 64 },
-  env: { language: 'zh-cn' },
+  env: { language: 'zh-cn', clipboard: { writeText: async (value: string) => { copiedPaths.push(value); } } },
   RelativePattern: class { constructor(readonly baseUri: URI, readonly pattern: string) {} },
   CancellationTokenSource: class {
     private cancellationState = { isCancellationRequested: false };
@@ -114,7 +115,7 @@ mock.module('vscode', () => ({
   }
 }));
 const { resolveWikiResource, resolveDocumentWikiResources, onDidChangeWikiResources, disposeWikiResources, wikiLinkCandidates, invalidateWikiSearch } = await import('../src/host/wikiResources');
-const { resolveWebviewImageSrc, resolveLocalLinkTargetUri, openLink } = await import('../src/shared/documentLinks');
+const { resolveWebviewImageSrc, resolveLocalLinkTargetUri, openLink, copyImageAbsolutePath } = await import('../src/shared/documentLinks');
 const webview = { options: { localResourceRoots: [] }, asWebviewUri: (uri: URI) => uri };
 try {
   assert.equal(parseWikiReference('![[图片.png|300x200]]')?.height, 200);
@@ -158,6 +159,22 @@ try {
   assert.match(warnings.at(-1)!, /assets\/a\/same.png/);
   assert.equal(await resolveWebviewImageSrc(wikiImageSrc('assets/字面%E8%AE%BE.png'), document as never, webview as never), `data:image/png;base64,${bytes.toString('base64')}`);
   await assert.rejects(resolveWebviewImageSrc(wikiImageSrc('same.png'), document as never, webview as never), /重名/);
+
+  for (const [source, expected] of [
+    ['assets/图片%2050%25🖼️.png?version=1#crop', localImage],
+    [wikiImageSrc('assets/图片 50%🖼️.png'), image],
+    ['assets/字面%25E8%25AE%25BE.png', percentImage],
+    [wikiImageSrc('字面%E8%AE%BE.png'), percentImage],
+    [image.toString(), image]
+  ] as const) {
+    await copyImageAbsolutePath(source, document as never);
+    assert.equal(copiedPaths.at(-1), expected.fsPath, 'copy the native path of the displayed file: ' + source);
+  }
+  const writes = copiedPaths.length;
+  for (const source of ['missing.png', 'assets', wikiImageSrc('same.png'), 'https://example.com/image.png', 'data:image/png;base64,AA==']) {
+    await assert.rejects(copyImageAbsolutePath(source, document as never));
+  }
+  assert.equal(copiedPaths.length, writes, 'unresolved, ambiguous or non-file targets must leave the clipboard intact');
 
   const resources = await resolveDocumentWikiResources(source + '\n\n![[same.png]]', document as never);
   const preview = runtime.renderPreviewDocument({ markdownText: source + '\n\n![[same.png]]', sourceDocumentPath: document.fsPath, uiLanguage: 'en', wikiResources: resources });

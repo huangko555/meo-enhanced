@@ -1,11 +1,14 @@
-import { commandIcons } from '../adapters/commandIcons';
-import { createElement, CaseSensitive, Regex, ListFilter, Replace, ReplaceAll, WholeWord, X } from 'lucide';
+import { commandIcons, findIcons } from '../adapters/commandIcons';
+import { createElement, type IconNode } from 'lucide';
 import { startRegexSearch } from '../adapters/regexWorker';
 import { prepareRegexReplacements, type PreparedRegex, type SearchSnapshot, type RegexResult } from '../application/regexSearch';
 import type { SearchMatchAnchor } from '../application/searchMatchAnchor';
 import type { ReplaceReview } from '../application/replaceReview';
 import { getUiStrings, type UiLanguage, type UiStrings } from '../application/uiLanguage';
 import { createReplaceReviewDialog } from './replaceReviewDialog';
+import { createFindClearance } from './findClearance';
+
+const createFindIcon = (icon: IconNode) => createElement(icon, { width: 16, height: 16, 'aria-hidden': 'true' });
 
 export interface FindPanelElements {
   panel: HTMLDivElement;
@@ -59,13 +62,13 @@ export const createFindPanel = (toggleBtn: HTMLButtonElement, uiLanguage: UiLang
   findClearBtn.type = 'button';
   findClearBtn.className = 'format-button find-clear-button';
   findClearBtn.setAttribute('aria-label', uiStrings.clearFind);
-  findClearBtn.appendChild(createElement(X, { width: 16, height: 16 }));
+  findClearBtn.appendChild(createFindIcon(findIcons.clear));
 
   const wholeWordBtn = document.createElement('button');
   wholeWordBtn.type = 'button';
   wholeWordBtn.className = 'format-button toggle-button find-option-button';
   wholeWordBtn.dataset.tooltip = uiStrings.wholeWord;
-  wholeWordBtn.appendChild(createElement(WholeWord, { width: 16, height: 16 }));
+  wholeWordBtn.appendChild(createFindIcon(findIcons.wholeWord));
   wholeWordBtn.setAttribute('aria-label', uiStrings.wholeWord);
   wholeWordBtn.setAttribute('aria-pressed', 'false');
 
@@ -73,7 +76,7 @@ export const createFindPanel = (toggleBtn: HTMLButtonElement, uiLanguage: UiLang
   caseSensitiveBtn.type = 'button';
   caseSensitiveBtn.className = 'format-button toggle-button find-option-button';
   caseSensitiveBtn.dataset.tooltip = uiStrings.caseSensitive;
-  caseSensitiveBtn.appendChild(createElement(CaseSensitive, { width: 16, height: 16 }));
+  caseSensitiveBtn.appendChild(createFindIcon(findIcons.caseSensitive));
   caseSensitiveBtn.setAttribute('aria-label', uiStrings.caseSensitive);
   caseSensitiveBtn.setAttribute('aria-pressed', 'false');
 
@@ -83,25 +86,25 @@ export const createFindPanel = (toggleBtn: HTMLButtonElement, uiLanguage: UiLang
   regexBtn.dataset.tooltip = uiStrings.regex.label;
   regexBtn.setAttribute('aria-label', uiStrings.regex.label);
   regexBtn.setAttribute('aria-pressed', 'false');
-  regexBtn.appendChild(createElement(Regex, { width: 16, height: 16 }));
+  regexBtn.appendChild(createFindIcon(findIcons.regex));
 
   const findPrevBtn = document.createElement('button');
   findPrevBtn.type = 'button';
   findPrevBtn.className = 'format-button find-prev';
   findPrevBtn.dataset.tooltip = uiStrings.previousMatch;
-  findPrevBtn.appendChild(createElement(commandIcons.findPrevious, { width: 16, height: 16 }));
+  findPrevBtn.appendChild(createFindIcon(commandIcons.findPrevious));
 
   const findNextBtn = document.createElement('button');
   findNextBtn.type = 'button';
   findNextBtn.className = 'format-button find-next';
   findNextBtn.dataset.tooltip = uiStrings.nextMatch;
-  findNextBtn.appendChild(createElement(commandIcons.findNext, { width: 16, height: 16 }));
+  findNextBtn.appendChild(createFindIcon(commandIcons.findNext));
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'format-button find-close-button';
   closeBtn.setAttribute('aria-label', uiStrings.closeFind);
-  closeBtn.appendChild(createElement(X, { width: 16, height: 16 }));
+  closeBtn.appendChild(createFindIcon(findIcons.close));
 
   findInputWrap.append(findInput, findStatus, findClearBtn);
   findRow.append(findInputWrap, wholeWordBtn, caseSensitiveBtn, regexBtn, findPrevBtn, findNextBtn);
@@ -122,7 +125,7 @@ export const createFindPanel = (toggleBtn: HTMLButtonElement, uiLanguage: UiLang
   replaceClearBtn.type = 'button';
   replaceClearBtn.className = 'format-button find-clear-button';
   replaceClearBtn.setAttribute('aria-label', uiStrings.clearReplace);
-  replaceClearBtn.appendChild(createElement(X, { width: 16, height: 16 }));
+  replaceClearBtn.appendChild(createFindIcon(findIcons.clear));
 
   replaceInputWrap.append(replaceInput, replaceClearBtn);
 
@@ -130,13 +133,13 @@ export const createFindPanel = (toggleBtn: HTMLButtonElement, uiLanguage: UiLang
   replaceBtn.type = 'button';
   replaceBtn.className = 'format-button';
   replaceBtn.dataset.tooltip = uiStrings.replaceCurrentMatch;
-  replaceBtn.appendChild(createElement(Replace, { width: 16, height: 16 }));
+  replaceBtn.appendChild(createFindIcon(commandIcons.replace));
 
   const replaceAllBtn = document.createElement('button');
   replaceAllBtn.type = 'button';
   replaceAllBtn.className = 'format-button';
   replaceAllBtn.dataset.tooltip = uiStrings.replaceAllMatches;
-  replaceAllBtn.appendChild(createElement(ReplaceAll, { width: 16, height: 16 }));
+  replaceAllBtn.appendChild(createFindIcon(findIcons.replaceAll));
 
   const replaceReviewBtn = document.createElement('button');
   replaceReviewBtn.type = 'button';
@@ -144,7 +147,7 @@ export const createFindPanel = (toggleBtn: HTMLButtonElement, uiLanguage: UiLang
   replaceReviewBtn.dataset.tooltip = uiStrings.reviewReplacements;
   replaceReviewBtn.setAttribute('aria-label', uiStrings.reviewReplacements);
   replaceReviewBtn.setAttribute('aria-haspopup', 'dialog');
-  replaceReviewBtn.append(createElement(ListFilter, { width: 16, height: 16, 'aria-hidden': 'true' }));
+  replaceReviewBtn.append(createFindIcon(findIcons.review));
 
   replaceRow.append(replaceInputWrap, replaceBtn, replaceAllBtn, replaceReviewBtn, closeBtn);
   panel.append(findRow);
@@ -211,6 +214,7 @@ export const createFindPanelController = (
 ) => {
   let uiStrings = getUiStrings(initialUiLanguage);
   let visible = false;
+  const clearance = createFindClearance(elements.panel, getEditor);
   let surfaceRefreshFrame: number | null = null;
   let surfaceRefreshTimer: number | null = null;
   let activeSearchAnchor: SearchMatchAnchor | null = null;
@@ -344,6 +348,7 @@ export const createFindPanelController = (
     if (!searchOptions) return;
     editor.setSearchQuery(query, searchOptions);
     if (!query) {
+      clearance.clear();
       clearSurfaceSearch();
       setFindStatus('');
       return;
@@ -359,6 +364,7 @@ export const createFindPanelController = (
       return;
     }
     setFindStatus(uiStrings.findMatches(total));
+    if (editor.getActivePreviewMatch?.()) clearance.schedule();
   };
 
   const refreshForModeChange = (): void => {
@@ -372,6 +378,7 @@ export const createFindPanelController = (
       if (!editor || editor.isSearchReady?.() === false) return;
       updateFindStatusSummary();
       editor.setSearchAnchor?.(activeSearchAnchor);
+      clearance.schedule();
     };
     surfaceRefreshFrame = window.requestAnimationFrame(() => {
       surfaceRefreshFrame = window.requestAnimationFrame(() => {
@@ -382,6 +389,7 @@ export const createFindPanelController = (
   };
 
   const close = (): void => {
+    clearance.clear();
     replacementReview.close();
     cancelSurfaceRefresh();
     activeSearchAnchor = null;
@@ -433,6 +441,7 @@ export const createFindPanelController = (
     const input = target === 'replace' ? elements.replaceInput : elements.findInput;
     input.focus();
     input.select();
+    if (selectedText) clearance.schedule();
   };
 
   const applyFindResult = (result: { found?: boolean; current?: number; total?: number } | null): boolean => {
@@ -441,6 +450,7 @@ export const createFindPanelController = (
       return false;
     }
     setFindStatus(`${result.current}/${result.total}`);
+    clearance.schedule();
     return true;
   };
 
@@ -504,6 +514,7 @@ export const createFindPanelController = (
     }
     if (result.found) {
       setFindStatus(uiStrings.replacedCurrent(result.current ?? 0, result.total ?? 0));
+      clearance.schedule();
       return true;
     }
 
@@ -563,6 +574,7 @@ export const createFindPanelController = (
   const updateAnchor = () => {
     if (visible) {
       updateFindPanelAnchor();
+      clearance.schedule();
     }
   };
 

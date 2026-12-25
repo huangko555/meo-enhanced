@@ -2896,7 +2896,7 @@ html[data-editor-appearance='dark'] dialog.meo-table-layout .meo-layout-list {
 }
 
 .editor-host > .cm-editor > .cm-scroller {
-  padding-top: var(--meo-native-input-scroll-offset, 0px);
+  padding-top: calc(var(--meo-native-input-scroll-offset, 0px) + var(--meo-find-inset, 0px));
 }
 
 .editor-host > .cm-editor > .cm-scroller > .cm-content {

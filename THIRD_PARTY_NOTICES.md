@@ -4,7 +4,7 @@
 
 - Source: https://github.com/lucide-icons/lucide
 - License: ISC.
-- Usage: `media/outline.svg` reuses the ListTree paths used by the in-editor outline button. HTML exports use Arrow Up To Line for the back-to-top button and Chevrons Left for the table of contents collapse button. The image viewer also uses Maximize 2 and the Feather-derived icons below.
+- Usage: `media/outline.svg` reuses the ListTree paths used by the in-editor outline button. HTML exports use Arrow Up To Line for the back-to-top button and Chevrons Left for the table of contents collapse button. The image viewer also uses Maximize 2 and the Feather-derived icons below. Review Replacements uses Funnel in the search panel and dialog.
 
 Copyright (c) 2026 Lucide Icons and Contributors
 
@@ -148,10 +148,35 @@ SOFTWARE.
 ## VS Code Codicons
 
 - Author: Microsoft
-- Sources: [open-preview](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/open-preview.svg), [save](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/save.svg), [save-as](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/save-as.svg)
+- Toolbar sources: [open-preview](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/open-preview.svg), [save](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/save.svg), [save-as](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/save-as.svg)
 - License: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
-- Usage: Save, Save As and Source side preview toolbar buttons in `webview/src/helpers/codicons.ts`.
-- Changes: Shapes adapted to outline SVGs with the same rendered stroke as adjacent Lucide icons. Disk, pen and preview-panel paths repositioned to preserve clear gaps at toolbar size. Colors follow the current interface color.
+- Toolbar usage: Save, Save As and Source side preview buttons in `webview/src/helpers/codicons.ts`. Shapes adapted to outline SVGs with the same rendered stroke as adjacent Lucide icons. Disk, pen and preview-panel paths repositioned to preserve clear gaps at toolbar size. Colors follow the current interface color.
+
+## Kubai Line
+
+- Source: [Kubai Icons](https://github.com/kubai087/kubai-icons), [replace and replace-all via Iconify](https://api.iconify.design/kubai-line.json?icons=replace,replace-all)
+- License: [MIT](https://github.com/kubai087/kubai-icons/blob/master/licenses/LICENSE-ICONS)
+- Usage: `webview/src/adapters/kubaiIcons.ts` uses the original 24-unit paths for Replace and Replace All with the toolbar's stroke width and color.
+
+Copyright (c) 2026 Kubai087 and the Kubai Icons contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ## Typora Whitey Deep palette
 

@@ -10,10 +10,12 @@ import { encodeMarkdownPath } from '../src/foundation/linkDestination';
 
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'meo-image-compatibility-'));
 let workspaceRoots: URI[] = [];
+const copiedPaths: string[] = [];
 const remoteFiles = new Map<string, { type: number; bytes?: Uint8Array }>();
 mock.module('vscode', () => ({
   Uri: { file: URI.file, parse: URI.parse, joinPath: Utils.joinPath },
   FileType: { File: 1, Directory: 2 },
+  env: { clipboard: { writeText: async (text: string) => { copiedPaths.push(text); } } },
   ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
   workspace: {
     get workspaceFolders() { return workspaceRoots.map(uri => ({ uri })); },
@@ -77,6 +79,8 @@ try {
   write(path.join(fixture, 'unrelated', 'resources', path.basename(image)), Buffer.from('wrong workspace'));
   assert.equal(await links.resolveWebviewImageSrc(target, note as never, webview as never, { delivery: 'embedded' }), embedded,
     'A root-relative image must resolve in the owning workspace, including encoded names');
+  await links.copyImageAbsolutePath(target, note as never);
+  assert.equal(copiedPaths.at(-1), image, 'copy uses the owning workspace and decodes the filename once');
 
   const imageRoots = await links.resolveImageSearchRoots(note as never);
   assert.deepEqual(imageRoots, [workspace]);
@@ -103,6 +107,8 @@ try {
   const localImage = path.join(path.dirname(note.fsPath), 'resources', path.basename(image));
   write(localImage, Buffer.from('local precedence'));
   assert.equal((await links.resolveLocalImageTargetUri(target, note as never))?.fsPath, localImage, 'Existing document-local images take precedence');
+  await links.copyImageAbsolutePath(target, note as never);
+  assert.equal(copiedPaths.at(-1), localImage, 'copy resolves again after a document-local image appears');
 
   const vault = path.join(workspace, 'vault');
   const vaultNote = URI.file(path.join(vault, 'notes', 'note.md'));
@@ -111,6 +117,8 @@ try {
   write(path.join(vault, 'resources', 'vault.png'));
   write(path.join(workspace, 'resources', 'vault.png'), Buffer.from('wrong outer workspace'));
   assert.deepEqual(await links.resolveImageSearchRoots(vaultNote as never), [vault], 'The nearest vault takes precedence over an outer workspace');
+  await links.copyImageAbsolutePath('resources/vault.png', vaultNote as never);
+  assert.equal(copiedPaths.at(-1), path.join(vault, 'resources', 'vault.png'));
   assert.equal(await links.resolveWebviewImageSrc('resources/vault.png', vaultNote as never, webview as never, { delivery: 'embedded' }), embedded);
   workspaceRoots = [];
   assert.equal(await links.resolveWebviewImageSrc('resources/vault.png', vaultNote as never, webview as never, { delivery: 'embedded' }), embedded, 'Opening a vault note alone must still work');
@@ -127,6 +135,8 @@ try {
   remoteFiles.set(remoteImage.toString(), { type: 1, bytes: png });
   assert.equal((await links.resolveLocalImageTargetUri('resources/image.png', remoteNote as never))?.toString(), remoteImage.toString(), 'Remote images preserve URI scheme and authority');
   assert.equal(await links.resolveWebviewImageSrc('resources/image.png', remoteNote as never, webview as never, { delivery: 'embedded' }), embedded);
+  await assert.rejects(links.copyImageAbsolutePath('resources/image.png', remoteNote as never));
+  assert.equal(copiedPaths.length, 3, 'remote providers must not be represented as local filesystem paths');
   console.log('image path compatibility checks passed');
 } finally {
   fs.rmSync(fixture, { recursive: true, force: true });

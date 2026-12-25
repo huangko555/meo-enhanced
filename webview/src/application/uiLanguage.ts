@@ -199,6 +199,7 @@ export type UiStrings = Readonly<{
   replaceImage: string;
   replaceImageFailed: string;
   copyImageAddress: string;
+  copyAbsolutePath: string;
   copyCode: string;
   copyImage: string;
   copyingImage: string;
@@ -598,6 +599,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     moreBlockActions: 'More actions', copyMarkdown: 'Copy as Markdown',
     exportSvg: 'Export SVG', exportSvgFailed: 'Could not export this diagram as SVG.',
     replaceImage: 'Replace…', replaceImageFailed: 'Could not replace this image.', copyImageAddress: 'Copy image address',
+    copyAbsolutePath: 'Copy absolute path',
     copyCode: 'Copy source', copyImage: 'Copy as image', copyingImage: 'Copying image…', copiedImage: 'Image copied', copyImageFailed: 'Could not copy image. Try again.', copied: 'copied', copy: 'copy', selectAllCode: 'Select all', all: 'all',
     pasteOptions: 'Paste options', pasteKeepFormatting: 'Keep supported formatting', pasteKeepText: 'Keep text only',
     codeLines: (count: number) => `${count} lines`,
@@ -915,6 +917,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     moreBlockActions: '更多操作', copyMarkdown: '复制为 Markdown',
     exportSvg: '导出 SVG', exportSvgFailed: '无法将此图表导出为 SVG。',
     replaceImage: '替换…', replaceImageFailed: '无法替换此图片。', copyImageAddress: '复制图片地址',
+    copyAbsolutePath: '复制绝对路径',
     copyCode: '复制源码', copyImage: '复制为图片', copyingImage: '正在复制图片…', copiedImage: '已复制图片', copyImageFailed: '无法复制图片，请重试。', copied: '已复制', copy: '复制', selectAllCode: '全选', all: '全选',
     pasteOptions: '粘贴选项', pasteKeepFormatting: '保留常用格式', pasteKeepText: '仅保留文字',
     codeLines: (count: number) => `${count} 行`,

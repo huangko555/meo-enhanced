@@ -31,7 +31,7 @@ import {
 import { isSupportedHtmlTag, isCustomHtmlTag } from '../../../src/shared/htmlPolicy';
 import { createHtmlDocumentStyles, collectHtmlDocumentStyles, readHtmlDocumentStyles } from './htmlDocumentStyles';
 import { usesBackgroundMarkdownStructure } from '../editor/backgroundMarkdownStructure';
-import { resolveHtmlResources } from './htmlResources';
+import { resolveHtmlResources, restoreNativeImageSources } from './htmlResources';
 import { rememberHtmlNativeContent, renderHtmlFragment, updateHtmlContentDom } from './htmlContentDom';
 import { latexDelimitersFacet } from '../editor/mathSyntaxPreference';
 import { isExternalDocumentPresentation } from '../editor/externalDocumentPresentation';
@@ -44,7 +44,7 @@ import { currentSyntaxTree, resolvedSyntaxTree, resolvedSyntaxTreeAt, visitMarkd
 import { indexOrderedSourceRanges, indexSourceRanges } from './sourceRangeIndex';
 import { getViewportController } from './viewportController';
 import { ImageWidget, disposeImagePresentations, resolveConfiguredImageSrc } from './images';
-import { getImagePresentationFactory } from '../editor/imagePresentation';
+import { getImagePresentationFactory, imagePresentationFactoryFacet } from '../editor/imagePresentation';
 import { getDetailsBlocks, toggleDetailsBlock } from './detailsBlocks';
 import { UiLanguageSensitiveWidget, uiLanguageFacet } from '../editor/uiLanguage';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
@@ -995,12 +995,20 @@ function attachHtmlResources(root: HTMLElement, view: EditorView): void {
   const signal = controller.signal;
   resolveHtmlResources(root, { signal,
     resolve: resolveConfiguredImageSrc,
+    imageSource: view.state.facet(imagePresentationFactoryFacet)?.reload.source,
     commit: apply => {
       if (signal.aborted || !root.isConnected) return;
       const viewport = getViewportController(view);
       if (viewport) viewport.preserveDocumentAnchorWhileMutation(apply, true);
       else apply();
     } });
+}
+
+export function reloadHtmlImages(view: EditorView): void {
+  for (const content of view.dom.querySelectorAll<HTMLElement>('.meo-md-html-content')) {
+    const root = content.parentElement;
+    if (root && htmlResourceControllers.has(root) && restoreNativeImageSources(root)) attachHtmlResources(root, view);
+  }
 }
 
 function disposeHtmlResources(root: HTMLElement): void {

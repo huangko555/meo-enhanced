@@ -1,4 +1,4 @@
-import { ListFilter } from 'lucide';
+import { findIcons } from '../adapters/commandIcons';
 import { createSelectionReviewDialog } from '../adapters/reviewDialog';
 import type { ReplaceReview } from '../application/replaceReview';
 import type { UiStrings } from '../application/uiLanguage';
@@ -10,7 +10,7 @@ const maximumUnvirtualizedRows = 32;
 const maximumScrollHeight = 10_000_000;
 
 export function createReplaceReviewDialog(getStrings: () => UiStrings, onApply: (replaced: number | null) => void) {
-  const modal = createSelectionReviewDialog('replace-review-dialog', ListFilter, closeReview);
+  const modal = createSelectionReviewDialog('replace-review-dialog', findIcons.review, closeReview);
   const { dialog, all, confirm } = modal;
   const viewport = document.createElement('div');
   viewport.className = 'replace-review-viewport';

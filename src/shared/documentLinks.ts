@@ -11,17 +11,12 @@ import { safeDecodeURIComponent } from '../agents/resourceMatching';
 import { WIKI_IMAGE_SCHEME, WIKI_LINK_SCHEME, wikiTargetFromImageSrc } from '../foundation/wikiReference';
 import { resolveWikiResource } from '../host/wikiResources';
 import { canResolveImageFromRoot, getImagePathCandidates } from '../host/imagePaths';
-import { normalizeLinkDestination, isLikelyLocalLinkDestination } from '../foundation/linkDestination';
+import { normalizeLinkDestination, isLikelyLocalLinkDestination, isLocalImagePath } from '../foundation/linkDestination';
 import { markdownPathTarget, resolveMarkdownReference } from '../host/markdownPathTargets';
 import { isMarkdownDocumentPath, MARKDOWN_EDITOR_VIEW_TYPE } from './extensionConfig';
 
-const ALLOWED_IMAGE_SRC_RE = /^(?:https?:|data:|blob:|vscode-webview:|vscode-webview-resource:|vscode-resource:)/i;
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 const WINDOWS_ABSOLUTE_PATH_RE = /^[a-z]:[\\/]/i;
-// Preview's Markdown renderer URI-encodes backslashes before requesting an
-// image. Classify that drive path before interpreting the colon as a scheme;
-// resolveLocalImageUri still decodes the filesystem path exactly once.
-const WINDOWS_IMAGE_PATH_RE = /^[a-z]:(?:[\\/]|%5c|%2f)/i;
 
 export async function openExternalLink(rawHref: string): Promise<void> {
   try {
@@ -36,15 +31,28 @@ export async function openExternalLink(rawHref: string): Promise<void> {
   }
 }
 
-export async function openImageExternally(rawUrl: string, documentUri: vscode.Uri): Promise<void> {
+async function resolveImageFile(rawUrl: string, documentUri: vscode.Uri) {
   const wikiTarget = wikiTargetFromImageSrc(rawUrl);
-  const localImageUri = wikiTarget === null ? await resolveLocalImageTargetUri(rawUrl, documentUri)
+  return wikiTarget === null ? resolveLocalImageTargetUri(rawUrl, documentUri)
     : (await resolveWikiResource(wikiTarget, documentUri)).uri;
+}
+
+export async function copyImageAbsolutePath(rawUrl: string, documentUri: vscode.Uri): Promise<void> {
+  const uri = await resolveImageFile(rawUrl, documentUri);
+  if (uri?.scheme !== 'file' || !path.isAbsolute(uri.fsPath)
+    || !((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.File)) {
+    throw new Error('Image file unavailable');
+  }
+  await vscode.env.clipboard.writeText(uri.fsPath);
+}
+
+export async function openImageExternally(rawUrl: string, documentUri: vscode.Uri): Promise<void> {
+  const localImageUri = await resolveImageFile(rawUrl, documentUri);
   if (localImageUri) {
     await openLocalImageWithSystemApp(localImageUri);
     return;
   }
-  if (wikiTarget !== null) return;
+  if (rawUrl.startsWith(WIKI_IMAGE_SCHEME)) return;
   if (isLikelyLocalLinkDestination(rawUrl)) {
     console.warn('[meo] Local image target not found', { url: rawUrl });
     return;
@@ -246,12 +254,8 @@ export async function resolveWebviewImageSrc(
     return `https:${trimmed}`;
   }
 
-  if (ALLOWED_IMAGE_SRC_RE.test(trimmed)) {
-    return trimmed;
-  }
-
   const wikiTarget = wikiTargetFromImageSrc(trimmed);
-  if (wikiTarget === null && SCHEME_RE.test(trimmed) && !/^file:/i.test(trimmed) && !WINDOWS_IMAGE_PATH_RE.test(trimmed)) {
+  if (wikiTarget === null && !isLocalImagePath(trimmed)) {
     return trimmed;
   }
 
@@ -394,12 +398,7 @@ export function collectWebviewImageResourceRoots(documentText: string, documentU
 
 function resolveLocalImageUri(rawUrl: string, documentUri: vscode.Uri): vscode.Uri | null {
   const trimmed = rawUrl.trim();
-  if (!trimmed || /^\/\//.test(trimmed) || ALLOWED_IMAGE_SRC_RE.test(trimmed)) {
-    return null;
-  }
-  if (SCHEME_RE.test(trimmed) && !/^file:/i.test(trimmed) && !WINDOWS_IMAGE_PATH_RE.test(trimmed)) {
-    return null;
-  }
+  if (!isLocalImagePath(trimmed)) return null;
 
   const [pathPart = ''] = trimmed.split(/[?#]/, 1);
   if (!pathPart) return null;
