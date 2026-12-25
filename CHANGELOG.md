@@ -7,6 +7,12 @@ Optimized project. New MEO Enhanced releases start from version 0.1.0.
 
 - Drag a table’s row or column handle to select a range in Live mode. Release to open the menu for that range, or press Esc to cancel.
 - See how many rows and columns you’ve selected as you drag. Tables scroll automatically near the edges, even when the starting cell or selection extends beyond the visible area.
+- Copy the absolute path of a local image, including images embedded with Wiki syntax. Reloading a document from disk also refreshes its local images.
+- Find keeps the active result visible below the search panel and preserves it when you switch modes. Updated icons distinguish search options, replacement actions and replacement review.
+- Move across the outline without flashing its controls. Pause over it to show the scrollbar, including in version history and side-by-side comparisons.
+- Fixed backward jumps when scrolling past additions and deletions in side-by-side comparisons. Preview also keeps your reading position more accurately when text reflows.
+- Improved caret placement, selection and undo around tables and other rendered blocks in Live mode.
+- Toolbar menus remain reachable in narrow split editors. Block menus avoid unnecessary scrollbars at fractional zoom levels.
 - Removed the dotted outline around the main editor when it has focus.
 
 ## 0.4.17
