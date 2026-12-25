@@ -46,6 +46,7 @@
     "test-cursor-after-enter.ts",
     "test-display-math-gutter-paint.ts",
     "test-ime-composition.ts",
+    "test-live-pointer-layout.ts",
     "test-ordered-list-sync.ts",
     "test-preview-shortcuts-production.ts",
     "test-save-as-view-state-browser.ts",

@@ -4,8 +4,12 @@ type LivePointerSelection = {
   active: boolean;
   preservedLine: number | null;
   awaitingSelection?: true;
-  marginCaret?: number;
+  margin?: { edge: number; caret: number };
 };
+
+export function movedBeyondMarginClick(start: MouseEvent, current: MouseEvent): boolean {
+  return Math.hypot(current.clientX - start.clientX, current.clientY - start.clientY) > 3;
+}
 
 export const setLivePointerSelectionActiveEffect = StateEffect.define<LivePointerSelection>();
 
@@ -26,8 +30,10 @@ export const livePointerSelectionActiveField = StateField.define<LivePointerSele
       presentationSelection: value.presentationSelection && transaction.docChanged
         ? value.presentationSelection.map(transaction.changes) : value.presentationSelection
     };
-    return value.presentationSelection && transaction.docChanged
-      ? { ...value, presentationSelection: value.presentationSelection.map(transaction.changes) } : value;
+    if (!value.presentationSelection || !transaction.docChanged) return value;
+    const { changes } = transaction;
+    return { ...value, presentationSelection: value.presentationSelection.map(changes),
+      margin: value.margin && { edge: changes.mapPos(value.margin.edge), caret: changes.mapPos(value.margin.caret) } };
   }
 });
 

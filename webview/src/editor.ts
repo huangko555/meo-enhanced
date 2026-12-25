@@ -39,10 +39,10 @@ import { documentEdit, documentSnapshot } from './adapters/documentSnapshot';
 import type { DocumentText, DocumentTextEdit } from '../../src/foundation/documentSnapshot';
 import { EditorView, keymap, highlightActiveLine, lineNumbers, highlightActiveLineGutter, scrollPastEnd, type Command, type ViewUpdate } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
-import { cursorDocStart, cursorPageDown, cursorPageUp, standardKeymap, simplifySelection, history, indentMore, indentLess, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
+import { cursorDocEnd, cursorDocStart, cursorPageDown, cursorPageUp, standardKeymap, simplifySelection, history, indentMore, indentLess, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { createHistorySource } from './editor/historySource';
 import { markdownKeymap } from '@codemirror/lang-markdown';
-import { boundedMarkdownInputPrefix, editorMarkdownLanguage, getEditorMarkdownLanguage, liveBlockMarginCaret } from './liveMode';
+import { boundedMarkdownInputPrefix, editorMarkdownLanguage, getEditorMarkdownLanguage, liveBlockMargin, liveReplacementAt } from './liveMode';
 import { indentUnit, syntaxTree, forceParsing, type Language } from '@codemirror/language';
 import { sourceHighlightStyle } from './theme';
 import { viewportSyntaxHighlighting } from './editor/viewportSyntaxHighlighting';
@@ -65,7 +65,7 @@ import { commitObservedEditorSize, flushEditorLayout } from './editor/layoutMeas
 import { documentWorkLimits } from '../../src/foundation/largeDocument';
 import { uiLanguageFacet } from './editor/uiLanguage';
 import { canPresentLiveLine, isLiveListItemAt, liveModeExtensions, moveLiveHtmlBreakLineEnd, preserveLiveDecorationsForSearchEffect, presentLiveHistoryText, presentOpeningLiveSection, publishPreparedLivePresentation, refreshLiveDecorationsAfterSearchEffect, setLiveDocumentIdleEffect } from './liveMode';
-import { setLivePointerSelectionActiveEffect } from './editor/livePointerSelection';
+import { movedBeyondMarginClick, setLivePointerSelectionActiveEffect } from './editor/livePointerSelection';
 import { detailsBlockStateExtensions } from './helpers/detailsBlocks';
 import { insertMountedTableCellBreak } from './helpers/tables';
 import { planCodeBlockRemoval, resolveCodeLanguage, sourceCodeBlockLines } from './helpers/codeBlocks';
@@ -155,6 +155,7 @@ import {
   refreshMountedTableUiLanguage,
   flushMountedTableLayouts,
   focusMountedTableInput,
+  pasteMountedTableInput,
   mountedTableEntryInput,
   mountedTableInputsForLine,
   tableUsableViewportBounds,
@@ -433,6 +434,7 @@ function* createEditorSteps({
   let capturedPointerId: number | null = null;
   let selectionMenuPointerId: number | null = null;
   let liveSelectionPointerId: number | null = null;
+  let marginDrag: { start: PointerEvent; doc: Text; edge: number; initial: EditorSelection } | null = null;
   let tablePointerFocus: { pointerId: number; nativeTarget: HTMLElement | null;
     released?: boolean; isCurrent?: () => boolean } | null = null;
   let gitDiffSelectionPointerId: number | null = null;
@@ -453,6 +455,22 @@ function* createEditorSteps({
   let currentMode: EditableEditorMode = startMode;
   let sourcePaging = false;
   const withPageNavigation = (command: Command): Command => editorView => {
+    if (currentMode === 'live' && (command === cursorPageUp || command === cursorPageDown)
+      && editorView.state.selection.ranges.length === 1 && editorView.state.selection.main.empty) {
+      // The destination may still be a height placeholder outside the mounted
+      // viewport. Consult the decoration index before paging across it.
+      const forward = command === cursorPageDown, bounds = editorViewportBounds(editorView);
+      const edge = forward ? bounds.bottom + bounds.height : bounds.top - bounds.height;
+      const next = editorView.elementAtHeight(edge - editorView.documentTop);
+      const table = readingTable(editorView.contentDOM)
+        ?? (next.height > bounds.height ? liveReplacementAt(editorView.state, next.from) : null);
+      if (table?.table) {
+        const page = viewportController.tablePageAnchor(editorView.state.doc.lineAt(table.from).number, forward);
+        editorView.dispatch({ selection: { anchor: page.position }, annotations: editorManagedScroll.of(true) });
+        viewportController.restoreDocumentAnchor(page, undefined, { force: true });
+        return true;
+      }
+    }
     sourcePaging = currentMode === 'source';
     try { return command(editorView); }
     finally { sourcePaging = false; }
@@ -932,6 +950,38 @@ function* createEditorSteps({
     return mountedTableEntryInput(wrap, direction) ?? null;
   };
 
+  const focusTableEdge = (editorView: EditorView, pos: number, first: boolean, step: -1 | 0 | 1 = 0) => {
+    const { doc } = editorView.state;
+    if (currentMode !== 'live' || tableInteractionActive || pos < 0 || pos > doc.length) return false;
+    const block = liveReplacementAt(editorView.state, pos);
+    if (!block?.table) return false;
+    // A reading jump may already target a row deep inside the table. Only
+    // the delimiter row has no input and must use the header instead.
+    const line = doc.lineAt(pos).number, header = doc.lineAt(block.from).number;
+    let target = line === header + 1 ? header : line;
+    if (step) {
+      target += step;
+      if (target === header + 1) target += step;
+      // At the outer edge let document navigation reach adjacent prose.
+      if (target < header || target > doc.lineAt(block.to).number) {
+        if (target >= 1 && target <= doc.lines) return false;
+        target = line === header + 1 ? header : line;
+      }
+    }
+    const inputs = mountedTableInputsForLine(editorView, target);
+    const input = first ? inputs[0] : inputs.at(-1);
+    return focusMountedTableInput(input ?? null, first ? 0 : null);
+  };
+
+  const enterTableHorizontally = (editorView: EditorView, forward: boolean) => {
+    const { doc, selection } = editorView.state;
+    if (currentMode !== 'live' || !selection.main.empty || selection.ranges.length !== 1) return false;
+    const head = selection.main.head, line = doc.lineAt(head);
+    if (head === (forward ? line.from : line.to) && focusTableEdge(editorView, head, forward)) return true;
+    if (head === (forward ? doc.length : 0)) return focusTableEdge(editorView, head, !forward);
+    return head === (forward ? line.to : line.from) && focusTableEdge(editorView, head + (forward ? 1 : -1), forward);
+  };
+
   const tryEnterAdjacentTable = (editorView: EditorView, direction: 'up' | 'down') => {
     if ((direction !== 'down' && direction !== 'up') || currentMode !== 'live' || tableInteractionActive) {
       return false;
@@ -1107,6 +1157,7 @@ function* createEditorSteps({
   };
 
   const clearPointerSelection = (preserveGitDiffDomain = false, preserveTableFocus: 'held' | 'released' | false = false) => {
+    marginDrag = null;
     if (!preserveTableFocus || !tablePointerFocus ||
       (preserveTableFocus === 'released') !== (tablePointerFocus.released === true)) tablePointerFocus = null;
     quoteContentClick = null;
@@ -1666,6 +1717,79 @@ function* createEditorSteps({
     emitSelectionChange();
     return true;
   };
+
+  // Reading jumps intentionally keep document focus. The first editing
+  // intent must transfer it to the indicated row before the browser looks
+  // outside the replacement for an editable text node.
+  const readingTable = (target: EventTarget | null) => {
+    if (target !== view.contentDOM || currentMode !== 'live' || tableInteractionActive || view.state.readOnly) return null;
+    const { selection } = view.state;
+    if (selection.ranges.length !== 1 || !selection.main.empty) return null;
+    const block = liveReplacementAt(view.state, selection.main.head);
+    return block?.table ? block : null;
+  };
+  const enterReadingTableCell = (target: EventTarget | null) => {
+    if (!readingTable(target)) return null;
+    const { selection, doc } = view.state, { head } = selection.main;
+    const line = doc.lineAt(head);
+    if (head > line.from && head < line.to && restoreTableModeSelection(selection.main, true)) return getActiveTableInput();
+    return focusTableEdge(view, head, head !== line.to) ? getActiveTableInput() : null;
+  };
+  // Start native character/word selection in the cell. Capture is necessary:
+  // a handled CodeMirror key would also cancel the browser's selection action.
+  const onReadingTableSelectionKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.target !== view.contentDOM) return;
+    const mac = webviewShortcutPlatform === 'mac';
+    if (mac && (event.metaKey || event.ctrlKey) && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) return;
+    if (!mac && event.altKey) return;
+    const arrow = event.key.startsWith('Arrow');
+    const word = mac ? event.altKey || event.metaKey : event.ctrlKey;
+    const native = arrow && (event.shiftKey || word) || event.shiftKey && !event.ctrlKey && !event.metaKey
+      && ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key);
+    if (!native) return;
+    if (enterReadingTableCell(event.target)) event.stopPropagation();
+    else if (word && !event.shiftKey && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')
+      && enterTableHorizontally(view, event.key === 'ArrowRight')) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+  const tableReadingInput = EditorView.domEventHandlers({
+    keydown(event) {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false;
+      if (event.key === 'Tab' || event.key === 'Home' || event.key === 'End') {
+        return !!readingTable(event.target) && focusTableEdge(view, view.state.selection.main.head,
+          event.key === 'Home' || event.key === 'Tab' && !event.shiftKey);
+      }
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        return !!readingTable(event.target) && focusTableEdge(view, view.state.selection.main.head,
+          true, event.key === 'ArrowUp' ? -1 : 1);
+      }
+      if (event.key === 'Enter') return !!enterReadingTableCell(event.target);
+      if (event.key.length === 1 || event.key === 'Process' || event.key === 'Dead') enterReadingTableCell(event.target);
+      return false;
+    },
+    beforeinput(event) {
+      if (!event.cancelable || event.inputType !== 'insertText' || !event.data || event.isComposing) return false;
+      const input = enterReadingTableCell(event.target);
+      if (!input) return false;
+      const { selectionStart, selectionEnd, value } = input;
+      return updateActiveTableInput(input, value.slice(0, selectionStart) + event.data + value.slice(selectionEnd),
+        selectionStart + event.data.length);
+    },
+    compositionstart(event) {
+      return !!enterReadingTableCell(event.target);
+    },
+    paste(event) {
+      const clipboardData = event.clipboardData;
+      if (!clipboardData || clipboardData.files.length) return false;
+      const input = enterReadingTableCell(event.target);
+      if (!input) return false;
+      if (pasteMountedTableInput(input, event)) return true;
+      const text = clipboardData.getData('text/plain');
+      return !!text && insertPlainClipboardText(view, text, () => null);
+    }
+  });
 
   const updateFormattedTableRange = (input: HTMLTextAreaElement, value: string, from: number, to: number) =>
     input.selectionDirection === 'backward'
@@ -2615,6 +2739,7 @@ function* createEditorSteps({
       EditorState.tabSize.of(4),
       indentUnit.of('  '),
       inputAssistanceCompartment.of(inputAssistanceFacet.of(initialInputAssistance)),
+      Prec.highest(tableReadingInput),
       Prec.highest(htmlCommentEditing),
       Prec.highest(typingAssistance),
       Prec.highest(pasteAssistance(
@@ -2648,8 +2773,8 @@ function* createEditorSteps({
             && isLiveListItemAt(state, state.doc.line(line.number + 1).from)
             && handleDeleteBeforeEmptyListItem(view);
         } },
-        { key: 'ArrowLeft', run: (view) => tryMoveAcrossRenderedBlockSource(view, false, false) || isLiveMode(view) && handleArrowLeftAtListContentStart(view) },
-        { key: 'ArrowRight', run: (view) => tryMoveAcrossRenderedBlockSource(view, true, false) || isLiveMode(view) && handleArrowRightAtListLineStart(view) },
+        { key: 'ArrowLeft', run: (view) => enterTableHorizontally(view, false) || tryMoveAcrossRenderedBlockSource(view, false, false) || isLiveMode(view) && handleArrowLeftAtListContentStart(view) },
+        { key: 'ArrowRight', run: (view) => enterTableHorizontally(view, true) || tryMoveAcrossRenderedBlockSource(view, true, false) || isLiveMode(view) && handleArrowRightAtListLineStart(view) },
         {
           key: 'Enter',
           run: (view) =>
@@ -2670,16 +2795,33 @@ function* createEditorSteps({
         { key: 'Escape', run: simplifySelection },
         ...standardKeymap.map(binding => {
           if (binding.key === 'Enter') return { ...binding, run: insertLiteralSourceNewline, shift: insertLiteralSourceNewline };
-          if (binding.run === cursorDocStart) return { ...binding, run: (target: EditorView) => {
-            if (currentMode !== 'live') return cursorDocStart(target);
+          if (binding.run === cursorDocStart || binding.run === cursorDocEnd) return { ...binding, run: (target: EditorView) => {
+            const start = binding.run === cursorDocStart;
+            const move = start ? cursorDocStart : cursorDocEnd;
+            if (currentMode !== 'live') return move(target);
+            const pos = start ? 0 : target.state.doc.length;
+            const band = navigationPresentationEffect(target.state, pos);
+            const current = viewportController.beginNavigationReveal();
+            // Mount a distant table in the same navigation transaction. The
+            // next key can arrive before the old viewport's placeholders retire.
+            if (band && getLiveRenderedBlockAtLine(target.state, start ? 1 : target.state.doc.lines)?.kind === 'table') {
+              target.dispatch({ selection: { anchor: pos }, effects: band, scrollIntoView: true, userEvent: 'select' });
+            } else move(target);
+            // A body caret beside a replacement has no native DOM text target.
+            // Otherwise Chromium can type on the opposite side of the table.
+            if (focusTableEdge(target, target.state.selection.main.head, start)) {
+              // The new native caret would otherwise retain its small inset
+              // after CodeMirror has already revealed the document start.
+              if (start) viewportController.lockScrollTop(0);
+              return true;
+            }
+            if (!start) return true;
             // Nearest-caret scrolling can clip the first diagram after a
             // distant jump. Document start owns the top of the whole block.
-            const current = viewportController.beginNavigationReveal();
-            const handled = cursorDocStart(target);
             requestAnimationFrame(() => {
               if (current() && target.state.selection.main.head === 0) target.scrollDOM.scrollTop = 0;
             });
-            return handled;
+            return true;
           } };
           if (binding.run === cursorPageUp || binding.run === cursorPageDown) {
             return { ...binding, run: withPageNavigation(binding.run), shift: binding.shift && withPageNavigation(binding.shift) };
@@ -2783,16 +2925,19 @@ function* createEditorSteps({
             return false;
           }
 
-          const marginCaret = currentMode === 'live' && target === view.contentDOM && isPlainPrimaryPointerEvent(event)
-            ? liveBlockMarginCaret(view, event.clientY) : undefined;
-          if (marginCaret === null) {
+          const margin = currentMode === 'live' && target === view.contentDOM ? liveBlockMargin(view, event) : undefined;
+          if (margin?.caret === null) {
+            // There is no safe click target. Suppress native focus, but keep
+            // the original boundary available for an intentional drag.
+            marginDrag = { start: event, doc: view.state.doc, edge: margin.edge, initial: view.state.selection };
+            view.dom.setPointerCapture?.(event.pointerId);
             event.preventDefault();
             return true;
           }
 
           inlineCodeClick = {
             pointerId: event.pointerId,
-            ...(currentMode === 'live' ? { nativeHit: nativePointerCaretHit(view, event) } : {}),
+            ...(currentMode === 'live' && !margin ? { nativeHit: nativePointerCaretHit(view, event) } : {}),
             inInlineCode: Boolean(
               currentMode === 'live' &&
               targetElement?.closest('.meo-md-inline-code')
@@ -2800,7 +2945,7 @@ function* createEditorSteps({
           };
 
           if (currentMode === 'live') {
-            const pointerPos = marginCaret ?? sourceLinePositionAtTarget(view, event.target)
+            const pointerPos = margin?.caret ?? sourceLinePositionAtTarget(view, event.target)
               ?? view.posAtCoords({ x: event.clientX, y: event.clientY });
             const pointerLine = pointerPos === null ? null : view.state.doc.lineAt(pointerPos).number;
             const preservedLine = pointerLine !== null && view.state.selection.ranges.some(
@@ -2812,7 +2957,7 @@ function* createEditorSteps({
             view.dispatch({
               // pointerdown precedes CodeMirror's mousedown hit test. Hiding
               // the old source line here can move the glyph being clicked.
-              effects: setLivePointerSelectionActiveEffect.of({ active: true, preservedLine, awaitingSelection: true, marginCaret })
+              effects: setLivePointerSelectionActiveEffect.of({ active: true, preservedLine, awaitingSelection: true, margin })
             });
           }
 
@@ -3194,6 +3339,7 @@ function* createEditorSteps({
   };
   onEditorPointerDown = (event) => {
     if (event.button === 0) {
+      marginDrag = null;
       tablePointerFocus = null;
       suppressRenderedBlockPointerFocus(view.dom);
       if (currentMode === 'live' && event.target instanceof Element &&
@@ -3248,11 +3394,25 @@ function* createEditorSteps({
   view.dom.addEventListener('focus', onEditorFocusCapture, true);
   view.dom.addEventListener('focusout', onEditorFocusOut, true);
   view.dom.addEventListener('pointerdown', onEditorPointerDown, true);
+  view.dom.addEventListener('keydown', onReadingTableSelectionKey, true);
   emitGitDiffSummary(view.state);
   if (startMode === 'live') tableColumnWidthAdapter.adapter.acquire();
   // CodeMirror deliberately suppresses editor handlers for some block widgets.
   // Native listeners keep hover behavior consistent across code, Mermaid, and math blocks.
   onBlockActionPointerMove = (event) => {
+    if (marginDrag?.start.pointerId === event.pointerId) {
+      const { start, edge, doc, initial } = marginDrag;
+      if (!(event.buttons & 1) || doc !== view.state.doc || currentMode !== 'live') marginDrag = null;
+      else {
+        const head = movedBeyondMarginClick(start, event)
+          ? view.posAtCoords({ x: event.clientX, y: event.clientY }, false) : edge;
+        const selection = head === edge ? initial : EditorSelection.single(edge, head);
+        if (!selection.eq(view.state.selection)) {
+          view.dispatch({ selection, userEvent: 'select.pointer' });
+          if (head !== edge) view.focus();
+        }
+      }
+    }
     updateBlockActionToolbarHover(event, view);
     // Applying the descendant cursor override invalidates every mounted table
     // cell's style. A caret click is not a drag and needs no subtree restyle.
@@ -3281,11 +3441,15 @@ function* createEditorSteps({
   // CodeMirror filters events owned by embedded editors. Their projected
   // changes still belong to this document and must share its IME save boundary.
   const onNestedComposition = (event: Event) => {
+    // Focus can move from a reading position to a textarea between
+    // compositionstart and the first native preedit.
+    const compositionStarted = event.type === 'compositionstart' || (!historyCompositionActive
+      && event instanceof InputEvent && event.isComposing && event.target instanceof HTMLTextAreaElement);
     const compositionEnded = event.type === 'compositionend' || event.type === 'blur'
       || (event.type === 'beforeinput' && event instanceof InputEvent
         && event.inputType === 'insertText' && !event.isComposing);
-    if (event.type === 'compositionstart' || compositionEnded) {
-      historyCompositionActive = event.type === 'compositionstart';
+    if (compositionStarted || compositionEnded) {
+      historyCompositionActive = compositionStarted;
       emitHistoryAvailability();
       if (compositionEnded) {
         queueMicrotask(() => { if (!editorDestroyed) emitHistoryAvailability(); });
@@ -3408,7 +3572,7 @@ function* createEditorSteps({
       const target = {
         state: view.state,
         dispatch(transaction: Transaction) {
-          changedRange = changedCodeMirrorDocumentRange(beforeDocument, transaction.newDoc);
+          changedRange = changedCodeMirrorDocumentRange(beforeDocument, transaction.newDoc, transaction.changes);
           const listTarget = readListHistoryFocus(transaction.state);
           const tableTarget = tableHistoryFocusAdapter.read(transaction.state);
           const historySelection = historySelectionAdapter.read(transaction.state);
@@ -3923,6 +4087,7 @@ function* createEditorSteps({
     onSelectionChange?.({ visible: false });
   };
   onWindowLostPointerCapture = (event) => {
+    if (marginDrag?.start.pointerId === event.pointerId) marginDrag = null;
     if (tablePointerFocus?.pointerId === event.pointerId && !tablePointerFocus.released) tablePointerFocus = null;
   };
   onWindowBlur = () => {
@@ -4448,6 +4613,12 @@ function* createEditorSteps({
       // restores that selection as well as focus; DOM focus alone cannot do so.
       const focusedView = target?.isConnected && view.contentDOM.contains(target) ? EditorView.findFromDOM(target) : null;
       if (focusedView && target === focusedView.contentDOM) {
+        // The default first-line cursor may be inside a replaced table. Only
+        // initial focus owns this choice. Preserve later clicks and returns.
+        const { selection } = view.state;
+        if (focusedView === view && !lastFocusedEditorTarget && view.scrollDOM.scrollTop === 0
+          && selection.ranges.length === 1 && selection.main.empty && selection.main.head === initialCursorPos
+          && focusTableEdge(view, 0, true)) return;
         focusedView.focus();
         return;
       }
@@ -4481,6 +4652,7 @@ function* createEditorSteps({
       if (onEditorFocusCapture) view.dom.removeEventListener('focus', onEditorFocusCapture, true);
       if (onEditorFocusOut) view.dom.removeEventListener('focusout', onEditorFocusOut, true);
       if (onEditorPointerDown) view.dom.removeEventListener('pointerdown', onEditorPointerDown, true);
+      view.dom.removeEventListener('keydown', onReadingTableSelectionKey, true);
       for (const event of nestedCompositionEvents) view.dom.removeEventListener(event, onNestedComposition, true);
       view.dom.classList.remove('meo-pointer-selecting');
       gitDiffOverviewRuler?.destroy();
@@ -4994,7 +5166,10 @@ function* createEditorSteps({
       }
       return true;
     },
-    pastePlainText(text: string) { return insertPlainClipboardText(view, text, (view, text) => mermaidPasteText(view, text) ?? displayMathPasteText(view, text)); },
+    pastePlainText(text: string) {
+      if (text) enterReadingTableCell(view.dom.ownerDocument.activeElement);
+      return insertPlainClipboardText(view, text, (view, text) => mermaidPasteText(view, text) ?? displayMathPasteText(view, text));
+    },
     trackImageDrop(position: number) {
       const drop = { position };
       pendingImageDrops.add(drop);
@@ -5793,7 +5968,17 @@ function insertKbd(
   return toggleInlineWrapper(view, selection, '<kbd>', '</kbd>', userEvent);
 }
 
-const changedCodeMirrorDocumentRange = (before: Text, after: Text): { from: number; to: number } | null => {
+const changedCodeMirrorDocumentRange = (before: Text, after: Text, changes: ChangeDesc): { from: number; to: number } | null => {
+  // Equal adjacent characters (especially blank lines beside tables) make a
+  // text diff ambiguous. A single insertion/deletion has an exact native
+  // location. Keep trimming shared text for replacements and compound edits.
+  let count = 0, exact: { from: number; to: number } | undefined;
+  changes.iterChangedRanges((oldFrom, oldTo, from, to) => {
+    count++;
+    if (count === 1 && (oldFrom === oldTo || from === to)) exact = { from, to };
+  });
+  if (count === 1 && exact) return exact;
+
   const sharedLength = Math.min(before.length, after.length);
   let prefixLow = 0;
   let prefixHigh = sharedLength;

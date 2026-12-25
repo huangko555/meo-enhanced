@@ -265,7 +265,10 @@ function htmlHasVisibleContent(source: string, styled = false): boolean {
 
 function selectedHtmlBlock(state: EditorState): HtmlEditingRange | undefined {
   if (blockReadingFocusAt(state)?.kind === 'html' || searchSelection(state) === 'cleared') return undefined;
-  const { head } = sourcePresentationSelection(state).main;
+  const { head, empty } = sourcePresentationSelection(state).main;
+  // Extending a selection to the outside edge must not open the source
+  // and move the preview underneath the next pointer hit.
+  const inside = (from: number, to: number) => head < to && (head > from || empty && head === from);
   // This guard runs during every native edit/selection transaction. Ordinary
   // Markdown must not complete the whole parse or rediscover unrelated HTML.
   const tree = currentSyntaxTree(state);
@@ -282,12 +285,12 @@ function selectedHtmlBlock(state: EditorState): HtmlEditingRange | undefined {
     // Markdown syntax. Consult the existing index without starting a scan.
     const cached = renderableHtmlBlockCache.get(state.doc);
     if (!cached || cached.tree !== markdownStructureIdentity(tree) || cached.tabSize !== state.tabSize) return undefined;
-    return cached.index.between(head, head).find(block => head < block.to);
+    return cached.index.between(head, head).find(block => inside(block.from, block.to));
   }
-  const block = collectRenderableHtmlBlocks(state, tree).find(block => head >= block.from && head < block.to);
+  const block = collectRenderableHtmlBlocks(state, tree).find(block => inside(block.from, block.to));
   if (block) return block;
-  const details = getDetailsBlocks(state).find(block => head >= block.anchorFrom && head < block.anchorTo
-    || head >= block.closingFrom && head < block.closingTo);
+  const details = getDetailsBlocks(state).find(block => inside(block.anchorFrom, block.anchorTo)
+    || inside(block.closingFrom, block.closingTo));
   return details ? { from: details.sectionFrom, to: details.sectionTo } : undefined;
 }
 
@@ -1550,7 +1553,7 @@ const htmlEscapeKeymap = keymap.of([{
   }
 }]);
 
-function revealHtmlSourceForInput(view: EditorView, target: EventTarget | null): void {
+function revealHtmlSourceForInput(view: EditorView, target: EventTarget | null, deleting = false): void {
   if (target !== view.contentDOM || getHtmlEditingRange(view.state)) return;
   const selection = view.state.selection.main;
   // Native key/beforeinput guards only need the block containing this caret.
@@ -1559,7 +1562,11 @@ function revealHtmlSourceForInput(view: EditorView, target: EventTarget | null):
   const block = collectRenderableHtmlBlocks(view.state, tree, selection).find((block) => (
     selection.from >= block.from && selection.to <= block.to
   ));
-  if (block) enterHtmlSource(view, block);
+  if (!block) return;
+  // A navigation stop at the edge of a preview isn't an HTML edit. Keep
+  // that replacement in place for the shared block deletion guard.
+  if (deleting && block.visible && selection.empty && (selection.head === block.from || selection.head === block.to)) return;
+  enterHtmlSource(view, block);
 }
 
 // Reveal before both native input and CodeMirror editing commands. A rendered
@@ -1567,15 +1574,16 @@ function revealHtmlSourceForInput(view: EditorView, target: EventTarget | null):
 const htmlSourceInputHandlers = Prec.highest(EditorView.domEventHandlers({
   keydown(event, view) {
     const shortcut = (event.ctrlKey || event.metaKey) && !event.altKey && /^[vx]$/i.test(event.key);
-    const editingKey = ['Enter', 'Backspace', 'Delete'].includes(event.key) || (
+    const deleting = event.key === 'Backspace' || event.key === 'Delete';
+    const editingKey = deleting || event.key === 'Enter' || (
       !event.ctrlKey && !event.metaKey && !event.altKey &&
       (event.key.length === 1 || event.key === 'Process')
     );
-    if (shortcut || editingKey) revealHtmlSourceForInput(view, event.target);
+    if (shortcut || editingKey) revealHtmlSourceForInput(view, event.target, deleting);
     return false;
   },
   beforeinput(event, view) {
-    if (/^(insert|delete)/.test(event.inputType)) revealHtmlSourceForInput(view, event.target);
+    if (/^(insert|delete)/.test(event.inputType)) revealHtmlSourceForInput(view, event.target, event.inputType.startsWith('delete'));
     return false;
   },
   compositionstart(event, view) {

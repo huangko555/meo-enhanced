@@ -1,5 +1,5 @@
-import type { EditorSelection, Transaction } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { Transaction, type EditorSelection } from '@codemirror/state';
+import { BlockType, type EditorView } from '@codemirror/view';
 import { restoreEditorNativeSelection } from './layoutMeasurement';
 
 function nativeSelectionMatches(view: EditorView, selection: EditorSelection): boolean {
@@ -17,6 +17,23 @@ function nativeSelectionMatches(view: EditorView, selection: EditorSelection): b
  * steal focus from a widget, or interfere with composition and mode changes. */
 export function applyPrimaryEditorTransactions(transactions: readonly Transaction[], view: EditorView): void {
   const before = view.state;
+  // A window containing only replacements has no editable text node. On a
+  // keypress Chromium can collapse the native range into CodeMirror's virtual
+  // spacer. Its DOM offset maps to unrelated text, often document position 0.
+  const transaction = transactions.length === 1 ? transactions[0] : null;
+  if (transaction?.selection?.main.empty && transaction.selection.ranges.length === 1
+    && !transaction.docChanged && !transaction.effects.length && !transaction.reconfigured
+    && transaction.annotation(Transaction.userEvent) === 'select'
+    && before.selection.ranges.length === 1 && before.selection.main.empty
+    && view.hasFocus && !view.compositionStarted) {
+    const node = view.dom.ownerDocument.getSelection()?.focusNode;
+    if (node instanceof Element && node.parentNode === view.contentDOM && node.classList.contains('cm-gap')
+      && view.lineBlockAt(before.selection.main.head).type === BlockType.WidgetRange
+      && nativeSelectionMatches(view, transaction.selection)) {
+      restoreEditorNativeSelection(view);
+      return;
+    }
+  }
   const eligible = transactions.length > 0 && transactions.every(transaction =>
     !transaction.docChanged && !transaction.selection && !transaction.reconfigured)
     && view.dom.ownerDocument.activeElement === view.contentDOM && !view.compositionStarted

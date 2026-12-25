@@ -3180,6 +3180,18 @@ export class ViewportController {
     }, { settle: true, measuredLayout, retainOnLayout: options.retainOnLayout }, isCurrent);
   }
 
+  /** Page from a measured row at the visible edge, retaining some overlap
+   * even when the next page of a virtual table has never been mounted. */
+  tablePageAnchor(firstLine: number, forward: boolean): ViewportDocumentAnchor {
+    const viewport = this.view.scrollDOM.getBoundingClientRect();
+    const header = this.liveTableRowBounds(firstLine);
+    const height = header ? header.bottom - header.top : 0;
+    const inset = tableHeaderFitsStickyViewport(viewport.height, height) ? height : 0;
+    const anchor = this.captureEditorReadingAnchor(forward ? viewport.height - 1 : inset + 1);
+    const step = (viewport.height - inset) * .9;
+    return { ...anchor, viewportOffset: (anchor.viewportOffset ?? 0) + (forward ? -step : step) };
+  }
+
   /** CodeMirror exposes the entire replacement as one block. Use the row
    * height index for the first landing and the actual row on remeasurement. */
   revealTableRow(position: number, rowLine: number, align: 'center' | 'upper' | 'top' | 'nearest', isCurrent: () => boolean): void {

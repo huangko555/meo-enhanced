@@ -3210,10 +3210,15 @@ export const tableLineNumbers = ViewPlugin.fromClass(class {
   }
 });
 
-export function focusMountedTableInput(input: Element | null): boolean {
+export function focusMountedTableInput(input: Element | null, caret: number | null = null): boolean {
   if (!(input instanceof HTMLTextAreaElement)) return false;
   const shell = input.closest<HTMLElement>('.meo-md-html-table-shell');
-  return !!shell && tableDomOwners.get(shell)?.focusTableInput(input) === true;
+  return !!shell && tableDomOwners.get(shell)?.focusTableInput(input, caret) === true;
+}
+
+export function pasteMountedTableInput(input: HTMLTextAreaElement, event: ClipboardEvent): boolean {
+  const shell = input.closest<HTMLElement>('.meo-md-html-table-shell');
+  return !!shell && tableDomOwners.get(shell)?.pasteAtCell(input, event) === true;
 }
 const cellPreviewSignatures = new WeakMap<WidgetTableData, string>();
 
@@ -4623,6 +4628,22 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     return this.buildMatrixTransaction({ headerCells, rows, alignments }, dom, target, { preserveScrollPosition: true });
   }
 
+  pasteAtCell(node: Node, event: ClipboardEvent): boolean {
+    const targetCell = this.findCellElement(node);
+    const target = targetCell ? this.coordsFromCell(targetCell) : this.cellSelection.snapshot().anchor;
+    if (!target || !event.clipboardData || !this.view) return false;
+    const payload = readTableCellClipboard(event.clipboardData, this.view.state.facet(inputAssistanceFacet).pasteHtml);
+    if (!payload) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    const paste = payload === 'limit' ? null : planTablePaste({
+      row: target.row, column: target.col, height: this.tableData.rows.length + 1, width: this.tableData.colCount
+    }, payload);
+    if (paste) this.applyTablePaste(paste, target);
+    else this.view.dom.dispatchEvent(new Event(tablePasteLimitEvent));
+    return true;
+  }
+
   applyTablePaste(paste: TablePastePlan, target: CellCoords) {
     const view = this.view;
     if (!view) return;
@@ -4964,18 +4985,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
     const onPaste = (event: ClipboardEvent) => {
       if (!(event.target instanceof Node) || !table.contains(event.target)) return;
-      const targetCell = this.findCellElement(event.target);
-      const target = targetCell ? this.coordsFromCell(targetCell) : this.cellSelection.snapshot().anchor;
-      if (!target || !event.clipboardData || !this.view) return;
-      const payload = readTableCellClipboard(event.clipboardData, this.view.state.facet(inputAssistanceFacet).pasteHtml);
-      if (!payload) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const paste = payload === 'limit' ? null : planTablePaste({
-        row: target.row, column: target.col, height: this.tableData.rows.length + 1, width: this.tableData.colCount
-      }, payload);
-      if (paste) this.applyTablePaste(paste, target);
-      else this.view.dom.dispatchEvent(new Event(tablePasteLimitEvent));
+      this.pasteAtCell(event.target, event);
     };
 
     const onDragStart = (event: DragEvent) => {
@@ -6306,7 +6316,17 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       breakSuffixBeforeInput = null;
       captureInputViewportIntent();
     };
+    const beginComposition = () => {
+      if (this.destroyed || this.composition.active === input) return;
+      selectionBeforeInput = cellTextSelection(input);
+      this.composition.begin(input);
+      this.cancelPendingCellAutoCommit();
+    };
     const captureBeforeInput = (isComposing: boolean, editEnd = input.selectionEnd) => {
+      // The initial compositionstart can belong to the document when a
+      // reading caret hands input to this cell. Adopt the preedit before
+      // input or save can treat the first candidate as confirmed text.
+      if (isComposing) beginComposition();
       if (!isComposing && this.composition.active !== input) selectionBeforeInput = cellTextSelection(input);
       captureInputViewportIntent();
       const { value } = input;
@@ -6388,12 +6408,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         input.scrollTop = presentation.scrollTop;
       }
     });
-    input.addEventListener('compositionstart', () => {
-      if (this.destroyed) return;
-      selectionBeforeInput = cellTextSelection(input);
-      this.composition.begin(input);
-      this.cancelPendingCellAutoCommit();
-    });
+    input.addEventListener('compositionstart', beginComposition);
     input.addEventListener('compositionend', () => {
       if (!this.composition.finish(input)) return;
       this.updateCellLinePresentation(input);

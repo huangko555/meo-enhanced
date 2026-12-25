@@ -1,4 +1,4 @@
-import { layer, RectangleMarker } from '@codemirror/view';
+import { BlockType, layer, RectangleMarker } from '@codemirror/view';
 
 const cursorClass = 'cm-cursor cm-cursor-primary';
 
@@ -10,6 +10,9 @@ export const bodyCaret = layer({
   markers(view) {
     const range = view.state.selection.main;
     if (!view.hasFocus || !range.empty) return [];
+    // Navigation and focus restoration can leave a logical position in a
+    // replaced block. Its rectangle is not an editable text line.
+    if (view.lineBlockAt(range.head).type === BlockType.WidgetRange) return [];
     return RectangleMarker.forRange(view, cursorClass, range);
   },
   update(update, dom) {

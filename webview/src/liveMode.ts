@@ -14,11 +14,12 @@ import { liveViewportPresentationExtensions, restrictLiveWidgetPresentation, get
 import { undoDepth } from '@codemirror/commands';
 import { blockStickyHeaderExtension } from './helpers/blockStickyHeader';
 import { observeRenderedBlockImageAvailability } from './helpers/renderedBlockImage';
-import { livePointerSelectionActiveField, setLivePointerSelectionActiveEffect, sourcePresentationSelection } from './editor/livePointerSelection';
+import { livePointerSelectionActiveField, movedBeyondMarginClick, setLivePointerSelectionActiveEffect, sourcePresentationSelection } from './editor/livePointerSelection';
+import { editorViewportBounds } from './editor/editorViewportBounds';
 import { searchSelection } from './editor/searchPresentation';
 import { blockReadingFocusAt, enterBlockSource, initialBlockReading, isBlockInteractionEffect, isInFoldedChapter } from './editor/blockInteraction';
 import { bindWidgetClick, disposeWidgetClick } from './editor/widgetPointer';
-import { countColumn, RangeSet, RangeSetBuilder, StateEffect, StateField, EditorState, EditorSelection, Transaction, type ChangeDesc, type ChangeSet, type ChangeSpec, type Range, type Extension, type SelectionRange } from '@codemirror/state';
+import { countColumn, Prec, RangeSet, RangeSetBuilder, StateEffect, StateField, EditorState, EditorSelection, Transaction, type ChangeDesc, type ChangeSet, type ChangeSpec, type Range, type Extension, type SelectionRange } from '@codemirror/state';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { html } from '@codemirror/lang-html';
 import { Language, LanguageSupport, syntaxHighlighting } from '@codemirror/language';
@@ -597,46 +598,65 @@ function htmlBreakTailPosition(view: EditorView, event: MouseEvent, hit: { pos: 
   return liveHtmlBreakContentEnd(view.state, range.from);
 }
 
-// A hit in the content padding beside a replacement selects its source edge.
-// That edge has the widget's full height and exposes its delimiters to deletion.
-export function liveBlockMarginCaret(view: EditorView, y: number): number | null | undefined {
-  const height = y - view.documentTop;
-  const block = view.elementAtHeight(height);
-  if (block.type !== BlockType.WidgetRange || height < block.top || height >= block.bottom) return;
-  let handled = false;
-  view.state.field(liveDecorationField).between(block.from, block.from, (from, to, value) => {
-    if (from === block.from && to === block.to && (value.spec.meoTable || value.spec.meoHtmlBlock)) {
-      handled = true;
+export function liveReplacementAt(state: EditorState, position: number) {
+  let block: { from: number; to: number; table: boolean } | undefined;
+  state.field(liveDecorationField, false)?.between(position, position, (from, to, value) => {
+    if (value.spec.meoTable || value.spec.meoHtmlBlock) {
+      block = { from, to, table: !!value.spec.meoTable };
       return false;
     }
   });
-  if (!handled) return;
+  return block;
+}
+
+// Source edges are valid drag anchors, never insertion points in a rendered widget.
+export function liveBlockMargin(view: EditorView, event: MouseEvent) {
+  const top = view.documentTop, height = event.clientY - top;
+  const block = view.elementAtHeight(height);
+  if (block.type !== BlockType.WidgetRange || height < block.top || height >= block.bottom) return;
+  const replacement = liveReplacementAt(view.state, block.from);
+  if (!replacement || replacement.from !== block.from || replacement.to !== block.to) return;
+  const above = height < (block.top + block.bottom) / 2;
+  const edge = above ? block.from : block.to;
+  if (event.shiftKey) return { edge, caret: edge };
   const { doc } = view.state;
-  const pos = height < (block.top + block.bottom) / 2
-    ? doc.lineAt(block.from).from - 1 : doc.lineAt(block.to).to + 1;
-  // No adjacent text line at a document edge or between two rendered blocks.
-  return pos >= 0 && pos <= doc.length && view.lineBlockAt(pos).type === BlockType.Text ? pos : null;
+  const pos = above ? doc.lineAt(edge).from - 1 : doc.lineAt(edge).to + 1;
+  if (pos < 0 || pos > doc.length || view.lineBlockAt(pos).type !== BlockType.Text) return { edge, caret: null };
+  // Don't jump out of a tall table when neither end is on screen.
+  const viewport = editorViewportBounds(view);
+  if (top + block.top < viewport.top && top + block.bottom > viewport.bottom) return { edge, caret: null };
+  return { edge, caret: pos };
 }
 
 const liveMouseSelection = EditorView.mouseSelectionStyle.of((view, event) => {
-  if (event.button !== 0 || event.detail !== 1 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return null;
-  const hit = view.posAndSideAtCoords({ x: event.clientX, y: event.clientY });
-  const marginCaret = view.state.field(livePointerSelectionActiveField).marginCaret;
-  if (hit && marginCaret !== undefined) {
-    let edge = hit.pos, caret = marginCaret;
+  if (event.button !== 0) return null;
+  const margin = view.state.field(livePointerSelectionActiveField).margin;
+  if (margin) {
+    let { edge, caret } = margin, initial = view.state.selection;
     return {
       update(update) {
         if (!update.docChanged) return;
         edge = update.changes.mapPos(edge);
         caret = update.changes.mapPos(caret);
+        initial = initial.map(update.changes);
       },
-      get(current) {
-        const head = current === event ? edge : view.posAtCoords({ x: current.clientX, y: current.clientY }, false);
-        // Preserve the original block boundary as a drag anchor.
-        return head === edge ? EditorSelection.single(caret) : EditorSelection.single(edge, head);
+      get(current, extend, multiple) {
+        const head = movedBeyondMarginClick(event, current)
+          ? view.posAtCoords({ x: current.clientX, y: current.clientY }, false) : edge;
+        if (extend) return initial.replaceRange(initial.main.extend(head, head));
+        const range = head === edge ? EditorSelection.cursor(caret) : EditorSelection.range(edge, head);
+        if (!multiple) return EditorSelection.create([range]);
+        if (range.empty && initial.ranges.length > 1) {
+          const index = initial.ranges.findIndex(r => r.from <= caret && caret <= r.to);
+          if (index >= 0) return EditorSelection.create(initial.ranges.filter((_, i) => i !== index),
+            index === initial.mainIndex ? 0 : initial.mainIndex - Number(index < initial.mainIndex));
+        }
+        return initial.addRange(range);
       }
     };
   }
+  if (event.detail !== 1 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return null;
+  const hit = view.posAndSideAtCoords({ x: event.clientX, y: event.clientY });
   const tail = hit && htmlBreakTailPosition(view, event, hit);
   if (!tail) return null;
 
@@ -676,6 +696,62 @@ export function moveLiveHtmlBreakLineEnd(view: EditorView, extend: boolean): boo
   if (!selection.eq(state.selection, true)) view.dispatch({ selection, scrollIntoView: true, userEvent: 'select' });
   return true;
 }
+
+// A keyboard range entering a replacement from prose can grow or shrink
+// across the whole preview, but cannot stop on a hidden pipe or HTML tag.
+const liveBlockSelection = EditorState.transactionFilter.of(transaction => {
+  const { selection, startState } = transaction;
+  if (!selection || transaction.docChanged || transaction.annotation(Transaction.userEvent) !== 'select'
+    || selection.ranges.length !== startState.selection.ranges.length
+    || selection.ranges.length === 1 && selection.main.empty) return transaction;
+  let changed = false;
+  const ranges = selection.ranges.map((range, index) => {
+    const previous = startState.selection.ranges[index]!;
+    if (range.empty || range.anchor !== previous.anchor || range.head === previous.head) return range;
+    const block = liveReplacementAt(startState, range.head);
+    if (!block || range.head === block.from || range.head === block.to
+      || range.anchor > block.from && range.anchor < block.to) return range;
+    changed = true;
+    return EditorSelection.range(range.anchor, range.head > previous.head ? block.to : block.from);
+  });
+  return changed ? [transaction, { selection: EditorSelection.create(ranges, selection.mainIndex) }] : transaction;
+});
+
+// A blank line beside a rendered block has two equivalent newlines in the
+// text, but deleting the inner one leaves the caret inside the replacement.
+// Remove the outer one instead. Keep the last separator and the widget's
+// source safe from repeated keypresses. Explicit selections remain editable.
+const liveBlockDeletion = EditorState.transactionFilter.of(transaction => {
+  if (!transaction.docChanged) return transaction;
+  const backward = transaction.isUserEvent('delete.backward');
+  if ((!backward && !transaction.isUserEvent('delete.forward')) || isTableCellContentTransaction(transaction)) return transaction;
+  const state = transaction.startState, ranges = state.selection.ranges;
+  const edits: ChangeSpec[] = [];
+  let index = 0, adjusted = false;
+  transaction.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+    const head = backward ? to : from;
+    while (index < ranges.length && ranges[index]!.from < head) index++;
+    const range = ranges[index];
+    if (!inserted.length && range?.empty && range.head === head) {
+      if (liveReplacementAt(state, head)) { adjusted = true; return; }
+      const block = liveReplacementAt(state, backward ? from : to);
+      if (block) {
+        adjusted = true;
+        const outside = head + (backward ? 1 : -1);
+        if (from + 1 !== to || state.doc.lineAt(head).length) return;
+        if (outside < 0 || outside > state.doc.length || liveReplacementAt(state, outside)) return;
+        edits.push({ from: Math.min(head, outside), to: Math.max(head, outside) });
+        return;
+      }
+    }
+    edits.push({ from, to, insert: inserted });
+  }, true);
+  if (!adjusted) return transaction;
+  if (!edits.length) return [];
+  const changes = state.changes(edits);
+  return { changes, selection: state.selection.map(changes), scrollIntoView: transaction.scrollIntoView,
+    userEvent: transaction.annotation(Transaction.userEvent), effects: transaction.effects };
+});
 
 const liveHtmlBreakDeletion = EditorState.transactionFilter.of(transaction => {
   if (!transaction.docChanged) return transaction;
@@ -5912,7 +5988,10 @@ export function liveModeExtensions(options: {
     }) : syntaxHighlighting(liveHighlightStyle),
     markdownTagField,
     livePointerSelectionActiveField,
-    liveMouseSelection,
+    // A margin double-click has no visible word for the normal word selector.
+    Prec.high(liveMouseSelection),
+    liveBlockSelection,
+    liveBlockDeletion,
     liveHtmlBreakDeletion,
     liveDocumentIdleField,
     mermaidEditingStateField,
