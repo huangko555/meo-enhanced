@@ -110,7 +110,8 @@ export function createHistorySource<T>(parent: HTMLElement, text: string, syntax
     },
     align(line: number, fraction: number) {
       const block = view.lineBlockAt(lineAt(line).from);
-      view.scrollDOM.scrollTop = block.top + block.height * fraction;
+      const top = line > doc.lines ? block.bottom : block.top + block.height * fraction;
+      if (Math.abs(view.scrollDOM.scrollTop - top) > 0.5) view.scrollDOM.scrollTop = top;
     },
     focus: () => view.focus(),
     destroy: () => view.destroy()

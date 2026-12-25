@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, createElement } from 'lucide';
 import type { DocumentDiff } from '../../../src/foundation/documentDiff';
 import { overlayScrollbar } from './overlayScrollbar';
-import { versionComparison } from '../application/versionComparison';
+import { comparisonScrollPosition, versionComparison } from '../application/versionComparison';
 import type { UiStrings } from '../application/uiLanguage';
 
 interface Pane {
@@ -166,7 +166,8 @@ export function createVersionComparisonView(bar: HTMLElement, left: Pane, right:
     scroll.addEventListener('scroll', () => {
       if (!result || baseActive !== base) return;
       const { line, fraction } = pane.scrollAnchor();
-      other.align((base ? result.toRight : result.toLeft)[line] || line, fraction);
+      const target = comparisonScrollPosition(base ? result.toRight : result.toLeft, line, fraction);
+      other.align(target.line, target.fraction);
     }, { passive: true, signal });
   }
   link(left, right, true);

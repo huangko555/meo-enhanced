@@ -6,7 +6,7 @@ import { ClockArrowLeft } from 'lucide';
 import type { Browser, Page } from 'puppeteer-core';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import { compareDocuments } from '../src/shared/gitDiffCore';
-import { compareToEmptyVersion, versionComparison } from '../webview/src/application/versionComparison';
+import { compareToEmptyVersion, comparisonScrollPosition, versionComparison } from '../webview/src/application/versionComparison';
 import { installGitDiffWorker } from './git-diff-worker-fixture';
 
 const repoRoot = path.resolve(import.meta.dir, '..');
@@ -1678,6 +1678,30 @@ function assertComparisonProjection() {
   assert.deepEqual(gaps.stops, [{ left: 1, right: 1 }, { left: 4, right: 3 }]);
   assert.equal(gaps.toLeft[1], 2);
   assert.equal(gaps.toRight[3], 2);
+  const deletion = project('start\na\nb\nc\nend', 'start\nend');
+  const insertion = project('start\nend', 'start\na\nb\nc\nend');
+  for (const map of [deletion.toRight, insertion.toLeft]) {
+    for (const line of [2, 3, 4]) for (const fraction of [0, 0.25, 0.75, 1]) {
+      assert.deepEqual(comparisonScrollPosition(map, line, fraction), { line: 2, fraction: 0 },
+        'Scrolling across unmatched rows must not repeat the opposite row');
+    }
+  }
+  assert.deepEqual(comparisonScrollPosition(changed.toRight, 3, 0.5), { line: 3, fraction: 0 });
+  assert.deepEqual(comparisonScrollPosition(changed.toLeft, 3, 0), { line: 3, fraction: 0.5 });
+  for (const comparison of [changed, gaps, insertion, deletion, project('a\nb\n', 'a\nb'), project('a\nb', 'a\nb\n')]) {
+    for (const map of [comparison.toLeft, comparison.toRight]) {
+      let previous = 1;
+      for (let line = 1; line < map.length - 1; line++) {
+        for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+          const hit = comparisonScrollPosition(map, line, fraction);
+          const position = hit.line + hit.fraction;
+          assert.ok(position >= previous, 'Comparison scrolling must never reverse');
+          if (!fraction) assert.equal(position, previous, 'No jump at the next logical line');
+          previous = position;
+        }
+      }
+    }
+  }
   assert.equal(project('first\nlast', 'first').removed, 1);
   assert.equal(project('', 'line').added, 1);
   assert.equal(project('line', '').removed, 1);
