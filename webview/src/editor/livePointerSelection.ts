@@ -1,21 +1,19 @@
 import { StateEffect, StateField, type EditorSelection, type EditorState } from '@codemirror/state';
 
-type LivePointerSelectionState = {
+type LivePointerSelection = {
   active: boolean;
   preservedLine: number | null;
   awaitingSelection?: true;
-  presentationSelection: EditorSelection | null;
+  marginCaret?: number;
 };
 
-export const setLivePointerSelectionActiveEffect = StateEffect.define<{
-  active: boolean;
-  preservedLine: number | null;
-  awaitingSelection?: true;
-}>();
+export const setLivePointerSelectionActiveEffect = StateEffect.define<LivePointerSelection>();
 
 // The document selection remains native. Only presentation waits for release,
 // so a shrinking source/preview cannot move text underneath a held pointer.
-export const livePointerSelectionActiveField = StateField.define<LivePointerSelectionState>({
+export const livePointerSelectionActiveField = StateField.define<LivePointerSelection & {
+  presentationSelection: EditorSelection | null;
+}>({
   create: () => ({ active: false, preservedLine: null, presentationSelection: null }),
   update(value, transaction) {
     for (const effect of transaction.effects) {

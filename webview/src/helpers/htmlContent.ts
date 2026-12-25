@@ -1493,6 +1493,7 @@ export function addHtmlContentDecorations(
     });
     ranges.push(Decoration.replace({
       block: true,
+      meoHtmlBlock: true,
       widget
     }).range(block.from, block.to));
   }

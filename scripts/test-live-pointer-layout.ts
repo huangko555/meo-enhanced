@@ -12,7 +12,7 @@ let failure: unknown;
 try {
   const page = await browser.newPage();
   const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => errors.push(error instanceof Error ? error.message : String(error)));
   await page.setViewport({ width: 950, height: 800 });
   await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app" class="editor-host"></div>');
   await page.addStyleTag({ path: 'webview/src/styles.css' });
@@ -27,6 +27,98 @@ try {
   const failures: string[] = [];
   const only = process.argv.find(arg => arg.startsWith('--only='))?.slice(7);
   let cases = 0, paintedFrames = 0;
+  if (!only || only === 'table') for (const large of [false, true]) for (const html of [false, true]) {
+    const table = html ? '<table><tr><td>A</td></tr><tr><td>B</td></tr></table>'
+      : '| Field | Value |\n| --- | --- |\n' + '| Key | Data |\n'.repeat(8).trimEnd();
+    const before = 'Before\n\n';
+    const text = before + table + '\n\nAfter' + (large ? '\nMore text'.repeat(12000) : '');
+    const label = `${large ? 'large' : 'ordinary'}/${html ? 'html' : 'markdown'} table`;
+    assert.equal(assessLargeDocument(text).boundedEditorWork, large, label);
+    const mount = async (source: string) => {
+      await page.evaluate(text => {
+        const w = window as any;
+        w.ed?.destroy(); document.getElementById('app')!.replaceChildren();
+        w.ed = w.MermaidEditingHarness.createEditor({ parent: document.getElementById('app'), text,
+          initialMode: 'live', sourceLineNumbers: 'on', onApplyChanges() {} });
+      }, source);
+      await frames();
+      return page.evaluate(() => {
+        const w = window as any, view = w.ed.view;
+        const block = view.contentDOM.querySelector('.meo-md-html-table-shell, .meo-md-html-block');
+        const r = block.getBoundingClientRect();
+        // Aim between row handles, which intentionally own the rest of the left gutter.
+        return { left: r.left - 4, right: r.right + 4, top: r.top + 2, bottom: r.bottom - 2,
+          large: w.MermaidEditingHarness.usesLargeDocumentDerivedWorkBudget(view.state) };
+      });
+    };
+    const bounds = await mount(text);
+    assert.equal(bounds.large, large, label);
+    for (const x of [bounds.right, bounds.left]) for (const above of [true, false]) {
+      const inset = x === bounds.left ? 0 : (bounds.bottom - bounds.top) / 4;
+      const y = above ? bounds.top + inset : bounds.bottom - inset;
+      const pos = above ? before.length - 1 : before.length + table.length + 1;
+      await page.mouse.move(x, y);
+      assert.ok(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y) === (window as any).ed.view.contentDOM,
+        { x, y }), `${label} margin hit at ${x},${y}`);
+      await page.mouse.down();
+      for (const held of [true, false]) {
+        if (!held) await page.mouse.up();
+        await frames(3);
+        const caret = await page.evaluate(() => {
+          const v = (window as any).ed.view;
+          const r = v.dom.querySelector('.cm-cursor-primary')?.getBoundingClientRect();
+          return { head: v.state.selection.main.head, height: r?.height, line: v.defaultLineHeight };
+        });
+        assert.ok(caret.height > 0 && caret.height <= caret.line * 1.5, `${label} held=${held} ${JSON.stringify(caret)}`);
+        assert.equal(caret.head, pos, label);
+      }
+    }
+    if (!large && !html) {
+      fs.mkdirSync('.local/live-pointer-layout', { recursive: true });
+      await page.screenshot({ path: '.local/live-pointer-layout/table-margin.png' });
+    }
+    const end = before.length + table.length;
+    for (const key of ['Backspace', 'Delete'] as const) {
+      const back = key === 'Backspace';
+      await page.mouse.click(bounds.right, back ? bounds.bottom : bounds.top);
+      await page.keyboard.press(key);
+      await frames();
+      const removed = back ? end : before.length - 1;
+      assert.equal(await page.evaluate(() => (window as any).ed.getText()), text.slice(0, removed) + text.slice(removed + 1), label);
+      assert.equal(await page.evaluate(() => (window as any).ed.undo()), true);
+      await frames();
+      assert.equal(await page.evaluate(() => (window as any).ed.getText()), text, label);
+    }
+    await page.mouse.move(bounds.right, bounds.top);
+    await page.mouse.down();
+    await page.mouse.move(bounds.right, bounds.bottom, { steps: 5 });
+    await page.mouse.up();
+    await frames();
+    assert.equal(await page.evaluate(() => {
+      const v = (window as any).ed.view, { from, to } = v.state.selection.main;
+      return v.state.sliceDoc(from, to);
+    }), table, label + ' drag preserves the block boundaries');
+    if (!html) {
+      await page.click('.meo-md-html-table-wrap tbody td');
+      await frames();
+      assert.ok(await page.evaluate(() => document.activeElement instanceof HTMLTextAreaElement), label + ' cell focus');
+      await page.keyboard.press('Home');
+      await page.keyboard.type('x');
+      await page.mouse.click(bounds.right, bounds.bottom);
+      await frames();
+      assert.equal(await page.evaluate(() => (window as any).ed.getText()), text.replace('Key', 'xKey'), label + ' cell commit');
+      assert.equal(await page.evaluate(() => (window as any).ed.view.state.selection.main.head), end + 2, label);
+    }
+    if (!large) {
+      const single = await mount(table);
+      for (const y of [single.top, single.bottom]) await page.mouse.click(single.right, y);
+      await frames();
+      assert.ok(await page.evaluate(() => !(window as any).ed.view.hasFocus), label + ' no editable line');
+      assert.equal(await page.evaluate(() => (window as any).ed.getText()), table, label);
+    }
+    await page.evaluate(() => { (window as any).ed.destroy(); delete (window as any).ed; });
+    cases++;
+  }
   for (const [fontSize, lineHeight] of [[14, 1.5], [12, 1.25]] as const) {
     if (only && only !== 'alert') continue;
     // A scrolled document exposes drift that the top scroll limit can mask.
@@ -103,7 +195,7 @@ try {
         const rows = [body, after].map(pos => {
           const r = v.coordsAtPos(pos);
           const n = v.state.doc.lineAt(pos).number;
-          const gutter = Array.from(v.dom.querySelectorAll<HTMLElement>('.cm-lineNumbers > .cm-gutterElement'))
+          const gutter = Array.from((v.dom as HTMLElement).querySelectorAll<HTMLElement>('.cm-lineNumbers > .cm-gutterElement'))
             .find(e => e.textContent === String(n) && getComputedStyle(e).visibility !== 'hidden');
           const node = v.domAtPos(pos).node;
           const line = (node.nodeType === 1 ? node : node.parentElement)?.closest('.cm-line');

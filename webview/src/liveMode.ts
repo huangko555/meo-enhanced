@@ -29,6 +29,7 @@ import { mermaidDiagramPresentationFactoryFacet } from './editor/mermaidDiagramP
 import { tableStickyHeaderAdapterFactoryFacet } from './editor/tableStickyHeaderAdapter';
 import { tableCommandEnvironmentFacet } from './editor/tableCommandAdapter';
 import {
+  BlockType,
   Decoration,
   Direction,
   EditorView,
@@ -596,9 +597,46 @@ function htmlBreakTailPosition(view: EditorView, event: MouseEvent, hit: { pos: 
   return liveHtmlBreakContentEnd(view.state, range.from);
 }
 
-const htmlBreakMouseSelection = EditorView.mouseSelectionStyle.of((view, event) => {
+// A hit in the content padding beside a replacement selects its source edge.
+// That edge has the widget's full height and exposes its delimiters to deletion.
+export function liveBlockMarginCaret(view: EditorView, y: number): number | null | undefined {
+  const height = y - view.documentTop;
+  const block = view.elementAtHeight(height);
+  if (block.type !== BlockType.WidgetRange || height < block.top || height >= block.bottom) return;
+  let handled = false;
+  view.state.field(liveDecorationField).between(block.from, block.from, (from, to, value) => {
+    if (from === block.from && to === block.to && (value.spec.meoTable || value.spec.meoHtmlBlock)) {
+      handled = true;
+      return false;
+    }
+  });
+  if (!handled) return;
+  const { doc } = view.state;
+  const pos = height < (block.top + block.bottom) / 2
+    ? doc.lineAt(block.from).from - 1 : doc.lineAt(block.to).to + 1;
+  // No adjacent text line at a document edge or between two rendered blocks.
+  return pos >= 0 && pos <= doc.length && view.lineBlockAt(pos).type === BlockType.Text ? pos : null;
+}
+
+const liveMouseSelection = EditorView.mouseSelectionStyle.of((view, event) => {
   if (event.button !== 0 || event.detail !== 1 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return null;
   const hit = view.posAndSideAtCoords({ x: event.clientX, y: event.clientY });
+  const marginCaret = view.state.field(livePointerSelectionActiveField).marginCaret;
+  if (hit && marginCaret !== undefined) {
+    let edge = hit.pos, caret = marginCaret;
+    return {
+      update(update) {
+        if (!update.docChanged) return;
+        edge = update.changes.mapPos(edge);
+        caret = update.changes.mapPos(caret);
+      },
+      get(current) {
+        const head = current === event ? edge : view.posAtCoords({ x: current.clientX, y: current.clientY }, false);
+        // Preserve the original block boundary as a drag anchor.
+        return head === edge ? EditorSelection.single(caret) : EditorSelection.single(edge, head);
+      }
+    };
+  }
   const tail = hit && htmlBreakTailPosition(view, event, hit);
   if (!tail) return null;
 
@@ -5868,7 +5906,7 @@ export function liveModeExtensions(options: {
     }) : syntaxHighlighting(liveHighlightStyle),
     markdownTagField,
     livePointerSelectionActiveField,
-    htmlBreakMouseSelection,
+    liveMouseSelection,
     liveHtmlBreakDeletion,
     liveDocumentIdleField,
     mermaidEditingStateField,
