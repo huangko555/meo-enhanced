@@ -9,6 +9,7 @@ const { browser, server, open, frames, captureResult } = await import('./input-p
 const prose = (count: number) => Array.from({ length: count }, (_, index) =>
   `Paragraph ${index}: ${'A stable reading witness. '.repeat(8)}\n`).join('\n');
 const ordinary = prose(120), large = prose(4000);
+assert.ok(!assessLargeDocument(ordinary).boundedEditorWork && assessLargeDocument(large).boundedEditorWork);
 const boundedStable = prose(650);
 const code = '```js\n' + Array.from({ length: 18000 }, (_, index) => `const row${index} = "value ${index}";`).join('\n') + '\n```';
 const list = Array.from({ length: 6000 }, (_, index) => `${index + 1}. Item ${index} with a stable reading witness.`).join('\n');
@@ -28,6 +29,9 @@ assert.ok(assessLargeDocument(boundedStable).boundedEditorWork && !assessLargeDo
 const cases = [
   { name: 'source-control', text: ordinary, mode: 'source' },
   { name: 'live-control', text: ordinary, mode: 'live' },
+  { name: 'large-source', text: large, mode: 'source' },
+  { name: 'large-live', text: large, mode: 'live' },
+  { name: 'ordinary-split', text: ordinary, mode: 'source', split: true },
   { name: 'ordinary', text: ordinary, mode: 'preview' },
   { name: 'bounded-stable', text: boundedStable, mode: 'preview' },
   { name: 'bounded-stable-split', text: boundedStable, mode: 'source', split: true },
