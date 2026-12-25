@@ -36,6 +36,26 @@ reject(value => value.samples[1].shellTop = -40, /menu shell/);
 reject(value => value.samples[1].witness!.id = 2, /presentation/);
 reject(value => value.samples[1].witness!.classes = 'cm-line', /presentation/);
 reject(value => value.samples[1].witness!.top += 30, /content moved/);
+const cell: HistoryInteractionState = { ...expected, nativeRanges: null, ranges: [{ anchor: 23, head: 23 }],
+  focus: { kind: 'table', row: '2', col: '1', from: 2, to: 5, direction: 'backward', value: '0666666 tail', sourceLine: 7 } };
+const verifyCell = (alter?: (frame: HistoryInteractionTrace['samples'][number]) => void) => {
+  const value = trace();
+  // Only the older document may still have the previous selection. Leave
+  // the final frame correct to prove a transient cell error cannot pass.
+  for (const sample of value.samples.slice(1)) {
+    sample.ranges = structuredClone(cell.ranges);
+    sample.nativeRanges = null;
+    sample.focus = { ...cell.focus };
+  }
+  alter?.(value.samples[1]);
+  assertHistoryInteraction(value, cell, { label: 'cell', allowedTexts: value.documents,
+    viewport: 'retain', witness: cell.witness, exactCellSelection: true });
+};
+verifyCell();
+assert.throws(() => verifyCell(frame => frame.ranges[0].head++), /cell source selection at frame/);
+assert.throws(() => verifyCell(frame => frame.mainIndex++), /cell primary range at frame/);
+assert.throws(() => verifyCell(frame => frame.focus.direction = 'forward'), /native cell selection at frame/);
+assert.throws(() => verifyCell(frame => frame.focus.row = '1'), /native cell selection at frame/);
 const reversal = trace(); reversal.samples.map((sample, index) => { sample.scroll = [500, 800, 500][index]; });
 assert.throws(() => verify(reversal, 'reveal'), /revers/i);
 const forward = trace(); forward.samples.forEach((sample, index) => { sample.scroll = [100, 300, 500][index]; }); verify(forward, 'reveal');

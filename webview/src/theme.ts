@@ -3,7 +3,9 @@ import { styleTags, tags, Tag } from '@lezer/highlight';
 import { darkBuiltInVisuals, SYNTAX_TAG_SPECS, type SyntaxTokenStyleSpec } from '../../src/shared/builtInVisualBaseline';
 
 const defaultTheme = darkBuiltInVisuals;
-const liveDecoratedMarkdownTokenIds = new Set(['heading', 'emphasis', 'strong', 'strikethrough', 'monospace']);
+// Live also owns the entire quote through its line decoration. A second token
+// span around each descendant would recolor nested emphasis as the parser lands.
+const liveDecoratedMarkdownTokenIds = new Set(['heading', 'emphasis', 'strong', 'strikethrough', 'monospace', 'quote']);
 
 const buildSpec = (spec: SyntaxTokenStyleSpec) => {
   const color = `var(--meo-token-${spec.id}-color, ${defaultTheme.syntaxTokens[spec.id]})`;

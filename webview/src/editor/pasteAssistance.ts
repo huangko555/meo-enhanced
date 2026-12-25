@@ -12,6 +12,7 @@ import { parseMeoTableClipboard, parseHtmlTableElement, parseTsvTableClipboard, 
 import { clipboardHtmlToMarkdown, clipboardHtmlBlockEdges, parseClipboardHtml, safeClipboardUrl } from './htmlPaste';
 import { clipboardHtmlText, clipboardMarkdownText, clipboardTableText } from './clipboardPlainText';
 import { pasteOptionsMenu } from './pasteOptionsMenu';
+import { nativeSymbolInput } from './nativeTypingAssistance';
 
 // The editor owner supplies formula context; paste dispatch keeps its own
 // history/input rules without depending on rendered widgets.
@@ -85,6 +86,7 @@ function indentedCodePasteText(view: EditorView, text: string): string | null {
 export function insertPlainClipboardText(view: EditorView, text: string, mathPasteText: MathPasteText): boolean {
   const active = view.dom.ownerDocument.activeElement;
   if (active instanceof HTMLTextAreaElement && view.dom.contains(active)) {
+    nativeSymbolInput(active)?.beforeEdit();
     active.setRangeText(text.replace(/\r\n?/g, '\n'), active.selectionStart, active.selectionEnd, 'end');
     active.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: text }));
   } else {

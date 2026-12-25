@@ -1463,6 +1463,19 @@ await Promise.resolve();
 await flushFrames(wheelFrames);
 checkViewport(revealScrollDOM.scrollTop === 40,
   `Occluded caret bounds were not revealed below fixed chrome: ${revealScrollDOM.scrollTop}`);
+for (const [origin, expected] of [[50, 350.25], [600, 600], [1300, 925.75]]) {
+  // The region is taller than the usable viewport. Neither fractional edge
+  // may pull a settled reading position to the opposite end.
+  revealScrollDOM.scrollTop = origin;
+  const oversized = revealController.beginNavigationReveal();
+  const trace = await runCausalFrameTrace(() => revealController.revealVerticalBounds(
+    () => ({ top: 400.25 - revealScrollDOM.scrollTop, bottom: 1425.75 - revealScrollDOM.scrollTop }),
+    oversized, { yMargin: 50, readViewportBounds: () => ({ top: 50, bottom: 500 }) }
+  ), () => revealScrollDOM.scrollTop);
+  checkViewport(Math.abs(revealScrollDOM.scrollTop - expected) <= 1 &&
+    trace.every(top => top === origin || Math.abs(top - expected) <= 1),
+    `Oversized target from ${origin} jumped between edges: ${JSON.stringify(trace)}`);
+}
 revealScrollDOM.scrollTop = 100;
 const lineBlockContextReveal = revealController.beginNavigationReveal();
 revealController.revealPosition(900, {

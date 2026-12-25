@@ -1,8 +1,13 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { assessLargeDocument } from '../src/foundation/largeDocument';
 import os from 'node:os';
 import path from 'node:path';
 import { launchTestBrowser } from './browser-test-helpers';
 import { createLargeDocumentFixtures } from './large-document-fixtures';
+import type { WebviewToHostMessage } from '../src/protocol/messages';
+
+declare const window: Window & typeof globalThis & { __hostMessages: WebviewToHostMessage[] };
 
 const root = path.resolve(import.meta.dir, '..');
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'meo-font-viewport-'));
@@ -16,14 +21,94 @@ const build = await Bun.build({
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
 
 const browser = await launchTestBrowser();
-try {
+async function createFontPage(text: string, mode: 'live' | 'source', viewport: import('puppeteer-core').Viewport) {
   const page = await browser.newPage();
-  await page.setViewport({ width: 900, height: 520 });
+  await page.setViewport(viewport);
   await page.setContent('<!doctype html><body class="vscode-light"><div id="app" class="editor-root"><div class="mode-toolbar meo-preload-toolbar" role="presentation" aria-hidden="true"></div><div class="editor-wrapper meo-preload-editor-shell" role="presentation" aria-hidden="true"><div class="editor-host"></div></div></div></body>');
   await page.addStyleTag({ content: ':root{--vscode-editor-background:#fff;--vscode-editor-foreground:#24292f;--vscode-sideBar-background:#f6f8fa;--vscode-panel-border:#d0d7de;--vscode-toolbar-hoverBackground:#eaeef2}html,body,#app{height:100%;margin:0}#app{display:flex;flex-direction:column}' });
   await page.addStyleTag({ path: path.join(root, 'webview/src/styles.css') });
   await page.addScriptTag({ content: 'window.__hostMessages=[];window.acquireVsCodeApi=()=>({postMessage(message){window.__hostMessages.push(message)},getState(){return null},setState(){}})' });
   await page.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
+  await page.evaluate(({ documentText, mode }) => window.dispatchEvent(new MessageEvent('message', { data: {
+    type: 'init', documentId: 'file:///font.md', text: documentText, version: 1,
+    savedRevision: { version: 1, text: documentText }, diagnostics: [], mode,
+    uiLanguage: 'zh-CN', sourceLineNumbers: 'on', previewAppearance: 'light',
+    previewFontFamily: '', previewSourceColoring: true, editorAppearance: 'light',
+    gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false,
+    diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
+    contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false },
+    outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null
+  } })), { documentText: text, mode });
+  await page.waitForSelector('.editor-host > .cm-editor');
+  return page;
+}
+
+async function checkWrappedReading(large: boolean, mode: 'live' | 'source') {
+  const paragraph = Array.from({ length: 223 }, (_, n) =>
+    `第${n}段 这是一段中英混排的 long text，在调整字号和行距时应当继续看到相同的文字。`).join('');
+  const text = '# Reading\n\n' + paragraph + '\n\n' + 'After this paragraph.\n'.repeat(large ? 8300 : 55);
+  assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+  const page = await createFontPage(text, mode, { width: 880, height: 646, deviceScaleFactor: 1.25 });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  try {
+    const compare = (initial: boolean) => page.evaluate(async initial => {
+      const host = window as any, view = host.__fontTestView(), scroll = view.scrollDOM;
+      const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      const resize = (font: number, spacing: number) => {
+        document.documentElement.style.setProperty('--meo-user-editor-font-size', font + 'px');
+        document.documentElement.style.setProperty('--meo-user-editor-line-height', String(spacing));
+      };
+      const line = view.state.doc.line(3), head = line.from + Math.floor(line.length * 0.64);
+      if (initial) {
+        resize(15, 1.5);
+        for (let i = 0; i < 20; i++) await frame();
+        view.focus();
+        view.dispatch({ selection: { anchor: head }, scrollIntoView: true });
+        for (let i = 0; i < 18; i++) await frame();
+      }
+      const bounds = scroll.getBoundingClientRect();
+      const x = Math.min(bounds.right - 2, Math.max(bounds.left + 2, view.contentDOM.getBoundingClientRect().left + 2,
+        (scroll.querySelector('.cm-gutters')?.getBoundingClientRect().right ?? bounds.left) + 2));
+      const position = view.posAtCoords({ x, y: bounds.top + bounds.height / 3 });
+      if (position === null || view.state.doc.lineAt(position).number !== 3 || position <= line.from + line.length / 4)
+        throw Error('Expected a visual row deep inside the wrapped paragraph');
+      const top = view.coordsAtPos(position)?.top;
+      if (top === undefined) throw Error('Missing reading character before reflow');
+      const samples = [];
+      for (const [font, spacing] of [[16, 1.5], [17, 1.5], [17, 1.6], [17, 1.8], [17, 1.5], [16, 1.5], [15, 1.5]]) {
+        host.__fontTestPreserveLayout(() => resize(font, spacing));
+        let drift = 0;
+        for (let i = 0; i < 16; i++) {
+          await frame();
+          const y = view.coordsAtPos(position)?.top;
+          if (y === undefined || view.state.selection.main.head !== head) throw Error('Lost reading character or selection');
+          drift = Math.max(drift, Math.abs(y - top));
+        }
+        samples.push({ font, spacing, position, drift, scroll: scroll.scrollTop });
+      }
+      return { samples, position, text: view.state.doc.toString(), live: view.dom.classList.contains('meo-mode-live') };
+    }, initial);
+    const first = await compare(true);
+    await page.mouse.move(420, 340);
+    await page.mouse.wheel({ deltaY: 176 });
+    // Start another comparison after the native gesture's momentum window.
+    await new Promise(resolve => setTimeout(resolve, 350));
+    const second = await compare(false);
+    assert.ok(second.position > first.position, 'The new reading gesture supersedes the previous character');
+    assert.deepEqual(errors, []);
+    for (const result of [first, second]) {
+      assert.equal(result.live, mode === 'live');
+      assert.equal(result.text, text);
+      const positions = result.samples.map(step => step.scroll);
+      assert.ok(Math.max(...positions) - Math.min(...positions) > 100, 'Exercise genuine line reflow');
+      assert.ok(result.samples.every(step => step.drift <= 1),
+        `Wrapped reading drift (${mode}, large=${large}): ${JSON.stringify(result.samples)}`);
+    }
+  } finally { await page.close(); }
+}
+
+try {
   const lines = Array.from({ length: 220 }, (_, index) => `stable line ${index + 1}`);
   lines.splice(70, 0,
     '', '| Name | Value |', '| --- | --- |',
@@ -33,17 +118,7 @@ try {
     '```', ''
   );
   const text = lines.join('\n');
-  await page.evaluate((documentText) => window.dispatchEvent(new MessageEvent('message', { data: {
-    type: 'init', documentId: 'file:///font.md', text: documentText, version: 1,
-    savedRevision: { version: 1, text: documentText }, diagnostics: [], mode: 'source',
-    uiLanguage: 'zh-CN', sourceLineNumbers: 'on', previewAppearance: 'light',
-    previewFontFamily: '', previewSourceColoring: true, editorAppearance: 'light',
-    gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false,
-    diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
-    contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false },
-    outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null
-  } })), text);
-  await page.waitForSelector('.editor-host > .cm-editor');
+  const page = await createFontPage(text, 'source', { width: 900, height: 520 });
   await page.evaluate(async () => {
     const scroller = document.querySelector<HTMLElement>('.editor-host .cm-scroller')!;
     scroller.scrollTop = 1400;
@@ -175,7 +250,7 @@ try {
     throw new Error(`Live long code block flashed during font size change: ${JSON.stringify(codeSamples)}`);
   }
   await page.click('[data-mode="preview"]');
-  await page.waitForFunction(() => window.__hostMessages.some((message: { type: string }) => message.type === 'requestPreviewRender'));
+  await page.waitForFunction(() => window.__hostMessages.some(message => message.type === 'requestPreviewRender'));
   const renderPreview = (requestId: string, size: number) => page.evaluate(({ id, fontSize }) => {
     const html = Array.from({ length: 220 }, (_, index) => `<p data-source-line="${index + 1}">stable line ${index + 1}</p>`).join('');
     const styles = `html,body{margin:0}.meo-export-doc{font-size:${fontSize}px;line-height:1.5}p{margin:0}`;
@@ -185,15 +260,16 @@ try {
     } }));
   }, { id: requestId, fontSize: size });
   const latestPreviewRequest = () => page.evaluate(() => {
-    const request = window.__hostMessages.findLast((message: { type: string }) => message.type === 'requestPreviewRender');
-    return { id: request.requestId as string, size: request.environment?.editorFontSizePx as number };
+    const request = window.__hostMessages.findLast(message => message.type === 'requestPreviewRender');
+    if (!request || typeof request.environment.editorFontSizePx !== 'number') throw Error('Missing preview typography request');
+    return { id: request.requestId, size: request.environment.editorFontSizePx };
   });
   const initialRequest = await latestPreviewRequest();
   await renderPreview(initialRequest.id, initialRequest.size);
   // Hidden font changes can invalidate the initial preload. Let the owner
   // request its replacement instead of requiring that obsolete payload to paint.
   await page.waitForFunction(previous => {
-    const latest = window.__hostMessages.findLast((message: { type: string; requestId?: string }) => message.type === 'requestPreviewRender');
+    const latest = window.__hostMessages.findLast(message => message.type === 'requestPreviewRender');
     return latest?.requestId !== previous || document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('[data-source-line="75"]');
   }, {}, initialRequest.id);
   const activatedRequest = await latestPreviewRequest();
@@ -221,7 +297,7 @@ try {
     return { line, top: range.getBoundingClientRect().top, scroll: doc.scrollingElement!.scrollTop };
   });
   await page.click('.editor-font-size-stepper-button:last-child');
-  await page.waitForFunction((previous) => window.__hostMessages.findLast((message: { type: string; requestId?: string }) => message.type === 'requestPreviewRender')?.requestId !== previous, {}, settledRequest.id);
+  await page.waitForFunction((previous) => window.__hostMessages.findLast(message => message.type === 'requestPreviewRender')?.requestId !== previous, {}, settledRequest.id);
   const nextRequest = await latestPreviewRequest();
   await renderPreview(nextRequest.id, nextRequest.size);
   const previewAfter = await page.evaluate(async (line) => {
@@ -241,14 +317,14 @@ try {
     };
   }, previewBefore.line);
   if (previewAfter.fontSize !== `${nextRequest.size}px` || Math.abs(previewAfter.top - previewBefore.top) > 2) {
-    const requests = await page.evaluate(() => window.__hostMessages.filter((message: { type: string }) => message.type === 'requestPreviewRender').map((message: { requestId: string; text?: string; environment?: { editorFontSizePx?: number } }) => ({ id: message.requestId, length: message.text?.length, size: message.environment?.editorFontSizePx })));
+    const requests = await page.evaluate(() => window.__hostMessages.filter(message => message.type === 'requestPreviewRender').map(message => ({ id: message.requestId, length: message.text?.length, size: message.environment?.editorFontSizePx })));
     throw new Error(`Preview font size step moved the reading line: ${JSON.stringify({ previewBefore, previewAfter, requests })}`);
   }
   await page.evaluate(() => {
     document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.scrollingElement!.scrollTop = 0;
   });
   await page.click('.editor-font-size-stepper-button:last-child');
-  await page.waitForFunction((previous) => window.__hostMessages.findLast((message: { type: string; requestId?: string }) => message.type === 'requestPreviewRender')?.requestId !== previous, {}, nextRequest.id);
+  await page.waitForFunction((previous) => window.__hostMessages.findLast(message => message.type === 'requestPreviewRender')?.requestId !== previous, {}, nextRequest.id);
   const topRequest = await latestPreviewRequest();
   await renderPreview(topRequest.id, topRequest.size);
   await page.evaluate(async () => { for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); });
@@ -259,7 +335,7 @@ try {
     return anchor.getBoundingClientRect().top;
   });
   await page.click('.editor-font-size-stepper-button:last-child');
-  await page.waitForFunction((previous) => window.__hostMessages.findLast((message: { type: string; requestId?: string }) => message.type === 'requestPreviewRender')?.requestId !== previous, {}, topRequest.id);
+  await page.waitForFunction((previous) => window.__hostMessages.findLast(message => message.type === 'requestPreviewRender')?.requestId !== previous, {}, topRequest.id);
   const jumpRequest = await latestPreviewRequest();
   await renderPreview(jumpRequest.id, jumpRequest.size);
   const jumpedAfter = await page.evaluate(async () => {
@@ -356,7 +432,7 @@ try {
       const witness = kind === 'line' ? line : row;
       if (!witness || (kind === 'line' && shell)) throw new Error('Expected a visible ' + kind + ' font witness');
       const top = witness.getBoundingClientRect().top;
-      const positions = [top];
+      const positions: Array<number | null> = [top];
       document.querySelector<HTMLButtonElement>('.editor-font-size-stepper-button:last-child')!.click();
       let injected = 0;
       for (let frame = 0; frame < 14; frame++) {
@@ -420,6 +496,7 @@ try {
     throw new Error(`Font change displaced the active wheel owner: ${JSON.stringify({ wheelStart, activeWheel })}`);
   }
   await regressionPage.close();
+  for (const large of [false, true]) for (const mode of ['live', 'source'] as const) await checkWrappedReading(large, mode);
 } finally {
   await browser.close();
   fs.rmSync(tempDir, { recursive: true, force: true });

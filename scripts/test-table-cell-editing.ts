@@ -65,6 +65,23 @@ assert(!interaction.accept({ type: 'timer', generation: exitTimer }).timerCurren
 const exitCommit = interaction.accept({ type: 'commit', reason: 'outside' }).commit!;
 interaction.accept({ type: 'commit-result', generation: exitCommit.generation, outcome: 'applied' });
 
+const coalesced = createTableCellInteraction();
+const target = { row: 1, col: 0 };
+const selection = (caret: number, selectionEnd = caret) => ({ caret, selectionEnd, selectionDirection: 'backward' as const });
+coalesced.accept({ type: 'input', target, value: 'ab', sequence: 1, before: selection(1, 4), after: selection(2) });
+coalesced.accept({ type: 'input', target, value: 'abc', sequence: 2, before: selection(2), after: selection(3) });
+const group = coalesced.accept({ type: 'commit', reason: 'history' }).commit!;
+assert(group.edits[0]?.before?.selectionEnd === 4 && group.edits[0]?.after?.caret === 3,
+  'A typing group must keep the initial range and final caret');
+coalesced.accept({ type: 'input', target: { row: 2, col: 1 }, value: 'other', sequence: 3 });
+coalesced.accept({ type: 'input', target, value: 'abc()', sequence: 4, before: selection(3), after: selection(4),
+  pairs: [{ from: 3, to: 5, open: '(', close: ')' }] });
+const retained = coalesced.accept({ type: 'commit-result', generation: group.generation, outcome: 'failed' }).snapshot.pending;
+assert(retained.length === 2 && retained[0]?.sequence === 1 && retained[1]?.sequence === 3
+  && retained[0]?.before?.caret === 1 && retained[0]?.before?.selectionEnd === 4
+  && retained[0]?.after?.caret === 4 && retained[0]?.value === 'abc()' && retained[0]?.pairs?.[0]?.from === 3,
+  'Retry must preserve the first selection, latest input and pair positions, and cross-cell order');
+
 const retryAfterFailure = createTableCellInteraction();
 retryAfterFailure.accept({ type: 'input', target: { row: 1, col: 0 }, value: 'first cell', sequence: 3 });
 const failedCommit = retryAfterFailure.accept({ type: 'commit', reason: 'history' }).commit!;

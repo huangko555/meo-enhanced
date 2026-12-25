@@ -9,6 +9,7 @@ import { getMermaidBlockMode } from './mermaidEditing';
 import { isDisplayMathEditingAt } from './displayMathEditing';
 import { hasRenderedBlockPreview } from './renderedBlockPreview';
 import { markdownStructureIdentity } from '../editor/markdownStructure';
+import { tableHistoryFocusFacet } from '../adapters/tableHistoryFocus';
 import { replaceLivePresentationRanges, updateLivePresentationRanges } from '../editor/liveWidgetPositions';
 
 type Bounds = { from: number; to: number };
@@ -106,8 +107,7 @@ function indexRoots(doc: Text, blocks: readonly LiveRenderedBlock[]): Block[] {
 
 /** Complete source context owns semantic blocks; the current window owns marks
  * and widget construction. Offscreen rich roots retain only source and height. */
-export function livePresentationWindow(state: EditorState, tree: Tree): PresentationWindow | null {
-  const band = getLivePresentationBand(state);
+export function livePresentationWindow(state: EditorState, tree: Tree, band = getLivePresentationBand(state)): PresentationWindow | null {
   if (!band) return null;
   const blocks = getLiveRenderedBlocks(state, { includeSelectedMath: true, tree });
   let indexed = blockIndexes.get(blocks);
@@ -154,6 +154,7 @@ export function livePresentationWindow(state: EditorState, tree: Tree): Presenta
   // Only unmeasured placeholders are interchangeable. Mounted widgets can
   // carry a measured height which must stay attached to its own source.
   const estimates = new Map<number, Decoration>();
+  const cellEdit = state.facet(tableHistoryFocusFacet)?.read(state);
   const placeholder = ({ block, from, to }: Block, previousWidget?: WidgetType) => {
     let preview = block.kind === 'math' || block.kind === 'mermaid';
     let height = block.kind === 'table' ? Math.max(1, block.endLine - block.startLine) * 34 + 12
@@ -166,7 +167,12 @@ export function livePresentationWindow(state: EditorState, tree: Tree): Presenta
       if (mode !== 'preview') { preview = false; height = (block.endLine - block.startLine + 1) * 24 + 49; }
     }
     const source = previousWidget && widgetSources.get(previousWidget);
-    const unchanged = source && source.preview === preview && (source.doc === state.doc && source.from === from && source.to === to
+    // Content-only history proves the same table and row topology. Keep its
+    // measured geometry until it remounts instead of replacing thousands of
+    // known row heights with the generic estimate for one text edit.
+    const sameTable = block.kind === 'table' && cellEdit?.contentOnly && cellEdit.tableFrom === from;
+    const unchanged = source && source.preview === preview && (sameTable
+      || source.doc === state.doc && source.from === from && source.to === to
       || source.doc.slice(source.from, source.to).eq(state.doc.slice(from, to)));
     if (!unchanged) {
       const key = preview ? -height : height;

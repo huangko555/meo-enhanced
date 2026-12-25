@@ -7203,6 +7203,9 @@ body:is(.outline-resizing, .check-width-resizing) .preview-frame {
   max-width: 100%;
   min-width: 0;
   margin-left: 0;
+  /* Keep the same text antialiasing when Chromium recomposites the table
+     as keyboard focus moves between a cell and the document. */
+  background-color: var(--meo-background);
   /* A one-axis clip can discard the entire table at deep Chromium scroll
      offsets. Keep a finite clip on both axes, including the selection edge. */
   overflow: clip;

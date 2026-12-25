@@ -17,7 +17,7 @@ import { matchInlineHtmlCode } from '../../../src/shared/htmlPolicy';
 import { latexDelimitersFacet } from '../editor/mathSyntaxPreference';
 import { parseTableInlineSyntax } from './inlineMarkdownParser';
 import { wireNativeSymbolInput, nativeSymbolInput } from '../editor/nativeTypingAssistance';
-import { automaticSymbolPairs, symbolOriginEpoch, replaceAutomaticSymbolPairArea, inputAssistanceFacet, type AutomaticSymbolPair } from '../editor/typingAssistance';
+import { automaticSymbolPairs, symbolOriginEpoch, replaceAutomaticSymbolPairArea, inputAssistanceFacet } from '../editor/typingAssistance';
 import { markdownTableFromCells, serializeDelimitedTable } from '../application/delimitedTable';
 import { defaultInputAssistance, type EditorCommandId } from '../../../src/foundation/editingPreferences';
 import { countColumn, findClusterBreak, ChangeSet, EditorState, Facet, StateEffect, StateField, Transaction, Text as CodeMirrorText, type ChangeDesc, type ChangeSpec, type Range } from '@codemirror/state';
@@ -38,7 +38,7 @@ import { AlertIconWidget } from './alerts';
 import { readMarkdownAlertDirective } from '../../../src/foundation/markdownAlert';
 import { normalizeFootnoteLabel, parseFootnotes } from './footnotes';
 import { createLatexMathElement, parseLatexMathAt } from './math';
-import { hrefFromMarkdownReference, markdownReferenceTargetSignature } from './linkNavigation';
+import { hrefFromMarkdownReference, markdownReferenceTargets } from './linkNavigation';
 import { isPrimaryModifierPointerClick } from '../editor/linkGesture';
 import { wikiLinkScheme } from './wikiLinks';
 import { isWikiImageTarget, parseWikiReference, wikiImageSrc } from '../../../src/foundation/wikiReference';
@@ -60,7 +60,7 @@ import { commitObservedEditorSize, flushEditorLayout } from '../editor/layoutMea
 import { editorViewportBounds } from '../editor/editorViewportBounds';
 import { preserveTableColumnResizeLayout } from './tableColumnResizeViewport';
 import { changedDocumentRange } from './historyCommands';
-import { createOpenLinkButton } from './linkOpenButton';
+import { createOpenLinkButton, createPendingLinkIcon } from './linkOpenButton';
 import { MARKDOWN_TAG_PATTERN, collectHexColorRangesFromText, isHexColorLikeLiteral } from '../../../src/shared/hexColorSwatches';
 import { createColorSwatchElement, createInteractiveColorSwatchElement } from './colorSwatches';
 import {
@@ -128,6 +128,7 @@ import {
   executeTableCellCommitBoundary,
   type TableCellCommitConfirmation,
   type TableCellEditIntent,
+  type TableCellTextSelection,
   type TableCellInteraction
 } from '../editor/tableCellInteraction';
 import {
@@ -213,7 +214,14 @@ interface CellMatrix {
   alignments?: TableAlignment[];
 }
 
+type TableReferenceLinks = { readonly href: (label: string) => string; readonly pending?: boolean };
+type TableReferenceContext = {
+  readonly links?: TableReferenceLinks;
+  readonly notes?: { readonly numbers: ReadonlyMap<string, number>; readonly pending?: boolean };
+};
+
 interface WidgetTableData extends TableData {
+  readonly references: TableReferenceContext;
   diffBaseline?: object;
   reserveHeaderSpace: boolean;
   from: number;
@@ -247,25 +255,6 @@ interface PendingTableTransactionBuilder {
   sequence: number;
   confirmation: TableCellCommitConfirmation;
   build: (state: EditorState) => Transaction | null;
-}
-
-interface PendingTableCommitDetail {
-  committed: boolean;
-  transactionBuilders: PendingTableTransactionBuilder[];
-  confirmations: TableCellCommitConfirmation[];
-}
-
-function isPendingTableCommitDetail(value: unknown): value is PendingTableCommitDetail {
-  return Boolean(
-    value &&
-    typeof value === 'object' &&
-    'committed' in value &&
-    typeof value.committed === 'boolean' &&
-    'transactionBuilders' in value &&
-    Array.isArray(value.transactionBuilders) &&
-    'confirmations' in value &&
-    Array.isArray(value.confirmations)
-  );
 }
 
 type TableCellDiagnostics = DiagnosticMark;
@@ -331,17 +320,21 @@ export function tablePointerTarget(event: PointerEvent):
 }
 
 export function commitPendingTableEdits(view: EditorView): boolean {
-  const detail: PendingTableCommitDetail = {
-    committed: false,
-    transactionBuilders: [],
-    confirmations: []
-  };
-  document.dispatchEvent(new CustomEvent('meo-commit-table-edits', { detail }));
-
-  executeTableCellCommitBoundary(detail.confirmations, () => {
+  // Drafts belong to the editor that mounted their table. A document-wide
+  // event also collects drafts from unrelated editors in the same Webview.
+  const confirmations: TableCellCommitConfirmation[] = [];
+  return executeTableCellCommitBoundary(confirmations, () => {
+    const builders: PendingTableTransactionBuilder[] = [];
+    for (const owner of mountedTableWidgets.get(view) ?? []) {
+      if (!owner.hasPendingCellEdits) continue;
+      const pending = owner.takePendingTransactionBuilders(view);
+      if (!pending) continue;
+      confirmations.push(pending.confirmation);
+      builders.push(...pending.builders);
+    }
     let state = view.state;
     const transactions: Transaction[] = [];
-    for (const pending of detail.transactionBuilders.sort((left, right) => left.sequence - right.sequence)) {
+    for (const pending of builders.sort((left, right) => left.sequence - right.sequence)) {
       const transaction = pending.build(state);
       if (!transaction) continue;
       pending.confirmation.applied = true;
@@ -349,8 +342,28 @@ export function commitPendingTableEdits(view: EditorView): boolean {
       state = transaction.state;
     }
     if (transactions.length) view.dispatch(transactions);
+    return confirmations.length > 0;
   });
-  return detail.committed;
+}
+
+/** A native cell can be between input and its quiet-time commit when a
+ * wheel gesture moves the reading window. Settle drafts before their owning
+ * DOM can retire. Unconfirmed IME text never enters the pending edits. */
+export function commitLeavingTableEdits(view: EditorView, firstLine: number, lastLine: number) {
+  for (const owner of mountedTableWidgets.get(view) ?? []) {
+    const { startLine, endLine } = owner.tableData;
+    if ((endLine < firstLine || startLine > lastLine) && owner.hasPendingCellEdits) {
+      commitPendingTableEdits(view);
+      return;
+    }
+  }
+}
+
+function hasOtherTableDraft(view: EditorView, current: HtmlTableController): boolean {
+  for (const owner of mountedTableWidgets.get(view) ?? []) {
+    if (owner !== current && owner.hasPendingCellEdits) return true;
+  }
+  return false;
 }
 
 function isTableSearchState(value: unknown): value is TableSearchState {
@@ -460,15 +473,18 @@ export function tableUsableViewportBounds(view: EditorView, element: Element) {
 
 /** Resolve only the target row, before a native history transaction can paint
  * an unrelated document caret while its table presentation is still pending. */
-export function tableHistorySourcePosition(state: EditorState, target: TableHistoryFocusTarget): number | null {
+export function tableHistorySourcePosition(state: EditorState, target: TableHistoryFocusTarget, changedTo?: number): number | null {
   const start = state.doc.lineAt(Math.max(0, Math.min(target.tableFrom, state.doc.length)));
   const number = start.number + (target.row > 0 ? target.row + 1 : 0);
   if (number > state.doc.lines) return null;
   const line = state.doc.line(number);
   const cell = parseTableLine(number, line.from, line.to, line.text).segments[target.col];
   if (!cell) return null;
+  if (target.contentOnly && target.selectionEnd === undefined && changedTo !== undefined)
+    return Math.min(cell.to, Math.max(cell.from, changedTo));
   const value = tableCellSourceToEditorValue(state.doc.sliceString(cell.from, cell.to));
-  return Math.min(cell.to, cell.from + tableCellEditorOffsetToSourceOffset(value, Math.min(target.caret, value.length)));
+  const head = target.contentOnly && target.selectionDirection !== 'backward' ? target.selectionEnd ?? target.caret : target.caret;
+  return Math.min(cell.to, cell.from + tableCellEditorOffsetToSourceOffset(value, Math.min(head, value.length)));
 }
 
 export function focusTableHistoryChange(
@@ -551,30 +567,38 @@ export function focusTableHistoryChange(
     if (!range) return 'not-rendered' as const;
     const { from: cellFrom, to: cellTo } = range;
     const sourceCaret = Math.min(Math.max((targetPosition ?? changed.to) - cellFrom, 0), cellTo - cellFrom);
-    const caret = semanticTarget && !semanticTarget.contentOnly
+    const caret = semanticTarget && (!semanticTarget.contentOnly || semanticTarget.selectionEnd !== undefined)
       ? Math.min(Math.max(semanticTarget.caret, 0), input.value.length)
       : tableCellSourceOffsetToEditorOffset(input.value, sourceCaret);
     input.focus({ preventScroll: true });
     input.setSelectionRange(caret, semanticTarget?.selectionEnd === undefined ? caret
       : Math.min(Math.max(semanticTarget.selectionEnd, caret), input.value.length), semanticTarget?.selectionDirection);
+    // Native selectionchange can arrive after the reveal. Project the accepted
+    // logical line now, before measuring a multiline editor's caret.
+    const shell = input.closest<HTMLElement>('.meo-md-html-table-shell');
+    if (shell) tableDomOwners.get(shell)?.updateCellLinePresentation(input);
 
     const cell = input.closest<HTMLElement>(tableCellSelector);
     if (!cell) return 'restored' as const;
     const scrollerRect = view.scrollDOM.getBoundingClientRect();
+    const usableViewport = tableUsableViewportBounds(view, cell);
+    const caretRect = tableCellCaretViewportBounds(input);
     const priorOffset = previousViewport.selection.viewportOffset;
     if (priorOffset !== undefined && previousViewport.selection.lineNumber === changedLine) {
       // A rebuilt row window may have different estimates above this cell.
       // Preserve its painted source row rather than an obsolete absolute offset.
       const row = input.closest('tr')!;
-      const controller = getViewportController(view);
-      if (controller) controller.retainElementTopWhileMutation(row,
-        () => mountedTableInputsForLine(view, changedLine)[0]?.closest('tr') ?? null,
-        () => {}, () => true, scrollerRect.top + priorOffset);
-      else view.scrollDOM.scrollTop += row.getBoundingClientRect().top - scrollerRect.top - priorOffset;
-      return 'restored' as const;
+      const shift = scrollerRect.top + priorOffset - row.getBoundingClientRect().top;
+      if (caretRect.top + shift >= usableViewport.top - tableCellCaretRevealEpsilon
+        && caretRect.bottom + shift <= usableViewport.bottom + tableCellCaretRevealEpsilon) {
+        const controller = getViewportController(view);
+        if (controller) controller.retainElementTopWhileMutation(row,
+          () => mountedTableInputsForLine(view, changedLine)[0]?.closest('tr') ?? null,
+          () => {}, () => true, scrollerRect.top + priorOffset);
+        else view.scrollDOM.scrollTop -= shift;
+        return 'restored' as const;
+      }
     }
-    const usableViewport = tableUsableViewportBounds(view, cell);
-    const caretRect = tableCellCaretViewportBounds(input);
     const caretTop = caretRect.top - scrollerRect.top + view.scrollDOM.scrollTop;
     const caretBottom = caretRect.bottom - scrollerRect.top + view.scrollDOM.scrollTop;
     const historyContextMargin = visualLineContextMargin(view, 2.5);
@@ -616,7 +640,14 @@ export function focusTableHistoryChange(
     // its caret line, so a late textarea resize cannot consume the promised
     // reading context. Only the `caretWasVisible` branch above may retain a
     // tighter existing viewport.
-    const inputRect = input.getBoundingClientRect();
+    // A long wrapped editor, or a short cell stretched by its neighbour, can
+    // exceed the viewport. In that case the caret is the only useful target.
+    const readTarget = (bounds: { top: number; bottom: number }, caret?: { top: number; bottom: number }) => {
+      const rect = input.getBoundingClientRect();
+      return rect.height + 2 * historyContextMargin <= bounds.bottom - bounds.top
+        ? rect : caret ?? tableCellCaretViewportBounds(input);
+    };
+    const inputRect = readTarget(usableViewport, caretRect);
     const inputHasRevealContext = (
       inputRect.top >= usableViewport.top + historyContextMargin - tableCellCaretRevealEpsilon &&
       inputRect.bottom <= usableViewport.bottom - historyContextMargin + tableCellCaretRevealEpsilon
@@ -627,7 +658,7 @@ export function focusTableHistoryChange(
       if (viewportController && isNavigationCurrent) {
         const canReveal = () => isCurrent() && isNavigationCurrent();
         viewportController.revealVerticalBounds(
-          () => canReveal() && input.isConnected ? input.getBoundingClientRect() : null,
+          () => canReveal() && input.isConnected ? readTarget(tableUsableViewportBounds(view, cell)) : null,
           canReveal,
           {
             yMargin: historyContextMargin,
@@ -689,7 +720,7 @@ export function focusHistoryChange(
     if (viewport) {
       const navigationIsCurrent = viewport.beginNavigationReveal();
       viewport.revealPositionUntilStable(selection.head, {
-        geometry: 'line-block',
+        geometry: 'caret',
         marginMode: 'comfort-band',
         retainOnLayout: true,
         y: 'nearest',
@@ -705,14 +736,18 @@ export function focusHistoryChange(
     const block = view.lineBlockAt(head);
     const currentScrollTop = view.scrollDOM.scrollTop;
     const coords = view.coordsAtPos(head);
-    const scrollerRect = view.scrollDOM.getBoundingClientRect();
+    const scrollerRect = editorViewportBounds(view);
     const isVisibleNow = coords
       ? coords.top >= scrollerRect.top && coords.bottom <= scrollerRect.bottom
       : block.bottom > currentScrollTop && block.top < currentScrollTop + view.scrollDOM.clientHeight;
-    const wasVisibleBeforeReplay = targetWasVisibleBeforeReplay || (
-      block.top >= previousScrollTop &&
-      block.bottom <= previousScrollTop + view.scrollDOM.clientHeight
-    );
+    // A logical line can span many screens. Only the visual row carrying
+    // the restored head can justify locking the old viewport, including
+    // when the document has already been re-anchored by CodeMirror.
+    const scrollDelta = currentScrollTop - previousScrollTop;
+    const wasVisibleBeforeReplay = coords
+      ? coords.top + scrollDelta >= scrollerRect.top - 1 && coords.bottom + scrollDelta <= scrollerRect.bottom + 1
+      : targetWasVisibleBeforeReplay && block.top >= previousScrollTop
+        && block.bottom <= previousScrollTop + scrollerRect.height;
     if (wasVisibleBeforeReplay) {
       if (!viewportPreservationScheduled) {
         viewportPreservationScheduled = true;
@@ -1014,6 +1049,10 @@ function tableCellSelectionHead(input: HTMLTextAreaElement): number {
   return input.selectionDirection === 'backward' ? input.selectionStart : input.selectionEnd;
 }
 
+function cellTextSelection(input: HTMLTextAreaElement): TableCellTextSelection {
+  return { caret: input.selectionStart, selectionEnd: input.selectionEnd, selectionDirection: input.selectionDirection };
+}
+
 /** Source coordinates belong to the committed row, not every cell DOM node.
  * Row/column identity survives position-only edits without per-cell mutations. */
 export function tableCellSourceRangeForInput(
@@ -1180,10 +1219,11 @@ function normalizeTableCellEditorInput(input: HTMLTextAreaElement, breakSuffix: 
   const selectionEnd = tableCellEditorOffsetToSourceOffset(value, input.selectionEnd ?? input.selectionStart ?? 0);
   const normalized = tableCellSourceToEditorValue(tableCellEditorValueToSource(value));
   if (normalized === value) return;
+  const direction = input.selectionDirection;
   input.value = normalized;
   input.setSelectionRange(
     tableCellSourceOffsetToEditorOffset(normalized, selectionStart),
-    tableCellSourceOffsetToEditorOffset(normalized, selectionEnd)
+    tableCellSourceOffsetToEditorOffset(normalized, selectionEnd), direction
   );
 }
 
@@ -1216,8 +1256,10 @@ function applyTableCellEditorChanges(input: HTMLTextAreaElement, changes: TableC
   for (const change of [...changes].reverse()) {
     nextValue = nextValue.slice(0, change.from) + change.insert + nextValue.slice(change.to);
   }
+  const direction = input.selectionDirection;
+  nativeSymbolInput(input)?.beforeEdit();
   input.value = nextValue;
-  input.setSelectionRange(caret ?? mapPosition(selectionStart), caret ?? mapPosition(selectionEnd));
+  input.setSelectionRange(caret ?? mapPosition(selectionStart), caret ?? mapPosition(selectionEnd), direction);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
@@ -1226,8 +1268,7 @@ const tableCellListRenumbering = orderedListRenumberTransactionFilter(() => true
 function editTableCellMarkup(
   input: HTMLTextAreaElement,
   documentState: EditorState,
-  operation: 'break' | 'backspace',
-  beforeEdit?: () => void
+  operation: 'break' | 'backspace'
 ): boolean {
   const { value, selectionStart, selectionEnd } = input;
   if (selectionStart !== selectionEnd) return false;
@@ -1289,7 +1330,6 @@ function editTableCellMarkup(
       documentDelta = toB - toA;
       editorDelta += insert.length - (to - from);
     });
-    beforeEdit?.();
     applyTableCellEditorChanges(input, changes, caret ?? editorOffset(head - documentDelta) + editorDelta);
   };
   const target = { state, dispatch };
@@ -1300,9 +1340,9 @@ function editTableCellMarkup(
   return handleEnterInList(target, true);
 }
 
-function insertTableCellEditorBreak(input: HTMLTextAreaElement, state?: EditorState, beforeEdit?: () => void) {
-  if (state?.facet(inputAssistanceFacet).lists && editTableCellMarkup(input, state, 'break', beforeEdit)) return;
-  beforeEdit?.();
+function insertTableCellEditorBreak(input: HTMLTextAreaElement, state?: EditorState) {
+  if (state?.facet(inputAssistanceFacet).lists && editTableCellMarkup(input, state, 'break')) return;
+  nativeSymbolInput(input)?.beforeEdit();
   replaceTableCellEditorSelection(input, '<br>\n');
 }
 
@@ -1567,11 +1607,11 @@ function consumeTableInlineAngleSection(text: string, index: number) {
 }
 
 function parseTableInlineMarkdownLink(text: string, index: number, syntax: ReturnType<typeof parseTableInlineSyntax> | null, offset: number,
-  { image = false, referenceState }: { image?: boolean; referenceState?: EditorState } = {}) {
-  const link = syntax?.links.get(offset + index) ?? (referenceState ? syntax?.references.get(offset + index) : undefined);
+  { image = false, links }: { image?: boolean; links?: TableReferenceLinks } = {}) {
+  const link = syntax?.links.get(offset + index) ?? (links ? syntax?.references.get(offset + index) : undefined);
   if (!link || link.image !== image) return null;
   let url = 'referenceLabel' in link
-    ? hrefFromMarkdownReference(referenceState!, link.referenceLabel)
+    ? links!.href(link.referenceLabel)
     : normalizeExplicitSourceHref(text.slice(link.urlFrom - offset, link.urlTo - offset));
   if ('referenceLabel' in link && !url) return null;
   if (url.startsWith('<') && url.endsWith('>') && url.length >= 2) {
@@ -1581,6 +1621,7 @@ function parseTableInlineMarkdownLink(text: string, index: number, syntax: Retur
   return {
     label: text.slice(link.labelFrom - offset, link.labelTo - offset),
     labelFrom: link.labelFrom - offset,
+    pending: 'referenceLabel' in link && links?.pending === true,
     urlOffset: 'referenceLabel' in link ? undefined : link.urlFrom - offset - index
       + Math.max(0, text.slice(link.urlFrom - offset, link.urlTo - offset).indexOf(url)),
     url,
@@ -1668,12 +1709,13 @@ function appendTableInlinePreviewLink(parent: HTMLElement, label: string, href: 
   uiLanguage: UiLanguage;
   view: EditorView;
   literalLabel?: boolean;
+  pendingLink?: boolean;
   editRange?: InlineEditRange;
 }) {
   const wrapper = document.createElement('span');
   const el = document.createElement('span');
   el.className = 'meo-md-link';
-  if (href) el.setAttribute('data-meo-link-href', href);
+  if (href && !options.pendingLink) el.setAttribute('data-meo-link-href', href);
   if (options.editRange) {
     markTableInlineSource(wrapper, options.editRange);
     if (options.baseOffset !== undefined) {
@@ -1682,12 +1724,14 @@ function appendTableInlinePreviewLink(parent: HTMLElement, label: string, href: 
   }
   if (options.literalLabel) appendTablePlainText(el, label, options.baseOffset ?? 0, options.diagnostics ?? [], options.searchState ?? null, options.sourceRange ?? null);
   else appendTableInlinePreviewNodes(el, label, { ...options, disableLinkParsers: true, imageLinkHref: href });
-  if (isMissingLocalLinkTarget(href)) {
+  if (!options.pendingLink && isMissingLocalLinkTarget(href)) {
     wrapper.appendChild(createMissingLocalLinkIndicator(options.uiLanguage));
   }
   wrapper.appendChild(el);
   // A linked image already exposes its destination in the image toolbar.
-  if (href && !el.querySelector('.meo-md-image-linked')) wrapper.appendChild(createOpenLinkButton(href, options.uiLanguage));
+  if (href && !el.querySelector('.meo-md-image-linked')) {
+    wrapper.appendChild(options.pendingLink ? createPendingLinkIcon(href.startsWith('#')) : createOpenLinkButton(href, options.uiLanguage));
+  }
   parent.appendChild(wrapper);
 }
 
@@ -1783,7 +1827,7 @@ export function refreshTableLocalLinkIndicators(
   }
 }
 
-const tablePreviewImageIdentity = new WeakMap<HTMLElement, { key: string; factory: ImagePresentationFactory }>();
+const tablePreviewImageIdentity = new WeakMap<HTMLElement, { key: string; slot: string; factory: ImagePresentationFactory }>();
 type ReusableTablePreviewImages = Map<string, HTMLElement[]>;
 
 function appendTableInlinePreviewImage(
@@ -1797,7 +1841,9 @@ function appendTableInlinePreviewImage(
   uiLanguage: UiLanguage,
   dimensions: { width?: number; height?: number } = {},
   linkUrl = '',
-  reusableImages?: ReusableTablePreviewImages
+  reusableImages?: ReusableTablePreviewImages,
+  pending = false,
+  referenceToken?: string
 ) {
   if (!url) {
     appendInlineMappedText(parent, `![${altText}]()`, sourceRange);
@@ -1815,13 +1861,27 @@ function appendTableInlinePreviewImage(
     const range = tableDomOwners.get(shell)?.cellSourceRange(Number(cell.dataset.tableRow), Number(cell.dataset.tableCol));
     return range && range.from + local.to <= range.to ? range.from + local.from : null;
   };
-  const dom: HTMLElement = reusableImages?.get(key)?.shift() ?? new ImageWidget(url, decodeTableInlineEscapes(altText), linkUrl, null, presentationFactory, {
+  // Match reference occurrences in source order, independently of the URL.
+  // A sibling sharing the old URL cannot take the previous image. History
+  // can switch targets without an intermediate pending Markdown revision.
+  const slot = referenceToken === undefined ? key : 'ref:' + referenceToken;
+  const previous = reusableImages?.get(slot)?.shift();
+  const retained = previous && tablePreviewImageIdentity.get(previous)?.key === key ? previous : undefined;
+  // An already displayed image keeps its decoded pixels and geometry. Never
+  // start a new request against a document's superseded reference targets.
+  if (pending && !retained) {
+    appendInlineMappedText(parent, altText, sourceRange);
+    return;
+  }
+  const dom: HTMLElement = retained ?? new ImageWidget(url, decodeTableInlineEscapes(altText), linkUrl, null, presentationFactory, {
     pointerInteractionOwner: 'parent', sourceFromResolver, imageUrlOffset,
     uiLanguage, ...dimensions
-  }).toDOM(view);
+  }).toDOM(view, previous?.querySelector<HTMLImageElement>('img.meo-md-image-img') ?? undefined);
   if (dom instanceof HTMLElement) {
-    tablePreviewImageIdentity.set(dom, { key, factory: presentationFactory });
-    dom.setAttribute('data-meo-link-href', linkUrl || url);
+    tablePreviewImageIdentity.set(dom, { key, slot, factory: presentationFactory });
+    if (dom.inert !== pending) dom.inert = pending;
+    if (pending) dom.removeAttribute('data-meo-link-href');
+    else dom.setAttribute('data-meo-link-href', linkUrl || url);
     markTableInlineSource(dom, sourceRange, true);
   }
   parent.appendChild(dom);
@@ -1831,10 +1891,12 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
   baseOffset?: number;
   diagnostics?: TableCellDiagnostics[];
   disableLinkParsers?: boolean;
+  pendingLink?: boolean;
   imageLinkHref?: string;
   searchState?: TableSearchState | null;
   sourceRange?: TableCellRange | null;
   localFootnoteNumbers?: ReadonlyMap<string, number>;
+  links?: TableReferenceLinks;
   presentationFactory: ImagePresentationFactory;
   uiLanguage: UiLanguage;
   view: EditorView;
@@ -2035,12 +2097,12 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
       flushBuffer();
       appendTableInlinePreviewImage(parent, wikiImage.label, wikiImageSrc(wikiImage.target),
         { from: baseOffset + i, to: baseOffset + wikiImage.to }, options.view, 3, options.presentationFactory, options.uiLanguage,
-        wikiImage, options.imageLinkHref, options.reusableImages);
+        wikiImage, options.imageLinkHref, options.reusableImages, options.pendingLink);
       i = wikiImage.to;
       continue;
     }
 
-    const image = parseTableInlineMarkdownLink(text, i, inlineSyntax, baseOffset, { image: true, referenceState: options.view.state });
+    const image = parseTableInlineMarkdownLink(text, i, inlineSyntax, baseOffset, { image: true, links: options.links });
     if (image) {
       flushBuffer();
       appendTableInlinePreviewImage(
@@ -2053,7 +2115,9 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
         options.uiLanguage,
         {},
         options.imageLinkHref,
-        options.reusableImages
+        options.reusableImages,
+        image.pending || options.pendingLink,
+        image.urlOffset === undefined ? text.slice(i, image.nextIndex) : undefined
       );
       i = image.nextIndex;
       continue;
@@ -2072,12 +2136,13 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
         continue;
       }
 
-      const link = parseTableInlineMarkdownLink(text, i, inlineSyntax, baseOffset, { referenceState: options.view.state });
+      const link = parseTableInlineMarkdownLink(text, i, inlineSyntax, baseOffset, { links: options.links });
       if (link) {
         flushBuffer();
         if (link.url) {
           appendTableInlinePreviewLink(parent, link.label, decodeTableInlineEscapes(link.url), {
             ...options,
+            pendingLink: link.pending,
             baseOffset: baseOffset + link.labelFrom,
             editRange: { from: baseOffset + i, to: baseOffset + link.nextIndex }
           });
@@ -2331,6 +2396,7 @@ function appendTableCellRenderedPreview(
   presentationFactory: ImagePresentationFactory,
   uiLanguage: UiLanguage,
   view: EditorView,
+  references: TableReferenceContext,
   sourceLine: TableCellLogicalLine | null = null,
   reusableImages?: ReusableTablePreviewImages
 ) {
@@ -2344,8 +2410,11 @@ function appendTableCellRenderedPreview(
   const listsByParent = new WeakMap<HTMLElement, ListEntry[]>();
   const quoteStack: HTMLElement[] = [];
   const state = view.state;
+  const links = references.links ?? { href: (label: string) => hrefFromMarkdownReference(state, label) };
   let localFootnoteNumbers: ReadonlyMap<string, number> | undefined;
-  if (sourceRange && text.includes('[^')) {
+  if (references.notes?.pending) localFootnoteNumbers = new Map();
+  else if (links.pending && references.notes) localFootnoteNumbers = references.notes.numbers;
+  else if (sourceRange && text.includes('[^')) {
     const pending = text !== state.sliceDoc(sourceRange.from, sourceRange.to);
     if (sourceLine || pending) localFootnoteNumbers = previousBackgroundFootnoteNumbers(state);
     if (pending) localFootnoteNumbers ??= parseFootnotes(state).numberByLabel;
@@ -2372,6 +2441,7 @@ function appendTableCellRenderedPreview(
       searchState,
       sourceRange,
       localFootnoteNumbers,
+      links,
       presentationFactory,
       uiLanguage,
       view,
@@ -2384,7 +2454,7 @@ function appendTableCellRenderedPreview(
     const alert = readMarkdownAlertDirective(content);
     if (!alert) return false;
     const syntax = parseTableInlineSyntax(content, from, view.state.facet(latexDelimitersFacet));
-    if (parseTableInlineMarkdownLink(content, 0, syntax, from, { referenceState: view.state })) return false;
+    if (parseTableInlineMarkdownLink(content, 0, syntax, from, { links })) return false;
     parent.classList.add('meo-md-alert-' + alert.type.toLowerCase());
     const header = document.createElement('div');
     header.appendChild(new AlertIconWidget(alert.type).toDOM(view));
@@ -2598,6 +2668,7 @@ function renderTableCellInlinePreview(
   presentationFactory: ImagePresentationFactory,
   uiLanguage: UiLanguage,
   view: EditorView,
+  references: TableReferenceContext,
   sourceLine: TableCellLogicalLine | null = null
 ) {
   if (!(previewEl instanceof HTMLElement)) return;
@@ -2621,9 +2692,9 @@ function renderTableCellInlinePreview(
   for (const image of previewEl.querySelectorAll<HTMLElement>('.meo-md-image')) {
     const identity = tablePreviewImageIdentity.get(image);
     if (identity?.factory !== presentationFactory) continue;
-    const matches = reusableImages.get(identity.key) ?? [];
+    const matches = reusableImages.get(identity.slot) ?? [];
     matches.push(image);
-    reusableImages.set(identity.key, matches);
+    reusableImages.set(identity.slot, matches);
   }
   const rendered = reusableImages.size ? document.createElement('div') : previewEl;
   if (rendered === previewEl && previewEl.hasChildNodes()) {
@@ -2639,6 +2710,7 @@ function renderTableCellInlinePreview(
     presentationFactory,
     uiLanguage,
     view,
+    references,
     sourceLine,
     reusableImages
   );
@@ -2996,7 +3068,10 @@ function buildWidgetTableData(
   const cells = [headerCells, ...rows];
   const hasReferenceCandidate = cells.some(row => row.some(cell => possibleTableReferenceLink.test(cell)));
   const hasFootnoteCandidate = cells.some(row => row.some(cell => /\[\^|\^\[/.test(cell)));
+  const targets = hasReferenceCandidate ? markdownReferenceTargets(state) : undefined;
+  const footnotes = hasFootnoteCandidate ? parseFootnotes(state) : undefined;
   return {
+    references: { links: targets, notes: footnotes && { numbers: footnotes.numberByLabel } },
     from,
     to,
     indent,
@@ -3013,8 +3088,8 @@ function buildWidgetTableData(
       normalizedAlignments,
       diagnostics: tableDiagnostics,
       diffFlagsByLine,
-      referenceTargets: hasReferenceCandidate ? markdownReferenceTargetSignature(state) : undefined,
-      footnoteReferences: !hasFootnoteCandidate ? [] : parseFootnotes(state).references
+      referenceTargets: targets?.signature,
+      footnoteReferences: !footnotes ? [] : footnotes.references
         .filter(reference => reference.from >= from && reference.to <= to)
         // Click handlers resolve the current definition by label. Its absolute
         // position is not table content and must not invalidate measured DOM.
@@ -3185,6 +3260,13 @@ export function endTableCellEditing(view: EditorView): void {
   }
 }
 
+/** Retain only the old visual layer while focus moves to a deferred destination. */
+export function holdActiveTableCellPresentation(view: EditorView): (() => void) | undefined {
+  const active = view.dom.ownerDocument.activeElement;
+  const shell = active?.closest<HTMLElement>('.meo-md-html-table-shell');
+  if (shell && view.dom.contains(shell)) return tableDomOwners.get(shell)?.holdCellPresentation(null);
+}
+
 /**
  * The editor owns the recovery publication boundary; tables only report that
  * their native input projection changed. The callback is scoped to one
@@ -3264,16 +3346,15 @@ export function refreshMountedTableUiLanguage(view: EditorView, language: UiLang
   for (const widget of widgets) widget.refreshUiLanguage(language);
 }
 
-export function scheduleMountedTableRowSizing(view: EditorView): void {
-  for (const widget of mountedTableWidgets.get(view) ?? []) widget.scheduleLayout({ resizeRows: true });
-}
-
-/** Completes attached table geometry before a mode transition exposes the editor. */
-export function flushMountedTableLayouts(view: EditorView): boolean {
+/** Finish the row window in the same layout pass as its reading anchor.
+ * A second frame of row sizing lets CodeMirror compensate the same height
+ * change again after the table has already moved its virtual gaps. */
+export function flushMountedTableLayouts(view: EditorView, { navigated = false, resizeRows = false } = {}): boolean {
   const widgets = mountedTableWidgets.get(view);
   if (!widgets) return false;
   let flushed = false;
-  for (const widget of widgets) flushed = widget.flushPendingLayout() || flushed;
+  for (const widget of widgets) flushed = widget.flushPendingLayout(navigated, resizeRows) || flushed;
+  if (flushed && (navigated || resizeRows)) view.plugin(tableLineNumbers)?.request({ beforePaint: true });
   return flushed;
 }
 
@@ -3302,6 +3383,21 @@ function tablePreviewHeight(data: WidgetTableData): RenderedBlockPreviewHeight {
     'table', data.reserveHeaderSpace, data.indent, liveBlockIndentKey(data.visualIndent), data.colCount,
     data.headerCells.length, data.rows.map(row => row.length)
   ]));
+}
+
+/** Keep the table and its native editors mounted while retiring only
+ * controls whose document-wide context is no longer trustworthy. */
+export function retireTableReferences(value: Decoration, changed: { links: boolean; notes: boolean }): Decoration | undefined {
+  const widget = value.spec.widget;
+  if (!(widget instanceof HtmlTableWidget)) return;
+  const data = widget.tableData, { links, notes } = data.references;
+  if (!(changed.links && links && !links.pending || changed.notes && notes && !notes.pending)) return;
+  const next = new HtmlTableWidget({ ...data, references: {
+    links: changed.links && links ? { ...links, pending: true } : links,
+    notes: changed.notes && notes ? { ...notes, pending: true } : notes
+  } }, widget.stickyHeaderAdapterFactory, widget.tableCommandEnvironment);
+  next[renderedBlockPreviewHeight].height = widget.measuredHeight;
+  return Decoration.replace({ ...value.spec, widget: next });
 }
 
 /** A decoration is an immutable source value, even when TileCache recycles its DOM. */
@@ -3358,6 +3454,8 @@ class HtmlTableWidget extends UiLanguageSensitiveWidget {
 
   eq(other: WidgetType): boolean {
     if (!(other instanceof HtmlTableWidget) || !this.hasSameUiLanguageEpoch(other)
+      || this.tableData.references.links?.pending !== other.tableData.references.links?.pending
+      || this.tableData.references.notes?.pending !== other.tableData.references.notes?.pending
       || this.stickyHeaderAdapterFactory !== other.stickyHeaderAdapterFactory
       || this.tableCommandEnvironment !== other.tableCommandEnvironment
       || !sameTableShape(this.tableData, other.tableData)
@@ -3411,7 +3509,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   cleanupFns: (() => void)[];
   cellSelection: TableCellSelection;
   cellInteraction: TableCellInteraction;
-  private heldCellPresentation: { input: HTMLTextAreaElement; pointerId: number } | null = null;
+  private heldCellPresentation: { input: HTMLTextAreaElement; pointerId: number | null } | null = null;
   private linePresentation: TableCellLinePresentation | null = null;
   private readonly editingPreviews = new WeakMap<HTMLElement, { width: number; readingPreview?: HTMLElement }>();
   private readonly unrenderedInputs = new Set<HTMLTextAreaElement>();
@@ -3419,7 +3517,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   private cellWrapStart: { input: HTMLTextAreaElement; position: number } | null = null;
   private wholeCellInput: HTMLTextAreaElement | null = null;
   pendingCellAutoCommitTimer: number | null;
-  readonly cellSymbolSnapshots = new Map<number, readonly AutomaticSymbolPair[]>();
   private readonly composition = new TableCellComposition();
   pendingCellSwitchCommit: boolean;
   edgeMenus?: ReturnType<typeof bindTableEdgeMenus>;
@@ -3548,7 +3645,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const previousStartLine = previousData.startLine;
     this.tableData = tableData;
     if (!this.domRefs) return;
-    const { shell, table, rowEntries, allRowInputs } = this.domRefs;
+    const { shell, table, rowEntries } = this.domRefs;
     // Geometry-only viewport updates retain the same source coordinates. Even
     // assigning an identical dataset value wakes column/header observers, which
     // can otherwise turn one scroll receipt into another projection and layout.
@@ -3596,34 +3693,45 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         }
       }
     }
-    if (contentChanged) {
-      const values = [tableData.headerCells, ...tableData.rows];
-      const previousValues = [previousData.headerCells, ...previousData.rows];
-      const previousSignature = JSON.parse(previousData.signature), nextSignature = JSON.parse(tableData.signature);
-      const footnotesChanged = JSON.stringify(previousSignature.footnoteReferences) !== JSON.stringify(nextSignature.footnoteReferences);
-      const referenceTargetsChanged = previousSignature.referenceTargets !== nextSignature.referenceTargets;
+    const linksChanged = previousData.references.links?.pending !== tableData.references.links?.pending;
+    const notesChanged = previousData.references.notes?.pending !== tableData.references.notes?.pending;
+    if (contentChanged || linksChanged || notesChanged) {
+      const previousSignature = contentChanged ? JSON.parse(previousData.signature) : {};
+      const nextSignature = contentChanged ? JSON.parse(tableData.signature) : {};
+      const footnotesChanged = notesChanged || JSON.stringify(previousSignature.footnoteReferences) !== JSON.stringify(nextSignature.footnoteReferences);
+      const referenceTargetsChanged = linksChanged || previousSignature.referenceTargets !== nextSignature.referenceTargets;
       const mathSyntaxChanged = previousSignature.latexDelimiters !== nextSignature.latexDelimiters;
       const { pending, editingTarget } = this.cellInteraction.snapshot();
-      for (let row = 0; row < allRowInputs.length; row += 1) {
-        for (let col = 0; col < allRowInputs[row].length; col += 1) {
-          const input = allRowInputs[row][col];
-          const value = tableCellSourceToEditorValue(values[row]?.[col] ?? '');
+      // Virtual rows read this same context on mount. Refresh only the
+      // materialized rows, even when a definition affects a huge table.
+      for (const { inputs } of rowEntries) {
+        const row = Number(inputs[0]?.dataset.tableRow);
+        const values = row === 0 ? tableData.headerCells : tableData.rows[row - 1];
+        const previousValues = row === 0 ? previousData.headerCells : previousData.rows[row - 1];
+        for (let col = 0; col < inputs.length; col += 1) {
+          const input = inputs[col];
+          const source = values?.[col] ?? '';
+          const referenceChanged = referenceTargetsChanged && possibleTableReferenceLink.test(source)
+            || footnotesChanged && /\[\^|\^\[/.test(source);
+          if (!contentChanged) {
+            if (referenceChanged && input !== this.composition.active) this.refreshCellPreviewFromInput(input);
+            continue;
+          }
+          const value = tableCellSourceToEditorValue(source);
           // A late parse or diagnostic still describes the accepted source.
           // The native textarea may already own a newer, uncommitted edit.
           const ownsPending = pending.some(edit => edit.row === row && edit.col === col);
           // Source cells omit edge padding. An acknowledged native edit can
           // still contain the space separating it from the user's next word.
           const ownsEquivalentEdit = editingTarget?.row === row && editingTarget.col === col
-            && tableCellEditorValueToSource(input.value).trim() === (values[row]?.[col] ?? '').trim();
+            && tableCellEditorValueToSource(input.value).trim() === source.trim();
           if (input !== this.composition.active && !ownsPending && !ownsEquivalentEdit && input.value !== value) input.value = value;
           if (input.value === value) this.unrenderedInputs.delete(input);
           // A cell owns its preview; reference numbering remains a dependency
           // even when the cell's own source text has not changed.
-          if (previousValues[row]?.[col] !== values[row]?.[col]
-            || mathSyntaxChanged && /\\[([]/.test(values[row]?.[col] ?? '')
-            || referenceTargetsChanged && possibleTableReferenceLink.test(values[row]?.[col] ?? '')
-            || JSON.stringify(previousData.diagnostics?.[row]?.[col] ?? []) !== JSON.stringify(tableData.diagnostics?.[row]?.[col] ?? [])
-            || footnotesChanged && /\[\^|\^\[/.test(values[row]?.[col] ?? '')) {
+          if (previousValues?.[col] !== source || referenceChanged
+            || mathSyntaxChanged && /\\[([]/.test(source)
+            || JSON.stringify(previousData.diagnostics?.[row]?.[col] ?? []) !== JSON.stringify(tableData.diagnostics?.[row]?.[col] ?? [])) {
             this.refreshCellPreviewFromInput(input);
           }
         }
@@ -5068,19 +5176,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       this.discardPendingCellEdits();
     };
     document.addEventListener('meo-table-selection-external-presentation', onExternalPresentation, { signal });
-    const onCommitTableEdits = (event: Event) => {
-      const hadPendingEdits = this.hasPendingCellEdits;
-      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
-      if (isPendingTableCommitDetail(detail)) {
-        const pending = this.takePendingTransactionBuilders(getWrap());
-        if (pending) {
-          detail.transactionBuilders.push(...pending.builders);
-          detail.confirmations.push(pending.confirmation);
-        }
-        detail.committed = Boolean(detail.committed || hadPendingEdits);
-      }
-    };
-    document.addEventListener('meo-commit-table-edits', onCommitTableEdits, { signal });
     this.cleanupFns.push(() => {
       lifetime.abort();
       cancelOutsidePointerExit();
@@ -5089,78 +5184,61 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     });
   }
 
-  takePendingTransactionBuilders(dom: HTMLElement | undefined): {
-    view: EditorView;
+  takePendingTransactionBuilders(view: EditorView): {
     builders: PendingTableTransactionBuilder[];
     confirmation: TableCellCommitConfirmation;
   } | null {
+    if (this.view !== view || !this.domRefs || this.destroyed) return null;
+    const currentRange = this.resolveCurrentTableRange(view, this.domRefs.wrap);
+    if (!currentRange) return null;
     const commit = this.cellInteraction.accept({ type: 'commit', reason: 'command' }).commit;
     if (!commit) return null;
-    const view = this.getEditorView(dom);
-    if (!view) {
-      this.cellInteraction.accept({ type: 'commit-result', generation: commit.generation, outcome: 'failed' });
-      return null;
-    }
-    const currentRange = dom ? this.resolveCurrentTableRange(view, dom) : null;
-    if (!currentRange) {
-      this.cellInteraction.accept({ type: 'commit-result', generation: commit.generation, outcome: 'failed' });
-      return null;
-    }
-    const pendingCellEdits = commit.edits;
     const confirmation = createTableCellCommitConfirmation(this.cellInteraction, commit.generation);
     this.cancelPendingCellAutoCommit();
-    if (pendingCellEdits.length) {
-      // The widget can survive edits made before the table, so its captured
-      // absolute offset may be stale. Resolve through the mounted DOM before
-      // translating row coordinates back into current Markdown line numbers.
-      return {
-        view,
-        confirmation,
-        builders: pendingCellEdits.map((edit) => ({
-          sequence: edit.sequence,
-          confirmation,
-          build: (state) => {
-            const tableStartLine = this.resolveCurrentTableStartLine(view, edit.row, currentRange);
-            if (tableStartLine === null) return null;
-            const change = this.pendingCellSourceChange(state, edit, tableStartLine);
-            if (!change) return null;
-            // Only the next line's coordinates are needed here. Constructing a
-            // speculative EditorState also runs every presentation field before
-            // the real native-input transaction below can defer its parsing.
-            const next = state.changes(change).apply(state.doc);
-            const line = next.line(tableStartLine + (edit.row === 0 ? 0 : edit.row + 1));
-            const segment = parseTableLine(line.number, line.from, line.to, line.text).segments[edit.col];
-            const origins = this.cellSymbolSnapshots.get(edit.sequence) ?? [];
-            this.cellSymbolSnapshots.delete(edit.sequence);
-            const source = tableCellEditorValueToSource(edit.value);
-            const sourcePadding = source.length - source.trimStart().length;
-            const content = segment ? next.sliceString(segment.from, segment.to) : '';
-            const start = segment ? segment.from + content.length - content.trimStart().length : 0;
-            const pairs = origins.map(pair => ({ ...pair, from: start + tableCellEditorOffsetToSourceOffset(edit.value, pair.from) - sourcePadding, to: start + tableCellEditorOffsetToSourceOffset(edit.value, pair.to) - sourcePadding }))
-              .filter(pair => !!segment && pair.from >= segment.from && pair.to <= segment.to);
-            const stableRow = next.lines === state.doc.lines
-              && parseTableLine(line.number, 0, 0, state.doc.line(line.number).text).cells.length === parseTableLine(line.number, 0, 0, line.text).cells.length
-              && !(edit.row === 0 && isTableDelimiterLine(line.text));
-            return state.update({ changes: change, effects: [
-              ...(segment ? [replaceAutomaticSymbolPairArea(segment.from, segment.to, pairs)] : []),
-              ...(stableRow ? [getTableHistoryFocus(state).effect({ tableFrom: next.line(tableStartLine).from,
-                row: edit.row, col: edit.col, caret: 0, contentOnly: true })] : [])
-            ],
-              annotations: [isolateHistory.of('full'), ...(usesLargeDocumentDerivedWorkBudget(state) ? [markLiveInputNestedProjection()] : [])] });
-          }
-        }))
-      };
-    }
-    const changes = this.collectPendingCellSourceChanges(view);
     return {
-      view,
       confirmation,
-      builders: changes.length ? [{
-        sequence: ++nextTableCellEditSequence,
+      builders: commit.edits.map(edit => ({
+        sequence: edit.sequence,
         confirmation,
-        build: (state) => state.update({ changes, annotations: [isolateHistory.of('full'), ...(usesLargeDocumentDerivedWorkBudget(state) ? [markLiveInputNestedProjection()] : [])] })
-      }] : []
+        build: state => this.buildCellEditTransaction(view, state, edit, currentRange)
+      }))
     };
+  }
+
+  private buildCellEditTransaction(view: EditorView, state: EditorState, edit: TableCellEditIntent, currentRange: TableRange) {
+    // Earlier drafts may have shifted this table. Resolve its latest source
+    // line before translating native cell coordinates into Markdown offsets.
+    const tableStartLine = this.resolveCurrentTableStartLine(view, edit.row, currentRange);
+    if (tableStartLine === null) return null;
+    const change = this.pendingCellSourceChange(state, edit, tableStartLine);
+    if (!change) return null;
+    // Only the next line's coordinates are needed here. Constructing a
+    // speculative EditorState also runs every presentation field before
+    // the real native-input transaction below can defer its parsing.
+    const next = state.changes(change).apply(state.doc);
+    const line = next.line(tableStartLine + (edit.row === 0 ? 0 : edit.row + 1));
+    const segment = parseTableLine(line.number, line.from, line.to, line.text).segments[edit.col];
+    const origins = edit.pairs ?? [];
+    const source = tableCellEditorValueToSource(edit.value);
+    const sourcePadding = source.length - source.trimStart().length;
+    const content = segment ? next.sliceString(segment.from, segment.to) : '';
+    const start = segment ? segment.from + content.length - content.trimStart().length : 0;
+    const pairs = origins.map(pair => ({ ...pair, from: start + tableCellEditorOffsetToSourceOffset(edit.value, pair.from) - sourcePadding, to: start + tableCellEditorOffsetToSourceOffset(edit.value, pair.to) - sourcePadding }))
+      .filter(pair => !!segment && pair.from >= segment.from && pair.to <= segment.to);
+    const stableRow = next.lines === state.doc.lines
+      && parseTableLine(line.number, 0, 0, state.doc.line(line.number).text).cells.length === parseTableLine(line.number, 0, 0, line.text).cells.length
+      && !(edit.row === 0 && isTableDelimiterLine(line.text));
+    const cell = { tableFrom: next.line(tableStartLine).from, row: edit.row, col: edit.col, contentOnly: true as const };
+    const after = edit.after && { ...edit.after,
+      caret: Math.max(0, edit.after.caret - sourcePadding),
+      selectionEnd: Math.max(0, edit.after.selectionEnd - sourcePadding) };
+    return state.update({ changes: change, effects: [
+      ...(segment ? [replaceAutomaticSymbolPairArea(segment.from, segment.to, pairs)] : []),
+      ...(stableRow ? [getTableHistoryFocus(state).effect(
+        { ...cell, caret: 0, ...after }, { ...cell, caret: 0, ...edit.before }
+      )] : [])
+    ],
+      annotations: [isolateHistory.of('full'), ...(usesLargeDocumentDerivedWorkBudget(state) ? [markLiveInputNestedProjection()] : [])] });
   }
 
   preserveTableCommandViewport(run: () => void) {
@@ -5401,12 +5479,10 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     };
   }
 
-  recordPendingCellEdit(row: number, col: number, value: string) {
+  recordPendingCellEdit(row: number, col: number, input: HTMLTextAreaElement, before?: TableCellTextSelection) {
     const sequence = ++nextTableCellEditSequence;
-    const input = this.domRefs?.allRowInputs?.[row]?.[col];
-    if (input) this.cellSymbolSnapshots.set(sequence, nativeSymbolInput(input)?.snapshot() ?? []);
-    if (this.cellSymbolSnapshots.size > 512) this.cellSymbolSnapshots.delete(this.cellSymbolSnapshots.keys().next().value!);
-    const inputResult = this.cellInteraction.accept({ type: 'input', target: { row, col }, value, sequence });
+    const inputResult = this.cellInteraction.accept({ type: 'input', target: { row, col }, value: input.value, sequence,
+      before, after: cellTextSelection(input), pairs: nativeSymbolInput(input)?.snapshot() });
     this.view?.state.facet(tablePendingDraftProjectionReporterFacet)?.(this.view);
     return inputResult.scheduleAutoCommit?.generation ?? null;
   }
@@ -6176,6 +6252,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
   wireInput(input: HTMLTextAreaElement, rowEl: HTMLTableRowElement, rowInputs: HTMLTextAreaElement[], container: HTMLElement, rowIndex: number, colIndex: number) {
     wireNativeSymbolInput(input, {
+      beforeEdit: () => captureManualEdit(),
       originEpoch: () => this.view ? symbolOriginEpoch(this.view.state) : -1,
       preferences: () => this.view?.state.facet(inputAssistanceFacet) ?? defaultInputAssistance,
       readOrigins: () => {
@@ -6189,6 +6266,12 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     let scrollTopBeforeInput: number | null = null;
     let revealCaretAfterInput = false;
     let breakSuffixBeforeInput: string | null = null;
+    let selectionBeforeInput: TableCellTextSelection | undefined;
+    const recordInput = () => {
+      const before = selectionBeforeInput;
+      selectionBeforeInput = undefined;
+      return this.recordPendingCellEdit(rowIndex, colIndex, input, before);
+    };
     const refreshPreview = () => {
       if (this.destroyed || !this.view) return;
       this.refreshCellPreviewFromInput(input);
@@ -6219,7 +6302,13 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       scrollTopBeforeInput = caretIsVisible ? view.scrollDOM.scrollTop : null;
       revealCaretAfterInput = !caretIsVisible;
     };
+    const captureManualEdit = () => {
+      if (this.composition.active !== input) selectionBeforeInput = cellTextSelection(input);
+      breakSuffixBeforeInput = null;
+      captureInputViewportIntent();
+    };
     const captureBeforeInput = (isComposing: boolean, editEnd = input.selectionEnd) => {
+      if (!isComposing && this.composition.active !== input) selectionBeforeInput = cellTextSelection(input);
       captureInputViewportIntent();
       const { value } = input;
       const newline = value.indexOf('\n', editEnd);
@@ -6249,7 +6338,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       // Preedit belongs to the native textarea until the IME confirms it.
       // Save-triggered commits must not consume an unfinished candidate.
       if (this.composition.active !== input) {
-        const autoCommitGeneration = this.recordPendingCellEdit(rowIndex, colIndex, input.value);
+        const autoCommitGeneration = recordInput();
         this.schedulePendingCellAutoCommit(input, rowIndex, colIndex, autoCommitGeneration);
       }
       const hadSearchMatch = input.parentElement?.classList.contains('has-search-match') ?? false;
@@ -6302,18 +6391,14 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     });
     input.addEventListener('compositionstart', () => {
       if (this.destroyed) return;
+      selectionBeforeInput = cellTextSelection(input);
       this.composition.begin(input);
       this.cancelPendingCellAutoCommit();
     });
     input.addEventListener('compositionend', () => {
       if (!this.composition.finish(input)) return;
       this.updateCellLinePresentation(input);
-      this.schedulePendingCellAutoCommit(
-        input,
-        rowIndex,
-        colIndex,
-        this.recordPendingCellEdit(rowIndex, colIndex, input.value)
-      );
+      this.schedulePendingCellAutoCommit(input, rowIndex, colIndex, recordInput());
     });
     input.addEventListener('keydown', (event) => {
       if (this.composition.handlesKey(event, input)) return;
@@ -6367,10 +6452,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       if (keyboard?.type === 'insert-line-break') {
         event.preventDefault();
         event.stopPropagation();
-        // This keyboard path mutates the textarea with setRangeText and emits a
-        // synthetic input event, so the browser does not provide beforeinput.
-        // Capture the same viewport intent as native typing before row growth.
-        insertTableCellEditorBreak(input, this.view?.state, captureInputViewportIntent);
+        insertTableCellEditorBreak(input, this.view?.state);
         return;
       }
       if (keyboard?.type === 'commit-and-exit') {
@@ -6419,7 +6501,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
           return;
         }
         const state = this.view?.state;
-        if (event.key === 'Backspace' && state && editTableCellMarkup(input, state, 'backspace', captureInputViewportIntent)) {
+        if (event.key === 'Backspace' && state && editTableCellMarkup(input, state, 'backspace')) {
           event.preventDefault();
           event.stopPropagation();
         }
@@ -6433,11 +6515,11 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       this.setCellEditingState(input, true);
       const pending = this.cellInteraction.snapshot().pending;
       const lastPendingEdit = pending[pending.length - 1];
-      if (
-        lastPendingEdit &&
-        (lastPendingEdit.row !== rowIndex || lastPendingEdit.col !== colIndex) &&
-        !this.pendingCellSwitchCommit
-      ) {
+      // After a cross-table handoff the previous table no longer owns the
+      // selection tile. Its draft must be accepted before the next scroll
+      // can unmount it, just like an edit in another cell of this table.
+      const changedCell = lastPendingEdit && (lastPendingEdit.row !== rowIndex || lastPendingEdit.col !== colIndex);
+      if (!this.pendingCellSwitchCommit && (changedCell || view && hasOtherTableDraft(view, this))) {
         this.pendingCellSwitchCommit = true;
         queueMicrotask(() => {
           this.pendingCellSwitchCommit = false;
@@ -6447,7 +6529,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
           if (!view || !wrap || !(activeInput instanceof HTMLTextAreaElement) || !wrap.contains(activeInput)) return;
           const activeCell = activeInput.closest<HTMLTableCellElement>(tableCellSelector);
           const focusTarget = activeCell ? this.coordsFromCell(activeCell) : null;
-          if (!focusTarget || !this.hasPendingCellEdits) return;
+          if (!focusTarget || !(this.hasPendingCellEdits || hasOtherTableDraft(view, this))) return;
           const tableStartLine = this.resolveCurrentTableStartLine(
             view,
             focusTarget.row,
@@ -6455,7 +6537,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
           );
           if (tableStartLine === null) return;
           const caret = activeInput.selectionStart ?? 0;
-          if (commitPendingTableEdits(view)) {
+          if (commitPendingTableEdits(view) && (!activeInput.isConnected || document.activeElement !== activeInput)) {
             this.scheduleFocusCellAfterCommit(view, tableStartLine, { ...focusTarget, caret });
           }
         });
@@ -6670,8 +6752,8 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     if (this.pendingResizeRows) {
       if (!this.rowWindow) this.resizeAllRows();
       const shell = this.domRefs?.shell;
-      if (shell?.style.minHeight) {
-        shell.style.removeProperty('min-height');
+      if (shell?.style.height) {
+        shell.style.removeProperty('height');
         // A shorter remount can leave CodeMirror's viewport before ResizeObserver
         // runs. Publish the new height before the next measurement can reuse it.
         const height = shell.getBoundingClientRect().height;
@@ -6738,9 +6820,10 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     this.view?.plugin(tableLineNumbers)?.request();
   }
 
-  flushPendingLayout(): boolean {
-    if (!this.layoutFrame || !this.domRefs?.shell.isConnected) return false;
-    cancelAnimationFrame(this.layoutFrame);
+  flushPendingLayout(navigated: boolean, resizeRows: boolean): boolean {
+    if ((!this.layoutFrame && !navigated && !resizeRows) || !this.domRefs?.shell.isConnected) return false;
+    if (resizeRows) this.pendingResizeRows = true;
+    if (this.layoutFrame) cancelAnimationFrame(this.layoutFrame);
     this.layoutFrame = 0;
     this.recalcLayout();
     this.pendingResizeRows = false;
@@ -6764,6 +6847,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       getImagePresentationFactory(this.view!.state),
       this.view!.state.facet(uiLanguageFacet),
       this.view!,
+      this.tableData.references,
       sourceLine
     );
     // A focusable color button cannot live inside an aria-hidden preview.
@@ -7073,7 +7157,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     return input !== this.wholeCellInput && canProjectTableCellLines(input.value);
   }
 
-  private updateCellLinePresentation(input: HTMLTextAreaElement, force = false): boolean {
+  updateCellLinePresentation(input: HTMLTextAreaElement, force = false): boolean {
     const content = input.parentElement;
     const current = this.linePresentation?.input === input ? this.linePresentation : null;
     if (!content?.classList.contains('is-editing')) return false;
@@ -7213,10 +7297,12 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     this.scheduleLayout();
   }
 
-  private holdCellPresentation(pointerId: number) {
+  holdCellPresentation(pointerId: number | null) {
     const target = this.cellInteraction.snapshot().editingTarget;
     const input = target ? this.domRefs?.allRowInputs[target.row]?.[target.col] : this.heldCellPresentation?.input;
-    if (input?.parentElement?.classList.contains('is-editing')) this.heldCellPresentation = { input, pointerId };
+    if (!input?.parentElement?.classList.contains('is-editing')) return;
+    const presentation = this.heldCellPresentation = { input, pointerId };
+    return () => this.releaseCellPresentation(presentation);
   }
 
   private releaseCellPresentation(presentation = this.heldCellPresentation) {
@@ -7355,9 +7441,10 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const shell = document.createElement('div');
     shell.className = 'meo-md-html-table-shell';
     shell.classList.toggle('has-header-space', this.tableData.reserveHeaderSpace);
-    // A remounted table sizes its native inputs in the next layout frame. Keep
-    // the measured block height until then so virtualization cannot shrink it.
-    if (this.measuredHeight > 0) shell.style.minHeight = `${this.measuredHeight}px`;
+    // Until the fitted columns and native rows are ready, a remount can be
+    // shorter OR much taller than its measured size. Let the height map read
+    // the last accepted height in both directions. Row sizing releases it.
+    if (this.measuredHeight > 0) shell.style.height = `${this.measuredHeight}px`;
     tableDomOwners.set(shell, this);
     applyLiveBlockIndent(shell, this.tableData.visualIndent);
     shell.style.setProperty(

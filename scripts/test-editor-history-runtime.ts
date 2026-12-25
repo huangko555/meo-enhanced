@@ -14,6 +14,8 @@ const errors: string[] = [];
 let restoreResult: EditorHistoryRestoreAttempt = 'not-rendered';
 const callbacks: { retry?: () => void; isCurrent?: () => boolean } = {};
 let retryCancels = 0;
+let presentationStarts = 0, presentationEnds = 0;
+let presentationPublished = true;
 let nativeResult: { applied: boolean; changedRange: { from: number; to: number } | null } = {
   applied: true,
   changedRange: { from: 16, to: 16 }
@@ -40,6 +42,11 @@ const capabilities: EditorHistoryEffectCapabilities = {
     events.push(`boundary:${request.replayId}`);
     return restoreResult;
   },
+  beginPendingPresentation() {
+    presentationStarts++;
+    return () => { presentationEnds++; };
+  },
+  isRestoredPresentationPublished: () => presentationPublished,
   restoreEditorInteraction(request) {
     events.push(`editor:${request.replayId}:${request.targetPosition ?? 'none'}:${request.previousViewport.scrollTop}`);
   },
@@ -110,11 +117,23 @@ for (let attempt = 0; attempt < 64; attempt++) {
   await Promise.resolve();
 }
 assert.equal(presentationSettled, false, 'Pending presentation cannot exhaust the focus retry budget');
+assert.deepEqual([presentationStarts, presentationEnds], [1, 0], 'Retries share a single keyboard handoff');
 assert.equal(runtime.getState().pendingReplay?.phase, 'restoring');
 assert.equal(events.some(event => event.startsWith('editor:')), false, 'A generic fallback cannot accept an unfinished presentation');
 restoreResult = 'restored';
+presentationPublished = false;
 callbacks.retry!();
+assert.equal(presentationEnds, 1, 'Release origin geometry as soon as the destination is ready');
+const visibleAttempts = events.filter(event => event.startsWith('boundary:')).length;
+for (let attempt = 0; attempt < 40; attempt++) runtime.flushPendingRestore();
+await runtime.whenIdle();
+assert.equal(presentationSettled, false, 'The command cannot report a visible but unpublished result as settled');
+assert.equal(events.filter(event => event.startsWith('boundary:')).length, visibleAttempts, 'Publication cannot refocus the destination');
+assert.equal(presentationEnds, 1);
+presentationPublished = true;
+runtime.flushPendingRestore();
 await presentationCompletion;
+assert.equal(presentationEnds, 1);
 assert.equal(runtime.getState().pendingReplay, null);
 
 events.length = 0;
@@ -129,6 +148,7 @@ assert.equal(
   'new public input must invalidate delayed restore work before its queued Application turn'
 );
 await externalPresentation;
+assert.deepEqual([presentationStarts, presentationEnds], [2, 2], 'Cancellation releases the old presentation');
 assert.equal(runtime.getState().pendingReplay, null);
 restoreResult = 'restored';
 staleRetry();
@@ -160,8 +180,10 @@ assert.deepEqual(events, [
 ]);
 
 events.length = 0;
-restoreResult = 'retry';
+restoreResult = 'pending-presentation';
 await runtime.dispatch({ type: 'requestReplay', direction: 'undo' });
+restoreResult = 'retry';
+runtime.flushPendingRestore();
 const disposedRetry = callbacks.retry;
 assert.ok(disposedRetry);
 runtime.dispose();
@@ -169,6 +191,7 @@ disposedRetry();
 await new Promise((resolve) => setTimeout(resolve, 0));
 await runtime.whenIdle();
 assert.equal(runtime.getState().lifecycle, 'disposed');
+assert.deepEqual([presentationStarts, presentationEnds], [3, 3], 'Disposal cannot strand or release a newer origin');
 assert.equal(events.filter((event) => event === 'dispose').length, 1);
 assert.equal(await runtime.dispatch({ type: 'requestReplay', direction: 'redo' }), null);
 assert.equal(errors.length, 0);
@@ -188,6 +211,26 @@ await budgetRuntime.whenSettled();
 assert.equal(genuineAttempts, 32, 'Genuine focus recovery retains its original attempt bound');
 assert.equal(budgetFallbacks, 1);
 budgetRuntime.dispose();
+assert.equal(errors.length, 0);
+
+events.length = 0;
+restoreResult = 'not-rendered';
+presentationPublished = false;
+const publishing = createEditorHistoryRuntime(createEditorHistoryApplication(),
+  createEditorHistoryEffectAdapter(capabilities), error => errors.push(String(error)));
+await publishing.dispatch({ type: 'requestReplay', direction: 'redo' });
+const latePublication = callbacks.retry;
+assert.ok(latePublication);
+assert.equal(publishing.getState().pendingReplay?.phase, 'restoring');
+publishing.flushPendingRestore();
+await publishing.dispatch({ type: 'localDocumentEdited' });
+await publishing.whenSettled();
+presentationPublished = true;
+latePublication();
+assert.equal(publishing.getState().pendingReplay, null);
+assert.equal(events.filter(event => event.startsWith('editor:')).length, 1,
+  'An edit superseding a visible replay must not receive a second caret reveal on publication');
+publishing.dispose();
 assert.equal(errors.length, 0);
 
 const restoreRequest: EditorHistoryRestoreRequest = {

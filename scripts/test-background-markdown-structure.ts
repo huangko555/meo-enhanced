@@ -358,6 +358,18 @@ try {
   assert.ok(held.replies > 0 && held.exact && !held.published);
   assert.deepEqual(held.blockingParses, [], 'native input must not synchronously wait for pending background Markdown or unrelated embedded grammars');
   assert.ok(held.pending, 'Live must not commit a full presentation refresh against the pending outer placeholder');
+  assert.deepEqual(await page.evaluate(() => {
+    const scope = window as any, api = scope.__liveHistory, editor = scope.__editor;
+    const { doc } = editor.view.state;
+    const line = doc.lineAt(editor.getText().lastIndexOf('$$\nx^2')).number;
+    const mathAnchor = () => api.gutterClasses(editor, line).includes('meo-rendered-block-preview-anchor-gutter');
+    const down = api.presentAt(editor, doc.length);
+    const math = mathAnchor() && api.gutterClasses(editor, line + 1).includes('meo-md-hide-line-number');
+    const up = api.presentAt(editor, 0);
+    return { down, math, up, cleared: !mathAnchor(), pending: api.pending(editor), published: api.markdownReady(editor),
+      blockingParses: scope.__meoSyntaxParseCalls.filter((call: any) => call.timeout > 8) };
+  }), { down: true, math: true, up: true, cleared: true, pending: true, published: false, blockingParses: [] },
+  'a held Worker must allow a proven distant formula and restore the input gutter without a blocking parse');
   await page.evaluate(() => {
     const scope = window as any; scope.__holdParseReplies = false;
     for (const { worker, data } of scope.__heldParseReplies.splice(0)) worker.dispatchEvent(new MessageEvent('message', { data }));

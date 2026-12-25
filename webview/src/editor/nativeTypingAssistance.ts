@@ -5,7 +5,14 @@ import { planHtmlCommentToggle, planHtmlCommentInput, deleteEmptyHtmlComment } f
 import { planSymbolInput, shouldDeleteSymbolPair } from '../application/symbolInput';
 import type { AutomaticSymbolPair } from './typingAssistance';
 
-export interface NativeSymbolInput { readonly composing: boolean; snapshot(): readonly AutomaticSymbolPair[]; reset(): void; beginComment(from: number, to: number): void }
+export interface NativeSymbolInput {
+  readonly composing: boolean;
+  snapshot(): readonly AutomaticSymbolPair[];
+  reset(): void;
+  /** Programmatic textarea edits have no native beforeinput event. */
+  beforeEdit(): void;
+  beginComment(from: number, to: number): void;
+}
 const controllers = new WeakMap<HTMLTextAreaElement, NativeSymbolInput>();
 export const nativeSymbolInput = (input: HTMLTextAreaElement) => controllers.get(input);
 
@@ -25,6 +32,7 @@ export function planNativeHtmlCommentToggle(input: HTMLTextAreaElement, lines: b
 
 /** Transforms only committed native input. Input events still flow through the cell commit owner. */
 export function wireNativeSymbolInput(input: HTMLTextAreaElement, options: {
+  beforeEdit(): void;
   preferences(): InputAssistance;
   originEpoch(): number;
   readOrigins(): readonly AutomaticSymbolPair[];
@@ -68,7 +76,8 @@ export function wireNativeSymbolInput(input: HTMLTextAreaElement, options: {
     return true;
   };
   const emit = (data: string | null, inputType: string) => input.dispatchEvent(new InputEvent('input', { bubbles: true, data, inputType }));
-  const controller: NativeSymbolInput = { get composing() { return composing; }, snapshot() { sync(); return pairs.slice(); }, reset() { epoch = options.originEpoch(); value = input.value; pairs = options.readOrigins().slice(); composition = null; comment = null; }, beginComment(from, to) {
+  const controller: NativeSymbolInput = { beforeEdit: options.beforeEdit,
+    get composing() { return composing; }, snapshot() { sync(); return pairs.slice(); }, reset() { epoch = options.originEpoch(); value = input.value; pairs = options.readOrigins().slice(); composition = null; comment = null; }, beginComment(from, to) {
     sync(); comment = { from, to, end: to + 3 };
     if (!pairs.some(pair => pair.from === from - 4 && pair.to === to + 3)) pairs.push({ from: from - 4, to: to + 3, open: '<!--', close: '-->' });
   } };
@@ -101,9 +110,11 @@ export function wireNativeSymbolInput(input: HTMLTextAreaElement, options: {
     if (composing || event.isComposing || event.key !== 'Backspace' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || input.selectionStart !== input.selectionEnd) return;
     sync(); const at = input.selectionStart;
     if (deleteEmptyHtmlComment(input.value, at, options.preferences(), pairs.some(pair => pair.from === at - 4 && pair.to === at + 3))) {
+      controller.beforeEdit();
       event.preventDefault(); event.stopImmediatePropagation(); input.setRangeText('', at - 4, at + 3, 'end'); sync(); comment = null; emit(null, 'deleteContentBackward'); return;
     }
     if (!at || !shouldDeleteSymbolPair(input.value[at - 1], input.value[at], pairs.some(pair => pair.from === at - 1 && pair.to === at + 1), options.preferences())) return;
+    controller.beforeEdit();
     event.preventDefault(); event.stopImmediatePropagation(); input.setRangeText('', at - 1, at + 1, 'end'); sync(); emit(null, 'deleteContentBackward');
   });
   function finishComposition(typed?: string) {

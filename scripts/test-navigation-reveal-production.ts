@@ -1,22 +1,24 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import sharp from 'sharp';
-import type { Page } from 'puppeteer-core';
+import type { KeyInput, Page } from 'puppeteer-core';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
 import { browser, server, open, frames } from './input-presentation-test-helpers';
 import { closeTestBrowser } from './browser-test-helpers';
+import { checkTableHistoryPaint, checkTallTableHistory } from './history-table-paint';
 
 type Sample = { scroll: number; height: number; head: number; documentLength: number; nativeHead: number | null;
   top: number | null; bottom: number | null; viewportTop: number; viewportBottom: number; visibleContent: boolean };
 let cases = 0, paintedFrames = 0, failure: unknown;
-const shortcut = async (page: Page, key: string) => {
-  await page.keyboard.down('Control'); await page.keyboard.press(key); await page.keyboard.up('Control');
+const shortcut = async (page: Page, key: KeyInput) => {
+  await page.keyboard.down('Control');
+  try { await page.keyboard.press(key); } finally { await page.keyboard.up('Control'); }
 };
 
 // Observe mounted DOM only. coordsAtPos/lineBlockAt can flush CodeMirror's
 // pending measure and would change the ordering this contract needs to observe.
 async function observeReveal(page: Page, label: string, action: () => Promise<void>, retain = false,
-  historyTarget?: { head: number; documentLength: number }) {
+  historyTarget?: { head: number; documentLength: number; wrapped?: boolean }) {
   const client = await page.createCDPSession(), paints: number[] = [], pendingAcks = new Set<Promise<unknown>>();
   let decoding = Promise.resolve(), decodeError: unknown, armed = false, firstBad: Buffer | undefined;
   let ready!: () => void;
@@ -52,14 +54,16 @@ async function observeReveal(page: Page, label: string, action: () => Promise<vo
   await Promise.race([baseline, new Promise((_, reject) => {
     deadline = setTimeout(() => reject(new Error(label + ': missing compositor baseline')), 5000);
   })]).finally(() => clearTimeout(deadline));
-  await page.evaluate(() => {
+  await page.evaluate(wrapped => {
     const scope = window as any, view = scope.__navigationView;
     scope.__navigationFrames = [];
     const sample = () => {
       const lines = [...view.contentDOM.querySelectorAll('.cm-line')] as HTMLElement[];
       const target = lines.find(line => line.textContent?.startsWith('Line 200'));
-      const rect = target?.getBoundingClientRect(), bounds = view.scrollDOM.getBoundingClientRect();
       const native = document.getSelection();
+      const bounds = view.scrollDOM.getBoundingClientRect();
+      const rect = wrapped ? native?.rangeCount ? native.getRangeAt(0).getBoundingClientRect() : null
+        : target?.getBoundingClientRect();
       const nativeHead = native?.focusNode && view.contentDOM.contains(native.focusNode)
         ? view.posAtDOM(native.focusNode, native.focusOffset) : null;
       scope.__navigationFrames.push({ scroll: view.scrollDOM.scrollTop, height: view.scrollDOM.scrollHeight,
@@ -69,7 +73,7 @@ async function observeReveal(page: Page, label: string, action: () => Promise<vo
         visibleContent: lines.some(line => { const box = line.getBoundingClientRect(); return box.bottom > bounds.top && box.top < bounds.bottom; }) });
       scope.__navigationFrame = requestAnimationFrame(sample);
     }; sample();
-  });
+  }, historyTarget?.wrapped);
   try {
     await action();
     if (process.argv.includes('--negative-paint') && cases === 0) {
@@ -98,7 +102,8 @@ async function observeReveal(page: Page, label: string, action: () => Promise<vo
       assert.ok(last.top !== null && last.bottom !== null && last.top >= last.viewportTop - 1 && last.bottom <= last.viewportBottom + 1,
         label + ': destination must be mounted and visible');
       const lineHeight = last.bottom! - last.top!, gapAbove = last.top! - last.viewportTop, gapBelow = last.viewportBottom - last.bottom!;
-      if (label.endsWith('-undo-down')) assert.ok(gapBelow >= lineHeight * 2 - 2, label + ': retain history context below');
+      if (label.endsWith('-undo-down') || label.endsWith('-redo-down'))
+        assert.ok(gapBelow >= lineHeight * 2 - 2, label + ': retain history context below');
       if (label.endsWith('-redo-up')) assert.ok(gapAbove >= lineHeight * 2 - 2, label + ': retain history context above');
       if (label.includes('-search-')) assert.ok(Math.abs((last.top! + last.bottom! - last.viewportTop - last.viewportBottom) / 2) <= 5, label + ': retain search centering');
       if (label.includes('-line-jump-')) assert.ok(Math.abs(gapAbove - (last.viewportBottom - last.viewportTop) * .3) <= lineHeight, label + ': retain upper line-jump placement');
@@ -116,6 +121,42 @@ async function observeReveal(page: Page, label: string, action: () => Promise<vo
     await decoding; await Promise.allSettled(pendingAcks); await client.detach();
     await page.evaluate(() => { cancelAnimationFrame((window as any).__navigationFrame); delete (window as any).__navigationFrames; document.getElementById('navigation-paint-witness')?.remove(); });
   }
+}
+
+async function checkWrappedHistory(mode: 'live' | 'source', large: boolean) {
+  const prefix = 'Before.\n'.repeat(40) + '\n';
+  const body = '长段中的自动换行内容和标点，阅读行范围测试。'.repeat(200);
+  const text = prefix + body + '\n\n' + 'After.\n'.repeat(large ? 8400 : 40);
+  const position = prefix.length + body.length - 16;
+  assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+  const page = await browser.newPage(), host = await open(page, text, false, mode);
+  try {
+    await page.setViewport({ width: 800, height: 640, deviceScaleFactor: 1 });
+    await page.evaluate(anchor => {
+      const view = (window as any).__navigationView = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
+      view.focus(); view.dispatch({ selection: { anchor }, scrollIntoView: true });
+    }, position);
+    await frames(page, 8); await page.keyboard.type('XY'); await frames(page, 16);
+    const id = `wrapped-${mode}-large-${large}`;
+    for (const key of ['z', 'y'] as const) {
+      const delta = await page.evaluate(start => {
+        const view = (window as any).__navigationView;
+        return view.coordsAtPos(start).top - view.scrollDOM.getBoundingClientRect().top - 100;
+      }, prefix.length + 90);
+      await page.mouse.move(200, 320); await page.mouse.wheel({ deltaY: Math.round(delta) }); await frames(page, 12);
+      assert.ok(await page.evaluate(() => {
+        const v = (window as any).__navigationView, head = v.state.selection.main.head;
+        const box = v.scrollDOM.getBoundingClientRect(), block = v.lineBlockAt(head);
+        return v.documentTop + block.top < box.bottom && v.coordsAtPos(head).top > box.bottom + box.height;
+      }), id + ': paragraph is visible but its edited visual row is over a screen away');
+      const redo = key === 'y';
+      const expected = redo ? text.slice(0, position) + 'XY' + text.slice(position) : text;
+      await observeReveal(page, id + (redo ? '-redo-down' : '-undo-down'), () => shortcut(page, key), false,
+        { head: position + (redo ? 2 : 0), documentLength: expected.length, wrapped: true });
+      assert.equal(host.readHost(), expected, id);
+    }
+    assert.deepEqual(host.errors, []);
+  } finally { host.dispose(); await page.close(); }
 }
 
 // Cross visible and offscreen table boundaries. Every paint must show one
@@ -217,9 +258,13 @@ async function checkDistantHtmlPreview() {
 }
 
 try {
+  for (const large of [false, true]) paintedFrames += await checkTableHistoryPaint(large);
+  for (const scale of [1, 1.25, 1.5]) paintedFrames += await checkTableHistoryPaint(true, true, scale);
+  for (const large of [false, true]) await checkTallTableHistory(large);
   await checkDistantHtmlPreview();
   for (const large of [true, false]) await checkHiddenSearchPaint(large);
   for (const mode of ['live', 'source'] as const) for (const large of [true, false]) {
+    await checkWrappedHistory(mode, large);
     const text = Array.from({ length: large ? 8100 : 300 }, (_, i) => `Line ${String(i + 1).padStart(3, '0')} unchanged plain text.`).join('\n');
     assert.equal(assessLargeDocument(text).boundedEditorWork, large);
     const page = await browser.newPage(), host = await open(page, text, false, mode);
@@ -285,7 +330,7 @@ try {
       assert.deepEqual(host.errors, [], id + ': runtime errors');
     } finally { host.dispose(); await page.close(); }
   }
-  assert.equal(cases, 4 * 9, 'Every mode/scale pair must execute all nine navigation and input cases');
+  assert.equal(cases, 4 * 11, 'Every mode/scale pair must execute nine navigation/input and two wrapped history cases');
   console.log(`Navigation reveal passed: ${cases} cases, distant HTML preview and 12 Live hidden search transitions, ${paintedFrames} compositor frames; history/search/line-jump/input/visible-edge/native-owner across Live/Source and ordinary/optimized Worker paths`);
 } catch (error) { failure = error; throw error; }
 finally { server.stop(true); if (failure === undefined) await closeTestBrowser(browser); else await closeTestBrowser(browser, failure); }

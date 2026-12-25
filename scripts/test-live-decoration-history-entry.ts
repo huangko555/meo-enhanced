@@ -16,6 +16,7 @@ import { getGitDiffSummary, getGitDiffOriginalBlocks } from '../webview/src/help
 import { editorMarkdownLanguage, getLivePresentationDecorations, refreshLiveDecorationsAfterSearchEffect } from '../webview/src/liveMode';
 import { parseFootnotes } from '../webview/src/helpers/footnotes';
 import { editorScrollIntoView } from '../webview/src/editor/scrollEffects';
+import { navigationPresentationEffect } from '../webview/src/helpers/liveViewportPresentation';
 import { isCompleteMarkdownStructure, markdownStructureIdentity } from '../webview/src/editor/markdownStructure';
 import { assertBackgroundMarkdownPreparation } from '../webview/src/editor/backgroundMarkdownStructure';
 import { tableCellSourceRangeForInput } from '../webview/src/helpers/tables';
@@ -48,6 +49,12 @@ function footnoteSnapshot(state: EditorState) {
   gitSummary: (editor: ReturnType<typeof createEditor>) => getGitDiffSummary(editor.view.state),
   originalBlocks: (editor: ReturnType<typeof createEditor>) => getGitDiffOriginalBlocks(editor.view.state),
   mapped: (editor: ReturnType<typeof createEditor>) => hasMappedLiveInputPresentation(editor.view.state),
+  presentAt(editor: ReturnType<typeof createEditor>, position: number) {
+    const effect = navigationPresentationEffect(editor.view.state, position);
+    if (!effect) return false;
+    editor.view.dispatch({ effects: effect });
+    return true;
+  },
   renderedBlocks: (editor: ReturnType<typeof createEditor>) => getLiveRenderedBlocks(editor.view.state, { includeSelectedMath: true }),
   publishedRenderedBlocks: (editor: ReturnType<typeof createEditor>) => getLiveRenderedBlocks(editor.view.state,
     { includeSelectedMath: true, tree: syntaxTree(editor.view.state) }),

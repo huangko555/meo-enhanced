@@ -205,9 +205,9 @@ function createBackgroundMarkdownStructure(uri: string, nodeSet: NodeSet, contex
       if (latest === doc && presented && presented.doc !== doc && presented.tabSize === value) return presented.footnotes.numberByLabel;
     },
     configure(value: number) { if (tabSize !== value) { tabSize = value; schedule(); } },
-    presentationReady(doc: Text, value: number) {
+    presentationTree(doc: Text, value: number) {
       const result = cache.get(doc);
-      return result?.footnotesTab === value && result.blocksTab === value;
+      return result?.footnotesTab === value && result.blocksTab === value ? result.tree : undefined;
     },
     requestPresentation(doc: Text) { const result = read(doc); result.blocksRequested = true; schedule(); },
     observe(before: Text, after: Text, update: ChangeSet, history: boolean) {
@@ -273,7 +273,7 @@ export function backgroundMarkdownStructureExtensions(uri: string | undefined, n
   const backend = createBackgroundMarkdownStructure(uri, nodeSet, context, latexDelimiters);
   return [runtime.of(backend), liveInputDerivedWorkReadiness.of(state => !!backend.error
     || !usesLargeDocumentDerivedWorkBudget(state) || isCompleteMarkdownStructure(syntaxTree(state), state.doc.length)
-      && (!context.enabled() || backend.presentationReady(state.doc, state.tabSize))), ViewPlugin.define(view => {
+      && (!context.enabled() || !!backend.presentationTree(state.doc, state.tabSize))), ViewPlugin.define(view => {
     backend.configure(view.state.tabSize);
     backend.attach(view.state.doc);
     if (usesLargeDocumentDerivedWorkBudget(view.state)) backend.read(view.state.doc);
@@ -301,7 +301,15 @@ export function prepareBackgroundMarkdownPresentation(state: EditorState): boole
   if (!backend || !usesLargeDocumentDerivedWorkBudget(state)) return true;
   backend.configure(state.tabSize);
   backend.requestPresentation(state.doc);
-  return backend.presentationReady(state.doc, state.tabSize);
+  return !!backend.presentationTree(state.doc, state.tabSize);
+}
+
+/** Read both accepted Worker stages without requesting parsing or publishing
+ * an embedded language. A pending revision must never borrow its predecessor. */
+export function completedBackgroundMarkdownPresentation(state: EditorState): Tree | undefined {
+  const backend = state.facet(runtime);
+  return backend && !backend.error && usesLargeDocumentDerivedWorkBudget(state)
+    ? backend.presentationTree(state.doc, state.tabSize) : undefined;
 }
 
 /** Waiting for another thread must not repeatedly start placeholder parses and

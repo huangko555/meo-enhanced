@@ -881,7 +881,7 @@ tableDropdown.addEventListener('click', event => {
   editor.focus();
 });
 
-function createLineJumpControl(getTarget: () => { lines: number; jump(line: number): void } | null) {
+function createLineJumpControl(getTarget: () => { lines: number; jump(line: number): void | (() => void) } | null) {
   const lineJumpControl = document.createElement('div');
   lineJumpControl.className = 'line-jump-control';
 
@@ -899,6 +899,11 @@ function createLineJumpControl(getTarget: () => { lines: number; jump(line: numb
   lineJumpControl.append(lineJumpInput, lineJumpIcon);
 
   let acceptedLineJumpInput = '';
+  let cancelPendingJump: (() => void) | undefined;
+  const cancelJump = () => {
+    cancelPendingJump?.();
+    cancelPendingJump = undefined;
+  };
 
   const clearLineJumpError = () => {
     lineJumpControl.classList.remove('is-error');
@@ -910,6 +915,7 @@ function createLineJumpControl(getTarget: () => { lines: number; jump(line: numb
   });
 
   const clearLineJumpInput = () => {
+    cancelJump();
     acceptedLineJumpInput = '';
     lineJumpInput.value = '';
     clearLineJumpError();
@@ -930,7 +936,15 @@ function createLineJumpControl(getTarget: () => { lines: number; jump(line: numb
       return;
     }
 
-    target.jump(targetLine);
+    cancelJump();
+    const cancel = target.jump(targetLine);
+    if (cancel) {
+      // The parser is still resolving the type of the destination. Leave
+      // the submitted line selected, so typing cannot edit the old caret.
+      cancelPendingJump = cancel;
+      lineJumpInput.select();
+      return;
+    }
     clearLineJumpInput();
     lineJumpInput.blur();
   };
@@ -955,6 +969,7 @@ function createLineJumpControl(getTarget: () => { lines: number; jump(line: numb
       lineJumpInput.setSelectionRange(lineJumpInput.value.length, lineJumpInput.value.length);
       return;
     }
+    cancelJump();
     acceptedLineJumpInput = lineJumpInput.value;
     clearLineJumpError();
   });

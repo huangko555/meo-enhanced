@@ -1,9 +1,22 @@
+import type { AutomaticSymbolPair } from './typingAssistance';
+
 export type TableCellCoordinates = Readonly<{ row: number; col: number }>;
 
-export type TableCellEditIntent = TableCellCoordinates & Readonly<{
+export type TableCellTextSelection = Readonly<{
+  caret: number;
+  selectionEnd: number;
+  selectionDirection: 'forward' | 'backward' | 'none';
+}>;
+
+type CellInput = Readonly<{
   value: string;
   sequence: number;
+  before?: TableCellTextSelection;
+  after?: TableCellTextSelection;
+  pairs?: readonly AutomaticSymbolPair[];
 }>;
+
+export type TableCellEditIntent = TableCellCoordinates & CellInput;
 
 export type TableCellInteractionPhase = 'idle' | 'editing' | 'pending' | 'committing' | 'disposed';
 
@@ -70,7 +83,7 @@ export type TableCellInteractionInput =
   | { readonly type: 'focus'; readonly target: TableCellCoordinates }
   | { readonly type: 'blur'; readonly target: TableCellCoordinates }
   | { readonly type: 'exit' }
-  | { readonly type: 'input'; readonly target: TableCellCoordinates; readonly value: string; readonly sequence: number }
+  | ({ readonly type: 'input'; readonly target: TableCellCoordinates } & CellInput)
   | { readonly type: 'timer'; readonly generation: number }
   | { readonly type: 'commit'; readonly reason: 'escape' | 'switch' | 'outside' | 'history' | 'command' }
   | { readonly type: 'commit-result'; readonly generation: number; readonly outcome: 'applied' | 'no-op' | 'failed' }
@@ -163,9 +176,19 @@ export function createTableCellInteraction(): TableCellInteraction {
   // The edit session survives native focus loss and successful source commits.
   let editingTarget: TableCellCoordinates | null = null;
   let focused = false;
-  let pending: Array<{ row: number; col: number; value: string; sequence: number }> = [];
-  let inFlight: Array<{ row: number; col: number; value: string; sequence: number }> = [];
+  let pending: TableCellEditIntent[] = [];
+  let inFlight: TableCellEditIntent[] = [];
 
+  const addPending = (target: TableCellCoordinates, input: CellInput) => {
+    // Preserve the first undo selection and ordering across coalescing and
+    // retries. The final input owns the redo selection and automatic pairs.
+    const index = pending.findIndex(edit => sameCell(edit, target));
+    const existing = pending[index];
+    const edit = { row: target.row, col: target.col, value: input.value, sequence: existing?.sequence ?? input.sequence,
+      before: existing ? existing.before : input.before, after: input.after, pairs: input.pairs };
+    if (existing) pending[index] = edit;
+    else pending.push(edit);
+  };
   const snapshot = (): TableCellInteractionSnapshot => ({
     phase,
     generation,
@@ -232,9 +255,7 @@ export function createTableCellInteraction(): TableCellInteraction {
         if (!Number.isSafeInteger(input.sequence)) {
           throw new TypeError('Table cell edit sequence must be a caller-owned safe integer');
         }
-        const existing = pending.find((edit) => sameCell(edit, input.target));
-        if (existing) existing.value = input.value;
-        else pending.push({ ...input.target, value: input.value, sequence: input.sequence });
+        addPending(input.target, input);
         if (phase !== 'committing') phase = 'pending';
         timerGeneration += 1;
         return result({ scheduleAutoCommit: { generation: timerGeneration } });
@@ -247,8 +268,8 @@ export function createTableCellInteraction(): TableCellInteraction {
         if (phase !== 'committing' || input.generation !== generation) return result();
         if (input.outcome === 'failed') {
           const newerPending = pending;
-          pending = inFlight.filter((edit) => !newerPending.some((newer) => sameCell(edit, newer)));
-          pending.push(...newerPending);
+          pending = inFlight;
+          for (const newer of newerPending) addPending(newer, newer);
           inFlight = [];
           phase = 'pending';
           timerGeneration += 1;

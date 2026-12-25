@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import MarkdownIt from 'markdown-it';
+import type { EditorView } from '@codemirror/view';
 import exportRuntime from '../src/export/runtime';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 
@@ -95,6 +96,7 @@ try {
   if (initialFont !== '15') throw new Error(`Expected to start at 15px, got ${initialFont}`);
   let samples = 0;
   let bottomConstrainedSteps = 0;
+  let maxDisplacement = 0;
   const requestedLines = process.argv.find((argument) => argument.startsWith('--lines='))?.slice('--lines='.length);
   const positions = requestedLines ? requestedLines.split(',').map(Number) : focused ? [1, mermaidLine ?? 634, 788, 1005, 1020].filter((line) => line <= lineCount) : Array.from(new Set([
     1, ...[634, 788, 1005, 1020].filter((line) => line <= lineCount), ...(mermaidLine ? [mermaidLine] : []), lineCount,
@@ -102,9 +104,15 @@ try {
   ])).sort((a, b) => a - b);
   const requestedModes = process.argv.find((argument) => argument.startsWith('--modes='))?.slice('--modes='.length);
   const modes = requestedModes ? requestedModes.split(',') : ['live', 'source', 'source-split', 'preview'];
-  // Keep the sampler in this page's execution context. Each invocation still
-  // resolves the current frame, reading anchor and geometry from scratch.
-  const sampler = await page.evaluateHandle(() => async (sampleMode: string, delta: 1 | -1) => {
+  // One preview comparison spans five increases and five decreases. Measuring
+  // the new row start each time can hide a complete line of cumulative drift.
+  type Comparison = { text?: { read: () => number | null; top: number | null; line?: string } };
+  const comparison = await page.evaluateHandle((): Comparison => ({}));
+  const sampler = await page.evaluateHandle(() => async (
+    series: Comparison, sampleMode: string, delta: 1 | -1, firstStep: boolean, bodyLine?: number
+  ) => {
+    if (firstStep) delete series.text;
+    const retained = series.text;
     const scroller = sampleMode === 'preview'
       ? document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.scrollingElement
       : document.querySelector<HTMLElement>('.editor-host > .cm-editor .cm-scroller');
@@ -113,34 +121,44 @@ try {
     const bounds = sampleMode === 'preview'
       ? { top: 0, bottom: document.querySelector<HTMLIFrameElement>('.preview-frame')!.clientHeight, left: 0 }
       : scroller.getBoundingClientRect();
-    const view = sampleMode === 'preview' ? null : (window as any).__fontTestView();
+    const view: EditorView | null = sampleMode === 'preview' ? null : (window as any).__fontTestView();
     const position = view?.posAtCoords({ x: bounds.left + 100, y: bounds.top + 2 }) ?? view?.viewport.from;
     const sourceLine = view && position !== undefined ? view.state.doc.lineAt(position).number : null;
     const domAtTop = view && position !== undefined ? view.domAtPos(position).node : null;
     const topElement = domAtTop instanceof HTMLElement ? domAtTop : domAtTop?.parentElement;
     const codeMirrorLine = topElement?.closest<HTMLElement>('.cm-line');
     const codeMirrorLineTop = codeMirrorLine ? codeMirrorLine.getBoundingClientRect().top - bounds.top : null;
-    const table = sampleMode === 'preview' ? null : Array.from(document.querySelectorAll<HTMLElement>('.editor-host .meo-md-html-table-shell'))
-      .find((item) => item.getBoundingClientRect().top <= bounds.top + 2 && item.getBoundingClientRect().bottom > bounds.top + 2);
+    const requestedRow = bodyLine === undefined ? null : doc.querySelector<HTMLElement>(
+      `.editor-host .meo-md-html-table:not(.meo-md-html-table-sticky-table) tbody tr[data-source-line-number="${bodyLine}"]`
+    );
+    const table = sampleMode === 'preview' ? null : bodyLine !== undefined
+      ? requestedRow?.closest<HTMLElement>('.meo-md-html-table-shell')
+      : Array.from(document.querySelectorAll<HTMLElement>('.editor-host .meo-md-html-table-shell'))
+        .find((item) => item.getBoundingClientRect().top <= bounds.top + 2 && item.getBoundingClientRect().bottom > bounds.top + 2);
     const tableStartLine = table?.dataset.meoRenderedBlockStartLine;
     const tableRows = (shell: HTMLElement | null | undefined) => Array.from(
       shell?.querySelector<HTMLElement>('.meo-md-html-table:not(.meo-md-html-table-sticky-table)')
-        ?.querySelectorAll<HTMLElement>(':scope > thead > tr, :scope > tbody > tr') ?? []
+        ?.querySelectorAll<HTMLElement>(':scope > thead > tr[data-source-line-number], :scope > tbody > tr[data-source-line-number]') ?? []
     );
     const rows = tableRows(table);
-    const rowIndex = rows.findIndex((item) => item.getBoundingClientRect().bottom > bounds.top + 2);
-    const topPlaceholder = sampleMode === 'live'
-      ? doc.elementFromPoint(bounds.left + 100, bounds.top + 2)?.closest<HTMLElement>('.meo-md-long-code-placeholder')
-      : null;
+    const rowIndex = bodyLine === undefined ? rows.findIndex(item => item.getBoundingClientRect().bottom > bounds.top + 2)
+      : rows.findIndex(item => item === requestedRow);
+    const sourceRow = rows[rowIndex]?.dataset.sourceLineNumber;
+    // Sticky headers may cover the fold control at the reading edge. The
+    // actual block underneath still owns the hidden CodeMirror source line.
+    const topContent = view && sampleMode === 'live' ? doc.elementsFromPoint(bounds.left + 100, bounds.top + 2)
+      .find(node => view.contentDOM.contains(node) && !node.closest('.meo-block-sticky-header')) : undefined;
+    const topPlaceholder = topContent?.closest<HTMLElement>('.meo-md-long-code-placeholder');
     const placeholderLine = topPlaceholder?.dataset.meoRenderedBlockStartLine;
-    const topRenderedBlock = sampleMode === 'live'
-      ? doc.elementFromPoint(bounds.left + 100, bounds.top + 2)?.closest<HTMLElement>('.meo-rendered-block-preview, .meo-md-html-block')
-      : null;
+    // Display math is a block replacement, so domAtPos can return the
+    // content root. Follow the actual formula by its Markdown position.
+    const mathAnchor = topContent?.closest<HTMLElement>('.meo-md-math-display[data-meo-math-anchor]:not(.meo-math-live-result)')?.dataset.meoMathAnchor;
+    const topRenderedBlock = topContent?.closest<HTMLElement>('.meo-rendered-block-preview, .meo-md-html-block');
     const renderedBlockLine = topRenderedBlock?.dataset.meoRenderedBlockStartLine;
     const renderedBlockClass = topRenderedBlock?.classList.contains('meo-md-html-block') ? 'meo-md-html-block' : 'meo-rendered-block-preview';
     // Preview retains a painted character in its reading band. A block's top
     // or height fraction names different content after text/table reflow.
-    const previewRoot = sampleMode === 'preview' ? doc.querySelector<HTMLElement>('main.meo-export-doc') : null;
+    const previewRoot = sampleMode === 'preview' && !retained ? doc.querySelector<HTMLElement>('main.meo-export-doc') : null;
     const previewBounds = previewRoot?.getBoundingClientRect();
     const previewY = bounds.bottom / 3;
     const previewXs = previewBounds ? [Math.max(4, previewBounds.left + 12),
@@ -172,14 +190,17 @@ try {
         && !block.closest('.meo-preview-viewport-gap'))) ?? null : null);
     const previewInitialRect = previewLine?.getBoundingClientRect();
     const previewProgress = previewInitialRect?.height ? (previewY - previewInitialRect.top) / previewInitialRect.height : 0;
-    const previewSourceLine = previewLine?.dataset.sourceLine;
+    const previewSourceLine = retained?.line ?? previewLine?.dataset.sourceLine;
     const previewGap = (() => {
       if (!previewRoot || previewGlyph || previewLine || previewAtTop || previewEmptyEnd) return null;
       if ([...doc.querySelectorAll<HTMLElement>('.meo-preview-viewport-gap')].some(gap => {
         const rect = gap.getBoundingClientRect(); return rect.top <= previewY && rect.bottom >= previewY;
       })) return null;
       const painted = [...previewRoot.querySelectorAll<HTMLElement>('[data-source-line]')]
-        .filter(node => !node.closest('.meo-preview-viewport-gap'))
+        // A skipped table can expose stale row rectangles over the visible
+        // paragraph even though its own layout box ends several screens away.
+        .filter(node => !node.closest('.meo-preview-viewport-gap')
+          && node.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }))
         .map(node => ({ node, rect: node.getBoundingClientRect() })).filter(item => item.rect.width > 0 && item.rect.height > 0);
       const before = painted.filter(item => item.rect.bottom <= previewY).sort((a, b) => b.rect.bottom - a.rect.bottom)[0];
       const after = painted.filter(item => item.rect.top >= previewY).sort((a, b) => a.rect.top - b.rect.top)[0];
@@ -191,6 +212,7 @@ try {
     })();
     const currentTop = () => {
       if (sampleMode === 'preview') {
+        if (retained) return retained.read();
         if (previewAtTop) return scroller.scrollTop;
         if (previewEmptyEnd) return scroller.scrollHeight - scroller.scrollTop;
         if (previewGlyph) {
@@ -205,7 +227,7 @@ try {
             let remaining = previewGlyph.blockOffset, replacement: Text | null = null;
             while (walker.nextNode()) {
               const text = walker.currentNode as Text;
-              if (remaining <= text.length) { replacement = text; break; }
+              if (remaining < text.length || remaining === text.length && previewGlyph.offset > 0) { replacement = text; break; }
               remaining -= text.length;
             }
             if (!replacement) return null;
@@ -224,7 +246,8 @@ try {
               if (matches.length !== 1) return null;
               edge.node = matches[0]!;
             }
-            return edge.node.getBoundingClientRect();
+            return edge.node.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true })
+              ? edge.node.getBoundingClientRect() : null;
           });
           return edges[0] && edges[1]
             ? edges[0].bottom + previewGap.progress * (edges[1].top - edges[0].bottom) : null;
@@ -237,10 +260,26 @@ try {
         // expressed in physical pixels so scroll-limit proofs use the same units.
         return rect.top + previewProgress * rect.height;
       }
-      if (table && rowIndex >= 0) {
+      if (bodyLine !== undefined && sourceRow !== String(bodyLine)) return null;
+      if (table && sourceRow !== undefined) {
         const currentTable = document.querySelector<HTMLElement>(`.editor-host .meo-md-html-table-shell[data-meo-rendered-block-start-line="${tableStartLine}"]`);
-        const row = tableRows(currentTable)[rowIndex];
-        if (row) return row.getBoundingClientRect().top - bounds.top;
+        // Virtual gaps and overscan change the DOM index while scrolling.
+        // Losing the requested row must fail even if another row takes its slot.
+        const row = tableRows(currentTable).find(item => item.dataset.sourceLineNumber === sourceRow);
+        if (!row) return null;
+        const rect = row.getBoundingClientRect();
+        if (bodyLine !== undefined) {
+          const sticky = currentTable?.querySelector('.meo-md-html-table-sticky-chrome.is-visible');
+          const visibleTop = Math.max(bounds.top, sticky?.getBoundingClientRect().bottom ?? bounds.top);
+          if (rect.bottom <= visibleTop || rect.top >= bounds.bottom || !rect.height) return null;
+        }
+        return rect.top - bounds.top;
+      }
+      if (mathAnchor !== undefined) {
+        const current = doc.querySelector<HTMLElement>(
+          `.editor-host .meo-md-math-display[data-meo-math-anchor="${mathAnchor}"]:not(.meo-math-live-result)`
+        );
+        return current?.getClientRects().length ? current.getBoundingClientRect().top - bounds.top : null;
       }
       if (placeholderLine) {
         const current = document.querySelector<HTMLElement>(`.editor-host .meo-md-long-code-placeholder[data-meo-rendered-block-start-line="${placeholderLine}"]`);
@@ -250,7 +289,7 @@ try {
         const current = document.querySelector<HTMLElement>(`.editor-host .${renderedBlockClass}[data-meo-rendered-block-start-line="${renderedBlockLine}"]`);
         if (current) return current.getBoundingClientRect().top - bounds.top;
       }
-      if (!sourceLine) return null;
+      if (!sourceLine || !view) return null;
       const dom = view.domAtPos(view.state.doc.line(sourceLine).from).node;
       const element = dom instanceof HTMLElement ? dom : dom.parentElement;
       const line = element?.closest<HTMLElement>('.cm-line, [data-meo-rendered-block-start-line]');
@@ -275,6 +314,9 @@ try {
       topVisibleLine: view ? view.state.doc.lineAt(view.posAtCoords({ x: bounds.left + 100, y: bounds.top + 2 }) ?? view.viewport.from).number : null,
       visible: visibleCount() });
     const trace = [record()];
+    if (firstStep && previewGlyph && !previewAtTop) {
+      series.text = { read: currentTop, top: trace[0]!.top, line: previewSourceLine };
+    }
     const button = document.querySelector<HTMLButtonElement>(delta > 0 ? '.editor-font-size-stepper-button:last-child' : '.editor-font-size-stepper-button:first-child')!;
     button.focus();
     button.click();
@@ -285,8 +327,8 @@ try {
     // CodeMirror's synchronous post-click DOM can still be dirty. Record all
     // fourteen actual rendering opportunities, preserving the original painted
     // window without querying coordinates in the unpainted style mutation.
-    const initialTop = trace[0]!.top;
-    const painted = trace.slice(1);
+    const initialTop = retained ? retained.top : trace[0]!.top;
+    const painted = retained ? trace : trace.slice(1);
     // Either direction can hit the document end: shrinkage also lowers the
     // maximum scroll. Prove that preserving this source anchor would require an
     // unavailable scroll position, then account for the unavoidable deficit.
@@ -294,14 +336,16 @@ try {
       && item.scroll + item.top - initialTop > item.maxScroll + 1
       && item.scroll >= item.maxScroll - 1;
     const bottomConstrained = painted.some(isBottomConstrained);
-    const displacement = initialTop === null ? (sampleMode === 'preview' ? 9999 : 0) : Math.max(...painted.map((item) => item.top === null
+    const displacement = initialTop === null ? 9999 : Math.max(...painted.map((item) => item.top === null
       ? 9999 : isBottomConstrained(item) ? 0 : Math.abs(item.top - initialTop)));
-    return { sourceLine: sourceLine ?? previewSourceLine ?? previewGap?.before.line, codeMirrorLineTop, placeholderLine, renderedBlockLine, tableStartLine, tableRow: rowIndex,
-      witness: sampleMode !== 'preview' ? 'editor' : previewAtTop ? 'document-start' : previewEmptyEnd ? 'empty-document-end' : previewGlyph ? 'text' : previewGap ? 'whitespace' : 'graphic',
+    return { sourceLine: sourceLine ?? previewSourceLine ?? previewGap?.before.line, codeMirrorLineTop, placeholderLine, renderedBlockLine, tableStartLine, tableRow: rowIndex, sourceRow,
+      witness: bodyLine !== undefined ? 'table-body' : sampleMode !== 'preview' ? 'editor' : retained ? 'text' : previewAtTop ? 'document-start' : previewEmptyEnd ? 'empty-document-end' : previewGlyph ? 'text' : previewGap ? 'whitespace' : 'graphic',
+      comparisonTop: retained?.top,
       displacement, bottomConstrained, trace };
   });
-  const measureStep = (mode: string, direction: 1 | -1) =>
-    sampler.evaluate((sample, mode, direction) => sample(mode, direction), mode, direction);
+  const measureStep = (mode: string, direction: 1 | -1, first: boolean, bodyLine?: number) =>
+    sampler.evaluate((sample, series, mode, direction, first, line) => sample(series, mode, direction, first, line),
+      comparison, mode, direction, first, bodyLine);
   for (const mode of modes) {
     if (mode !== 'live') {
       await page.evaluate((nextMode) => document.querySelector<HTMLButtonElement>(`button[data-mode="${nextMode === 'source-split' ? 'source' : nextMode}"]`)!.click(), mode);
@@ -318,7 +362,14 @@ try {
           && document.querySelector<HTMLElement>('.preview-status')?.hidden === true;
       });
     }
-    for (const [positionIndex, line] of positions.entries()) {
+    // A CodeMirror line-block jump lands at the start of a table even for a
+    // source position hundreds of rows down. Keep every original block probe
+    // and additionally visit the real body rows with the production navigator.
+    const bodyLines: number[] = mode === 'live'
+      ? await page.evaluate(lines => (window as any).__fontTestTableBodyLines(lines), positions) : [];
+    const probes = [...positions, ...bodyLines];
+    for (const [positionIndex, line] of probes.entries()) {
+      const bodyLine = positionIndex >= positions.length ? line : undefined;
       if (mode === 'preview') {
         await page.evaluate((target) => {
           const frame = document.querySelector<HTMLIFrameElement>('.preview-frame');
@@ -352,11 +403,12 @@ try {
           });
         });
       } else {
-        await page.evaluate((target) => (window as any).__fontTestScrollToLine(target), line);
+        const jump = () => page.evaluate((target, body) => (window as any).__fontTestScrollToLine(target, body), line, bodyLine !== undefined);
+        await jump();
         // CodeMirror's height map can refine long rendered blocks after the first jump.
         for (let attempt = 0; attempt < 3; attempt++) {
           await page.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); });
-          await page.evaluate((target) => (window as any).__fontTestScrollToLine(target), line);
+          await jump();
         }
       }
       await page.evaluate(async () => { for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame); });
@@ -394,7 +446,7 @@ try {
         }
         if (blockMode !== 'default') {
           await page.evaluate(({ line, layout }) => {
-            const view = (window as any).__fontTestView();
+            const view: EditorView = (window as any).__fontTestView();
             const anchor = String(view.state.doc.line(line).from);
             const toolbar = view.dom.querySelector<HTMLElement>(`.meo-mermaid-toolbar[data-meo-block-from="${anchor}"]`)!;
             if ((toolbar.dataset.meoMermaidMode === 'edit') !== (layout !== 'preview')) toolbar.querySelector<HTMLButtonElement>('.meo-mermaid-mode-btn')!.click();
@@ -402,7 +454,7 @@ try {
           if (blockMode !== 'preview') {
             await page.waitForSelector('.meo-mermaid-toolbar[data-meo-mermaid-mode="edit"]');
             await page.evaluate(({ line, layout }) => {
-              const view = (window as any).__fontTestView(), anchor = String(view.state.doc.line(line).from);
+              const view: EditorView = (window as any).__fontTestView(), anchor = String(view.state.doc.line(line).from);
               const side = view.dom.querySelector(`.meo-mermaid-inline-preview[data-meo-mermaid-anchor="${anchor}"]`);
               if (!!side !== (layout === 'side-by-side')) view.dom.querySelector<HTMLButtonElement>(`[data-meo-mermaid-anchor="${anchor}"] .meo-mermaid-layout-btn:not(:disabled)`)!.click();
             }, { line, layout: blockMode });
@@ -415,27 +467,31 @@ try {
         }
         for (let step = 0; step < 5; step++) {
           activeStep = { mode, line, blockMode, direction: `increase-${step}` };
-          const up = await measureStep(mode, 1);
+          const up = await measureStep(mode, 1, step === 0, bodyLine);
+          maxDisplacement = Math.max(maxDisplacement, up.displacement);
           samples += 1;
           if (up.bottomConstrained) bottomConstrainedSteps += 1;
           if (up.displacement > 12) failures.push({ mode, line, blockMode, direction: `increase-${step}`, ...up });
         }
         for (let step = 0; step < 5; step++) {
           activeStep = { mode, line, blockMode, direction: `decrease-${step}` };
-          const down = await measureStep(mode, -1);
+          const down = await measureStep(mode, -1, false, bodyLine);
+          maxDisplacement = Math.max(maxDisplacement, down.displacement);
           samples += 1;
           if (down.bottomConstrained) bottomConstrainedSteps += 1;
           if (down.displacement > 12) failures.push({ mode, line, blockMode, direction: `decrease-${step}`, ...down });
         }
       }
       if (focused) console.log(`${mode} line ${line}: ${failures.length} anomalies so far`);
-      else if (positionIndex % 20 === 19) console.log(`${mode}: ${positionIndex + 1}/${positions.length} positions, ${failures.length} anomalies`);
+      else if (positionIndex % 20 === 19) console.log(`${mode}: ${positionIndex + 1}/${probes.length} positions, ${failures.length} anomalies`);
       await page.evaluate(async () => { for (let i = 0; i < 24; i++) await new Promise(requestAnimationFrame); });
     }
-    console.log(`${mode}: ${positions.length} positions checked`);
+    console.log(`${mode}: ${probes.length} positions checked (${bodyLines.length} additional body rows)`);
   }
+  await comparison.dispose();
   await sampler.dispose();
   console.log(`Font sweep: ${samples} changes, ${failures.length} anomalies`);
+  console.log(`Maximum unconstrained displacement: ${maxDisplacement}px`);
   console.log(`Bottom-constrained steps: ${bottomConstrainedSteps}`);
   console.log(`Anomaly locations: ${JSON.stringify(Object.entries(failures.reduce<Record<string, number>>((counts, failure) => {
     const key = `${failure.mode}:${failure.line}`;

@@ -1,6 +1,113 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { assessLargeDocument } from '../src/foundation/largeDocument';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
+
+async function checkRowNavigation(page: import('puppeteer-core').Page, windowed: boolean) {
+  const count = windowed ? 700 : 96;
+  const prefix = 'Before the table.\n'.repeat(windowed ? 320 : 16) + '\n';
+  const first = prefix.split('\n').length;
+  const source = prefix + '| Key | Notes |\n| --- | --- |\n'
+    + Array.from({ length: count }, (_, i) => `| Row ${i} | ${i % 19 === 0 ? 'a long row<br>'.repeat(8) : 'Notes ' + i} |\n`).join('')
+    + '\nAfter the table.\n'.repeat(16);
+  assert.equal(assessLargeDocument(source).boundedEditorWork, windowed);
+  await page.evaluate(text => (window as any).createWindowEditor(text), source);
+  try {
+    const jumps = [
+      [Math.floor(count * .78), 'center'], [21, 'upper'], [Math.floor(count * .6), 'top'],
+      [13, 'nearest'], [Math.floor(count * .72), 'nearest'], [33, 'center'], [-1, 'upper']
+    ] as const;
+    for (const [row, align] of jumps) {
+      const line = first + 2 + row, target = row === -1 ? first : line;
+      const result = await page.evaluate(async ({ line, target, align }) => {
+        const editor = (window as any).windowEditor, view = editor.view, scroller = view.scrollDOM;
+        const frames: { scroll: number; top: number | null; bottom: number | null; header: number; height: number }[] = [];
+        const before = scroller.scrollTop;
+        editor.scrollToLine(line, align);
+        for (let step = 0; step < 24; step++) {
+          await new Promise(requestAnimationFrame);
+          const tr = document.querySelector<HTMLElement>(
+            `.meo-md-html-table:not(.meo-md-html-table-sticky-table) tr[data-source-line-number="${target}"]`);
+          const rect = tr?.getBoundingClientRect(), bounds = scroller.getBoundingClientRect();
+          const header = tr?.closest('tbody')?.closest('table')?.tHead?.getBoundingClientRect().height ?? 0;
+          frames.push({ scroll: scroller.scrollTop, top: rect ? rect.top - bounds.top : null,
+            bottom: rect ? rect.bottom - bounds.top : null, header, height: bounds.height });
+        }
+        return { before, frames, selection: view.state.doc.lineAt(view.state.selection.main.head).number,
+          focused: document.activeElement === view.contentDOM ? 'document' : document.activeElement?.closest('tr')?.dataset.sourceLineNumber,
+          rows: document.querySelectorAll('tr[data-table-body-row]').length, windowed: !!document.querySelector('table[data-meo-table-windowed]') };
+      }, { line, target, align });
+      const label = `windowed=${windowed} ${align} line ${line}`;
+      assert.equal(result.windowed, windowed, label);
+      assert.equal(result.selection, line, label);
+      assert.equal(result.focused, align === 'upper' ? String(target) : 'document', label);
+      if (windowed) assert.ok(result.rows < 120, label + ': keep a bounded row window');
+      const index = result.frames.findIndex(frame => Math.abs(frame.scroll - result.before) > 1);
+      assert.ok(index >= 0 && index < result.frames.length - 2, label + ': actual jump');
+      const landed = result.frames.slice(index), last = landed.at(-1)!;
+      assert.ok(landed.every(frame => frame.top !== null && frame.bottom !== null
+        && frame.top >= frame.header - 1 && frame.bottom <= frame.height + 1
+        && Math.abs(frame.top - last.top!) <= 1), label + ': row must be visible from the first landing ' + JSON.stringify(landed.slice(0, 4)));
+      const wanted = align === 'center' ? (last.header + last.height - (last.bottom! - last.top!)) / 2
+        : align === 'upper' ? last.height * .3 : align === 'top' || row === 13 ? last.header
+        : last.height - (last.bottom! - last.top!);
+      assert.ok(Math.abs(last.top! - wanted) <= 1, label + ': ' + JSON.stringify({ last, wanted }));
+    }
+    assert.equal(await page.evaluate(() => (window as any).windowEditor.getText()), source);
+  } finally { await page.evaluate(() => (window as any).windowEditor.destroy()); }
+}
+
+async function checkRowReflow(page: import('puppeteer-core').Page, windowed: boolean) {
+  const count = windowed ? 522 : 62;
+  const notes = '需要复核跨行记录的行间距、来源、进展和关联内容，部分备注需要在较窄的栏内分行展示。'.repeat(2);
+  const rows = Array.from({ length: count }, (_, index) =>
+    `| S006-${index} | 状态记录 S006/${index}  **加粗的词语** | ${index + 1} | 内容 · S006 ${notes} |`);
+  const prefix = 'Before the table.\n'.repeat(windowed ? 320 : 16) + '\n';
+  const source = prefix + '| 编号 S006 | 标题及内容 | 同步状态 | 其他信息 |\n| :-- | :--- | ---: | --- |\n'
+    + rows.join('\n') + '\n\n' + 'After the table.\n'.repeat(135);
+  assert.equal(assessLargeDocument(source).boundedEditorWork, windowed);
+  await page.setViewport({ width: 1280, height: 760, deviceScaleFactor: 1.25 });
+  await page.evaluate(text => {
+    document.documentElement.style.setProperty('--meo-user-editor-font-size', '15px');
+    document.documentElement.style.setProperty('--meo-user-editor-line-height', '1.5');
+    (window as any).createWindowEditor(text);
+  }, source);
+  try {
+    const line = prefix.split('\n').length + 2 + count - 7;
+    const result = await page.evaluate(async ({ line, source }) => {
+      const editor = (window as any).windowEditor;
+      const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      const read = () => {
+        const row = document.querySelector<HTMLElement>(
+          `.meo-md-html-table:not(.meo-md-html-table-sticky-table) tbody tr[data-source-line-number="${line}"]`);
+        const sticky = row?.closest('.meo-md-html-table-shell')?.querySelector('.meo-md-html-table-sticky-chrome.is-visible');
+        if (!row || !sticky || !row.checkVisibility()) throw Error('Lost the reading row or sticky header during typography change');
+        const rect = row.getBoundingClientRect(), edge = sticky.getBoundingClientRect().bottom;
+        return { top: rect.top - edge, height: rect.height,
+          count: document.querySelectorAll('tr[data-table-body-row]').length };
+      };
+      for (let i = 0; i < 12; i++) await frame();
+      editor.scrollToLine(line, 'top');
+      for (let i = 0; i < 16; i++) await frame();
+      const frames = [read()];
+      for (const [font, spacing] of [[16, 1.5], [17, 1.5], [20, 1.5], [20, 1.8], [20, 1.5], [15, 1.5]]) {
+        editor.preserveViewport(() => {
+          document.documentElement.style.setProperty('--meo-user-editor-font-size', font + 'px');
+          document.documentElement.style.setProperty('--meo-user-editor-line-height', String(spacing));
+        }, true, { resizeTableRows: true });
+        for (let i = 0; i < 14; i++) { await frame(); frames.push(read()); }
+      }
+      return { frames, windowed: !!document.querySelector('table[data-meo-table-windowed]'), unchanged: editor.getText() === source };
+    }, { line, source });
+    assert.equal(result.windowed, windowed);
+    assert.ok(result.unchanged);
+    const heights = result.frames.map(sample => sample.height);
+    assert.ok(Math.max(...heights) - Math.min(...heights) > 20, 'Exercise real wrapping and line spacing changes');
+    if (windowed) assert.ok(result.frames.every(sample => sample.count < 120), 'Retain bounded rows throughout reflow');
+    assert.ok(result.frames.every(sample => Math.abs(sample.top) <= 2),
+      'Reading row drifted beneath the sticky header: ' + JSON.stringify(result.frames.filter(sample => Math.abs(sample.top) > 2).slice(0, 5)));
+  } finally { await page.evaluate(() => (window as any).windowEditor.destroy()); }
+}
 
 const build = await Bun.build({ entrypoints: ['scripts/test-large-table-row-window-entry.ts'], target: 'browser', format: 'iife' });
 assert.ok(build.success, build.logs.map(String).join('\n'));
@@ -113,7 +220,8 @@ try {
     }, fraction);
     await frames();
     const sample = await page.evaluate(() => {
-      const view = (window as any).windowEditor.view, bounds = view.scrollDOM.getBoundingClientRect();
+      const view: import('@codemirror/view').EditorView = (window as any).windowEditor.view;
+      const bounds = view.scrollDOM.getBoundingClientRect();
       const rows = [...document.querySelectorAll<HTMLTableRowElement>('table[data-meo-table-windowed] tr[data-source-line-number]')];
       const labels = [...view.dom.querySelectorAll<HTMLElement>('.meo-md-html-table-line-number')];
       const gutterTop = view.dom.querySelector('.cm-lineNumbers')!.getBoundingClientRect().top;
@@ -297,6 +405,9 @@ try {
     assert.equal(await page.evaluate(() => (window as any).windowEditor.getText()), table);
     await page.evaluate(() => (window as any).windowEditor.destroy());
   }
-  console.log('Table row window: bounded DOM, variable heights, geometry/navigation, stable input/history/modes, complete rich clipboard, columns, fonts and source mapping passed');
+  for (const windowed of [false, true]) await checkRowNavigation(page, windowed);
+  for (const windowed of [false, true]) await checkRowReflow(page, windowed);
+  assert.deepEqual(errors, []);
+  console.log('Table row window: bounded DOM, variable heights, first-frame row jumps, stable input/history/modes, complete rich clipboard, columns, fonts and source mapping passed');
 } catch (error) { primary = error; throw error; }
 finally { if (primary === undefined) await closeTestBrowser(browser); else await closeTestBrowser(browser, primary); }

@@ -102,7 +102,8 @@ export async function captureHistoryAction(page: Page, surface: Surface, selecto
 
 /** Shared assertions for every phase, including the frames before settlement. */
 export function assertHistoryInteraction(trace: HistoryInteractionTrace, expected: HistoryInteractionState,
-  options: { label: string; allowedTexts: readonly string[]; viewport: 'retain' | 'reveal'; witness: HistoryInteractionState['witness'] }): void {
+  options: { label: string; allowedTexts: readonly string[]; viewport: 'retain' | 'reveal'; witness: HistoryInteractionState['witness'];
+    exactCellSelection?: boolean }): void {
   const { samples, documents } = trace, { label } = options;
   assert.notEqual(expected.focus.kind, 'other', label + ': expected focus owner must be an editor target');
   assert.equal(expected.visible, true, label + ': expected target must already have a valid visibility contract');
@@ -128,6 +129,12 @@ export function assertHistoryInteraction(trace: HistoryInteractionTrace, expecte
     assert.equal(sample.focus.kind, 'document', label + `: focus owner at frame ${frame}`);
     assert.deepEqual(sample.nativeRanges, [expected.ranges[expected.mainIndex]], label + `: native selection at frame ${frame}`);
   }
+  if (options.exactCellSelection) for (const [frame, sample] of samples.entries()) {
+    if (documents[sample.document] !== expected.text) continue;
+    assert.deepEqual(sample.ranges, expected.ranges, label + `: cell source selection at frame ${frame}`);
+    assert.equal(sample.mainIndex, expected.mainIndex, label + `: cell primary range at frame ${frame}`);
+    assert.deepEqual(sample.focus, expected.focus, label + `: native cell selection at frame ${frame}`);
+  }
   const last = samples.at(-1)!;
   assert.equal(documents[last.document], expected.text, label + ': document');
   assert.equal(last.visible, true, label + ': target is not visible');
@@ -146,6 +153,7 @@ const completed = new Set<string>();
  * Component-specific readiness/assertions remain with the owning feature. */
 export async function assertHistoryRoundTrip(page: Page, options: Surface & {
   label: string; before: HistoryInteractionState; after: HistoryInteractionState;
+  exactCellSelection?: boolean;
   viewport?: 'retain' | 'reveal'; settle?: (direction: 'undo' | 'redo') => Promise<void>;
   trigger?: 'keyboard' | 'toolbar';
   observePaint?: (action: () => Promise<void>, direction: 'undo' | 'redo') => Promise<void>;
@@ -173,7 +181,8 @@ export async function assertHistoryRoundTrip(page: Page, options: Surface & {
         const trace = await page.evaluate(() => (window as any).__historyTrace) as HistoryInteractionTrace & { error?: string };
         assert.equal(trace.error, undefined, options.label + ': observer failed');
         assertHistoryInteraction(trace, expected, { label: `${options.label}/${direction}`,
-          allowedTexts: [options.before.text, options.after.text], viewport: options.viewport ?? 'retain', witness: options.before.witness });
+          allowedTexts: [options.before.text, options.after.text], viewport: options.viewport ?? 'retain', witness: options.before.witness,
+          exactCellSelection: options.exactCellSelection });
       } finally { await page.evaluate(() => { cancelAnimationFrame((window as any).__historyFrame); delete (window as any).__historyTrace; }); }
     }
     completed.add(options.label);

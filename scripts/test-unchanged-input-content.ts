@@ -15,6 +15,7 @@ const prefix = ['Preserved opening paragraph.', '', '# Preserved heading', '', '
 const cases = {
   prose: 'Typing target.', heading: '## Heading target', list: '- List target', quote: '> Quote target',
   footnote: 'Reference[^two].\n\n[^two]: Footnote target.', code: '```text\nCode target\n```',
+  quoted: '> ```markdown\n> [ref]: Quoted target\n> ```',
   html: '<div>Html target</div>', math: '$$\nx+1\n$$', latex: '```latex\nx+1\n```',
   mermaid: '```mermaid\nflowchart TD\nA-->B\n```', table: '| Kind | Content |\n| --- | --- |\n| Row | Target |'
 } as const;
@@ -243,9 +244,10 @@ try {
     if (!only || only === 'live') for (const scene of Object.keys(cases) as Scene[]) {
       if (sceneOnly && sceneOnly !== scene) continue;
       stage = `Live ${scene}, large ${large}`;
-      const text = prefix + '\n\n## Input section\n\n' + cases[scene] + '\n\nTail witness.\n\n' + (large ? padding : '');
+      const reference = scene === 'quoted' ? '[Earlier link][ref]\n\n[ref]: https://example.org/earlier\n\n' : '';
+      const text = reference + prefix + '\n\n## Input section\n\n' + cases[scene] + '\n\nTail witness.\n\n' + (large ? padding : '');
       const page = await browser.newPage(), host = await open(page, text);
-      page.on('pageerror', error => console.error(`${stage}:`, error.stack));
+      page.on('pageerror', error => console.error(`${stage}:`, error instanceof Error ? error.stack ?? error.message : error));
       try {
         await page.locator('.mode-group [data-mode="live"]').click();
         await page.waitForFunction(() => document.querySelector('.cm-editor.meo-mode-live') && !document.querySelector('.mode-group [aria-busy="true"]'));
@@ -254,6 +256,15 @@ try {
         await assertStablePaint(page, baseline.clip, async () => {
           await page.keyboard.type('7'); await delay(650);
           await page.keyboard.press('Backspace'); await delay(650);
+          if (scene === 'mermaid' || scene === 'quoted') {
+            // A partial parse between keys must not expose an unrelated
+            // reference when the code looks like a comment or definition.
+            const needle = scene === 'mermaid' ? 'A-->B' : 'Quoted target';
+            await page.keyboard.type('789', { delay: 36 }); await delay(450);
+            assert.equal(host.readHost(), text.replace(needle, needle + '789'), stage + ': exact burst input');
+            for (let step = 0; step < 3; step++) { await page.keyboard.press('Backspace'); await delay(35); }
+            await delay(450);
+          }
         }, stage);
         const result = await page.evaluate(() => { const probe = (window as any).__unchangedContent; probe.stop(); return probe.read(); });
         assert.deepEqual(result.changes, [], `${stage}: unchanged DOM or rendered presentation was replaced`);

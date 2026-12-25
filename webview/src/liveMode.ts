@@ -2,15 +2,15 @@ import { editorScrollIntoView, isEditorScrollEffect } from './editor/scrollEffec
 import { insertedTableLineCount } from './editor/blockInsertion';
 import { isCodeMirrorSyntaxPublicationEffect } from './adapters/codeMirrorSyntaxPublication';
 import { viewportSyntaxHighlighting } from './editor/viewportSyntaxHighlighting';
-import { backgroundMarkdownParser, prepareBackgroundMarkdownPresentation } from './editor/backgroundMarkdownStructure';
+import { backgroundMarkdownParser, completedBackgroundMarkdownPresentation, prepareBackgroundMarkdownPresentation } from './editor/backgroundMarkdownStructure';
 import { markdownMixedLanguages } from './editor/markdownMixedLanguages';
 import { documentLines } from './helpers/documentLines';
 import { isAutomaticSymbolPairHistoryEffect } from './editor/typingAssistance';
-import { liveWidgetPresentationLayers, mapLiveWidgetPositions, mapStableLiveDecorations, prepareLiveWidgetPositions, replaceLivePresentationRanges, updateLivePresentationRanges, refreshLiveWidgetPreview, refreshLiveWidgetPreviews, liveWidgetEditingPreview, hasLiveWidgetEditingPreview } from './editor/liveWidgetPositions';
+import { mapLiveWidgetPositions, mapStableLiveDecorations, prepareLiveWidgetPositions, replaceLivePresentationRanges, updateLivePresentationRanges, refreshLiveWidgetPreview, refreshLiveWidgetPreviews, liveWidgetEditingPreview, hasLiveWidgetEditingPreview } from './editor/liveWidgetPositions';
 import { livePresentationWindow } from './helpers/livePresentationWindow';
 import { denseEditFacts } from './editor/denseEdit';
-import { liveViewportPresentationExtensions, restrictLiveWidgetPresentation, getLivePresentationBand,
-  isLiveViewportPresentationEffect, livePresentationBandChanged } from './helpers/liveViewportPresentation';
+import { liveViewportPresentationExtensions, restrictLiveWidgetPresentation, getLivePresentationBand, isLiveViewportPlaceholder,
+  distantPresentationBand, navigationPresentationEffect, isLiveViewportPresentationEffect, livePresentationBandChanged, liveViewportDecorationLayers } from './helpers/liveViewportPresentation';
 import { undoDepth } from '@codemirror/commands';
 import { blockStickyHeaderExtension } from './helpers/blockStickyHeader';
 import { observeRenderedBlockImageAvailability } from './helpers/renderedBlockImage';
@@ -64,6 +64,7 @@ import { mathDelimiterLength } from './helpers/math';
 import { collectKbdTagRangesFromText, hasKbdTagMarker } from './helpers/kbd';
 import { currentSyntaxTree, getFencedCodeInfo, headingContentRange, headingLevelFromName, resolvedSyntaxTree, syntaxTreeChanged, withMarkdownSyntaxSnapshot } from './helpers/markdownSyntax';
 import { hasSameLiveMarkdownSyntax, hasSameLiveMarkdownOutsideBlock, isLineLocalFence, isLineLocalPresentation } from './helpers/livePresentationSyntax';
+import { changedReadingReferences, hasOnlyLocalReadingChanges } from './helpers/liveReadingChanges';
 import { indexOrderedSourceRanges, indexSourceRanges } from './helpers/sourceRangeIndex';
 import { detailsBlockLiveExtensions, getDetailsBlocks, toggleDetailsBlock } from './helpers/detailsBlocks';
 import {
@@ -79,7 +80,7 @@ import {
 } from './helpers/listMarkers';
 import { readMarkdownContainerPrefixes } from '../../src/foundation/markdownListPrefix';
 import { parseSimpleYamlFlowArrayValue } from '../../src/shared/yamlFrontmatter';
-import { addTableDecorations, addTableDecorationsForLineRange, parseTableInfo, tableLineNumbers } from './helpers/tables';
+import { addTableDecorations, addTableDecorationsForLineRange, commitLeavingTableEdits, parseTableInfo, retireTableReferences, tableLineNumbers } from './helpers/tables';
 import {
   forEachYamlFrontmatterLayoutLine,
   parseFrontmatter,
@@ -112,7 +113,7 @@ import { fallbackTableCandidates, getLiveRenderedBlocks, projectUnchangedLiveRen
 import { findRawSourceUrlMatches, normalizeExplicitSourceHref, normalizeSourceHref } from './helpers/rawUrls';
 import { hrefFromSourceLinkNode } from './helpers/linkNavigation';
 import { trimDecoratedUrlRange } from './helpers/urlDecorationRange';
-import { createOpenLinkButton } from './helpers/linkOpenButton';
+import { createOpenLinkButton, createPendingLinkIcon } from './helpers/linkOpenButton';
 import { getViewportController } from './helpers/viewportController';
 import { estimateBlockWidgetHeight } from './editor/blockWidgetHeight';
 import { collectInlineFootnoteMarkerRanges } from './helpers/inlineFootnotes';
@@ -1003,7 +1004,8 @@ function addLinkMark(
   from: number,
   to: number,
   href: string,
-  openButtonPos: number | null = null
+  openButtonPos: number | null = null,
+  reference = false
 ): void {
   if (!href) {
     return;
@@ -1014,6 +1016,7 @@ function addLinkMark(
     to,
     Decoration.mark({
       class: 'meo-md-link',
+      meoReferenceLink: reference,
       attributes: { 'data-meo-link-href': href }
     })
   );
@@ -1021,6 +1024,7 @@ function addLinkMark(
     builder.push(
       Decoration.widget({
         widget: new OpenLinkWidget(href),
+        meoReferenceLink: reference,
         side: 1
       }).range(openButtonPos)
     );
@@ -1033,7 +1037,8 @@ function addTrimmedUrlLinkMark(
   to: number,
   rawUrl: string,
   href: string,
-  showOpenButton = false
+  showOpenButton = false,
+  reference = false
 ): void {
   if (!href) {
     return;
@@ -1045,7 +1050,7 @@ function addTrimmedUrlLinkMark(
   if (range.to < to) {
     addRange(builder, range.to, to, linkBoundaryDeco);
   }
-  addLinkMark(builder, range.from, range.to, href, showOpenButton ? range.to : null);
+  addLinkMark(builder, range.from, range.to, href, showOpenButton ? range.to : null, reference);
 }
 
 function findChildNode(node: SyntaxNode | SyntaxNodeRef | null, name: string): SyntaxNode | null {
@@ -1117,20 +1122,20 @@ class ClearLinkUrlWidget extends UiLanguageSensitiveWidget {
 
 class OpenLinkWidget extends UiLanguageSensitiveWidget {
   [mapLiveWidgetPositions](): WidgetType { return this; }
-  href: string;
 
-  constructor(href: string) {
+  constructor(readonly href: string, readonly pending = false) {
     super();
-    this.href = href;
   }
 
   eq(other: WidgetType): boolean {
     return other instanceof OpenLinkWidget &&
       this.hasSameUiLanguageEpoch(other) &&
+      other.pending === this.pending &&
       other.href === this.href;
   }
 
   toDOM(view: EditorView): HTMLElement {
+    if (this.pending) return createPendingLinkIcon(this.href.startsWith('#'));
     return createOpenLinkButton(this.href, view.state.facet(uiLanguageFacet));
   }
 
@@ -1474,7 +1479,7 @@ function addMarkdownLinkDecorations(builder: DecorationCollector, state: EditorS
     if (!href) return;
     const close = node.node.getChildren('LinkMark').find(mark => state.doc.sliceString(mark.from, mark.to) === ']');
     if (!close || close.from <= node.from + 1) return;
-    addLinkMark(builder, node.from + 1, close.from, href, editing ? null : close.from);
+    addLinkMark(builder, node.from + 1, close.from, href, editing ? null : close.from, true);
     if (!editing) addRange(builder, close.to, node.to, hiddenLinkUrlDeco);
     return;
   }
@@ -2184,7 +2189,7 @@ function addListLineDecorations(
   }
 }
 
-function buildDecorationRanges(state: EditorState, previous?: DecorationSet, changes?: ChangeDesc, scope?: LiveDecorationScope): {
+function buildDecorationRanges(state: EditorState, previous?: DecorationSet, changes?: ChangeDesc, scope?: LiveDecorationScope, band?: SourceRange): {
   ranges: DecorationCollector; tree: Tree
 } {
   const ranges: DecorationCollector = [];
@@ -2527,7 +2532,7 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
             return;
           }
           addTrimmedUrlLinkMark(ranges, node.from, node.to, rawUrl, href,
-            !inlineSource.intersects(node.from, node.to) && !isInFoldedChapter(state, node.from));
+            !inlineSource.intersects(node.from, node.to) && !isInFoldedChapter(state, node.from), parentName === 'LinkReference');
         }
       } else if (node.name === 'Image') {
         // The table owns its cell previews, including the active source line.
@@ -2538,17 +2543,16 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
         }
 
         const parent = node.node.parent;
+        const { url, altText, linkUrl, width, height, reference } = getImageData(state, node);
         if (inlineSource.editing(node.from, node.to) || (parent?.name === 'Link' && inlineSource.targeting(parent.from, parent.to))) {
-          const { url, altText, linkUrl, width, height } = getImageData(state, node);
           if (url) {
             const group = activeImageGroups.get(line.number) ?? { line, items: [] };
-            group.items.push({ url, altText, linkUrl, width, height, sourceFrom: node.from });
+            group.items.push({ url, altText, linkUrl, width, height, reference, sourceFrom: node.from });
             activeImageGroups.set(line.number, group);
           }
           return;
         }
 
-        const { url, altText, linkUrl, width, height } = getImageData(state, node);
         if (url) {
           ranges.push(
             Decoration.replace({
@@ -2558,7 +2562,7 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
                 linkUrl,
                 node.from,
                 getImagePresentationFactory(state),
-                { uiLanguage: state.facet(uiLanguageFacet), width, height }
+                { uiLanguage: state.facet(uiLanguageFacet), width, height, reference }
               ),
               inclusive: false
             }).range(node.from, node.to)
@@ -2790,7 +2794,7 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
         items[0].sourceFrom,
         getImagePresentationFactory(state),
         { uiLanguage: state.facet(uiLanguageFacet), width: items[0].width, height: items[0].height,
-          sourceVisible: searchSelection(state) === 'active' }
+          sourceVisible: searchSelection(state) === 'active', reference: items[0].reference }
       )
       : new ImageGroupWidget(
         items,
@@ -2867,7 +2871,7 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
     const range = ranges[index];
     if (range.from >= htmlEditingRange.from && range.to <= htmlEditingRange.to && !htmlDecorations.has(range.value)) ranges.splice(index, 1);
   }
-  restrictLiveWidgetPresentation(ranges, state);
+  restrictLiveWidgetPresentation(ranges, state, band);
   return { ranges, tree };
 }
 
@@ -4403,6 +4407,11 @@ function rebuildLiveSelectionWithSyntax(decorations: DecorationSet, transaction:
     }
   }
   if (!changedBlockContext) localLiveSelectionUpdates.add(state);
+  if (onlyWindow && band && isLiveInputDerivedWorkPending(state)) {
+    // Both gutter fields normally defer to the input owner. This accepted
+    // window is already current, so move their coverage in the same dispatch.
+    projectedReadingScopes.set(transaction, { source: before, tree, scope: band, changes: transaction.changes.desc });
+  }
   liveDecorationMetadata.set(state, { ...liveDecorationMetadata.get(state), complete: true, tree });
   completeLiveDecorationSets.add(result);
   preparedLiveDecorationTrees.set(result, tree);
@@ -4557,6 +4566,214 @@ function projectLiveTableCommand(decorations: DecorationSet, transaction: Transa
     transaction.changes.mapPos(table.from, -1), transaction.changes.mapPos(table.to, 1)) : undefined;
 }
 
+// A wheel gesture or a second undo can outrun the Markdown Worker. Keep
+// exactly one accepted origin for this pending batch and compose only position
+// maps. A refresh, reconfiguration or cancellation drops the origin. In
+// particular a new batch never points to a previous batch's intermediate state.
+type ReadingGutters = { live: RangeSet<GutterMarker>; styled: RangeSet<GutterMarker> };
+type PendingReadingOrigin = {
+  state: EditorState;
+  changes: ChangeDesc;
+  cellsOnly: boolean;
+  input?: { band: SourceRange; decorations: DecorationSet; markers: ReadingGutters };
+};
+const pendingReadingOrigins = new WeakMap<EditorState, PendingReadingOrigin>();
+
+function readingChangeContext(state: EditorState, cellsOnly = false) {
+  return { cellsOnly, latexDelimiters: state.facet(latexDelimitersFacet), beforeTree: () => acceptedLiveMarkdownSyntax(state) };
+}
+
+function carryPendingReadingOrigin(transaction: Transaction) {
+  const before = transaction.startState;
+  const prior = pendingReadingOrigins.get(before);
+  if (!prior && !transaction.docChanged) return;
+  if (transaction.reconfigured || isLiveInputDerivedWorkRefresh(transaction)
+    || !isLiveInputDerivedWorkPending(transaction.state)) return;
+  if (!transaction.docChanged) {
+    if (prior) pendingReadingOrigins.set(transaction.state, prior);
+    return;
+  }
+  if (!usesLargeDocumentDerivedWorkBudget(before) || (!prior && !markdownStructureAvailable(before))) return;
+  const state = prior?.state ?? before;
+  const changes = prior ? prior.changes.composeDesc(transaction.changes) : transaction.changes.desc;
+  const cellsOnly = (prior?.cellsOnly ?? true) && isTableCellContentTransaction(transaction);
+  pendingReadingOrigins.set(transaction.state, { state, changes, cellsOnly });
+}
+
+// Undo followed by Redo can restore the exact original text while its
+// composed position map still reports replacements. Inspect only the changed
+// spans on a distant replay, never the full document or every keystroke.
+function unchangedReadingPrefix(origin: PendingReadingOrigin, doc: EditorState['doc']): number {
+  const original = origin.state.doc;
+  let end = original.length + 1, budget = 4_096;
+  origin.changes.iterChangedRanges((from, to, start, next) => {
+    if (from >= end) return;
+    budget -= to - from + 1;
+    if (budget < 0 || from !== start || to !== next || original.sliceString(from, to) !== doc.sliceString(start, next))
+      end = from;
+  });
+  return end;
+}
+
+// Both gutter layers consume the same tree as the bounded document projection.
+type ReadingScope = { scope: SourceRange; source: EditorState; tree: Tree; band?: SourceRange; changes?: ChangeDesc };
+const projectedReadingScopes = new WeakMap<Transaction,
+  ReadingScope | { restoredMarkers: ReadingGutters }>();
+
+/** Resolve a closed window once against the accepted parse. Before the
+ * current revision is ready, only an unchanged window outside proven local
+ * edits may reuse old syntax. An input window restores its actual edit. */
+function pendingReadingTarget(state: EditorState, band: SourceRange, current?: EditorState, completed?: Tree) {
+  const origin = pendingReadingOrigins.get(state);
+  const source = current ?? origin?.state;
+  if (!source) return;
+  const changes = current ? undefined : origin?.changes;
+  const inverse = changes?.invertedDesc;
+  const sourceBand = inverse ? { from: inverse.mapPos(band.from, -1), to: inverse.mapPos(band.to, 1) } : band;
+  const tree = completed ?? acceptedLiveMarkdownSyntax(source);
+  const next = withMarkdownSyntaxSnapshot(source, tree, () => livePresentationWindow(source, tree, sourceBand));
+  if (!next) return;
+  const { scope } = next;
+  if (changes?.touchesRange(scope.from, scope.to)) {
+    const input = origin?.input;
+    if (input && band.from <= input.band.to && band.to >= input.band.from) return { kind: 'input' as const, input };
+    return;
+  }
+  if (changes && !hasOnlyLocalReadingChanges(source.doc, state.doc, tree, changes, readingChangeContext(state, origin?.cellsOnly))) return;
+  return { kind: 'project' as const, source, changes, tree, next, sourceBand };
+}
+
+/** A distant line command must not navigate into an empty height estimate
+ * when a structural edit may have changed the target's enclosing block. */
+export function canPresentLiveLine(state: EditorState, position: number): boolean {
+  if (!isLiveInputDerivedWorkPending(state) || markdownStructureAvailable(state)
+    || preparedMarkdownStructure(state) || completedBackgroundMarkdownPresentation(state)) return true;
+  const band = distantPresentationBand(state, position);
+  if (!band) {
+    const origin = pendingReadingOrigins.get(state);
+    return !origin || !changedReadingReferences(origin.state.doc, state.doc, origin.changes, readingChangeContext(origin.state, origin.cellsOnly));
+  }
+  return pendingReadingTarget(state, band)?.kind === 'project';
+}
+
+/** Normally a pending input maps its original controls. A changed definition
+ * can invalidate one far away from the dirty lines, even inside the same
+ * mounted band. Never leave that old target live while the Worker is busy. */
+function retirePendingReferences(mapped: DecorationSet, transaction: Transaction): DecorationSet {
+  if (!mapped.size) return mapped;
+  const changed = changedReadingReferences(transaction.startState.doc, transaction.newDoc, transaction.changes,
+    readingChangeContext(transaction.startState, isTableCellContentTransaction(transaction)));
+  if (!changed) return mapped;
+  // Several keystrokes can arrive before the next outer tree. The partial
+  // intermediate tree may not yet contain the closing fence. Check the
+  // entire burst against the actual origin of the mapped controls.
+  const origin = pendingReadingOrigins.get(transaction.state);
+  if (origin && origin.state !== transaction.startState && hasOnlyLocalReadingChanges(
+    origin.state.doc, transaction.newDoc, acceptedLiveMarkdownSyntax(origin.state), origin.changes,
+    readingChangeContext(origin.state, origin.cellsOnly))) return mapped;
+  // Ordinary documents also defer input presentation until the next frame.
+  // They keep a full decoration set and have no Worker projection origin.
+  const band = getLivePresentationBand(transaction.state) ?? { from: 0, to: transaction.newDoc.length };
+  const replaced = new Set<Decoration>(), add: Range<Decoration>[] = [];
+  mapped.between(band.from, band.to, (from, to, value) => {
+    const widget = value.spec.widget;
+    if (value.spec.meoTable) {
+      const table = retireTableReferences(value, changed);
+      if (!table) return;
+      add.push(table.range(from, to));
+    } else if (changed.links && (widget instanceof ImageWidget || widget instanceof ImageGroupWidget)) {
+      const image = widget.suspendReferences();
+      if (!image) return;
+      const pending = from === to ? Decoration.widget({ ...value.spec, widget: image })
+        : Decoration.replace({ ...value.spec, widget: image });
+      add.push(pending.range(from, to));
+    } else if (changed.links && value.spec.meoReferenceLink) {
+      const pending = widget instanceof OpenLinkWidget
+        ? Decoration.widget({ widget: new OpenLinkWidget(widget.href, true), side: value.spec.side })
+        : Decoration.mark({ class: 'meo-md-link' });
+      add.push(pending.range(from, to));
+    } else if (!(changed.notes && (
+      widget instanceof FootnoteReferenceWidget || widget instanceof FootnoteBacklinkWidget
+      || widget === footnoteReferenceSeparatorWidget))) return;
+    replaced.add(value);
+  });
+  if (!replaced.size) return mapped;
+  return updateLivePresentationRanges(mapped, {
+    filterFrom: band.from, filterTo: band.to, add, sort: true,
+    filter: (_from, _to, value) => !replaced.has(value)
+  });
+}
+
+/** A distant text replay need not wait for the full input quiet period or
+ * CodeMirror's next language publication. Only expose the destination if its
+ * exact revision produced both the bounded decorations and the gutter. */
+export function presentLiveHistoryText(view: EditorView, position: number): boolean {
+  const state = view.state, effect = navigationPresentationEffect(state, position);
+  if (!effect) return false;
+  const tree = completedBackgroundMarkdownPresentation(state);
+  if (!tree) return false;
+  let node = tree.cursor(IterMode.IgnoreMounts).moveTo(position, -1).node;
+  while (node.parent && !/^(?:Paragraph|ATXHeading[1-6]|SetextHeading[12])$/.test(node.name)) node = node.parent;
+  if (!node.parent) return false;
+  const transaction = state.update({ effects: effect });
+  // Materialize the fields before deciding whether to publish this band.
+  transaction.state.field(liveDecorationField);
+  const projected = projectedReadingScopes.get(transaction);
+  if (!projected || !('scope' in projected) || projected.source !== state
+    || position < projected.scope.from || position > projected.scope.to) return false;
+  view.dispatch(transaction);
+  return true;
+}
+
+function projectPendingReadingWindow(decorations: DecorationSet, transaction: Transaction): DecorationSet | undefined {
+  // A returning keystroke needs the pre-edit window so the normal input
+  // mapper can retire changed widgets and references exactly once. Never
+  // read its provisional post-edit tree as the source of that window.
+  const before = transaction.startState;
+  const state = transaction.docChanged ? before : transaction.state;
+  const origin = pendingReadingOrigins.get(state);
+  const band = transaction.docChanged ? distantPresentationBand(before, before.selection.main.head) : getLivePresentationBand(state);
+  if (!band) return;
+  // A jump can arrive between acceptance of the new parse and the input
+  // scheduler's quiet refresh. Prefer the exact revision in that interval.
+  const published = markdownStructureAvailable(state) || !!preparedMarkdownStructure(state);
+  // A complete local edit can still be in the input quiet period. Let the
+  // canonical window update keep its proof, including widget refresh and
+  // conflict filtering, instead of downgrading it to a provisional result.
+  if (!transaction.docChanged && published && liveDecorationMetadata.get(before)?.complete
+    && transaction.effects.every(isLiveViewportPresentationEffect)) return;
+  const completed = published ? undefined : completedBackgroundMarkdownPresentation(state);
+  const target = pendingReadingTarget(state, band, published || completed ? before : undefined, completed);
+  if (!target) return;
+  if (target.kind === 'input') {
+    liveDecorationMetadata.set(transaction.state, { complete: false });
+    projectedReadingScopes.set(transaction, { restoredMarkers: target.input.markers });
+    return target.input.decorations;
+  }
+  const { source, changes, tree, next, sourceBand } = target;
+  return withMarkdownSyntaxSnapshot(source, tree, () => {
+    const previous = livePresentationWindow(source, tree);
+    if (!previous) return;
+    const { scope } = next;
+    const original = source.field(liveDecorationField);
+    const ranges = buildDecorationRanges(source, original, undefined, scope, sourceBand).ranges;
+    const projected = replaceLivePresentationRanges(original, scope.from, scope.to, ranges);
+    const advanced = next.advance(projected, previous, original);
+    if (!advanced) return;
+    const mapped = changes ? mapStableLiveDecorations(advanced, changes, state)?.decorations : advanced;
+    if (!mapped) return;
+    const priorBand = getLivePresentationBand(transaction.startState);
+    if (!transaction.docChanged && origin && !origin.input && priorBand) pendingReadingOrigins.set(state, { ...origin,
+      input: { band: priorBand, decorations, markers: {
+        live: transaction.startState.field(liveLineNumberMarkerField), styled: transaction.startState.field(styledLineNumberMarkerField)
+      } } });
+    liveDecorationMetadata.set(transaction.state, { complete: false });
+    projectedReadingScopes.set(transaction, { source, tree, scope, band: sourceBand,
+      changes: changes ? changes.composeDesc(transaction.changes) : transaction.changes.desc });
+    return mapped;
+  });
+}
+
 /** A table history focus identifies the one closed replacement whose current
  * source has just been restored. Its native selection may intentionally differ
  * from the presentation checkpoint, so rebuild that table from the new source
@@ -4564,7 +4781,7 @@ function projectLiveTableCommand(decorations: DecorationSet, transaction: Transa
 function projectLiveTableHistory(decorations: DecorationSet, transaction: Transaction): DecorationSet | undefined {
   if (!transaction.docChanged || !(transaction.isUserEvent('undo') || transaction.isUserEvent('redo'))) return;
   const target = getTableHistoryFocus(transaction.state).read(transaction.state);
-  if (!target || isTableCellContentTransaction(transaction)
+  if (!target
     // Only effects identified by their existing table-history owners may
     // accompany this replay; a persisted table range is its valid interaction.
     || !hasUnchangedLivePresentationContext(transaction, {
@@ -4574,18 +4791,56 @@ function projectLiveTableHistory(decorations: DecorationSet, transaction: Transa
   let table: SourceRange | undefined;
   decorations.between(Math.max(0, previousPosition - 1), Math.min(transaction.startState.doc.length, previousPosition + 1),
     (from, to, decoration) => {
-      if (decoration.spec.meoTable && from <= previousPosition && to > previousPosition) table = { from, to };
+      // An offscreen cell can be represented only by a height placeholder.
+      // Recreate this one closed table so the native selection tile has a real
+      // target before scrolling. Mounted content edits retain their input DOM.
+      if (from === previousPosition && to > from && isLiveViewportPlaceholder(decoration.spec.widget)
+        || !target.contentOnly && decoration.spec.meoTable && from <= previousPosition && to > previousPosition)
+        table = { from, to };
     });
   if (!table) return;
   const nextFrom = transaction.changes.mapPos(table.from, -1), nextTo = transaction.changes.mapPos(table.to, 1);
-  // Follow the existing local-projection capacity limit. History outside this
-  // one bounded replacement remains owned by the authoritative deferred path.
-  if (table.to - table.from > 32_768 || nextTo - nextFrom > 32_768) return;
+  // Cell edits preserve the closed table just like a table command. Its
+  // actual input must exist for the very next keystroke, even when the body
+  // uses a row window. Keep structural inference within its original budget.
+  if (!target.contentOnly && (table.to - table.from > 32_768 || nextTo - nextFrom > 32_768)) return;
   let closed = true;
   transaction.changes.iterChangedRanges((from, to, mappedFrom, mappedTo) => {
     if (from < table!.from || to > table!.to || mappedFrom < nextFrom || mappedTo > nextTo) closed = false;
   });
-  return closed ? projectLiveTableRange(decorations, transaction, nextFrom, nextTo) : undefined;
+  if (!closed) return;
+  // A distant table can be surrounded by unprojected headings and lists.
+  // Reuse the accepted syntax for its unchanged neighbours without retiring
+  // the origin before the navigation owner has measured the destination.
+  const before = transaction.startState;
+  const band = distantPresentationBand(before, previousPosition);
+  const origin = band && !markdownStructureAvailable(before) ? pendingReadingOrigins.get(before) : undefined;
+  const source = origin?.state ?? before;
+  let projected: ReadingScope | undefined;
+  const unchangedEnd = origin ? unchangedReadingPrefix(origin, before.doc) : before.doc.length + 1;
+  if (band && table.from < unchangedEnd && markdownStructureAvailable(source)) {
+    const tree = resolvedSyntaxTree(source, 0);
+    // The new widget owns its whole table. For a tall or previously edited
+    // table we only need the unchanged lines above it. Close that window in
+    // the accepted document before using any offsets from the edited suffix.
+    const leading = (band.to <= table.to || band.to >= unchangedEnd) && table.from > band.from
+      && tree.topNode.childAfter(table.from)?.from === table.from;
+    const context = leading ? { from: band.from, to: source.doc.lineAt(table.from - 1).to } : band;
+    const scope = context.to < unchangedEnd ? livePresentationWindow(source, tree, context)?.scope : undefined;
+    // A suffix edit cannot change the layout of plain preceding headings,
+    // but a link or footnote here can still depend on a changed definition.
+    if (scope && scope.to - scope.from <= 32_768 && scope.to < unchangedEnd
+      && (!origin || !source.doc.sliceString(scope.from, scope.to).includes('[')
+        || hasOnlyLocalReadingChanges(source.doc, before.doc, tree, origin.changes, readingChangeContext(before, origin.cellsOnly)))) {
+      const ranges = withMarkdownSyntaxSnapshot(source, tree, () =>
+        buildDecorationRanges(source, decorations, undefined, scope, context).ranges);
+      decorations = replaceLivePresentationRanges(decorations, scope.from, scope.to, ranges);
+      projected = { scope, source, tree };
+    }
+  }
+  const result = projectLiveTableRange(decorations, transaction, nextFrom, nextTo);
+  if (result && projected) projectedReadingScopes.set(transaction, projected);
+  return result;
 }
 
 /** Rebuild a closed changed block from the shared renderer and map the rest.
@@ -5002,6 +5257,14 @@ const liveDecorationField: StateField<DecorationSet> = StateField.define<Decorat
     return safeBuildDecorations(state, Decoration.none, 'create');
   },
   update(decorations: DecorationSet, transaction: Transaction): DecorationSet {
+    carryPendingReadingOrigin(transaction);
+    if (!transaction.docChanged && transaction.effects.some(isLiveViewportPresentationEffect)
+      && isLiveInputDerivedWorkPending(transaction.state)) {
+      try {
+        const reading = projectPendingReadingWindow(decorations, transaction);
+        if (reading) return reading;
+      } catch { /* The authoritative refresh owns unsupported presentation. */ }
+    }
     const opening = transaction.effects.find(effect => effect.is(openingPresentation));
     if (opening) return opening.value;
     const section = openingSets.get(decorations);
@@ -5196,29 +5459,32 @@ const liveDecorationField: StateField<DecorationSet> = StateField.define<Decorat
       }
       if (usesLargeDocumentDerivedWorkBudget(transaction.state)) {
         liveDecorationMetadata.set(transaction.state, { ...liveDecorationMetadata.get(transaction.state), complete: false });
+        if (transaction.effects.some(isLiveViewportPresentationEffect)) {
+          try { decorations = projectPendingReadingWindow(decorations, transaction) ?? decorations; }
+          catch { /* Keep mapped input until the authoritative window arrives. */ }
+        }
       }
-      return transaction.docChanged
-        ? isLiveInputNestedProjection(transaction) || isTableCellContentTransaction(transaction)
-          ? transaction.effects
-            .filter((effect) => effect.is(replaceLiveInputNestedDecorationEffect))
-            .reduce((mapped, effect) => {
-              const { from, to, decoration } = effect.value;
-              return updateLivePresentationRanges(mapped, {
-                filterFrom: from,
-                filterTo: to,
-                filter: (_rangeFrom, _rangeTo, value) => !value.spec.widget,
-                add: [decoration.range(from, to)]
-              });
-            }, mapStableLiveDecorations(decorations, transaction.changes, transaction.state)?.decorations
-              ?? decorations.map(transaction.changes))
-          : projectInputCodeBlockLines(
-            projectInputBlockquoteLines(
-              projectInputListMarkers(decorations, mapLiveInputDerivedDecorations(decorations, transaction), transaction),
-              transaction
-            ),
+      const mapped = isLiveInputNestedProjection(transaction) || isTableCellContentTransaction(transaction)
+        ? transaction.effects
+          .filter((effect) => effect.is(replaceLiveInputNestedDecorationEffect))
+          .reduce((mapped, effect) => {
+            const { from, to, decoration } = effect.value;
+            return updateLivePresentationRanges(mapped, {
+              filterFrom: from,
+              filterTo: to,
+              filter: (_rangeFrom, _rangeTo, value) => !value.spec.widget,
+              add: [decoration.range(from, to)]
+            });
+          }, mapStableLiveDecorations(decorations, transaction.changes, transaction.state)?.decorations
+            ?? decorations.map(transaction.changes))
+        : projectInputCodeBlockLines(
+          projectInputBlockquoteLines(
+            projectInputListMarkers(decorations, mapLiveInputDerivedDecorations(decorations, transaction), transaction),
             transaction
-          )
-        : decorations;
+          ),
+          transaction
+        );
+      return retirePendingReferences(mapped, transaction);
     }
     if (!transaction.docChanged && isLiveInputDerivedWorkRefresh(transaction)
       && liveDecorationMetadata.get(transaction.startState)?.complete
@@ -5261,7 +5527,7 @@ const liveDecorationField: StateField<DecorationSet> = StateField.define<Decorat
       ? projectInputCodeBlockLines(next, transaction)
       : next;
   },
-  provide: (field) => EditorView.decorations.computeN([field], state => liveWidgetPresentationLayers(state.field(field)))
+  provide: liveViewportDecorationLayers
 });
 
 /** Canonical presentation remains one value even when the View consumes its
@@ -5311,14 +5577,13 @@ function isRenderedBlockPreview(state: EditorState, block: LiveRenderedBlock): b
   return false;
 }
 
-function buildLiveLineNumberMarkers(state: EditorState): RangeSet<GutterMarker> {
+function buildLiveLineNumberMarkers(state: EditorState, band = getLivePresentationBand(state)): RangeSet<GutterMarker> {
   const builder = new RangeSetBuilder<GutterMarker>();
-  const band = getLivePresentationBand(state);
   const firstLine = band ? state.doc.lineAt(band.from).number : 1;
   const lastLine = band ? state.doc.lineAt(band.to).number : state.doc.lines;
   const conflictLineNumbers = new Set<number>();
   for (const conflict of parseMergeConflicts(state)) {
-    for (let lineNo = conflict.startLineNo; lineNo <= conflict.endLineNo; lineNo += 1) {
+    for (let lineNo = Math.max(firstLine, conflict.startLineNo); lineNo <= Math.min(lastLine, conflict.endLineNo); lineNo += 1) {
       conflictLineNumbers.add(lineNo);
     }
   }
@@ -5446,6 +5711,21 @@ function isInsideCodeBlock(tree: Tree, pos: number): boolean {
   return false;
 }
 
+function projectReadingGutter(markers: RangeSet<GutterMarker>, transaction: Transaction, layer: keyof ReadingGutters) {
+  const projection = projectedReadingScopes.get(transaction);
+  if (!projection) return;
+  if ('restoredMarkers' in projection) return projection.restoredMarkers[layer].map(transaction.changes);
+  const { scope, source, tree, band, changes } = projection;
+  const surrounding = withMarkdownSyntaxSnapshot(source, tree, () => layer === 'live'
+    ? buildLiveLineNumberMarkers(source, band ?? scope) : buildStyledLineNumberMarkers(source, scope));
+  if (changes) return surrounding.map(changes);
+  // Opening a table in place adds only its unchanged neighbours. Keep the
+  // incoming window until navigation actually moves to that table.
+  const retained = markers.update({ filterFrom: scope.from, filterTo: scope.to,
+    filter: from => from < scope.from || from > scope.to });
+  return RangeSet.join([retained, surrounding]).map(transaction.changes);
+}
+
 const liveLineNumberMarkerField: StateField<RangeSet<GutterMarker>> = StateField.define<RangeSet<GutterMarker>>({
   create(state: EditorState): RangeSet<GutterMarker> {
     // The placeholder tree has no rendered rows. Discovering tables here
@@ -5457,6 +5737,8 @@ const liveLineNumberMarkerField: StateField<RangeSet<GutterMarker>> = StateField
     const opening = openingSets.get(transaction.state.field(liveDecorationField));
     if (opening) return opening.source?.field(liveLineNumberMarkerField)
       ?? (transaction.docChanged ? markers.map(transaction.changes) : markers);
+    const projected = projectReadingGutter(markers, transaction, 'live');
+    if (projected) return projected;
     if (localLiveSelectionUpdates.has(transaction.state) && !livePresentationBandChanged(transaction)) return markers;
     if (isMappedLiveInputRefresh(transaction) || shouldDeferLiveInputDerivedWork(transaction)) {
       return transaction.docChanged ? markers.map(transaction.changes) : markers;
@@ -5481,11 +5763,11 @@ const liveLineNumberMarkerField: StateField<RangeSet<GutterMarker>> = StateField
   provide: (field) => gutterLineClass.from(field)
 });
 
-function buildStyledLineNumberMarkers(state: EditorState): RangeSet<GutterMarker> {
+function buildStyledLineNumberMarkers(state: EditorState, scope = getLivePresentationBand(state)): RangeSet<GutterMarker> {
   const builder = new RangeSetBuilder<GutterMarker>();
   const frontmatter = parseFrontmatter(state);
   resolvedSyntaxTree(state).iterate({
-    ...getLivePresentationBand(state),
+    ...scope,
     enter(node) {
       if (node.name === 'CodeBlock' && !hasCodeBlockAncestor(node)) {
         const line = state.doc.lineAt(node.from);
@@ -5502,11 +5784,13 @@ function buildStyledLineNumberMarkers(state: EditorState): RangeSet<GutterMarker
 }
 
 const styledLineNumberMarkerField: StateField<RangeSet<GutterMarker>> = StateField.define<RangeSet<GutterMarker>>({
-  create: buildStyledLineNumberMarkers,
+  create: state => buildStyledLineNumberMarkers(state),
   update(markers, transaction) {
     const opening = openingSets.get(transaction.state.field(liveDecorationField));
     if (opening) return opening.source?.field(styledLineNumberMarkerField)
       ?? (transaction.docChanged ? markers.map(transaction.changes) : markers);
+    const projected = projectReadingGutter(markers, transaction, 'styled');
+    if (projected) return projected;
     if (isMappedLiveInputRefresh(transaction) || shouldDeferLiveInputDerivedWork(transaction)) return transaction.docChanged ? markers.map(transaction.changes) : markers;
     if (!transaction.docChanged && !isLiveInputDerivedWorkRefresh(transaction)
       && !livePresentationBandChanged(transaction) && !syntaxTreeChanged(transaction)) return markers;
@@ -5571,7 +5855,9 @@ export function liveModeExtensions(options: {
       || !!preparedMarkdownStructure(state) || markdownStructureAvailable(state)),
     // Seed changed-line conflict proofs before any Live presentation reader.
     ...mergeConflictSourceExtensions(),
-    ...(options.largeDocument ? liveViewportPresentationExtensions(options.initialViewport) : []),
+    ...(options.largeDocument ? liveViewportPresentationExtensions(options.initialViewport, {
+      decorations: getLivePresentationDecorations, commitLeaving: commitLeavingTableEdits
+    }) : []),
     options.language ?? editorMarkdownLanguage,
     options.largeDocument ? viewportSyntaxHighlighting(liveHighlightStyle, {
       // Accepted Live presentation already hides markers and styles link text.

@@ -1,12 +1,12 @@
-import { StateEffect, StateField, type EditorState, type Range, type Transaction } from '@codemirror/state';
-import { Decoration, ViewPlugin, WidgetType } from '@codemirror/view';
-import { mapLiveWidgetPositions, liveWidgetPositionsIndependent } from '../editor/liveWidgetPositions';
+import { EditorState, StateEffect, StateField, Transaction, type Range } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
+import { mapLiveWidgetPositions, liveWidgetPositionsIndependent, liveWidgetPresentationLayers, updateLivePresentationRanges } from '../editor/liveWidgetPositions';
 import { renderedBlockPreviewHeight, renderedBlockPreview } from './renderedBlockPreview';
 import { isLiveInputDerivedWorkPending, requestLiveInputDerivedWorkOnFrame, usesLargeDocumentDerivedWorkBudget } from '../editor/liveInputDerivedWork';
 import { getViewportController } from './viewportController';
 import { commitObservedEditorSize } from '../editor/layoutMeasurement';
 
-type Band = { from: number; to: number };
+type Band = { from: number; to: number; input?: Range<Decoration> };
 const overscanLines = 80;
 const setPresentationBand = StateEffect.define<Band>();
 function initialBand(state: EditorState, viewport?: Band): Band {
@@ -17,8 +17,12 @@ function initialBand(state: EditorState, viewport?: Band): Band {
   const line = viewport && viewport.to <= doc.length && (head < viewport.from || head > viewport.to)
     ? Math.floor((doc.lineAt(viewport.from).number + doc.lineAt(viewport.to).number) / 2)
     : doc.lineAt(head).number;
-  return { from: doc.line(Math.max(1, line - overscanLines)).from,
-    to: doc.line(Math.min(doc.lines, line + overscanLines)).to };
+  return lineBand(state, line);
+}
+
+function lineBand({ doc }: Pick<EditorState, 'doc'>, first: number, last = first): Band {
+  return { from: doc.line(Math.max(1, first - overscanLines)).from,
+    to: doc.line(Math.min(doc.lines, last + overscanLines)).to };
 }
 
 const presentationBand = StateField.define<Band>({
@@ -26,12 +30,44 @@ const presentationBand = StateField.define<Band>({
   update(band, transaction) {
     const replacement = transaction.effects.find(effect => effect.is(setPresentationBand));
     if (replacement) return replacement.value;
-    return transaction.docChanged ? { from: transaction.changes.mapPos(band.from, -1), to: transaction.changes.mapPos(band.to, 1) } : band;
+    if (transaction.docChanged) return { from: transaction.changes.mapPos(band.from, -1), to: transaction.changes.mapPos(band.to, 1) };
+    if (band.input && (transaction.reconfigured || transaction.selection
+      && (transaction.selection.main.head < band.input.from || transaction.selection.main.head > band.input.to)))
+      return { from: band.from, to: band.to };
+    return band;
   }
 });
 
 export const isLiveViewportPresentationEffect = (effect: StateEffect<unknown>) => effect.is(setPresentationBand);
 export const getLivePresentationBand = (state: EditorState): Band | undefined => state.field(presentationBand, false);
+
+/** Resolve the same bounded window for both deferred and direct navigation. */
+export function distantPresentationBand(state: EditorState, position: number) {
+  const band = getLivePresentationBand(state);
+  if (!band || position >= band.from && position <= band.to) return;
+  return lineBand(state, state.doc.lineAt(position).number);
+}
+
+export function navigationPresentationEffect(state: EditorState, position: number) {
+  const next = distantPresentationBand(state, position);
+  return next && setPresentationBand.of(next);
+}
+
+// The viewport may be far from the focused caret after a wheel gesture.
+// A real input reveal moves the reading window in the same transaction.
+// Background edits and selection changes alone must not move the reader.
+const revealInputBand = EditorState.transactionExtender.of(transaction => {
+  if (!transaction.docChanged || !transaction.scrollIntoView) return null;
+  const before = transaction.startState, { main } = before.selection;
+  const band = getLivePresentationBand(before);
+  if (!band || main.head >= band.from && main.head <= band.to || before.selection.ranges.length !== 1
+    || transaction.newSelection.ranges.length !== 1 || !transaction.changes.touchesRange(main.from, main.to)
+    || transaction.effects.some(isLiveViewportPresentationEffect)) return null;
+  if (!(transaction.annotation(Transaction.userEvent) === 'input' || transaction.isUserEvent('input.type')
+    || transaction.isUserEvent('input.paste') || transaction.isUserEvent('delete'))) return null;
+  const doc = transaction.newDoc;
+  return { effects: setPresentationBand.of(lineBand({ doc }, doc.lineAt(transaction.newSelection.main.head).number)) };
+});
 
 /** Offscreen presentation owns height and source coverage, with no mutable UI
  * or embedded absolute source positions. CodeMirror maps these ranges itself. */
@@ -81,8 +117,7 @@ export function createLiveViewportPlaceholder(estimatedHeight: number, previous?
 
 /** Cross-root renderers can still emit widgets beyond the current band. Keep
  * their geometry without retaining those UI instances in the window value. */
-export function restrictLiveWidgetPresentation(ranges: Range<Decoration>[], state: EditorState): void {
-  const band = getLivePresentationBand(state);
+export function restrictLiveWidgetPresentation(ranges: Range<Decoration>[], state: EditorState, band = getLivePresentationBand(state)): void {
   if (!band) return;
   for (let index = 0; index < ranges.length; index++) {
     const range = ranges[index], widget = range.value.spec.widget as WidgetType | undefined;
@@ -92,17 +127,73 @@ export function restrictLiveWidgetPresentation(ranges: Range<Decoration>[], stat
   }
 }
 
-export function liveViewportPresentationExtensions(initialViewport?: Band) {
+/** CodeMirror keeps a separate tile at the selection. Scrolling must not
+ * replace its focused textarea by a height placeholder. Retain just this
+ * mounted table, without expanding the reading band across the gap. */
+function focusedTable(view: EditorView, band: Band, read?: (state: EditorState) => DecorationSet) {
+  const input = view.dom.ownerDocument.activeElement;
+  if (!read || !(input instanceof HTMLTextAreaElement) || !view.contentDOM.contains(input)) return;
+  const row = Number(input.closest('tr')?.dataset.sourceLineNumber);
+  if (!Number.isSafeInteger(row) || row < 1 || row > view.state.doc.lines) return;
+  const pos = view.state.doc.line(row).from;
+  if (pos >= band.from && pos <= band.to) return;
+  const prior = getLivePresentationBand(view.state)?.input;
+  if (prior && prior.from <= pos && prior.to >= pos) return prior;
+  let table: Range<Decoration> | undefined;
+  read(view.state).between(pos, pos, (from, to, value) => {
+    if (value.spec.meoTable && !isLiveViewportPlaceholder(value.spec.widget)) table = value.range(from, to);
+  });
+  return table;
+}
+
+export function liveViewportDecorationLayers(field: StateField<DecorationSet>) {
+  return EditorView.decorations.computeN([field, presentationBand], state => {
+    const decorations = state.field(field), input = getLivePresentationBand(state)?.input;
+    if (!input) return liveWidgetPresentationLayers(decorations);
+    let placeholder: Decoration | undefined;
+    decorations.between(input.from, input.from, (from, to, value) => {
+      if (from === input.from && to === input.to && isLiveViewportPlaceholder(value.spec.widget)) placeholder = value;
+    });
+    return liveWidgetPresentationLayers(placeholder ? updateLivePresentationRanges(decorations, {
+      filterFrom: input.from, filterTo: input.to,
+      filter: (from, to, value) => from !== input.from || to !== input.to || value !== placeholder,
+      add: [input]
+    }) : decorations);
+  });
+}
+
+export function liveViewportPresentationExtensions(initialViewport?: Band, tables?: {
+  decorations(state: EditorState): DecorationSet;
+  commitLeaving(view: EditorView, firstLine: number, lastLine: number): void;
+}) {
   const field = initialViewport ? presentationBand.init(state => initialBand(state, initialViewport)) : presentationBand;
-  return [field, ViewPlugin.define(view => {
+  return [field, revealInputBand, ViewPlugin.define(view => {
     let disposed = false, queued = false;
     const readingConsumer = {};
     let compositionFrame: number | null = null;
     let cancelThumbWait: (() => void) | undefined;
+    const returningToInput = () => {
+      const { input } = getLivePresentationBand(view.state)!;
+      // A new keystroke can reveal the retained input before the first draft's
+      // Worker reply. Restore its own window, including headings, in this paint.
+      return input && input.from <= view.viewport.to && input.to >= view.viewport.from;
+    };
+    const canPresent = () => {
+      const viewport = getViewportController(view);
+      return returningToInput() || !viewport?.hasNativeInputViewportOwner()
+        && (!isLiveInputDerivedWorkPending(view.state) || viewport?.isUserScrolling());
+    };
     const present = () => {
       const viewport = getViewportController(view);
-      if (disposed || view.composing || isLiveInputDerivedWorkPending(view.state)
-        || viewport?.hasNativeInputViewportOwner()) return;
+      if (disposed || view.composing || !canPresent()) return;
+      if (viewport?.hasPendingNavigationReveal() && !returningToInput()) {
+        // A running frame consumer cannot enqueue itself. Retain the latest
+        // reading request after it returns, even on a no-scroll landing.
+        queueMicrotask(() => {
+          if (!disposed) requestLiveInputDerivedWorkOnFrame(view, readingConsumer, present);
+        });
+        return;
+      }
       // Keep native scrolling and the existing height map live. Intermediate
       // bands can be many screens apart; resume from the current viewport,
       // never a captured range or revision. This also covers queued overscan.
@@ -124,10 +215,11 @@ export function liveViewportPresentationExtensions(initialViewport?: Band) {
       const first = view.state.doc.lineAt(view.viewport.from).number, last = view.state.doc.lineAt(view.viewport.to).number;
       if (view.state.doc.line(Math.max(1, first - 20)).from >= band.from
         && view.state.doc.line(Math.min(view.state.doc.lines, last + 20)).to <= band.to) return;
-      view.dispatch({ effects: setPresentationBand.of({
-        from: view.state.doc.line(Math.max(1, first - overscanLines)).from,
-        to: view.state.doc.line(Math.min(view.state.doc.lines, last + overscanLines)).to
-      }) });
+      tables?.commitLeaving(view, first - overscanLines, last + overscanLines);
+      // Cell breaks serialize inside one source line. Re-read offsets after
+      // the commit, since a native draft may have changed the line lengths.
+      const next = lineBand(view.state, first, last);
+      view.dispatch({ effects: setPresentationBand.of({ ...next, input: focusedTable(view, next, tables?.decorations) }) });
       // Prepared offscreen geometry can change the leading virtual gap without
       // mounting a block/ResizeObserver. Finish CodeMirror's anchoring in this
       // paint, rather than showing the new gap before its next-frame correction.
@@ -139,18 +231,14 @@ export function liveViewportPresentationExtensions(initialViewport?: Band) {
       queueMicrotask(() => {
         queued = false;
         if (disposed) return;
-        // Input owns the current DOM until its generation settles. Publishing a
-        // new band while composition is pending could leave it unapplied.
+        // Never move the reading band through an active IME composition.
         if (view.composing) {
           if (compositionFrame === null) compositionFrame = window.requestAnimationFrame(() => {
             compositionFrame = null; schedule();
           });
           return;
         }
-        if (isLiveInputDerivedWorkPending(view.state)) return;
-        // The active input is an interaction surface, not a disposable cache.
-        // Its owner releases this hold on actual scrolling or navigation.
-        if (getViewportController(view)?.hasNativeInputViewportOwner()) return;
+        if (!canPresent()) return;
         const band = getLivePresentationBand(view.state)!;
         const { from, to } = view.viewport;
         const first = view.state.doc.lineAt(from).number, last = view.state.doc.lineAt(to).number;
@@ -168,6 +256,9 @@ export function liveViewportPresentationExtensions(initialViewport?: Band) {
               && view.lineBlockAtHeight(bounds.bottom - top).to <= band.to;
           }
           if (covered) {
+            // Never spend the pending input frame on speculative overscan.
+            // Only a user gesture exposing uncovered content can take over.
+            if (isLiveInputDerivedWorkPending(view.state)) return;
             requestLiveInputDerivedWorkOnFrame(view, readingConsumer, present);
             return;
           }

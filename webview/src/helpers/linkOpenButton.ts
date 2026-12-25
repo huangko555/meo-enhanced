@@ -14,6 +14,16 @@ export function createLinkOpenIcon(isDocumentFragment: boolean, size = 24): SVGE
     : createElement(ExternalLink, attributes);
 }
 
+/** Preserve the icon's inline box until its destination is known. The
+ * placeholder exposes no button, href, tooltip, or activation listener. */
+export function createPendingLinkIcon(isDocumentFragment: boolean): HTMLElement {
+  const placeholder = document.createElement('span');
+  placeholder.className = 'meo-md-link-open-btn';
+  placeholder.inert = true;
+  placeholder.appendChild(createLinkOpenIcon(isDocumentFragment));
+  return placeholder;
+}
+
 export function createOpenLinkButton(href: string, language: UiLanguage): HTMLButtonElement {
   const isDocumentFragment = href.startsWith('#');
   const strings = getUiStrings(language);

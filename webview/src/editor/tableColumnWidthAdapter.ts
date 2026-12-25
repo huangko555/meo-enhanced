@@ -1065,31 +1065,34 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     bindings.clear();
   };
 
+  const projectAttachments = (records: MutationRecord[], epoch: LifecycleEpoch) => {
+    if (!isCurrentEpoch(epoch)) return;
+    // The first layout belongs to mounting, before this DOM can be painted.
+    // Waiting for input settlement exposes natural widths, then fits them a
+    // second time. Only newly attached tables need this synchronous leaf;
+    // content/resize invalidation keeps the existing coalesced consumer.
+    for (const record of records) for (const node of record.addedNodes) {
+      if (!(node instanceof Element)) continue;
+      if (node.matches(tableSelector)) prepareAttachedTable(node as HTMLTableElement, epoch);
+      for (const table of node.querySelectorAll<HTMLTableElement>(tableSelector)) prepareAttachedTable(table, epoch);
+    }
+    // Virtual scrolling also mounts text, gutters and passive sticky chrome.
+    // Only source-table content or table attachment changes invalidate widths;
+    // container size changes retain their ResizeObserver path.
+    const tableChanged = records.some(record => (
+      record.target instanceof Element && record.target.closest(tableSelector)
+    ) || [...record.addedNodes, ...record.removedNodes].some(node => (
+      node instanceof Element && (node.matches(tableSelector) || node.querySelector(tableSelector))
+    )));
+    if (tableChanged) requestCurrentProjection(epoch);
+  };
+
   const adapter: TableColumnWidthAdapter = {
     acquire() {
       if (disposed || currentEpoch) return;
       const epoch = { alive: true, projectionConsumer: {} };
       currentEpoch = epoch;
-      mutationObserver = new MutationObserver(records => {
-        // The first layout belongs to mounting, before this DOM can be painted.
-        // Waiting for input settlement exposes natural widths, then fits them a
-        // second time. Only newly attached tables need this synchronous leaf;
-        // content/resize invalidation keeps the existing coalesced consumer.
-        for (const record of records) for (const node of record.addedNodes) {
-          if (!(node instanceof Element)) continue;
-          if (node.matches(tableSelector)) prepareAttachedTable(node as HTMLTableElement, epoch);
-          for (const table of node.querySelectorAll<HTMLTableElement>(tableSelector)) prepareAttachedTable(table, epoch);
-        }
-        // Virtual scrolling also mounts text, gutters and passive sticky chrome.
-        // Only source-table content or table attachment changes invalidate widths;
-        // container size changes retain their ResizeObserver path.
-        const tableChanged = records.some(record => (
-          record.target instanceof Element && record.target.closest(tableSelector)
-        ) || [...record.addedNodes, ...record.removedNodes].some(node => (
-          node instanceof Element && (node.matches(tableSelector) || node.querySelector(tableSelector))
-        )));
-        if (tableChanged) requestCurrentProjection(epoch);
-      });
+      mutationObserver = new MutationObserver(records => projectAttachments(records, epoch));
       mutationObserver.observe(options.root, { childList: true, subtree: true });
       requestCurrentProjection(epoch);
     },
@@ -1114,6 +1117,13 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
           if (currentView === view) currentView = null;
         }
       };
+    }), EditorView.updateListener.of(update => {
+      // Navigation can mount and synchronously remeasure a virtual table in
+      // one task. Waiting for the observer microtask lets its natural widths
+      // change the height map before we have fitted the columns.
+      if (!update.viewportChanged || !currentEpoch || !mutationObserver) return;
+      const records = mutationObserver.takeRecords();
+      if (records.length) projectAttachments(records, currentEpoch);
     })]
   };
 }

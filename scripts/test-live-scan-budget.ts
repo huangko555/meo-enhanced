@@ -10,7 +10,9 @@ import { documentLines } from '../webview/src/helpers/documentLines';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 import { liveWidgetPositionsIndependent, liveWidgetPresentationLayers, mapLiveWidgetPositions, mapStableLiveDecorations, prepareLiveWidgetPositions } from '../webview/src/editor/liveWidgetPositions';
 import { hasSameLiveMarkdownSyntax, hasSameLiveMarkdownOutsideBlock } from '../webview/src/helpers/livePresentationSyntax';
+import { changedReadingReferences, hasOnlyLocalReadingChanges } from '../webview/src/helpers/liveReadingChanges';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import type { MarkdownParser } from '@lezer/markdown';
 import { IterMode, NodeType, parseMixed, Tree } from '@lezer/common';
 import { javascriptLanguage } from '@codemirror/lang-javascript';
 import { imagePresentationFactoryFacet, type ImagePresentationFactory } from '../webview/src/editor/imagePresentation';
@@ -33,6 +35,10 @@ import { renderedBlockPreview } from '../webview/src/helpers/renderedBlockPrevie
 import { collectRenderableHtmlBlocks } from '../webview/src/helpers/htmlContent';
 import { resolvedSyntaxTree } from '../webview/src/helpers/markdownSyntax';
 import { detailsBlockStateExtensions } from '../webview/src/helpers/detailsBlocks';
+
+class StateOnlyWidget extends WidgetType {
+  toDOM(): never { throw new Error('A state-only presentation check must not mount DOM'); }
+}
 
 // Replace-all may add a line to every closed section. Mapping three boundaries
 // per section must not restart a linear scan through every change each time.
@@ -78,9 +84,7 @@ for (const count of [3, 2500]) {
   const state = EditorState.create({ doc: 'abc'.repeat(4096) });
   const change = state.update({ changes: Array.from({ length: 4096 }, (_, i) =>
     ({ from: i * 3, to: i * 3 + 1, insert: 'long' })) });
-  const widget = Decoration.widget({ widget: new class extends WidgetType {
-    toDOM(): HTMLElement { throw new Error('no DOM for range comparison'); }
-  }(), side: 1 });
+  const widget = Decoration.widget({ widget: new StateOnlyWidget(), side: 1 });
   const oldPoint = 2000 * 3 + 1, newPoint = 2000 * 6 + 4;
   const old = Decoration.set([widget.range(oldPoint)]), next = Decoration.set([widget.range(newPoint)]);
   for (const [left, right, expected] of [
@@ -118,7 +122,7 @@ for (const count of [3, 2500]) {
 }
 
 {
-  class AcceptedBlock extends WidgetType {
+  class AcceptedBlock extends StateOnlyWidget {
     readonly [liveWidgetPositionsIndependent] = true;
     [mapLiveWidgetPositions]() { return this; }
     get estimatedHeight() { return 500; }
@@ -158,10 +162,9 @@ for (const count of [3, 2500]) {
     assert.equal(isDisplayMathEditing(state.update({ selection: { anchor, head } }).state, 3, 5), editing);
   }
   const tree = ensureSyntaxTree(state, text.length, 2000)!;
-  const measured = new class extends WidgetType {
+  const measured = new class extends StateOnlyWidget {
     readonly [renderedBlockPreview] = true;
     get estimatedHeight() { return 213; }
-    toDOM(): HTMLElement { throw new Error('No mounting in state tests'); }
   }();
   const first = livePresentationWindow(state, tree)!.project([
     Decoration.replace({ block: true, widget: measured }).range(from, to)
@@ -229,7 +232,7 @@ for (const count of [3, 2500]) {
   const ready = base.update({}).state;
   const slice = ready.doc.sliceString;
   let longest = 0;
-  ready.doc.sliceString = function (from, to = this.length, separator) {
+  ready.doc.sliceString = function (this: Text, from, to = this.length, separator) {
     longest = Math.max(longest, to - from);
     return slice.call(this, from, to, separator);
   };
@@ -253,7 +256,7 @@ for (const count of [3, 2500]) {
   assert.ok(expected.length > 100, 'line-local presentation survives clipping');
   const iterLines = Text.prototype.iterLines;
   let widest = 0;
-  Text.prototype.iterLines = function (from = 1, to = this.lines + 1) {
+  Text.prototype.iterLines = function (this: Text, from = 1, to = this.lines + 1) {
     widest = Math.max(widest, to - from);
     return iterLines.call(this, from, to);
   };
@@ -278,7 +281,7 @@ for (const count of [3, 2500]) {
   ensureSyntaxTree(state, state.doc.length, 10_000);
   const iterLines = Text.prototype.iterLines;
   let requestedLines = 0;
-  Text.prototype.iterLines = function (from = 1, to = this.lines + 1) {
+  Text.prototype.iterLines = function (this: Text, from = 1, to = this.lines + 1) {
     requestedLines += to - from;
     return iterLines.call(this, from, to);
   };
@@ -335,7 +338,7 @@ for (const count of [3, 2500]) {
   rememberDocumentTextProjection(marked.doc, text);
   const iterLines = Text.prototype.iterLines;
   let lines = 0;
-  Text.prototype.iterLines = function (from = 1, to = this.lines + 1) {
+  Text.prototype.iterLines = function (this: Text, from = 1, to = this.lines + 1) {
     lines += to - from;
     return iterLines.call(this, from, to);
   };
@@ -376,7 +379,7 @@ for (const count of [3, 2500]) {
     requestedLines++;
     return lineAt.call(this, position);
   };
-  Text.prototype.iterLines = function(from = 1, to = this.lines + 1) {
+  Text.prototype.iterLines = function (this: Text, from = 1, to = this.lines + 1) {
     requestedLines += to - from;
     return iterLines.call(this, from, to);
   };
@@ -604,7 +607,7 @@ for (const count of [3, 2500]) {
 {
   const text = '```js\nlet value = 1;\n```\n\n**Paragraph** and reference[^note].\n\n[^note]: Definition.\n';
   const plain = markdownLanguage.parser.parse(text);
-  const mixed = markdownLanguage.parser.configure({ wrap: parseMixed(node => node.name === 'CodeText'
+  const mixed = (markdownLanguage.parser as MarkdownParser).configure({ wrap: parseMixed(node => node.name === 'CodeText'
     ? { parser: javascriptLanguage.parser } : null) }).parse(text);
   assert.notEqual(plain.toString(), mixed.toString(), 'the fixture must include completed embedded language syntax');
   assert.ok(hasSameLiveMarkdownSyntax(plain, mixed), 'embedded code parsing must not invalidate identical outer Markdown presentation');
@@ -622,6 +625,91 @@ for (const count of [3, 2500]) {
   const changedMissingTail = new Tree(changed.type, changed.children.slice(0, 1), changed.positions.slice(0, 1), changed.length);
   assert.equal(hasSameLiveMarkdownOutsideBlock(plain, changedMissingTail, edit.changes, code, changedCode), false,
     'an inline edit must not certify missing Markdown outside its block even when document lengths match');
+}
+
+{
+  const prefix = '[Read here][ref] and [^note].\n\n';
+  const local = (before: string, after: string, start = 0, cell = false) => {
+    const doc = prefix + before, state = EditorState.create({ doc });
+    const edit = state.update({ changes: { from: prefix.length + start, to: doc.length, insert: after.slice(start) } });
+    return hasOnlyLocalReadingChanges(state.doc, edit.newDoc, markdownLanguage.parser.parse(doc), edit.changes, { cellsOnly: cell });
+  };
+  assert.ok(local('Following words', 'New words'), 'The backwards jump after local typing remains immediate');
+  assert.ok(!local('[ref]: old', '[ref]: new', 7), 'A URL after the destination still changes the link');
+  assert.ok(!local('[ref]:\nold title', '[ref]:\nnew', 7), 'A multi-line reference definition can become valid');
+  assert.ok(!local('', '[^note]: new'), 'New footnote definitions can resolve earlier uses');
+  assert.ok(!local('[^note]: old', ''), 'A deleted definition cannot retain an earlier button');
+  assert.ok(!local('Old text', 'New text[^note]'), 'A new use can renumber other footnotes');
+  assert.ok(local('| a | b |', '| a | c |', 6, true));
+  assert.ok(!local('| a | b |', '| a | [^note] |', 6, true), 'Cell input can also renumber footnotes');
+  assert.ok(local('| Header text[^note] |', '| Headxyzer text[^note] |', 6, true));
+  assert.ok(!local('| x[^one] |', '| x[^two] |', 5, true), 'Plain characters inside a label are significant');
+  assert.ok(local('| x[^one] |', '| x[^one]. |', 9, true));
+  assert.ok(!local('| [^one](url) |', '| [^one](u rl) |', 10, true));
+  assert.ok(!local('| <code>[^one]</code> |', '| <span>[^one]</code> |', 3, true));
+  assert.ok(!local('a'.repeat(4_100), 'b'.repeat(4_100)), 'Unknown large edits wait for their own context');
+  const changed = (before: string, after: string) => {
+    const state = EditorState.create({ doc: before });
+    const edit = state.update({ changes: { from: 0, to: before.length, insert: after } });
+    return changedReadingReferences(state.doc, edit.newDoc, edit.changes);
+  };
+  assert.deepEqual(changed('[ref]: old\n\n[^x]: Hi', '[ref]: new\n\n[^x]: Hi'), { links: true, notes: false });
+  assert.deepEqual(changed('[ref]:\nold', '[ref]:\nnew'), { links: true, notes: false });
+  assert.equal(changed('[^a]: First', '[^a]: 修改内容。'), undefined);
+  assert.ok(changed('[^a]: First', '[^a]: First [^b]')?.notes);
+  assert.ok(changed('[^a]: First', '[^b]: First')?.notes);
+  assert.equal(changed('Column[^a][^b] and `[^c]`', 'Longer column[^a][^b] and `[^c]`'), undefined);
+  assert.ok(changed('Column[^a][^b]', 'Column[^b][^a]')?.notes);
+  assert.ok(changed('Column `[^a]`', 'Column [^a]')?.notes);
+  assert.ok(changed('Column ^[first]', 'Column ^[second]')?.notes);
+  assert.ok(changed('Text\n[ref]: url', 'Text\n\n[ref]: url')?.links);
+  assert.ok(changed('Text\n\n[ref]: url', 'Text\n[ref]: url')?.links);
+  const bodyChange = (before: string, needle: string, replacement: string, literal: boolean) => {
+    const doc = prefix + before + '\n\n[ref]: url', state = EditorState.create({ doc });
+    const tree = markdownLanguage.parser.parse(doc), from = prefix.length + before.indexOf(needle);
+    assert.ok(from >= prefix.length);
+    const tr = state.update({ changes: { from, to: from + needle.length, insert: replacement } });
+    const affected = changedReadingReferences(state.doc, tr.newDoc, tr.changes, { beforeTree: () => tree });
+    assert.equal(!affected, literal, before + ': mapped references');
+    assert.equal(hasOnlyLocalReadingChanges(state.doc, tr.newDoc, tree, tr.changes), literal, before + ': distant reading');
+  };
+  bodyChange('```mermaid\nflowchart TD\nA-->B\n```', 'B', 'B7', true);
+  bodyChange('~~~markdown\n[ref]: old\n[^second]\n~~~', '[ref]: old', '[ref]: changed\n[^third]', true);
+  bodyChange('```html\n<!-- example -->\n```', ' -->', '', true);
+  bodyChange('> ```markdown\n> [ref]: old\n> ```', 'old', 'next', true);
+  bodyChange('- Body\n\n  ~~~\n  A-->B\n  ~~~', '-->', '->', true);
+  bodyChange('    A-->B', 'B', 'B7', true);
+  bodyChange('- Body\n\n  ```\nword\n  ```', 'word', '  word', false);
+  bodyChange('- Body\n\n  ```\n  word\n  ```', '  word', 'word', false);
+  bodyChange('- Body\n\n  ~~~\n  word\n  ~~~', 'word', 'first\n\nlast', false);
+  assert.equal(changed('<!-- edit -->', '<!-- edited -->'), undefined);
+  assert.equal(changed('<pre>text</pre>', '<pre>changed</pre>'), undefined);
+  assert.equal(changed('Use `A-->B`', 'Use `A-->B7`'), undefined);
+  assert.ok(changed('<pre>', '<prefix>')?.links);
+  assert.ok(changed('</script>', '</scrip>')?.notes);
+  bodyChange('```text\nmarker\n```', 'marker', '  ```', false);
+  bodyChange('~~~text\nmarker\n~~~', 'marker', 'first\n~~~\n[ref]: changed', false);
+  bodyChange('```text\nmarker\n```', 'marker\n```', 'marker', false);
+  bodyChange('<!--\ncomment -->', ' -->', '', false);
+  const adjacent = 'Text\n[ref]: url', state = EditorState.create({ doc: adjacent });
+  const split = state.update({ changes: { from: 4, insert: '\n' } });
+  assert.ok(!hasOnlyLocalReadingChanges(state.doc, split.newDoc, markdownLanguage.parser.parse(adjacent), split.changes));
+  for (const [before, after, suffix] of [
+    ['Text', '', '\n[split\nlabel]: url'],
+    ['', 'Text', '\n[split\nlabel]: url'],
+    ['Text', '```', '\n\n[ref]: url'],
+    ['~~~', 'Text', '\n\n[ref]: url'],
+    ['Text', '<!--', '\n\n[ref]: url'],
+    ['<pre>', 'Text', '\n\n[ref]: url']
+  ] as const) {
+    const doc = prefix + before + suffix, oldTree = markdownLanguage.parser.parse(doc);
+    const state = EditorState.create({ doc });
+    const tr = state.update({ changes: { from: prefix.length, to: prefix.length + before.length, insert: after } });
+    const nextTree = markdownLanguage.parser.parse(tr.newDoc.toString());
+    assert.notEqual(!!oldTree.topNode.getChild('LinkReference'), !!nextTree.topNode.getChild('LinkReference'));
+    assert.ok(changedReadingReferences(state.doc, tr.newDoc, tr.changes)?.links);
+    assert.ok(!hasOnlyLocalReadingChanges(state.doc, tr.newDoc, oldTree, tr.changes));
+  }
 }
 
 {
@@ -652,7 +740,7 @@ for (const text of ['', '\n', 'a\n', '\n\n', '汉字\n😀\nlast',
   const tree = ensureSyntaxTree(state, state.doc.length, 2_000)!;
   const iterLines = Text.prototype.iterLines;
   let walked = 0;
-  Text.prototype.iterLines = function (from = 1, to = this.lines + 1) {
+  Text.prototype.iterLines = function (this: Text, from = 1, to = this.lines + 1) {
     if (this === state.doc) walked += to - from;
     return iterLines.call(this, from, to);
   };
@@ -999,7 +1087,7 @@ for (const suffix of ['**Formatted paragraph**\n\n'.repeat(1_500), '$x$\n\n'.rep
 {
   const state = EditorState.create({ doc: 'x'.repeat(140_000) });
   const change = state.update({ changes: { from: 0, insert: 'a' } });
-  const unknown = Decoration.set([Decoration.widget({ widget: new class extends WidgetType {}(), side: 1 }).range(1)]);
+  const unknown = Decoration.set([Decoration.widget({ widget: new StateOnlyWidget(), side: 1 }).range(1)]);
   assert.equal(mapStableLiveDecorations(unknown, change.changes, change.state), undefined,
     'unknown widget position semantics must retain the authoritative fallback');
   const mark = Decoration.mark({ class: 'budget' });
@@ -1013,7 +1101,7 @@ for (const suffix of ['**Formatted paragraph**\n\n'.repeat(1_500), '$x$\n\n'.rep
   let sideReads = 0;
   const endSide = mark.endSide;
   Object.defineProperty(mark, 'endSide', { get() { sideReads++; return endSide; } });
-  class PositionedWidget extends WidgetType {
+  class PositionedWidget extends StateOnlyWidget {
     constructor(readonly from: number) { super(); }
     [mapLiveWidgetPositions](changes: import('@codemirror/state').ChangeDesc) { return new PositionedWidget(changes.mapPos(this.from)); }
   }
@@ -1031,7 +1119,7 @@ for (const suffix of ['**Formatted paragraph**\n\n'.repeat(1_500), '$x$\n\n'.rep
   console.log(`First mapped input shares distant mark chunks: ${sideReads} boundary reads for 20,000 marks`);
 }
 {
-  class IndependentBlock extends WidgetType {
+  class IndependentBlock extends StateOnlyWidget {
     readonly [liveWidgetPositionsIndependent] = true;
     [mapLiveWidgetPositions]() { return this; }
   }
@@ -1072,7 +1160,7 @@ console.log('Middle prose preserves supported widgets; partitioned dense present
   console.log(`Nested production Live height comparison: ${pointReads} ordinary mark reads`);
 }
 {
-  class PositionedControl extends WidgetType {
+  class PositionedControl extends StateOnlyWidget {
     constructor(readonly from: number) { super(); }
     [mapLiveWidgetPositions](changes: import('@codemirror/state').ChangeDesc) { return new PositionedControl(changes.mapPos(this.from)); }
   }

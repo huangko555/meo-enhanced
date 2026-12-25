@@ -43,6 +43,26 @@ async function main() {
     }, original);
     await waitForFrames(page);
 
+    const independent = await page.evaluate(() => {
+      const parent = document.body.appendChild(document.createElement('div'));
+      const second = (window as any).TableStabilityHarness.createEditor({
+        parent, text: '| Item | Notes |\n| --- | --- |\n| Other | Value |', initialMode: 'live', onApplyChanges() {}
+      });
+      const first = (window as any).__tableHistoryEditor;
+      try {
+        const draft = parent.querySelector<HTMLTextAreaElement>('tbody td:nth-child(2) textarea')!;
+        draft.focus();
+        draft.value = 'separate draft';
+        draft.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: draft.value }));
+        const firstText = first.getText();
+        const secondText = second.getText();
+        return { firstText, secondText };
+      } finally { second.destroy(); parent.remove(); }
+    });
+    if (independent.firstText !== original || !independent.secondText.endsWith('| Other | separate draft |')) {
+      throw new Error('Flushing one editor must not consume a native draft from another editor: ' + JSON.stringify(independent));
+    }
+
     await page.evaluate(() => {
       const input = document.querySelector<HTMLTextAreaElement>('tbody tr:first-child td:nth-child(2) textarea')!;
       input.focus();

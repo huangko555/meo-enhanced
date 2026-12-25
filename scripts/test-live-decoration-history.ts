@@ -689,7 +689,7 @@ try {
   await page.waitForSelector('.meo-md-long-code-placeholder');
   const prosePoint = await page.evaluate(() => {
     const scope = window as any, view = scope.__budgetEditor.view;
-    const line = [...view.contentDOM.querySelectorAll<HTMLElement>('.cm-line')].find(line => line.textContent === 'EDIT');
+    const line = [...(view.contentDOM as HTMLElement).querySelectorAll<HTMLElement>('.cm-line')].find(line => line.textContent === 'EDIT');
     if (!line) throw Error('The pointer budget requires visible prose');
     const rect = line.getBoundingClientRect();
     view.dom.addEventListener('pointerdown', () => { scope.__clickHighlightReady = view.dom.__canRequestCodeHighlight(); });
@@ -746,6 +746,50 @@ try {
     assert.equal(budget.htmlRequests, 0, `${budget.mode}: a native key guard must only inspect the caret's HTML block`);
   }
   assert.equal(codeBuilds, 0, 'a code folding pointer effect must not rebuild unrelated Live presentation');
+  // Exercise both band moves inside one input turn. Whether a caret reveal
+  // beats the next paint must not decide if the complete projection survives.
+  for (const delayed of [false, true]) {
+    const moving = await page.evaluate(delayed => {
+      const scope = window as any, api = scope.__liveHistory;
+      const text = 'Plain text\n\n# Start\n\n' + 'Ordinary paragraph.\n\n'.repeat(4_100)
+        + '## End\n\n$$\nx=1\n$$\n\n| A | B |\n| --- | --- |\n| a | b |\n';
+      const editor = scope.__movingEditor = api.create({ parent: document.getElementById('editor'), text, initialMode: 'live' });
+      const view = editor.view;
+      api.parse(editor);
+      editor.refreshDecorations();
+      view.dispatch({ selection: { anchor: 3 } });
+      const before = scope.__movingBuilds = scope.__fullLiveBuilds;
+      if (delayed) { scope.__liveTestParseEnd = 128; scope.__liveTestFreshParse = true; }
+      try { api.input(editor, 3, '字'); }
+      finally { delete scope.__liveTestParseEnd; delete scope.__liveTestFreshParse; }
+      if (!delayed) api.parse(editor);
+      const partial = api.syntaxInfo(editor).published < view.state.doc.length;
+      const initial = api.mapped(editor);
+      const down = api.presentAt(editor, view.state.doc.length);
+      const heading = view.state.doc.lineAt(editor.getText().indexOf('## End')).number;
+      const at = (line: number, name: string) => api.gutterClasses(editor, line).some((classes: string) => classes.split(' ').includes(name));
+      const end = at(heading, 'meo-md-heading-line-number-h2');
+      const math = at(heading + 2, 'meo-rendered-block-preview-anchor-gutter') && at(heading + 3, 'meo-md-hide-line-number');
+      // Table line numbers belong to the mounted table, not the hidden math rows.
+      const table = api.positionSnapshot(editor).some((row: any[]) => row[5].tableData?.startLine === heading + 6);
+      const retired = !at(3, 'meo-md-heading-line-number-h1');
+      const up = api.presentAt(editor, 0);
+      const cleared = !at(heading + 2, 'meo-rendered-block-preview-anchor-gutter');
+      return { partial, initial, down, end, math, table, retired, up, cleared, start: at(3, 'meo-md-heading-line-number-h1'),
+        pending: api.pending(editor), builds: scope.__fullLiveBuilds - before };
+    }, delayed);
+    assert.deepEqual(moving, { partial: delayed, initial: true, down: true, end: true, math: true, table: true,
+      retired: true, up: true, cleared: true,
+      start: true, pending: true, builds: 0 }, 'a pending prose edit must move both gutters and the reading window together');
+    await page.waitForFunction(() => !(window as any).__liveHistory.pending((window as any).__movingEditor));
+    assert.equal(await page.evaluate(() => {
+      const scope = window as any, editor = scope.__movingEditor;
+      const builds = scope.__fullLiveBuilds - scope.__movingBuilds;
+      editor.destroy();
+      return builds;
+    }), 0, 'a complete local projection must survive a round trip across windows until settlement');
+  }
+
   const original = 'EDIT\n\n**Prefix bold**\n\n[local](sample.md)\n\n' + 'Ordinary paragraph.\n\n'.repeat(4_100)
     + '## Distant heading\n\n**Distant bold**\n\n| Name | Value |\n| --- | --- |\n| item | 42 |\n\n$$\nx=1\n$$\n\n<div>HTML body</div>\n\nTAIL';
   await page.evaluate(text => {

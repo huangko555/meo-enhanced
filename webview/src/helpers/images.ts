@@ -1,6 +1,7 @@
 import { EditorView, WidgetType } from '@codemirror/view';
 import type { ChangeDesc } from '@codemirror/state';
 import { mapLiveWidgetPositions } from '../editor/liveWidgetPositions';
+import { nativeSymbolInput } from '../editor/nativeTypingAssistance';
 import { revealFoldedChapter } from '../editor/blockInteraction';
 import { AppWindow, createElement, ImagePlus, Maximize2, RefreshCw } from 'lucide';
 import { currentSyntaxTree, resolvedSyntaxTree } from './markdownSyntax';
@@ -293,6 +294,7 @@ export const handleImagePaste = async (
           ? tableSelection.start : tableInput.selectionStart;
         const end = tableInput.value === tableTextAtPaste
           ? tableSelection.end : tableInput.selectionEnd;
+        nativeSymbolInput(tableInput)?.beforeEdit();
         tableInput.setRangeText(imageMarkdown, start, end, 'end');
         completed = true;
         tableInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -351,7 +353,7 @@ function liveGallery(view: EditorView, active: ImageMount, origin: GalleryImage,
     if (from !== null) mounted.add(from);
     const img = element.querySelector<HTMLImageElement>('.meo-md-image-img');
     if (mount === active) entries.push({ from: from ?? 0, image: origin });
-    else if (img && !element.closest('[hidden]')) entries.push({ from: from ?? 0, image: {
+    else if (img && !img.closest('[hidden], [inert]')) entries.push({ from: from ?? 0, image: {
       alt: img.alt, source: () => img.currentSrc || img.src,
       locate: () => from === null ? element.scrollIntoView({ block: 'center' }) : locate(from)
     } });
@@ -386,14 +388,29 @@ function liveGallery(view: EditorView, active: ImageMount, origin: GalleryImage,
   return entries.sort((a, b) => a.from - b.from).map(entry => entry.image);
 }
 
+/** The authored image text survives an address change or history replay. A
+ * different label must not inherit pixels from the old occurrence. */
+type ImageReference = { readonly sourceText: string; readonly pending?: boolean };
+
 export class ImageWidget extends WidgetType {
+  private readonly reference?: ImageReference;
+  private previousImage?: WeakRef<HTMLImageElement>;
+
   [mapLiveWidgetPositions](changes: ChangeDesc): WidgetType {
     const from = this.sourceFrom;
     if (from === null || this.sourceFromResolver) return this;
     const mapped = changes.mapPos(from, 1);
-    return mapped === from ? this : new ImageWidget(this.url, this.altText, this.linkUrl, mapped, this.presentationFactory,
+    return mapped === from ? this : this.copy(mapped, this.reference);
+  }
+
+  suspendReferences(): ImageWidget | undefined {
+    if (this.reference && !this.reference.pending) return this.copy(this.sourceFrom, { ...this.reference, pending: true });
+  }
+
+  private copy(from: number | null, reference: ImageWidget['reference']) {
+    return new ImageWidget(this.url, this.altText, this.linkUrl, from, this.presentationFactory,
       { pointerInteractionOwner: this.pointerInteractionOwner, uiLanguage: this.uiLanguage, width: this.width, height: this.height,
-        displayImageStyle: this.displayImageStyle, sourceVisible: this.sourceVisible });
+        displayImageStyle: this.displayImageStyle, sourceVisible: this.sourceVisible, reference });
   }
   readonly width?: number;
   readonly height?: number;
@@ -424,6 +441,7 @@ export class ImageWidget extends WidgetType {
       /** Validated HTML image paint properties; applied to every loaded/fallback clone. */
       displayImageStyle?: string;
       sourceVisible?: boolean;
+      reference?: ImageReference;
     } = {}
   ) {
     super();
@@ -437,36 +455,74 @@ export class ImageWidget extends WidgetType {
     this.height = options.height;
     this.displayImageStyle = options.displayImageStyle ?? '';
     this.sourceVisible = !!options.sourceVisible;
+    this.reference = options.reference;
     this.pointerInteractionOwner = options.pointerInteractionOwner ?? 'widget';
     this.uiLanguage = options.uiLanguage ?? 'en';
-    if (this.url) {
+    if (this.url && !this.reference?.pending) {
       void this.presentationFactory.preload(this.url);
     }
   }
 
   eq(other: ImageWidget): boolean {
+    return this.sameImage(other) && this.reference?.pending === other.reference?.pending && this.sourceFrom === other.sourceFrom;
+  }
+
+  private sameImage(other: ImageWidget): boolean {
     return (
       other instanceof ImageWidget &&
+      other.presentationFactory === this.presentationFactory &&
+      other.reference?.sourceText === this.reference?.sourceText &&
       other.url === this.url &&
       other.altText === this.altText &&
       other.linkUrl === this.linkUrl &&
       other.width === this.width && other.height === this.height &&
       other.displayImageStyle === this.displayImageStyle &&
       other.sourceVisible === this.sourceVisible &&
-      other.sourceFrom === this.sourceFrom &&
       other.pointerInteractionOwner === this.pointerInteractionOwner &&
       other.uiLanguage === this.uiLanguage
     );
   }
 
-  toDOM(view?: EditorView): HTMLElement {
+  updateDOM(dom: HTMLElement, _view: EditorView, previous: WidgetType): boolean {
+    if (!(previous instanceof ImageWidget) || previous.reference?.sourceText !== this.reference?.sourceText
+      || previous.presentationFactory !== this.presentationFactory
+      || previous.sourceFromResolver || this.sourceFromResolver) return false;
+    const mount = (dom as ImageElement).__meoImageMount;
+    if (this.sameImage(previous) && mount && !mount.disposed) {
+      // Editing before an image moves its source, not its decoded pixels.
+      // Events, geometry, gallery and toolbar actions share the live position.
+      mount.sourceFrom = () => this.sourceFrom;
+      dom.inert = !!this.reference?.pending;
+      if (dom.inert) dom.removeAttribute('data-meo-link-href');
+      else if (this.linkUrl) dom.dataset.meoLinkHref = this.linkUrl;
+      return true;
+    }
+    // Undo/redo can publish the next destination immediately, without
+    // going through the suspended state used during deferred typing.
+    if (this.reference && !this.reference.pending) {
+      const image = dom.querySelector<HTMLImageElement>('img.meo-md-image-img');
+      if (image) this.previousImage = new WeakRef(image);
+    }
+    return false;
+  }
+
+  toDOM(view?: EditorView, previousImage?: HTMLImageElement): HTMLElement {
     const container: ImageElement = document.createElement('div');
+    container.className = 'meo-md-image';
+    if (this.reference?.pending) {
+      // A new mount has no committed pixels to retain. Never fetch the
+      // previous revision's destination just to fill an inactive control.
+      container.inert = true;
+      container.textContent = this.altText;
+      return container;
+    }
+    previousImage ??= this.previousImage?.deref();
+    this.previousImage = undefined;
     const mount: ImageMount = {
       disposed: false, sourceFrom: () => this.sourceFrom, presentationHandle: null,
       fullscreenViewer: null
     };
     container.__meoImageMount = mount;
-    container.className = 'meo-md-image';
     if (this.sourceVisible) container.classList.add('meo-md-image-with-source');
     if (this.url.startsWith(WIKI_IMAGE_SCHEME)) container.dataset.tooltipKind = 'description';
 
@@ -480,27 +536,44 @@ export class ImageWidget extends WidgetType {
       return container;
     }
     if (this.pointerInteractionOwner === 'widget') {
-      this.attachImagePointerInteractions(container);
+      this.attachImagePointerInteractions(container, mount);
     }
 
+    const showFallback = () => {
+      if (mount.disposed) return false;
+      mount.disposeToolbar?.();
+      mount.disposeToolbar = undefined;
+      this.renderFallback(container);
+      const target = container.firstElementChild as HTMLElement;
+      const controls = this.createImageControls(null, mount, view);
+      container.append(controls);
+      mount.disposeToolbar = this.attachImageToolbar(container, target, controls);
+      return true;
+    };
     const presentationHandle = this.presentationFactory.create({
       reportRefreshFailure: () => {
         const controls = container.querySelector<HTMLElement>('.meo-md-image-controls');
         if (controls) reportBlockFailure(controls, getUiStrings(this.uiLanguage).refreshImageFailed);
       },
       showFallback: () => {
-        if (mount.disposed) return false;
-        mount.disposeToolbar?.();
-        mount.disposeToolbar = undefined;
-        this.renderFallback(container);
-        const target = container.firstElementChild as HTMLElement;
-        const controls = this.createImageControls(null, mount, view);
-        container.append(controls);
-        mount.disposeToolbar = this.attachImageToolbar(container, target, controls);
+        if (!previousImage || mount.disposed) return showFallback();
+        // The authored image reference is unchanged. Hand its decoded
+        // element to the new mount, without the old toolbar or handlers.
+        const retained = previousImage;
+        previousImage = undefined;
+        retained.inert = true;
+        container.replaceChildren(retained);
+        const stillWaiting = () => !mount.disposed && retained.parentNode === container;
+        void mount.presentationHandle!.whenCurrentPresentationSettles().then(() => {
+          // A failed request can settle without another projection. Show
+          // its real fallback, never a permanent copy of the previous asset.
+          if (stillWaiting()) return this.preserveImageLayoutChange(container, view, () => stillWaiting() && showFallback());
+        });
         return true;
       },
       showImage: (loadedImage) => {
         if (mount.disposed) return false;
+        previousImage = undefined;
         const image = this.createDisplayImage(loadedImage);
         delete container.dataset.tooltip;
         container.classList.remove('meo-md-image-fallback');
@@ -569,15 +642,16 @@ export class ImageWidget extends WidgetType {
     if (this.displayImageStyle) img.style.cssText += `; ${this.displayImageStyle}`;
   }
 
-  private attachImagePointerInteractions(container: HTMLElement): void {
+  private attachImagePointerInteractions(container: HTMLElement, mount: ImageMount): void {
     const isControlTarget = (target: EventTarget | null) => (
       target instanceof Element && target.closest('.meo-md-image-controls') !== null
     );
     const activateSource = () => {
-      if (this.sourceFrom === null) return;
+      const from = mount.sourceFrom();
+      if (from === null || mount.disposed || container.inert) return;
       container.dispatchEvent(new CustomEvent('meo-activate-image', {
         bubbles: true,
-        detail: { from: this.sourceFrom }
+        detail: { from }
       }));
     };
     container.addEventListener('pointerdown', (event) => {
@@ -626,7 +700,8 @@ export class ImageWidget extends WidgetType {
     }
 
     const controller = getViewportController(view);
-    const sourceFrom = this.sourceFrom;
+    const mount = (container as ImageElement).__meoImageMount;
+    const sourceFrom = mount ? mount.sourceFrom() : this.sourceFrom;
     if (controller && sourceFrom !== null) {
       return new Promise<boolean>((resolve, reject) => {
         controller.preserveLayoutChange({
@@ -713,8 +788,7 @@ export class ImageWidget extends WidgetType {
     return node.name === 'Image' && node.from === start ? node : null;
   }
 
-  private markdown(view?: EditorView): string {
-    const start = this.sourceFrom;
+  private markdown(start: number | null, view?: EditorView): string {
     if (view && start !== null) {
       const image = this.imageNode(view, start);
       if (image) {
@@ -725,8 +799,7 @@ export class ImageWidget extends WidgetType {
     return wikiTargetFromImageSrc(this.url) !== null ? this.fallbackText() : imageAsMarkdown(this.url, this.altText, this.linkUrl);
   }
 
-  private replacementRange(view: EditorView): { from: number; to: number } | null {
-    const start = this.sourceFrom;
+  private replacementRange(view: EditorView, start: number | null): { from: number; to: number } | null {
     if (start === null || view.state.readOnly) return null;
     const { doc } = view.state;
     if (this.sourceFromResolver) {
@@ -752,8 +825,8 @@ export class ImageWidget extends WidgetType {
     return { from: from + inset, to: from + value.length - inset };
   }
 
-  private replaceImage(view: EditorView, controls: HTMLElement): void {
-    const range = this.replacementRange(view);
+  private replaceImage(view: EditorView, controls: HTMLElement, start: number | null): void {
+    const range = this.replacementRange(view, start);
     const original = view.state.doc;
     const failed = () => reportBlockFailure(controls, getUiStrings(this.uiLanguage).replaceImageFailed);
     if (!range) { failed(); return; }
@@ -803,14 +876,15 @@ export class ImageWidget extends WidgetType {
     });
     if (img) items.push(refresh);
     items.push(blockAction(document, RefreshCw, strings.refreshAllImages, () => this.presentationFactory.reload.refreshAll()));
-    if (view && !view.state.readOnly && (this.imageUrlOffset !== undefined || !this.sourceFromResolver && this.replacementRange(view))) {
-      items.push(blockAction(document, ImagePlus, strings.replaceImage, () => this.replaceImage(view, controls)));
+    if (view && !view.state.readOnly && (this.imageUrlOffset !== undefined
+      || !this.sourceFromResolver && this.replacementRange(view, mount.sourceFrom()))) {
+      items.push(blockAction(document, ImagePlus, strings.replaceImage, () => this.replaceImage(view, controls, mount.sourceFrom())));
     }
     const external = blockAction(document, AppWindow, /^https?:/i.test(this.url) ? strings.openImageInBrowser : strings.openWithSystemApp,
       () => openImageExternally(this.url));
     external.setAttribute('aria-disabled', String(/^(data|blob):/i.test(this.url)));
     items.push(external, ...imageCopyActions(controls, this.uiLanguage, () => img,
-      () => wikiTargetFromImageSrc(this.url) ?? this.url, () => this.markdown(view), () => resolveEmbeddedImageSrc(this.url)));
+      () => wikiTargetFromImageSrc(this.url) ?? this.url, () => this.markdown(mount.sourceFrom(), view), () => resolveEmbeddedImageSrc(this.url)));
     const primary = img ? blockAction(document, Maximize2, strings.fullscreenImage,
       () => this.openFullscreen(img.currentSrc || img.src, mount, view, primary)) : refresh;
     primary.className = 'meo-visual-control-btn meo-md-image-control-btn';
@@ -901,11 +975,19 @@ export interface ImageGroupItem {
   altText: string;
   linkUrl: string;
   sourceFrom: number;
+  reference?: ImageReference;
   width?: number;
   height?: number;
 }
 
 export class ImageGroupWidget extends WidgetType {
+  suspendReferences(): ImageGroupWidget | undefined {
+    if (!this.items.some(item => item.reference && !item.reference.pending)) return;
+    return new ImageGroupWidget(this.items.map(item => item.reference
+      ? { ...item, reference: { ...item.reference, pending: true } } : item),
+      this.presentationFactory, this.uiLanguage);
+  }
+
   [mapLiveWidgetPositions](changes: ChangeDesc): WidgetType {
     const items = this.items.map(item => ({ ...item, sourceFrom: changes.mapPos(item.sourceFrom, 1) }));
     return items.every((item, index) => item.sourceFrom === this.items[index].sourceFrom) ? this
@@ -927,25 +1009,28 @@ export class ImageGroupWidget extends WidgetType {
       item.linkUrl,
       item.sourceFrom,
       presentationFactory,
-      { uiLanguage, width: item.width, height: item.height }
+      { uiLanguage, width: item.width, height: item.height, reference: item.reference }
     ));
   }
 
   eq(other: ImageGroupWidget): boolean {
-    return (
-      other instanceof ImageGroupWidget
-      && other.items.length === this.items.length
-      && other.items.every((item, index) => {
-        const current = this.items[index];
-        return (
-          item.url === current.url
-          && item.altText === current.altText
-          && item.linkUrl === current.linkUrl
-          && item.width === current.width && item.height === current.height
-          && item.sourceFrom === current.sourceFrom
-        );
-      })
-    );
+    return other instanceof ImageGroupWidget && other.widgets.length === this.widgets.length
+      && other.widgets.every((widget, index) => widget.eq(this.widgets[index]));
+  }
+
+  updateDOM(dom: HTMLElement, view: EditorView, previous: WidgetType): boolean {
+    if (!(previous instanceof ImageGroupWidget) || previous.widgets.length !== this.widgets.length
+      || dom.children.length !== this.widgets.length) return false;
+    // One changed resource must not detach its siblings. Their source
+    // offsets may also have moved, even when the resources are unchanged.
+    this.widgets.forEach((widget, index) => {
+      const child = dom.children[index] as HTMLElement, prior = previous.widgets[index];
+      if (widget.eq(prior) || widget.updateDOM(child, view, prior)) return;
+      const replacement = widget.toDOM(view);
+      prior.destroy(child);
+      child.replaceWith(replacement);
+    });
+    return true;
   }
 
   toDOM(view?: EditorView): HTMLElement {
@@ -981,7 +1066,7 @@ function stripMarkdownImageTitle(url: string): string {
   return (title?.[1] ?? url).trim();
 }
 
-export function getImageData(state: any, node: any): { url: string; altText: string; linkUrl: string; width?: number; height?: number } {
+export function getImageData(state: any, node: any): Omit<ImageGroupItem, 'sourceFrom'> {
   const wiki = parseWikiReference(state.doc.sliceString(node.from, node.to));
   if (wiki?.embed && isWikiImageTarget(wiki.target)) return { url: wikiImageSrc(wiki.target), altText: wiki.label, linkUrl: '', width: wiki.width, height: wiki.height };
   const urlNode = findChildNode(node, 'URL');
@@ -995,7 +1080,10 @@ export function getImageData(state: any, node: any): { url: string; altText: str
     altText = altMatch[1].replace(/\\([\\`*_[\]<>&])/g, '$1');
   }
 
-  const linkUrl = getEnclosingSourceLinkHref(state, node.node ?? node);
-
-  return { url, altText, linkUrl };
+  const syntax = node.node ?? node;
+  const linkUrl = getEnclosingSourceLinkHref(state, syntax);
+  let link = syntax.parent;
+  while (link && link.name !== 'Link') link = link.parent;
+  const image = { url, altText, linkUrl };
+  return !urlNode || link && !findChildNode(link, 'URL') ? { ...image, reference: { sourceText: imageText } } : image;
 }

@@ -190,8 +190,14 @@ export function hrefFromMarkdownReference(state: EditorState, label: string): st
   return getReferenceLinkMap(state).get(normalizeReferenceLabel(label)) ?? '';
 }
 
-export function markdownReferenceTargetSignature(state: EditorState): string {
-  return JSON.stringify([...getReferenceLinkMap(state)]);
+/** A retained presentation can keep label resolution without retaining the
+ * editor state or looking up an unparsed document's definitions. */
+export function markdownReferenceTargets(state: EditorState) {
+  const links = getReferenceLinkMap(state);
+  return {
+    signature: JSON.stringify([...links]),
+    href: (label: string) => links.get(normalizeReferenceLabel(label)) ?? ''
+  };
 }
 
 export function getEnclosingSourceLinkHref(state: EditorState, node: SyntaxNode, referenceState = state): string {

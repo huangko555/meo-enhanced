@@ -31,6 +31,10 @@ export type EditorHistoryEffectCapabilities = {
     request: EditorHistoryRestoreRequest,
     isCurrent: () => boolean
   ): EditorHistoryRestoreAttempt;
+  /** Move keyboard ownership without retiring the visible origin mid-replay. */
+  beginPendingPresentation?(request: EditorHistoryRestoreRequest): (() => void) | undefined;
+  /** A visible destination may precede publication of its accepted syntax. */
+  isRestoredPresentationPublished?(): boolean;
   restoreEditorInteraction(request: EditorHistoryRestoreRequest, isCurrent: () => boolean): void;
   scheduleFocusRetry(run: () => void): () => void;
   reportError(operation: 'native-history' | 'restore-history-interaction', error: unknown): void;
@@ -52,11 +56,7 @@ export function createEditorHistoryEffectAdapter(
 
   const cancelPendingRestore = (): void => {
     restoreGeneration += 1;
-    cancelFocusRetry?.();
-    cancelFocusRetry = null;
     settleRestore?.(null);
-    settleRestore = null;
-    flushRestore = null;
   };
 
   const restoreInteraction = (request: EditorHistoryRestoreRequest): Promise<EditorHistoryInput | null> => {
@@ -65,37 +65,59 @@ export function createEditorHistoryEffectAdapter(
     const isCurrent = (): boolean => generation === restoreGeneration;
 
     return new Promise<EditorHistoryInput | null>((resolve) => {
-      settleRestore = resolve;
       let attempts = 0;
+      let pendingStarted = false;
+      let restored = false;
+      let releasePresentation: (() => void) | undefined;
+
+      const release = (): void => {
+        const end = releasePresentation;
+        releasePresentation = undefined;
+        try { end?.(); }
+        catch (error) { capabilities.reportError('restore-history-interaction', error); }
+      };
 
       const finish = (completion: EditorHistoryInput | null): void => {
-        if (generation !== restoreGeneration || settleRestore !== resolve) return;
+        if (settleRestore !== finish) return;
         cancelFocusRetry?.();
         cancelFocusRetry = null;
         settleRestore = null;
         flushRestore = null;
         resolve(completion);
+        release();
       };
 
       const attempt = (): void => {
-        if (generation !== restoreGeneration || settleRestore !== resolve) return;
+        if (!isCurrent() || settleRestore !== finish) return;
         try {
-          const result = capabilities.attemptBoundaryRestore(request, isCurrent);
-          if (result === 'restored') {
-            finish({ type: 'interactionRestored', replayId: request.replayId });
-            return;
-          }
-          if (result === 'not-rendered') {
+          // Once the destination is visible only poll publication. Repeating
+          // a focus or reveal here would steal the user's next interaction.
+          const result = restored ? 'restored' : capabilities.attemptBoundaryRestore(request, isCurrent);
+          if (!isCurrent() || settleRestore !== finish) return;
+          if (result === 'not-rendered' || result === 'retry' && ++attempts >= maxRestoreAttempts) {
             capabilities.restoreEditorInteraction(request, isCurrent);
-            finish({ type: 'interactionRestored', replayId: request.replayId });
-            return;
+            restored = true;
+          } else if (result === 'restored') {
+            restored = true;
+          }
+          if (restored) {
+            release();
+            if (!isCurrent() || settleRestore !== finish) return;
+            if (capabilities.isRestoredPresentationPublished?.() !== false) {
+              finish({ type: 'interactionRestored', replayId: request.replayId });
+              return;
+            }
           }
           // Deferred presentation owns its completion and cancellation. Waiting
           // for it is not a failed focus attempt and must not certify a fallback.
-          if (result !== 'pending-presentation' && ++attempts >= maxRestoreAttempts) {
-            capabilities.restoreEditorInteraction(request, isCurrent);
-            finish({ type: 'interactionRestored', replayId: request.replayId });
-            return;
+          if (result === 'pending-presentation' && !pendingStarted) {
+            pendingStarted = true;
+            releasePresentation = capabilities.beginPendingPresentation?.(request);
+            // Moving focus can synchronously start another interaction.
+            if (!isCurrent() || settleRestore !== finish) {
+              release();
+              return;
+            }
           }
           cancelFocusRetry?.();
           cancelFocusRetry = capabilities.scheduleFocusRetry(attempt);
@@ -105,6 +127,7 @@ export function createEditorHistoryEffectAdapter(
         }
       };
 
+      settleRestore = finish;
       flushRestore = attempt;
       attempt();
     });

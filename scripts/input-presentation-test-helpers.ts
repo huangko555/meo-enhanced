@@ -11,7 +11,7 @@ import type { SavedImagePath } from '../src/protocol/clipboardImageSave';
 import { decodePreviewRenderRequest } from '../src/protocol/previewRender';
 import { openingMermaidHints, webviewPreloadModules } from '../src/extension/webviewResourceHints';
 import { readPreviewFixtureText } from './preview-render-fixture';
-import { defaultInputAssistance } from '../src/foundation/editingPreferences';
+import { defaultInputAssistance, type ShortcutOverrides } from '../src/foundation/editingPreferences';
 
 // Keep production code splitting and Workers: an IIFE mounts the editor before
 // the background Preview captures its typography and cannot expose this race.
@@ -174,6 +174,8 @@ async function open(page: Page, text: string, coldPreview = false, initialMode: 
     productionResourceLoading?: boolean;
     beforeMermaidLoad?: () => Promise<void>;
     onWebviewMessage?: (message: unknown) => void;
+    shortcuts?: ShortcutOverrides;
+    readClipboard?: () => string;
     resolveImageSrc?: (url: string) => string | Promise<string>;
     saveClipboardImage?: () => SavedImagePath } = {}) {
   let hostText = text, version = 1, ready = false, firstRender = false;
@@ -219,11 +221,15 @@ async function open(page: Page, text: string, coldPreview = false, initialMode: 
         fixedBaselinePinned: false, fixedBaselineActive: false, contentMaxWidthEnabled: false,
         latexDelimiters: testOptions.latexDelimiters ?? false,
         scrollBeyondLastLine: testOptions.scrollBeyondLastLine,
-        editingPreferences: testOptions.toolbarLayout && { input: defaultInputAssistance, shortcuts: {}, toolbarLayout: testOptions.toolbarLayout },
+        editingPreferences: testOptions.toolbarLayout || testOptions.shortcuts
+          ? { input: defaultInputAssistance, shortcuts: testOptions.shortcuts ?? {}, toolbarLayout: testOptions.toolbarLayout } : undefined,
         findOptions: { wholeWord: false, caseSensitive: false }, outlinePosition: 'right', outlineVisible: testOptions.outlineVisible ?? false, outlineWidth: 260,
         headingFoldRestore: testOptions.headingFoldRestore,
         readingPositionRestore: testOptions.readingPositionRestore,
         restoreReadingPositionOnOpen: !!testOptions.readingPositionRestore, vscodeTheme: null };
+    }
+    if (message.type === 'editorService' && message.action === 'readClipboard' && testOptions.readClipboard) {
+      return { type: 'editorServiceResult', requestId: message.requestId, result: { ok: true, value: { text: testOptions.readClipboard() } } };
     }
     if (message.type === 'applyChanges') {
       if (message.baseVersion !== version) return { type: 'docChanged', text: hostText, version };
