@@ -626,6 +626,7 @@ export const createFindPanelController = (
     open,
     close,
     isVisible,
+    hasActiveMatch: () => visible && activeSearchAnchor !== null,
     getSearchOptions,
     setSearchOptions,
     updateAnchor,

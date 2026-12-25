@@ -19,34 +19,37 @@ try {
       && Number(current[1]) >= 1 && Number(current[1]) <= count;
   }, {}, count);
   await page.setViewport({ width: 1100, height: 650 });
-  await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
-  await page.addStyleTag({ path: 'webview/src/styles.css' });
-  await page.exposeFunction('__renderSearchPreview', async (message: any) => {
-    if (message.type !== 'requestPreviewRender') return null;
-    return { type: 'previewRenderResult', requestId: message.requestId, result: { ok: true,
-      value: exportRuntime.renderPreviewDocument({ markdownText: message.text,
-        sourceDocumentPath: 'C:/search-continuity.md', uiLanguage: message.uiLanguage,
-        styleEnvironment: message.environment }) } };
-  });
-  await page.addScriptTag({ content: `window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(message){window.__renderSearchPreview(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent('message',{data:response}));});}});` });
-  await page.addScriptTag({ content: await build.outputs[0]!.text() });
+  const openDocument = async (page: import('puppeteer-core').Page, text: string, mode: 'source' | 'live') => {
+    await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
+    await page.addStyleTag({ path: 'webview/src/styles.css' });
+    await page.exposeFunction('__renderSearchPreview', async (message: any) => {
+      if (message.type !== 'requestPreviewRender') return null;
+      return { type: 'previewRenderResult', requestId: message.requestId, result: { ok: true,
+        value: exportRuntime.renderPreviewDocument({ markdownText: message.text,
+          sourceDocumentPath: 'C:/search-continuity.md', uiLanguage: message.uiLanguage,
+          styleEnvironment: message.environment }) } };
+    });
+    await page.addScriptTag({ content: `window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(message){window.__renderSearchPreview(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent('message',{data:response}));});}});` });
+    await page.addScriptTag({ content: await build.outputs[0]!.text() });
+    await page.evaluate((text, mode) => window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'init', documentId: 'file:///search-continuity.md', text, version: 1,
+      savedRevision: { version: 1, text }, diagnostics: [], mode, uiLanguage: 'en',
+      sourceLineNumbers: 'on', previewAppearance: 'dark', previewFontFamily: '', previewSourceColoring: true,
+      editorAppearance: 'dark', gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false,
+      diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
+      contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false },
+      outlinePosition: 'right', outlineVisible: false, outlineWidth: 260,
+      restoreReadingPositionOnOpen: false, vscodeTheme: null
+    } })), text, mode);
+    await page.waitForSelector('.editor-host > .cm-editor');
+    await page.waitForFunction(() => !document.querySelector('.editor-wrapper')?.classList.contains('meo-preload-editor-shell'));
+  };
   const text = Array.from({ length: 90 }, (_, index) => [
     `## Section ${index}`, '',
     index % 15 === 0 ? `needle target ${index}` : 'Ordinary paragraph with several words.', '',
     index === 35 ? '| A | B |\n| --- | --- |\n| long table | ' + 'wrapped text '.repeat(140) + ' |\n' : ''
   ].join('\n')).join('\n') + '\n[Source-only match](needle://target)\n';
-  await page.evaluate(text => window.dispatchEvent(new MessageEvent('message', { data: {
-    type: 'init', documentId: 'file:///search-continuity.md', text, version: 1,
-    savedRevision: { version: 1, text }, diagnostics: [], mode: 'live', uiLanguage: 'en',
-    sourceLineNumbers: 'on', previewAppearance: 'dark', previewFontFamily: '', previewSourceColoring: true,
-    editorAppearance: 'dark', gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false,
-    diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
-    contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false },
-    outlinePosition: 'right', outlineVisible: false, outlineWidth: 260,
-    restoreReadingPositionOnOpen: false, vscodeTheme: null
-  } })), text);
-  await page.waitForSelector('.editor-host > .cm-editor');
-  await page.waitForFunction(() => !document.querySelector('.editor-wrapper')?.classList.contains('meo-preload-editor-shell'));
+  await openDocument(page, text, 'live');
   await page.click('[data-action="find"]');
   await page.waitForSelector('.find-panel.is-visible');
   await page.evaluate(() => {
@@ -385,6 +388,43 @@ try {
     }
   });
   assert.equal(largeMatchCount, 6000);
+  // The ordinary reading anchor one third down the pane can map below a tall
+  // rendered block, outside the first hit's viewport, before Find attaches.
+  const leading = await browser.newPage();
+  await leading.setViewport({ width: 740, height: 752 });
+  await openDocument(leading, '这是一段用于测试搜索面板避让和连续切换模式的示例文字双端\n\n'
+    + '<div style="height:300px">Tall block</div>\n\nSecond block\n\n' + text, 'source');
+  await leading.click('[data-action="find"]');
+  await leading.focus('.find-input');
+  await leading.keyboard.sendCharacter('双端');
+  await leading.keyboard.press('Enter');
+  await leading.waitForFunction(() => !!document.querySelector<HTMLElement>('.editor-host .cm-scroller')
+    ?.style.getPropertyValue('--meo-find-inset'));
+  for (const mode of ['preview', 'live', 'source', 'preview']) {
+    await leading.click(`button[data-mode="${mode}"]`);
+    await leading.waitForFunction(mode => document.querySelector('#app')?.getAttribute('data-mode') === mode
+      && (mode === 'preview' ? document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument
+        ?.querySelector('.meo-preview-search-match.is-active') : document.querySelector('.editor-host .meo-search-match-active')), {}, mode);
+    const hit = await leading.evaluate(async mode => {
+      for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+      const frame = mode === 'preview' ? document.querySelector<HTMLIFrameElement>('.preview-frame') : null;
+      const match = frame ? frame.contentDocument!.querySelector('.meo-preview-search-match.is-active')
+        : document.querySelector('.editor-host .meo-search-match-active');
+      const rect = match!.getBoundingClientRect(), panel = document.querySelector('.find-panel')!.getBoundingClientRect();
+      const top = rect.top + (frame?.getBoundingClientRect().top ?? 0);
+      return { text: match!.textContent, gap: top - panel.bottom, visible: top + rect.height <= innerHeight,
+        overlaps: rect.right + (frame?.getBoundingClientRect().left ?? 0) > panel.left };
+    }, mode);
+    assert.equal(hit.text, '双端');
+    assert.ok(hit.visible && hit.overlaps && hit.gap >= 7, mode + ': lost first hit ' + JSON.stringify(hit));
+  }
+  await leading.mouse.move(200, 500);
+  await leading.mouse.wheel({ deltaY: 900 });
+  await leading.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.documentElement.scrollTop > 600);
+  await leading.click('button[data-mode="source"]');
+  await leading.waitForFunction(() => (document.querySelector('.editor-host .meo-mode-source .cm-scroller')?.scrollTop ?? 0) > 150);
+  assert.equal(await leading.$eval('.find-status', status => status.textContent), '1/1');
+  await leading.close();
   console.log(`Search survived all 6 mode transitions; first-frame times ${JSON.stringify(durations.map(Math.round))} ms; Preview geometry, current hit, replacement, resize, dismissal and 6000-match cancellation passed`);
 } catch (error) {
   primaryError = error;

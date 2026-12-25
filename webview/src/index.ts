@@ -4530,7 +4530,7 @@ const editorModeEffectAdapter = createEditorModeEffectAdapter({
       : isSidePreviewVisible()
         ? editor?.getLastViewportInteractionOwner?.() ?? 'editor'
         : 'editor';
-    const viewport = editor?.captureModeTransitionAnchorToken?.(owner) ?? null;
+    const viewport = editor?.captureModeTransitionAnchorToken?.(owner, findPanelController.hasActiveMatch()) ?? null;
     if (currentMode === 'source' && isSidePreviewVisible() && targetMode === 'preview') {
       splitModeTransition = viewport && editor
         ? { viewport, editorScrollTop: editor.view.scrollDOM.scrollTop }

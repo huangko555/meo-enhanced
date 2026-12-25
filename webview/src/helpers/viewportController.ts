@@ -3385,18 +3385,27 @@ export class ViewportController {
     return handle;
   }
 
-  captureModeTransitionAnchorToken(owner: ViewportAnchorOwner): ViewportAnchorToken | null {
+  captureModeTransitionAnchorToken(owner: ViewportAnchorOwner, preferDocumentStart = false): ViewportAnchorToken | null {
     if (this.destroyed) return null;
     // A mode switch is a programmatic viewport intent, not a user interaction
     // with either pane. Invalidate stale restorations without changing the
     // pane that should own the next split-to-single transition.
     this.invalidateViewportWork();
     const viewportOffset = this.view.scrollDOM.clientHeight / 3;
-    const capturedAnchor = owner === 'editor'
-      ? this.captureEditorReadingAnchor(viewportOffset)
-      : this.capturePreviewDocumentAnchor(0, { ratio: 1 / 3, preferNavigation: true });
+    const capturedScrollTop = owner === 'editor'
+      ? this.view.scrollDOM.scrollTop
+      : this.previewSurface?.readScrollTop?.() ?? null;
+    // Find can clear an overlapping hit only while it is in the viewport.
+    // At the start, projecting a later block that expands in Preview can
+    // scroll the hit away before search marks are ready.
+    const keepStart = preferDocumentStart && capturedScrollTop === 0;
+    const capturedAnchor: ViewportDocumentAnchor | null = keepStart
+      ? { position: 0, lineOffset: 0, viewportOffset }
+      : owner === 'editor'
+        ? this.captureEditorReadingAnchor(viewportOffset)
+        : this.capturePreviewDocumentAnchor(0, { ratio: 1 / 3, preferNavigation: true });
     if (!capturedAnchor) return null;
-    const chain = this.modeTransitionChain ?? {
+    const chain = (keepStart ? null : this.modeTransitionChain) ?? {
       anchor: capturedAnchor,
       editorAnchors: {}
     };
@@ -3412,9 +3421,6 @@ export class ViewportController {
       chain.editorAnchors[editorMode] ??= { ...capturedAnchor };
     }
     const handle = Object.freeze({}) as ViewportAnchorToken;
-    const capturedScrollTop = owner === 'editor'
-      ? this.view.scrollDOM.scrollTop
-      : this.previewSurface?.readScrollTop?.() ?? null;
     this.anchorTokens.set(handle, {
       anchor: chain.anchor,
       interactionGeneration: this.interactionGeneration,

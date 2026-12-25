@@ -4539,8 +4539,8 @@ function* createEditorSteps({
     captureDocumentPresentationAnchorToken(owner: ViewportAnchorOwner): ViewportAnchorToken | null {
       return viewportController.captureDocumentPresentationAnchorToken(owner);
     },
-    captureModeTransitionAnchorToken(owner: ViewportAnchorOwner): ViewportAnchorToken | null {
-      return viewportController.captureModeTransitionAnchorToken(owner);
+    captureModeTransitionAnchorToken(owner: ViewportAnchorOwner, preferDocumentStart = false): ViewportAnchorToken | null {
+      return viewportController.captureModeTransitionAnchorToken(owner, preferDocumentStart);
     },
     getLastViewportInteractionOwner(): ViewportAnchorOwner {
       return viewportController.getLastViewportInteractionOwner();
