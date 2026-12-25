@@ -1,7 +1,7 @@
 import {
   IndentIncrease, IndentDecrease, ListIndentIncrease, ListIndentDecrease, AlignLeft,
   type IconNode, AArrowDown, AArrowUp, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpToLine,
-  BetweenHorizontalEnd, BetweenHorizontalStart, Bold, BookOpen, Brackets, BrushCleaning, ChevronDown, CircleX,
+  BetweenHorizontalEnd, BetweenHorizontalStart, Bold, BookOpen, Brackets, BrushCleaning, ChevronDown,
   ChevronUp, ChevronsDown, ChevronsDownUp, ChevronsUp, ChevronsUpDown, Clipboard, X,
   ClockArrowLeft, Code, Copy, CornerDownLeft, Ellipsis, Eye, FileCheck2, FilePenLine, FolderInput,
   FolderTree, Hash, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Highlighter, History, Image,
@@ -33,6 +33,8 @@ export type ToolbarIcons = Record<keyof typeof stateIcons |
 
 type StaticCommand = Exclude<ActionCommandId, TableShortcutId | keyof ToolbarIcons>;
 
+const replaceArrows: IconNode = [['path', { d: 'M2 7h11l-4-4M13 17H2l4 4' }]];
+
 export const findIcons = {
   wholeWord: [
     ['ellipse', { cx: '6.5', cy: '11', rx: '3.5', ry: '4' }],
@@ -47,11 +49,12 @@ export const findIcons = {
     ['circle', { cx: '5', cy: '18.5', r: '2.5', fill: 'currentColor', stroke: 'none' }],
     ['path', { d: 'M15 2v14M9 5.5l12 7M9 12.5l12-7' }]
   ],
-  replaceAll: [4.5, 12, 19.5].map(y => [
-    'path', { d: 'M2 0h9M8.5-2.5 11 0 8.5 2.5M15 0h7', transform: `translate(0 ${y})` }
-  ]),
-  review: ListChecks,
-  clear: CircleX,
+  replaceAll: [...replaceArrows, ['path', { d: 'M19 7.5v9M15 9.75l8 4.5M15 14.25l8-4.5' }]],
+  review: [
+    ['path', { d: 'M2 4h19M2 10h6M2 16h5M18 17l4 4' }],
+    ['circle', { cx: '14.5', cy: '14', r: '4.5' }]
+  ],
+  clear: X,
   close: [['path', { d: 'M5 5l14 14M19 5 5 19' }]]
 } satisfies Record<string, IconNode>;
 
@@ -73,11 +76,7 @@ export const commandIcons = {
   openTableMenu: Ellipsis,
   completeHtml: Code,
   undo: Undo2, redo: Redo2, plain: Clipboard, find: Search,
-  replace: [
-    ['circle', { cx: '5.5', cy: '6.5', r: '3.5' }],
-    ['circle', { cx: '18.5', cy: '17.5', r: '3.5' }],
-    ['path', { d: 'M9 3v7M15 11v10M3 14v4h8m-3-3 3 3-3 3' }]
-  ],
+  replace: [...replaceArrows, ['path', { d: 'M16 10l3-3v10M16 17h6' }]],
   findPrevious: [['path', { d: 'M12 21V3M4 11l8-8 8 8' }]],
   findNext: [['path', { d: 'M12 3v18M4 13l8 8 8-8' }]],
   checkDocument: FileCheck2, viewHistory: History, organizeAttachments: FolderInput,
