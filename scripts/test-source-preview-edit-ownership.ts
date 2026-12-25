@@ -3,6 +3,18 @@ import type { Page } from 'puppeteer-core';
 import { closeTestBrowser } from './browser-test-helpers';
 import { browser, server, open, frames } from './input-presentation-test-helpers';
 
+// Aim inside the document. The iframe's outer edge includes the native
+// scrollbar gutter, where a wheel or click may never reach the Preview.
+function previewContentPoint(page: Page) {
+  return page.$eval('.preview-frame', element => {
+    const frame = element as HTMLIFrameElement, doc = frame.contentDocument!;
+    const bounds = frame.getBoundingClientRect();
+    const x = doc.body.getBoundingClientRect().right - 12, y = frame.clientHeight / 2;
+    if (!doc.elementFromPoint(x, y)) throw new Error('Preview interaction missed the document');
+    return { x: bounds.left + frame.clientLeft + x, y: bounds.top + frame.clientTop + y };
+  });
+}
+
 async function placeTargetOutsidePreview(page: Page, line: number, edge: 'above' | 'below'): Promise<void> {
   // Establish the offset a previous minimal reveal can leave between the
   // panes. Font metrics and rounding can otherwise place the target in view.
@@ -90,9 +102,7 @@ async function exerciseClickScrollHandoff(count: number, wrapped = false, scale 
     assert.ok(pullback <= 1 && samples.every(s => s.visible),
       `Click reveal must hand off to scrolling without pulling the newly visible paragraph away: ${JSON.stringify({ count, target, initial, pullback, last: samples.at(-1) })}`);
     for (const [owner, delta] of [['source', -48], ['preview', 48], ['preview', -48], ['source', 48], ['source', -48]] as const) {
-      const point = owner === 'source' ? target : await page.$eval('.preview-frame', el => {
-        const r = el.getBoundingClientRect(); return { x: r.right - 12, y: r.top + r.height / 2 };
-      });
+      const point = owner === 'source' ? target : await previewContentPoint(page);
       const baseline = await page.evaluate(() => (window as any).__handoffStart());
       await page.mouse.move(point.x, point.y); await page.mouse.wheel({ deltaY: delta });
       await new Promise(resolve => setTimeout(resolve, 400)); await frames(page, 8);
@@ -311,9 +321,9 @@ async function exercise(count: number) {
   await page.$eval('.editor-host .cm-content', el => (el as HTMLElement).focus({ preventScroll: true }));
   await assertPageScroll('Source', 'PageDown');
   await assertPageScroll('Source', 'PageUp');
-  const previewPoint = await page.$eval('.preview-frame', el => { const r = el.getBoundingClientRect();
-    return { x: r.right - 12, y: r.top + r.height / 2 }; });
+  const previewPoint = await previewContentPoint(page);
   await page.mouse.click(previewPoint.x, previewPoint.y);
+  assert.ok(await page.$eval('.preview-frame', el => document.activeElement === el), 'Page keys must originate in Preview');
   await assertPageScroll('Preview', 'PageDown');
   await assertPageScroll('Preview', 'PageUp');
 
@@ -499,12 +509,13 @@ async function exerciseScrollEndEditing(large: boolean) {
   } finally { host.dispose(); await page.close(); }
 }
 
-async function exerciseScrollEndBlockInsertion(large: boolean, action: 'codeBlock' | 'hr' | 'math') {
+async function exerciseScrollEndBlockInsertion(large: boolean, action: 'codeBlock' | 'hr' | 'math',
+  toolbarLayout: 'compact' | 'full' = 'compact') {
   const page = await browser.newPage();
   const witness = 'Paragraph before inserted block.';
   const text = 'Earlier paragraph with **formatted text**.\n\n'.repeat(large ? 8_200 : 80) + witness + '\n\n';
   const expected = text + (action === 'codeBlock' ? '```\n\n```' : action === 'hr' ? '---\n\n' : '$$\n\n$$');
-  const host = await open(page, text, false, 'source', { scrollBeyondLastLine: true, uiLanguage: 'zh-CN' });
+  const host = await open(page, text, false, 'source', { scrollBeyondLastLine: true, uiLanguage: 'zh-CN', toolbarLayout });
   try {
     await page.setViewport({ width: 1200, height: 565 });
     await page.click('.source-preview-button');
@@ -538,7 +549,11 @@ async function exerciseScrollEndBlockInsertion(large: boolean, action: 'codeBloc
       return read();
     }, witness);
     if (action === 'math') await page.keyboard.press('Enter');
-    else await page.click(`button[data-action="${action}"]`);
+    else if (toolbarLayout === 'full') await page.click(`button[data-action="${action}"]`);
+    else {
+      await page.click('.toolbar-overflow-indicator.is-insert');
+      await page.locator(`#toolbar-overflow-panel button[data-action="${action}"]`).click();
+    }
     const deadline = Date.now() + 8_000;
     while (host.readPresentation().text !== expected && Date.now() < deadline) await frames(page, 3);
     assert.equal(host.readPresentation().text?.slice(text.length), expected.slice(text.length));
@@ -551,7 +566,7 @@ async function exerciseScrollEndBlockInsertion(large: boolean, action: 'codeBloc
     assert.ok(before !== null && sample.length > 0 && sample.every(top => top !== null && Math.abs(top - before) <= 2),
       `Inserting ${action} leaves the previous Preview paragraph at the same screen position: ${JSON.stringify({ before, sample })}`);
     assert.deepEqual(host.errors, []);
-    console.log(`${action} stays below the existing text in split Preview (${large ? 'windowed' : 'ordinary'})`);
+    console.log(`${action} stays below the existing text in split Preview (${large ? 'windowed' : 'ordinary'}, ${toolbarLayout})`);
   } finally { host.dispose(); await page.close(); }
 }
 
@@ -565,8 +580,10 @@ try {
     await exerciseScrollEndEditing(true);
   }
   if (!process.argv.includes('--handoff-only')) {
-    await exerciseScrollEndBlockInsertion(false, 'codeBlock');
-    await exerciseScrollEndBlockInsertion(false, 'hr');
+    for (const layout of ['compact', 'full'] as const) {
+      await exerciseScrollEndBlockInsertion(false, 'codeBlock', layout);
+      await exerciseScrollEndBlockInsertion(false, 'hr', layout);
+    }
     await exerciseScrollEndBlockInsertion(true, 'math');
   }
   if (!process.argv.includes('--scroll-end-only') && !blockInsertionsOnly) {

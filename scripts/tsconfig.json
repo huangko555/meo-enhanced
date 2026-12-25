@@ -50,6 +50,7 @@
     "test-preview-shortcuts-production.ts",
     "test-save-as-view-state-browser.ts",
     "test-source-position-marker.ts",
+    "test-source-preview-edit-ownership.ts",
     "test-task-overview-browser.ts",
     "test-tooltips-production.ts",
     "test-documentation-*.ts",
