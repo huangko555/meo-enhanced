@@ -141,7 +141,12 @@ try {
         ?.querySelectorAll<HTMLElement>(':scope > thead > tr[data-source-line-number], :scope > tbody > tr[data-source-line-number]') ?? []
     );
     const rows = tableRows(table);
-    const rowIndex = bodyLine === undefined ? rows.findIndex(item => item.getBoundingClientRect().bottom > bounds.top + 2)
+    const rowIndex = bodyLine === undefined ? rows.findIndex((item, index) => {
+      const bottom = item.getBoundingClientRect().bottom;
+      // The 2px probe can land on the collapsed outer border just below
+      // the last row. Keep tracking that row only if it is still visible.
+      return bottom > bounds.top + 2 || (index === rows.length - 1 && bottom > bounds.top);
+    })
       : rows.findIndex(item => item === requestedRow);
     const sourceRow = rows[rowIndex]?.dataset.sourceLineNumber;
     // Sticky headers may cover the fold control at the reading edge. The
