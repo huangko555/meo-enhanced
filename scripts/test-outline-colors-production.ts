@@ -68,7 +68,8 @@ try {
         const probe = document.createElement('span'); probe.style.color = `var(--meo-outline-${role})`;
         sidebar.append(probe); const result = getComputedStyle(probe).color; probe.remove(); return result;
       };
-      const panel = getComputedStyle(document.querySelector('.more-tools-panel')!);
+      const panel = getComputedStyle(document.querySelector('.find-panel')!);
+      const quickSettings = getComputedStyle(document.querySelector('.more-tools-panel')!);
       const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
       const scrollbarPalette = (element: Element) => {
         const style = element.ownerDocument.defaultView!.getComputedStyle(element);
@@ -77,6 +78,7 @@ try {
       return {
         radius: styles.borderRadius, shadow: styles.boxShadow, borderWidth: styles.borderLeftWidth,
         edge: normalize(styles.borderLeftColor), panelRadius: panel.borderRadius, panelShadow: panel.boxShadow,
+        menuRadius: quickSettings.borderRadius, menuShadow: quickSettings.boxShadow,
         outlineBar: scrollbarPalette(sidebar.querySelector('.outline-content')!),
         editorBar: scrollbarPalette(document.querySelector('.editor-host .cm-scroller')!),
         previewBar: scrollbarPalette(doc.documentElement),
@@ -166,9 +168,14 @@ try {
             if (screenshots && (view === 'live' || view === 'source+preview')) {
               await page.screenshot({ path: path.join(screenshots, editorAppearance + '-' + view + '-' + position + '-floating.png') });
             }
-            assert.equal(colors.radius, colors.panelRadius, 'Floating outline uses the panel radius');
+            assert.equal(colors.menuRadius, '9px', 'Quick settings uses the command menu radius');
+            assert.equal(colors.panelRadius, '12px', 'Find uses the floating panel radius');
+            assert.equal(colors.radius, colors.panelRadius, 'Floating outline shares the Find panel radius');
             assert.equal(colors.borderWidth, '1px');
-            if (colors.scheme === editorAppearance) assert.equal(colors.shadow, colors.panelShadow, 'Shared floating shadow');
+            if (colors.scheme === editorAppearance) {
+              assert.equal(colors.shadow, colors.panelShadow, 'Shared floating panel shadow');
+              assert.equal(colors.shadow, colors.menuShadow, 'Shared floating menu shadow');
+            }
             const channels = (color: string) => color.match(/\d+/g)!.map(Number);
             const ink = channels(colors.foreground);
             const edge = channels(colors.edge);
