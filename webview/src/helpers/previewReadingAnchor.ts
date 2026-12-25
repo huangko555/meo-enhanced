@@ -67,21 +67,28 @@ export function capturePreviewReadingAnchor(document: Document, restore: (top: n
       if (expectedLine === null || expectedEndLine === null) continue;
       let block = text.parentElement!.closest<HTMLElement>('p,li,td,th,pre,h1,h2,h3,h4,h5,h6,summary');
       const blockRect = block?.getBoundingClientRect();
+      // Two identical tokens can occur many times in the same paragraph.
+      // Remember the character's offset in the authored block before a
+      // renderer can detach or split its Text node. A content edit has its
+      // own mapped-boundary policy and must not reuse this character.
+      const original = !mapSourceLine && element && expectedLine !== undefined ? (() => {
+        if (element.firstChild === text && element.lastChild === text) return { value, offset };
+        const prefix = document.createRange();
+        prefix.selectNodeContents(element);
+        prefix.setEnd(text, offset);
+        return { value: element.textContent, offset: prefix.toString().length };
+      })() : null;
       const rebindUnchangedText = (): boolean => {
-        // Renderer/token markup can replace the Text node without changing the
-        // authored block. Search only that exact mapped range, rejecting an
-        // ambiguous witness; content edits retain their separate boundary rule.
-        if (mapSourceLine || !element || expectedLine === undefined || !root.isConnected) return false;
-        const matches = element.isConnected && element.dataset.sourceLine === expectedLine
+        if (!original || !element || !root.isConnected) return false;
+        const matches = root.contains(element) && element.dataset.sourceLine === expectedLine
           && element.dataset.sourceEndLine === expectedEndLine ? [element]
           : Array.from(root.querySelectorAll<HTMLElement>(`[data-source-line="${expectedLine}"]`))
             .filter(candidate => candidate.tagName === element!.tagName && candidate.dataset.sourceEndLine === expectedEndLine);
         if (matches.length !== 1) return false;
-        const target = matches[0]!, content = target.textContent ?? '';
-        const start = value ? content.indexOf(value) : -1;
-        if (start < 0 || content.indexOf(value, start + 1) >= 0) return false;
+        const target = matches[0]!;
+        if (target.textContent !== original.value) return false;
         const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
-        let remaining = start + offset;
+        let remaining = original.offset;
         let replacement: Text | null = null;
         while (walker.nextNode()) {
           const candidate = walker.currentNode as Text;
@@ -112,8 +119,8 @@ export function capturePreviewReadingAnchor(document: Document, restore: (top: n
         return true;
       };
       return () => {
-        if (!text.isConnected || text.ownerDocument !== document || text.data !== retainedValue
-          || element && (element.dataset.sourceLine !== expectedLine || element.dataset.sourceEndLine !== expectedEndLine)) {
+        if (!root.isConnected || !root.contains(text) || text.data !== retainedValue
+          || element && (!element.contains(text) || element.dataset.sourceLine !== expectedLine || element.dataset.sourceEndLine !== expectedEndLine)) {
           if (!rebindUnchangedText()) return restoreEditedBoundary();
         }
         // A DOM move adjusts live Range boundaries to the old parent even when
@@ -125,11 +132,14 @@ export function capturePreviewReadingAnchor(document: Document, restore: (top: n
           const current = currentRange.getBoundingClientRect();
           if (!current.height) return false;
           const bounds = block?.getBoundingClientRect();
-          // Chromium can round a collapsed caret box while the containing line
-          // still moves fractionally. An unchanged block has a precise layout
-          // box; use its position and reserve the text point for actual reflow.
-          const unchangedBox = bounds && blockRect && bounds.width === blockRect.width && bounds.height === blockRect.height;
-          const delta = unchangedBox ? bounds.top - blockRect.top : current.top - rect.top;
+          // A different font can wrap the same number of rows at different
+          // characters. Prefer the precise block delta only when the witness
+          // agrees within Chromium's rounding of a collapsed caret.
+          const glyphDelta = current.top - rect.top;
+          const blockDelta = bounds && blockRect && bounds.width === blockRect.width && bounds.height === blockRect.height
+            ? bounds.top - blockRect.top : undefined;
+          const delta = blockDelta !== undefined && Math.abs(glyphDelta - blockDelta) <= Math.max(1, 1 / window.devicePixelRatio)
+            ? blockDelta : glyphDelta;
           if (Math.abs(delta) < 0.001 || delta === previousDelta) break;
           previousDelta = delta;
           restore(scroll.scrollTop + delta);

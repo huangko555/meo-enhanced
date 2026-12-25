@@ -14,7 +14,9 @@ const markdown = (large ? '[Read section 95](#section-95)\n\n' : '') + Array.fro
   `## Section ${section + 1}\n\n` +
   '$$\n\\bar{x} = \\frac{1}{n}\\sum_{k=1}^{n}x_k\n$$\n\n' +
   Array.from({ length: 4 }, (_, paragraph) =>
-    `**Paragraph ${section + 1}-${paragraph + 1}:** ` + `Reading position ${section + 1}-${paragraph + 1} should follow the same document content. `.repeat(large ? 20 : 12)
+    `**Paragraph ${section + 1}-${paragraph + 1}:** ` + (paragraph === 2 && section === (large ? 94 : 4)
+      ? '需要对照 **重复** 与 *斜体*，含 `same` 一段相同文字。 / '.repeat(24)
+      : `Reading position ${section + 1}-${paragraph + 1} should follow the same document content. `.repeat(large ? 20 : 12))
   ).join('\n\n') + `\n\n\`inline_probe_${section + 1}()\` is inline code with **emphasis**.\n\n` +
   '| Column | Description |\n| --- | --- |\n| Cell | Wrapped table contents for preset comparison |\n\n- List item\n- [ ] Task item\n\n```ts\nconst value = { count: 1 };\n```\n'
 ).join('\n\n');
@@ -134,24 +136,32 @@ try {
         .some(element => element.textContent!.startsWith(target)), {}, target);
       await settle(350);
     }
-    await page.evaluate(({ target, progress }) => {
-      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
-      const paragraph = [...doc.querySelectorAll('p')].find(element => element.textContent!.startsWith(target))!;
-      const rect = paragraph.getBoundingClientRect();
-      doc.scrollingElement!.scrollTop += rect.top + rect.height * progress - doc.defaultView!.innerHeight / 3;
-    }, { target, progress });
-    // Establish the real Preview scroll driver after the distant navigation
-    // and fixture positioning, so Source finishes following before sampling.
-    await page.mouse.move(frameBounds.x, frameBounds.y);
-    await page.mouse.wheel({ deltaY: 8 });
-    await settle(350);
+    const positionReading = async (target: string) => {
+      await page.evaluate(({ target, progress }) => {
+        const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+        const paragraph = [...doc.querySelectorAll('p')].find(element => element.textContent!.startsWith(target))!;
+        const rect = paragraph.getBoundingClientRect();
+        doc.scrollingElement!.scrollTop += rect.top + rect.height * progress - doc.defaultView!.innerHeight / 3;
+      }, { target, progress });
+      // Establish the real Preview scroll driver after the distant navigation
+      // and fixture positioning, so Source finishes following before sampling.
+      await page.mouse.move(frameBounds.x, frameBounds.y);
+      await page.mouse.wheel({ deltaY: 8 });
+      await settle(350);
+    };
+    await positionReading(target);
     // A height fraction changes meaning when a paragraph wraps. Retain an
     // immutable painted character and sample it through every presentation frame.
     const captureGlyph = () => page.evaluate(() => {
       const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
       const root = doc.querySelector('main.meo-export-doc')!, bounds = root.getBoundingClientRect();
-      const range = doc.caretRangeFromPoint(Math.max(4, bounds.left + 12), doc.defaultView!.innerHeight / 3)!;
-      if (range.startContainer.nodeType !== Node.TEXT_NODE || !root.contains(range.startContainer))
+      const y = doc.defaultView!.innerHeight / 3;
+      const range = [Math.max(4, bounds.left + 12), Math.max(4, bounds.left + 48), bounds.left + bounds.width / 2]
+        .map(x => doc.caretRangeFromPoint(x, y)).find(hit => {
+          const box = hit?.getBoundingClientRect();
+          return hit?.startContainer.nodeType === Node.TEXT_NODE && box?.height && box.top <= y + 24 && box.bottom >= y - 24;
+        });
+      if (!range || !root.contains(range.startContainer))
         throw new Error('Reading fixture needs painted paragraph text');
       const block = range.startContainer.parentElement!.closest<HTMLElement>('[data-source-line]')!;
       const prefix = doc.createRange(); prefix.selectNodeContents(block); prefix.setEnd(range.startContainer, range.startOffset);
@@ -330,6 +340,57 @@ try {
         await assertSamples(`inline code/${preset}`, inlineTop);
       }
     }
+    // Wrapping changes the start of the visual row. Follow one immutable
+    // character through the full comparison, including the return trip.
+    await choose('default');
+    await waitPreset('default');
+    await settle();
+    await positionReading(large ? 'Paragraph 95-3:' : 'Paragraph 5-3:');
+    const resize = async (delta: number) => {
+      const size = await page.$eval('.editor-font-size-value', el => Number(el.textContent));
+      await page.evaluate(delta => document.querySelector<HTMLButtonElement>(delta > 0
+        ? '.editor-font-size-stepper-button:last-child' : '.editor-font-size-stepper-button:first-child')!.click(), delta);
+      await page.waitForFunction(size => {
+        const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+        return parseFloat(doc.defaultView!.getComputedStyle(doc.querySelector('main.meo-export-doc')!).fontSize) === size;
+      }, {}, size + delta);
+      await page.evaluate(async () => { for (let i = 0; i < 14; i++)
+        await new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      });
+    };
+    const comparison = await captureGlyph(), comparisonTop = await witness(comparison);
+    await startSampling(comparison);
+    await page.evaluate(() => document.querySelector<HTMLButtonElement>('[data-editor-font-size-mode="custom"]')!.click());
+    await settle(400);
+    await assertSamples('switch to custom font size', comparisonTop);
+    const starts = new Set<string>();
+    for (const delta of [1, 1, 1, 1, 1, -1, -1, -1, -1, -1]) {
+      const glyph = await captureGlyph();
+      starts.add(glyph.line + '/' + glyph.offset);
+      await startSampling(comparison);
+      await resize(delta);
+      await assertSamples('continuous font resizing', comparisonTop);
+    }
+    assert.ok(starts.size > 1, 'The fixture must wrap across different row starts while retaining the original character');
+    for (const preset of ['github-readme', custom.id, 'default']) {
+      await startSampling(comparison);
+      await choose(preset);
+      await waitPreset(preset);
+      await settle();
+      await assertSamples('preset after font resizing/' + preset, comparisonTop);
+    }
+    await page.mouse.move(frameBounds.x, frameBounds.y);
+    await page.mouse.wheel({ deltaY: 132 });
+    await settle(350);
+    const moved = await captureGlyph(), movedTop = await witness(moved);
+    assert.ok(moved.line !== comparison.line || moved.offset !== comparison.offset, 'Wheel must establish a new reading character');
+    for (const delta of [1, -1]) {
+      await startSampling(moved);
+      await resize(delta);
+      await assertSamples('font resizing after scrolling', movedTop);
+    }
+    await page.evaluate(() => document.querySelector<HTMLButtonElement>('[data-editor-font-size-mode="auto"]')!.click());
+    await settle(350);
     await page.evaluate(() => { document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.scrollingElement!.scrollTop = 0; });
     await settle();
     for (const preset of ['default', 'newsprint', 'github-readme', custom.id, 'default']) {

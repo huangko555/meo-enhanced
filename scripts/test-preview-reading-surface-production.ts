@@ -216,7 +216,7 @@ async function assertPreviewMathMeasurementTransaction(page: import('puppeteer-c
 
       bases.forEach((base, index) => { base.getBoundingClientRect = baseRects[index]!; });
       canvas.getBoundingClientRect = originalRect;
-      delete (canvas as HTMLElement & { scrollWidth?: number }).scrollWidth;
+      if (!Reflect.deleteProperty(canvas, 'scrollWidth')) throw Error('Could not restore measured canvas width');
       await afterCanvasStyleTransaction(() => {
         root.style.width = 'calc(100% - 2px)';
       });
@@ -358,6 +358,7 @@ async function activateAndWaitForOpenLink(
 
 async function assertOpenLinkWaiterLifecycle(defaultTimeoutMs: number): Promise<void> {
   let scheduled: { callback: () => void; timeoutMs: number } | null = null;
+  const readScheduled = () => scheduled;
   let cancellationCount = 0;
   const createWaiter = () => createOpenLinkWaiter({
     timeoutMs: defaultTimeoutMs,
@@ -393,8 +394,10 @@ async function assertOpenLinkWaiterLifecycle(defaultTimeoutMs: number): Promise<
   const missing = createWaiter();
   assert.equal(missing.getState(), 'idle');
   const missingResult = missing.wait();
-  assert.equal(scheduled?.timeoutMs, defaultTimeoutMs);
-  scheduled?.callback();
+  const timeout = readScheduled();
+  assert.ok(timeout, 'Missing open-link timeout');
+  assert.equal(timeout.timeoutMs, defaultTimeoutMs);
+  timeout.callback();
   await assert.rejects(missingResult, /default browser-test timeout/);
   assert.equal(missing.getState(), 'rejected');
   assert.equal(scheduled, null);
@@ -465,6 +468,7 @@ async function assertPreviewProjectionTransactions(
   const outboundTypes: string[] = [];
   let page: import('puppeteer-core').Page;
   const resolveRequest = async (request: ControlledRequest): Promise<void> => {
+    assert.ok(typeof request.message.text === 'string', 'Expected a full preview request');
     const rendered = exportRuntime.renderPreviewDocument({
       markdownText: request.message.text,
       sourceDocumentPath,
@@ -566,7 +570,7 @@ async function assertPreviewProjectionTransactions(
       const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
       const source = doc.querySelector<HTMLElement>('.meo-export-code-line-source');
       const span = source?.querySelector<HTMLElement>('span');
-      return source !== null && span !== null
+      return source !== null && !!span
         && getComputedStyle(span).color === getComputedStyle(source).color
         && getComputedStyle(span).fontWeight === getComputedStyle(source).fontWeight;
     }, { timeout: 3000 });
@@ -602,8 +606,8 @@ async function assertPreviewProjectionTransactions(
       document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!
         .querySelector('.meo-export-code-line-source[data-meo-shiki]') !== null
     ), { timeout: 5000 });
-    const darkCodeColor = await page.$eval<HTMLIFrameElement, string>('.preview-frame', (frame) => (
-      getComputedStyle(frame.contentDocument!.querySelector<HTMLElement>('.meo-export-code-line-source span')!).color
+    const darkCodeColor = await page.$eval('.preview-frame', frame => (
+      getComputedStyle((frame as HTMLIFrameElement).contentDocument!.querySelector<HTMLElement>('.meo-export-code-line-source span')!).color
     ));
     await page.evaluate(() => {
       document.querySelector<HTMLButtonElement>('[data-preview-appearance-choice="light"]')!.click();
@@ -837,6 +841,7 @@ async function assertFontEnumerationFallbackMatrix(
         const message = decodeWebviewToHostMessage(raw);
         assert.ok(message, 'Font fallback message failed Protocol decoding');
         if (message.type !== 'requestPreviewRender') return null;
+        assert.ok(typeof message.text === 'string', 'Expected a full preview request');
         return decodeHostToWebviewMessage({
           type: 'previewRenderResult',
           requestId: message.requestId,
@@ -978,6 +983,65 @@ async function main(): Promise<void> {
       const { unchangedWrites, ...geometry } = result;
       assert.deepEqual(geometry, { restored: true, drift: 0, rejectsReflow: true, rejectsDetached: true },
         'Blank space inside an unchanged reading block must retain its physical position');
+      const repeated = await anchorPage.evaluate(() => {
+        const api = window as typeof window & typeof import('../webview/src/helpers/previewReadingAnchor');
+        document.documentElement.style.paddingTop = '';
+        document.body.innerHTML = '<main class="meo-export-doc" style="font:16px/24px Arial"><div style="height:1000px"></div>'
+          + '<p data-source-line="3" data-source-end-line="42" style="margin:0">'
+          + '<span>同步状态</span><br>'.repeat(40) + '</p><div style="height:800px"></div></main>';
+        const capture = () => api.capturePreviewReadingAnchor(document,
+          value => { api.restoreFullPreviewReadingScrollTop(document, value); }, 1 / 3);
+        const point = () => document.caretRangeFromPoint(12, window.innerHeight / 3)!;
+        document.scrollingElement!.scrollTop = 1288;
+        const original = point(), top = original.getBoundingClientRect().top;
+        const index = Array.from(document.querySelectorAll('span')).indexOf(original.startContainer.parentElement!);
+        if (index < 10) throw Error('Expected a painted occurrence deep in the repeated text');
+        const restore = capture();
+        const block = document.querySelector('p')!;
+        block.style.lineHeight = '32px';
+        block.innerHTML = '<strong>同步</strong>状态<br>'.repeat(40);
+        const restored = restore?.() ?? false;
+        const current = document.createRange();
+        current.setStart(block.querySelectorAll('strong')[index]!.firstChild!, 1);
+        current.collapse(true);
+        const drift = current.getBoundingClientRect().top - top;
+        const edited = capture();
+        block.innerHTML = '<strong>同步</strong>变更<br>'.repeat(40);
+        const rejectsEdit = edited?.() === false;
+        const ambiguous = capture();
+        block.replaceWith(block.cloneNode(true), block.cloneNode(true));
+        return { restored, drift, rejectsEdit, rejectsDuplicate: ambiguous?.() === false };
+      });
+      assert.deepEqual(repeated, { restored: true, drift: 0, rejectsEdit: true, rejectsDuplicate: true },
+        'Re-tokenizing repeated text must preserve the exact occurrence in one unchanged source range');
+      const sameHeight = await anchorPage.evaluate(() => {
+        const api = window as typeof window & typeof import('../webview/src/helpers/previewReadingAnchor');
+        document.documentElement.style.paddingTop = '';
+        document.body.innerHTML = '<main class="meo-export-doc"><div style="height:1000px"></div>'
+          + '<p data-source-line="5" style="margin:0;font:20px/32px monospace;width:20.5ch;word-break:break-all;letter-spacing:.06ch">'
+          + 'm'.repeat(184) + '</p><div style="height:1000px"></div></main>';
+        document.scrollingElement!.scrollTop = 1008;
+        const block = document.querySelector('p')!;
+        const before = block.getBoundingClientRect();
+        const point = document.caretRangeFromPoint(12, window.innerHeight / 3)!;
+        if (point.startContainer !== block.firstChild || point.startOffset < 50) throw Error('Expected a wrapped reading character');
+        const top = point.getBoundingClientRect().top;
+        const restore = api.capturePreviewReadingAnchor(document,
+          value => { api.restoreFullPreviewReadingScrollTop(document, value); }, 1 / 3);
+        block.style.letterSpacing = '0';
+        const after = block.getBoundingClientRect();
+        const wrapped = point.getBoundingClientRect().top - top;
+        const restored = restore?.() ?? false;
+        const drift = point.getBoundingClientRect().top - top;
+        block.style.letterSpacing = '.06ch';
+        const returned = restore?.() ?? false;
+        return { sameBox: before.width === after.width && before.height === after.height, wrapped, restored,
+          drift, returned, roundTrip: point.getBoundingClientRect().top - top };
+      });
+      assert.ok(sameHeight.sameBox && Math.abs(sameHeight.wrapped) >= 30,
+        'A change in glyph spacing must move the witness across rows while retaining the paragraph box');
+      assert.ok(sameHeight.restored && Math.abs(sameHeight.drift) <= 1 && sameHeight.returned && Math.abs(sameHeight.roundTrip) <= 1,
+        'An unchanged paragraph height cannot hide a full line of internal reflow: ' + JSON.stringify(sameHeight));
       const endText = await anchorPage.evaluate(() => {
         const api = window as any;
         document.documentElement.style.paddingTop = '';
@@ -1103,6 +1167,7 @@ async function main(): Promise<void> {
         return null;
       }
       if (message.type !== 'requestPreviewRender') return null;
+      assert.ok(typeof message.text === 'string', 'Expected a full preview request');
       previewRenderRequestCount += 1;
       const rendered = exportRuntime.renderPreviewDocument({
         markdownText: message.text,
@@ -1195,8 +1260,8 @@ async function main(): Promise<void> {
     );
     await page.evaluate((vscodeTheme) => {
       const rootStyle = document.documentElement.style;
-      rootStyle.setProperty('--vscode-editor-background', vscodeTheme.colors['editor.background'] ?? '#24292e');
-      rootStyle.setProperty('--vscode-editor-foreground', vscodeTheme.colors['editor.foreground'] ?? '#e1e4e8');
+      rootStyle.setProperty('--vscode-editor-background', vscodeTheme.colors?.['editor.background'] ?? '#24292e');
+      rootStyle.setProperty('--vscode-editor-foreground', vscodeTheme.colors?.['editor.foreground'] ?? '#e1e4e8');
       window.dispatchEvent(new MessageEvent('message', {
         data: {
           type: 'vscodeCodeThemeChanged',
@@ -1910,9 +1975,9 @@ async function main(): Promise<void> {
       const beforeMermaidDrag = await readMermaidInteractionState();
       const tallDiagramBox = await tallDiagramHandle.boundingBox();
       assert.ok(tallDiagramBox, 'Tall Mermaid SVG must expose a public viewport for the drag probe');
-      const previewFrameBox = await currentFrame.boundingBox();
+      const previewFrameBox: import('puppeteer-core').BoundingBox | null = await currentFrame.boundingBox();
       assert.ok(previewFrameBox, 'Current Preview iframe must expose a public viewport for the drag probe');
-      const visibleDiagramRect = {
+      const visibleDiagramRect: Pick<DOMRectReadOnly, 'left' | 'right' | 'top' | 'bottom'> = {
         left: Math.max(tallDiagramBox.x, previewFrameBox.x),
         right: Math.min(tallDiagramBox.x + tallDiagramBox.width, previewFrameBox.x + previewFrameBox.width),
         top: Math.max(tallDiagramBox.y, previewFrameBox.y),
@@ -1922,12 +1987,12 @@ async function main(): Promise<void> {
         visibleDiagramRect.right > visibleDiagramRect.left && visibleDiagramRect.bottom > visibleDiagramRect.top,
         'Tall Mermaid SVG must intersect the current Preview viewport'
       );
-      const dragStart = {
+      const dragStart: { x: number; y: number } = {
         x: (visibleDiagramRect.left + visibleDiagramRect.right) / 2,
         y: (visibleDiagramRect.top + visibleDiagramRect.bottom) / 2
       };
-      const dragHitTallDiagram = await previewFrame.evaluate(({ x, y }) => (
-        document.elementFromPoint(x, y)?.closest('svg[data-fit-diagram="tall"]') !== null
+      const dragHitTallDiagram: boolean = await previewFrame.evaluate(({ x, y }) => (
+        !!document.elementFromPoint(x, y)?.closest('svg[data-fit-diagram="tall"]')
       ), { x: dragStart.x - previewFrameBox.x, y: dragStart.y - previewFrameBox.y });
       assert.equal(dragHitTallDiagram, true, 'Public hit testing must prove the drag starts on the tall Mermaid SVG');
       await page.mouse.move(dragStart.x, dragStart.y);
@@ -2665,6 +2730,7 @@ async function main(): Promise<void> {
       target: 'html',
       mermaidRuntimeSrc: deterministicMermaidRuntimeSrc,
       baseHref: 'file:///C:/',
+      shikiLanguageAssetsRoot: path.join(root, 'webview/dist'),
       title: 'G2a Mermaid fallback'
     });
     const exportPage = await browser.newPage();

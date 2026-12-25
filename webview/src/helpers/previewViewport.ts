@@ -124,7 +124,7 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
   const owners = new WeakMap<Node, number>();
   let cacheBytes = 0, disposed = false, active = true, frame: number | null = null;
   let logicalAll = false, geometrySignature = '';
-  let geometryDirty = true;
+  let geometryDirty = true, layoutInvalidated = false;
   let documentGeneration = 0;
   let navigationGeneration = 0;
   let leadingGapOffset = 0;
@@ -293,6 +293,20 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
   };
   const commit = () => {
     if (disposed || !active) return;
+    if (layoutInvalidated) {
+      // The existing scroll offset belongs to the old gaps. After a font or
+      // width change the same number can name content hundreds of blocks away.
+      // Reproject the mounted band with its painted witness still connected,
+      // then calculate demand from the restored viewport.
+      layoutInvalidated = geometryDirty = false;
+      dependencies.mutate(() => {
+        limit = scrollHeightLimit(window);
+        layout = createLayout();
+        measure();
+        rebuildGaps();
+        dependencies.changed();
+      });
+    }
     const indices = desired(true);
     const wanted = new Set(indices);
     const structureChanged = [...mounted.keys()].some(index => !wanted.has(index))
@@ -536,7 +550,7 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
   const resize = Observer ? new Observer(() => {
     const style = window.getComputedStyle(root);
     const signature = `${root.clientWidth}:${style.fontFamily}:${style.fontSize}:${style.lineHeight}:${style.fontWeight}`;
-    if (signature !== geometrySignature) layout = createLayout();
+    if (signature !== geometrySignature) layoutInvalidated = true;
     geometryDirty = true;
     refresh();
   }) : null;
@@ -700,7 +714,7 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
     },
     refresh(options: { active?: boolean; invalidateGeometry?: boolean } = {}) {
       if (options.active !== undefined) active = options.active;
-      if (options.invalidateGeometry) { layout = createLayout(); geometryDirty = true; }
+      if (options.invalidateGeometry) layoutInvalidated = true;
       refresh();
     },
     position: (index: number, ratio = 0) => projection.toDOM(layout.top(index) + layout.height(index) * ratio),

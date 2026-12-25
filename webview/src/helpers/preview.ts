@@ -2101,7 +2101,7 @@ export function createPreviewController({
         scrollTop: scrollElement.scrollTop,
         text: frameRenderedText,
         // A newly wrapped line can begin before the character we were reading.
-        // Continuous preset comparisons retain that character until reading moves.
+        // Presets, fonts and spacing share that character until reading moves.
         restore: capturePreviewReadingAnchor(frameDocument, top => restoreVisualReadingScrollTop(frameDocument, top), 1 / 3)
       };
     }
