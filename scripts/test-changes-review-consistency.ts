@@ -611,6 +611,25 @@ async function assertPinnedHistory(page: Page) {
   await page.click('.version-history-back');
 }
 
+async function assertHistoryOutlineScrollbar(page: Page) {
+  const content = '.version-history .outline-content';
+  await page.hover(content);
+  await page.waitForFunction(() => document.querySelector('.version-history .outline-content')!.getAnimations()
+    .every(animation => animation.playState === 'finished'), { timeout: 1500 });
+  const result = await page.$eval(content, el => {
+    const source = document.querySelector('.version-history .editor-host .cm-scroller')!;
+    const palette = (node: Element) => ['rest', 'hover', 'active'].map(state =>
+      getComputedStyle(node).getPropertyValue('--meo-bar-' + state).trim());
+    return {
+      overflow: el.scrollHeight > el.clientHeight, outline: palette(el), source: palette(source),
+      thumb: getComputedStyle(el, '::-webkit-scrollbar-thumb').backgroundColor
+    };
+  });
+  assert.ok(result.overflow, 'History fixture needs a scrollable outline');
+  assert.notEqual(result.thumb, 'rgba(0, 0, 0, 0)', 'Hovering the history outline reveals its thumb');
+  assert.deepEqual(result.outline, result.source, 'History outline shares all three document scrollbar colors');
+}
+
 async function assertVersionHistory(page: Page, text: string, large: boolean, mode: string) {
   const assertCommandGap = async (options: string, command: string) => {
     const gap = await page.evaluate((options, command) => {
@@ -658,6 +677,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
     ] });
     const read = out.at(-1);
     if (read?.action !== 'read') throw new Error('History must inspect Git without selecting a new baseline');
+    text += Array.from({ length: 32 }, (_, index) => '\n## Section ' + index + '\n').join('');
     send({ type: 'gitHistoryResult', requestId: read.requestId, kind: 'text', text: '# 离线阅读\n\n下载后的文章可在离线时阅读，也可以添加批注。\n\n## 进度同步\n\n联网后自动同步阅读进度和批注。\n\n## 存储空间\n\n在设置中查看已下载的文章，清理本地缓存。\n\n- [ ] 检查更新 #AA4411\n\n| A | B |\n| --- | --- |\n| a | b |\n\n<div>只读内容</div>\n\n' + text.replaceAll('revision ', 'earlier ') + '\nLast marker' });
     return local.requestId;
   }, text);
@@ -807,6 +827,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await page.waitForFunction(() => document.querySelector('.version-history-body .cm-content')?.textContent?.includes('离线阅读'));
   await page.click('.version-history [data-action="outline"]');
   await page.waitForSelector('.version-history .outline-item', { visible: true });
+  await assertHistoryOutlineScrollbar(page);
   await page.click('.version-history [data-action="outline"]');
   const gutterStyle = (pane: Element) => ({
     background: getComputedStyle(pane.querySelector('.cm-gutters')!).backgroundColor,
@@ -951,6 +972,7 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   await capture('right');
   await page.click(sidebar + ' [data-action="toggle-position"]');
   await assertSplit();
+  await assertHistoryOutlineScrollbar(page);
   const drag = await page.$eval(sidebar + ' .outline-resizer', el => {
     const r = el.getBoundingClientRect();
     // The left sidebar clips the outer half of the handle at the document boundary.

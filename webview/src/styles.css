@@ -18,6 +18,10 @@
     var(--meo-color-base03, var(--meo-content-panel-border, var(--meo-content-textCodeBlock-background))) 20%
   );
   --meo-outline-background: var(--meo-background);
+  /* History uses the document palette. The main outline can override it per surface. */
+  --meo-outline-scrollbar-thumb: var(--meo-scrollbar-thumb);
+  --meo-outline-scrollbar-thumb-hover: var(--meo-scrollbar-thumb-hover);
+  --meo-outline-scrollbar-thumb-active: var(--meo-scrollbar-thumb-active);
   --meo-outline-hover-background: color-mix(in srgb, var(--meo-foreground) 8%, transparent);
   --meo-outline-active-background: color-mix(in srgb, var(--meo-foreground) 14%, transparent);
   --meo-scrollbar-thumb: var(--meo-document-scrollbar-thumb, var(--meo-semantic-scrollbarThumb));
