@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,62 @@ async function waitForFrames(page: import('puppeteer-core').Page, count = 8): Pr
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     }
   }, count);
+}
+
+async function checkEdgeHistory(page: import('puppeteer-core').Page, large: boolean, height: number) {
+  await page.setViewport({ width: 1000, height, deviceScaleFactor: 1 });
+  const text = '| First | Header |\n| --- | --- |\n| A | Start |\n\n'
+    + 'Reading paragraph.\n'.repeat(large ? 12_000 : 120)
+    + '\n| Last | Column |\n| --- | --- |\n| B | Finish |';
+  const last = text.split('\n').length;
+  const jump = async (line: number) => {
+    await page.evaluate(line => (window as any).__tableHistoryEditor.scrollToLine(line, 'center'), line);
+    await waitForFrames(page);
+    await page.evaluate(() => (window as any).__tableHistoryEditor.whenVisiblePresentationReady(1200));
+  };
+  for (const [line, value] of [[1, 'Header'], [3, 'Start'], [last, 'Finish']] as const) {
+    const label = `${large ? 'large' : 'ordinary'} ${height}px ${value}`;
+    await page.evaluate(text => {
+      const w = window as any;
+      w.__tableHistoryEditor.destroy();
+      w.__tableHistoryEditor = w.EmbeddedInputViewportHarness.createEditor({
+        parent: document.getElementById('app')!, text, initialMode: 'live', onApplyChanges() {}
+      });
+      w.__tableHistoryEditor.setScrollBeyondLastLine(false);
+    }, text);
+    await jump(line);
+    const selector = `.meo-md-html-table:not(.meo-md-html-table-sticky-table) tr[data-source-line-number="${line}"] textarea`;
+    await page.waitForSelector(selector, { visible: true });
+    await page.evaluate(({ selector, value }) => {
+      const input = Array.from(document.querySelectorAll<HTMLTextAreaElement>(selector)).find(i => i.value === value)!;
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(value.length, value.length);
+    }, { selector, value });
+    await page.keyboard.type('X');
+    await page.evaluate(() => (window as any).__tableHistoryEditor.commitTransientEdits());
+    for (const command of ['undo', 'redo'] as const) {
+      await jump(line === last ? 1 : last);
+      const before = await page.$eval('.cm-scroller', el => el.scrollTop);
+      assert.ok(line === last ? before === 0 : before > height, label + ': start away from edited cell');
+      assert.ok(await page.evaluate(cmd => (window as any).__tableHistoryEditor[cmd](), command));
+      await waitForFrames(page);
+      const info = await page.evaluate(() => {
+        const editor = (window as any).__tableHistoryEditor;
+        const input = document.activeElement, rect = input?.getBoundingClientRect();
+        const viewport = editor.view.scrollDOM.getBoundingClientRect();
+        return { line: input?.closest('tr')?.getAttribute('data-source-line-number'),
+          value: input instanceof HTMLTextAreaElement ? input.value : null,
+          caret: input instanceof HTMLTextAreaElement ? input.selectionStart : null,
+          visible: !!rect && rect.top >= viewport.top - 1 && rect.bottom <= viewport.bottom + 1 };
+      });
+      const expected = command === 'undo' ? value : value + 'X';
+      assert.deepEqual(info, { line: String(line), value: expected, caret: expected.length, visible: true },
+        label + ': ' + command + ' must keep the cell focused at the scroll limit');
+    }
+    await page.keyboard.type('Y');
+    const saved = await page.evaluate(() => (window as any).__tableHistoryEditor.getTextForSave());
+    assert.ok(saved === text.replace(value, value + 'XY'), label + ': first subsequent key reached the restored cell');
+  }
 }
 
 async function main(): Promise<void> {
@@ -319,7 +376,8 @@ async function main(): Promise<void> {
       })}`);
     }
 
-    console.log('visible table history viewport regression passed');
+    for (const large of [false, true]) for (const height of [600, 152]) await checkEdgeHistory(page, large, height);
+    console.log('Visible and distant table history passed at both document edges in ordinary, large and short viewports');
   } catch (error) {
     primaryError = error;
   } finally {

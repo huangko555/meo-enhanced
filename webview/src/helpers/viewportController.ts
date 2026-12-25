@@ -75,6 +75,25 @@ export function visualLineContextMargin(
   return Math.min(requested, view.scrollDOM.clientHeight * 0.2);
 }
 
+type VerticalBounds = { top: number; bottom: number };
+
+/** Use the same achievable context for the reveal and for its completion check. */
+export function verticalRevealDelta(
+  bounds: VerticalBounds, viewport: VerticalBounds, yMargin: number, y: 'nearest' | 'center-if-outside' = 'nearest'
+): number {
+  const spare = viewport.bottom - viewport.top - (bounds.bottom - bounds.top);
+  const margin = Math.min(Math.max(0, yMargin), Math.max(0, spare / 2));
+  const topDelta = bounds.top - viewport.top - margin;
+  const bottomDelta = bounds.bottom - viewport.bottom + margin;
+  if (topDelta >= 0 && bottomDelta <= 0) return 0;
+  if (y === 'center-if-outside') return (bounds.top + bounds.bottom - viewport.top - viewport.bottom) / 2;
+  // An oversized target can fill the viewport but cannot expose both edges.
+  // Alternating between those edges would oscillate on every measurement.
+  if (spare < 0) return Math.max(topDelta, Math.min(0, bottomDelta));
+  if (topDelta < 0 && bottomDelta > 0) return Math.abs(topDelta) <= bottomDelta ? topDelta : bottomDelta;
+  return topDelta < 0 ? topDelta : bottomDelta;
+}
+
 export interface PreviewViewportSurface {
   /** Cross-pane coordinates are valid only for the current Source revision. */
   isCurrentDocument?(): boolean;
@@ -2277,7 +2296,7 @@ export class ViewportController {
 
   /** Reveals measured caret-like geometry and keeps remeasuring while surrounding layout settles. */
   revealVerticalBounds(
-    readBounds: () => { top: number; bottom: number } | null,
+    readBounds: () => VerticalBounds | null,
     isCurrent: () => boolean = () => true,
     {
       yMargin = 0,
@@ -2288,7 +2307,7 @@ export class ViewportController {
     }: {
       yMargin?: number;
       y?: 'nearest' | 'center-if-outside';
-      readViewportBounds?: () => { top: number; bottom: number };
+      readViewportBounds?: () => VerticalBounds;
       originScrollTop?: number;
       retainOnLayout?: boolean;
     } = {}
@@ -2301,41 +2320,12 @@ export class ViewportController {
       const evaluationTop = Number.isFinite(originScrollTop)
         ? Math.max(0, originScrollTop as number)
         : current.top;
-      const projectedTop = bounds.top + current.top - evaluationTop;
-      const projectedBottom = bounds.bottom + current.top - evaluationTop;
-      const margin = Math.min(
-        Math.max(0, yMargin),
-        Math.max(0, ((scrollerRect.bottom - scrollerRect.top) - (bounds.bottom - bounds.top)) / 2)
-      );
-      const topDelta = projectedTop - scrollerRect.top - margin;
-      const bottomDelta = projectedBottom - scrollerRect.bottom + margin;
-      if (y === 'nearest' && bounds.bottom - bounds.top > scrollerRect.bottom - scrollerRect.top) {
-        // No position can show both edges. Clamp to the interval where the
-        // target fills the viewport. Aligning alternate edges oscillates with
-        // every measurement, even on subpixel rounding alone.
-        const delta = Math.max(topDelta, Math.min(0, bottomDelta));
-        const top = evaluationTop + delta;
-        return Math.abs(current.top - top) <= POSITION_EPSILON
-          ? { kind: 'stable' }
-          : { kind: 'target', target: { top } };
-      }
-      if (topDelta >= 0 && bottomDelta <= 0) {
-        return Math.abs(current.top - evaluationTop) <= POSITION_EPSILON
-          ? { kind: 'stable' }
-          : { kind: 'target', target: { top: evaluationTop } };
-      }
-      if (y === 'center-if-outside') {
-        return {
-          kind: 'target',
-          target: {
-            top: evaluationTop + (projectedTop + projectedBottom - scrollerRect.top - scrollerRect.bottom) / 2
-          }
-        };
-      }
-      const delta = topDelta < 0 && bottomDelta > 0
-        ? (Math.abs(topDelta) <= bottomDelta ? topDelta : bottomDelta)
-        : topDelta < 0 ? topDelta : bottomDelta;
-      return { kind: 'target', target: { top: evaluationTop + delta } };
+      const top = evaluationTop + verticalRevealDelta({
+        top: bounds.top + current.top - evaluationTop, bottom: bounds.bottom + current.top - evaluationTop
+      }, scrollerRect, yMargin, y);
+      return Math.abs(current.top - top) <= POSITION_EPSILON
+        ? { kind: 'stable' }
+        : { kind: 'target', target: { top } };
     }, { settle: true, retainOnLayout }, isCurrent);
   }
 

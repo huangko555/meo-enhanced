@@ -69,6 +69,7 @@
     "test-large-document-*.ts",
     "test-native-save-table-flush*.ts",
     "test-table-clipboard*.ts",
+    "test-table-visible-history-viewport.ts",
     "test-html-export-runtime.ts",
     "test-docx-export-runtime.ts",
     "test-export-runtime-*.ts"

@@ -54,7 +54,7 @@ import {
   type OrderedListSequence,
   orderedListRenumberTransactionFilter
 } from './listMarkers';
-import { getViewportController, visualLineContextMargin } from './viewportController';
+import { getViewportController, verticalRevealDelta, visualLineContextMargin } from './viewportController';
 import { nativeInputViewportReference } from '../editor/nativeInputViewport';
 import { commitObservedEditorSize, flushEditorLayout } from '../editor/layoutMeasurement';
 import { editorViewportBounds } from '../editor/editorViewportBounds';
@@ -638,8 +638,7 @@ export function focusTableHistoryChange(
     // CodeMirror may have already moved an offscreen history target just
     // inside the viewport. Reveal the restored cell editor, rather than only
     // its caret line, so a late textarea resize cannot consume the promised
-    // reading context. Only the `caretWasVisible` branch above may retain a
-    // tighter existing viewport.
+    // reading context.
     // A long wrapped editor, or a short cell stretched by its neighbour, can
     // exceed the viewport. In that case the caret is the only useful target.
     const readTarget = (bounds: { top: number; bottom: number }, caret?: { top: number; bottom: number }) => {
@@ -648,11 +647,16 @@ export function focusTableHistoryChange(
         ? rect : caret ?? tableCellCaretViewportBounds(input);
     };
     const inputRect = readTarget(usableViewport, caretRect);
-    const inputHasRevealContext = (
-      inputRect.top >= usableViewport.top + historyContextMargin - tableCellCaretRevealEpsilon &&
-      inputRect.bottom <= usableViewport.bottom - historyContextMargin + tableCellCaretRevealEpsilon
-    );
-    if (!inputHasRevealContext) {
+    const delta = verticalRevealDelta(inputRect, usableViewport, historyContextMargin);
+    // At either document edge the browser can run out of scroll room before
+    // the requested margin fits. Retrying an already visible caret there
+    // would exhaust history restoration and hand focus back to the body.
+    const scroller = view.scrollDOM;
+    const atLimit = delta < 0 ? scroller.scrollTop <= tableCellCaretRevealEpsilon
+      : scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= tableCellCaretRevealEpsilon;
+    const caretVisible = caretRect.top >= usableViewport.top - tableCellCaretRevealEpsilon
+      && caretRect.bottom <= usableViewport.bottom + tableCellCaretRevealEpsilon;
+    if (Math.abs(delta) > tableCellCaretRevealEpsilon && !(atLimit && caretVisible)) {
       const viewportController = getViewportController(view);
       const isNavigationCurrent = viewportController?.beginNavigationReveal();
       if (viewportController && isNavigationCurrent) {
@@ -666,12 +670,7 @@ export function focusTableHistoryChange(
           }
         );
       } else {
-        const delta = inputRect.top < usableViewport.top + historyContextMargin
-          ? inputRect.top - usableViewport.top - historyContextMargin
-          : inputRect.bottom > usableViewport.bottom - historyContextMargin
-            ? inputRect.bottom - usableViewport.bottom + historyContextMargin
-            : 0;
-        if (Math.abs(delta) >= 1) view.scrollDOM.scrollTop += delta;
+        scroller.scrollTop += delta;
       }
       return 'retry' as const;
     }
