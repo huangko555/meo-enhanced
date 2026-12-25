@@ -13,6 +13,7 @@ import {
 } from 'lucide';
 import type { ActionCommandId, exportActions } from '../application/operationMenu';
 import type { TableShortcutId } from '../application/tableCommand';
+import { findCodicons } from './findCodicons';
 export type ActionIcon = IconNode | (() => SVGElement | HTMLImageElement);
 
 export const historyIcons = {
@@ -33,8 +34,6 @@ export type ToolbarIcons = Record<keyof typeof stateIcons |
 
 type StaticCommand = Exclude<ActionCommandId, TableShortcutId | keyof ToolbarIcons>;
 
-const replaceArrows: IconNode = [['path', { d: 'M2 7h11l-4-4M13 17H2l4 4' }]];
-
 export const findIcons = {
   wholeWord: [
     ['ellipse', { cx: '6.5', cy: '11', rx: '3.5', ry: '4' }],
@@ -49,11 +48,8 @@ export const findIcons = {
     ['circle', { cx: '5', cy: '18.5', r: '2.5', fill: 'currentColor', stroke: 'none' }],
     ['path', { d: 'M15 2v14M9 5.5l12 7M9 12.5l12-7' }]
   ],
-  replaceAll: [...replaceArrows, ['path', { d: 'M19 7.5v9M15 9.75l8 4.5M15 14.25l8-4.5' }]],
-  review: [
-    ['path', { d: 'M2 4h19M2 10h6M2 16h5M18 17l4 4' }],
-    ['circle', { cx: '14.5', cy: '14', r: '4.5' }]
-  ],
+  replaceAll: findCodicons.replaceAll,
+  review: findCodicons.diffSingle,
   clear: X,
   close: [['path', { d: 'M5 5l14 14M19 5 5 19' }]]
 } satisfies Record<string, IconNode>;
@@ -76,7 +72,7 @@ export const commandIcons = {
   openTableMenu: Ellipsis,
   completeHtml: Code,
   undo: Undo2, redo: Redo2, plain: Clipboard, find: Search,
-  replace: [...replaceArrows, ['path', { d: 'M16 10l3-3v10M16 17h6' }]],
+  replace: findCodicons.replace,
   findPrevious: [['path', { d: 'M12 21V3M4 11l8-8 8 8' }]],
   findNext: [['path', { d: 'M12 3v18M4 13l8 8 8-8' }]],
   checkDocument: FileCheck2, viewHistory: History, organizeAttachments: FolderInput,

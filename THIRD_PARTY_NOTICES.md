@@ -148,10 +148,11 @@ SOFTWARE.
 ## VS Code Codicons
 
 - Author: Microsoft
-- Sources: [open-preview](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/open-preview.svg), [save](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/save.svg), [save-as](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/save-as.svg)
+- Toolbar sources: [open-preview](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/open-preview.svg), [save](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/save.svg), [save-as](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/save-as.svg)
+- Find and replace sources: [replace](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/replace.svg), [replace-all](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/replace-all.svg), [diff-single](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/diff-single.svg)
 - License: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
-- Usage: Save, Save As and Source side preview toolbar buttons in `webview/src/helpers/codicons.ts`.
-- Changes: Shapes adapted to outline SVGs with the same rendered stroke as adjacent Lucide icons. Disk, pen and preview-panel paths repositioned to preserve clear gaps at toolbar size. Colors follow the current interface color.
+- Toolbar usage: Save, Save As and Source side preview buttons in `webview/src/helpers/codicons.ts`. Shapes adapted to outline SVGs with the same rendered stroke as adjacent Lucide icons. Disk, pen and preview-panel paths repositioned to preserve clear gaps at toolbar size. Colors follow the current interface color.
+- Find and replace usage: Replace, Replace All and Review Replacements in `webview/src/adapters/findCodicons.ts`. The original filled SVG paths scale from a 16-unit grid to a 24-unit viewBox and inherit the interface color.
 
 ## Typora Whitey Deep palette
 
