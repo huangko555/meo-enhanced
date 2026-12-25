@@ -1,4 +1,5 @@
 import { overlayScrollbar } from './overlayScrollbar';
+import { revealMenuItem } from './commandMenu';
 import { createElement, Search, X } from 'lucide';
 import { alignDropdown } from './toolbarDropdown';
 
@@ -84,13 +85,7 @@ export function createPreviewFontPicker(controlClass: string, labelText: string,
     active?.classList.remove('is-active'); active = option; active?.classList.add('is-active');
     if (active) {
       searchInput.setAttribute('aria-activedescendant', active.id);
-      if (!panel.hidden && results.contains(active)) {
-        // scrollIntoView can scroll clipped ancestors or the embedding Webview; only this list owns the scroll.
-        const bounds = active.getBoundingClientRect();
-        const top = results.getBoundingClientRect().top + results.clientTop;
-        if (bounds.top < top) results.scrollTop += bounds.top - top;
-        else if (bounds.bottom > top + results.clientHeight) results.scrollTop += bounds.bottom - top - results.clientHeight;
-      }
+      if (!panel.hidden && results.contains(active)) revealMenuItem(results, active);
     } else searchInput.removeAttribute('aria-activedescendant');
   };
   const choose = (family: string) => {
@@ -133,6 +128,7 @@ export function createPreviewFontPicker(controlClass: string, labelText: string,
     activePickerClose?.(); activePickerClose = close;
     anchor = undefined;
     panel.hidden = false; trigger.setAttribute('aria-expanded', 'true');
+    results.scrollTop = 0;
     searchInput.value = ''; refreshOptions(); searchInput.focus({ preventScroll: true }); onLoad(false);
   };
   trigger.addEventListener('click', () => panel.hidden ? open() : close(), { signal: events.signal });
@@ -166,7 +162,11 @@ export function createPreviewFontPicker(controlClass: string, labelText: string,
     if (event.isComposing || composing) return;
     event.preventDefault(); close(true);
   }, { capture: true, signal: events.signal });
-  window.addEventListener('resize', () => { anchor = undefined; position(); }, { signal: events.signal });
+  window.addEventListener('resize', () => {
+    anchor = undefined;
+    position();
+    if (!panel.hidden && active && results.contains(active)) revealMenuItem(results, active);
+  }, { signal: events.signal });
   window.addEventListener('scroll', event => { if (!(event.target instanceof Node) || !panel.contains(event.target)) position(); }, { capture: true, signal: events.signal });
   setLabel(labelText);
   return {

@@ -32,7 +32,8 @@ function painted(element: HTMLElement): boolean {
   if (!element.isConnected || !element.getClientRects().length) return false;
   for (let parent: HTMLElement | null = element; parent; parent = parent.parentElement) {
     const style = view.getComputedStyle(parent);
-    if (parent.hidden || parent.inert || style.visibility === 'hidden' || style.display === 'none') return false;
+    // A replacement submenu can explicitly restore inherited visibility.
+    if (parent.hidden || parent.inert || style.display === 'none' || (parent === element && style.visibility === 'hidden')) return false;
     // Hover controls can still be at zero opacity when their fade-in has just started.
     if (Number(style.opacity) === 0 && !parent.getAnimations().some(animation => animation instanceof view.CSSTransition
       && animation.transitionProperty === 'opacity' && Number((animation.effect as KeyframeEffect | null)?.getKeyframes().at(-1)?.opacity) > 0)) return false;
@@ -45,18 +46,21 @@ function visibleBounds(anchor: HTMLElement, area: Bounds): Bounds | null {
   const view = anchor.ownerDocument.defaultView!;
   const bounds = anchor.getBoundingClientRect();
   const clipped = { left: Math.max(bounds.left, area.left), top: Math.max(bounds.top, area.top), right: Math.min(bounds.right, area.right), bottom: Math.min(bounds.bottom, area.bottom) };
-  for (let parent = anchor.parentElement; parent; parent = parent.parentElement) {
+  for (let parent: HTMLElement | null = anchor; parent; parent = parent.parentElement) {
     // The document scroller's rectangle moves with scroll; viewport clipping is already in area.
     if (parent === anchor.ownerDocument.scrollingElement) continue;
     const style = view.getComputedStyle(parent), rect = parent.getBoundingClientRect();
-    if (/auto|scroll|hidden|clip/.test(style.overflowX)) {
+    if (parent !== anchor && /auto|scroll|hidden|clip/.test(style.overflowX)) {
       clipped.left = Math.max(clipped.left, rect.left + parent.clientLeft);
       clipped.right = Math.min(clipped.right, rect.left + parent.clientLeft + parent.clientWidth);
     }
-    if (/auto|scroll|hidden|clip/.test(style.overflowY)) {
+    if (parent !== anchor && /auto|scroll|hidden|clip/.test(style.overflowY)) {
       clipped.top = Math.max(clipped.top, rect.top + parent.clientTop);
       clipped.bottom = Math.min(clipped.bottom, rect.top + parent.clientTop + parent.clientHeight);
     }
+    // A viewport-fixed flyout escapes its parent's scroll clip. Its own
+    // scrolling list still clips rows, as does a transformed containing block.
+    if (style.position === 'fixed' && !parent.offsetParent) break;
   }
   return clipped.right > clipped.left && clipped.bottom > clipped.top ? clipped : null;
 }

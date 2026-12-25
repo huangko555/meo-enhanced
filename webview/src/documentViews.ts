@@ -281,12 +281,14 @@ export function mountDocumentViews(host: Host) {
   }
   function setViews(next: readonly DocumentViewDescriptor[]) {
     if (active && !next.some(v => !v.blockOnly && v.id === active!.id && v.entryUri === active!.entryUri)) close();
+    const focusedId = entries.querySelector<HTMLButtonElement>('button:focus')?.dataset.viewId;
     views = next.filter(view => !view.blockOnly); entries.replaceChildren();
     for (const view of views) {
       const icon: Parameters<typeof createElement>[0] = view.iconPaths?.map(d => ['path', { d }]) ?? FileText;
       const entry = button(label(view), icon, () => { if (active?.id === view.id) close(); else void open(view); });
       entry.className = 'format-button document-view-entry mm-view-entry'; entry.dataset.viewId = view.id; entries.append(entry);
       fitEntryIcon(entry.querySelector<SVGSVGElement>('svg')!, view.iconOffset);
+      if (view.id === focusedId) entry.focus({ preventScroll: true });
     }
     layout();
   }
@@ -297,7 +299,7 @@ export function mountDocumentViews(host: Host) {
     try { instance?.setLanguage?.(host.getLanguage()); } catch (error) { console.error('Document view language update failed', error); }
     setViews(views); presentStatus();
   }); languageObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
-  return { close, setViews, documentChanged, refreshAppearance, dispose() {
+  return { close, setViews, toolbarEntries: entries, documentChanged, refreshAppearance, dispose() {
     close(false); disposed = true; ++transition; clearTimeout(timer); languageObserver.disconnect();
     document.removeEventListener('keydown', onKey); host.root.removeEventListener('click', onMode, true);
     pointer.dispose(); entries.remove(); panel.remove(); sheet.remove(); modules.clear();

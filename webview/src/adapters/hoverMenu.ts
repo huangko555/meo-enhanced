@@ -7,7 +7,13 @@ export function trackHoverMenu(trigger: HTMLElement, panel: HTMLElement, peers: 
   let timer: number | undefined;
   const cancel = () => { view.clearTimeout(timer); timer = undefined; };
   const inside = (target: EventTarget | null) => target instanceof Node && (trigger.contains(target) || panel.contains(target));
-  const keyboard = () => options.keyboard?.() || trigger.matches(':focus-visible') || !!panel.querySelector(':focus-visible');
+  // Chromium can keep :focus-visible after Escape returns focus to a trigger
+  // and the user clicks that same button. Honor the new pointer interaction.
+  let pointerTrigger = trigger.matches(':hover');
+  trigger.addEventListener('pointerdown', () => { pointerTrigger = true; }, listener);
+  trigger.addEventListener('keydown', () => { pointerTrigger = false; }, listener);
+  trigger.addEventListener('focusin', () => { pointerTrigger = false; }, listener);
+  const keyboard = () => options.keyboard?.() || (!pointerTrigger && trigger.matches(':focus-visible')) || !!panel.querySelector(':focus-visible');
   const scheduleClose = () => {
     if (timer !== undefined) return;
     timer = view.setTimeout(() => {

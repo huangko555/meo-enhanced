@@ -234,6 +234,23 @@ try {
     assert.equal(await page.$eval('#shell-focus-probe', element => document.activeElement === element), true,
       'the offscreen native control must receive focus without moving chrome');
     await page.$eval('#shell-focus-probe', element => element.remove());
+    await phase('short export menu in More');
+    await workbench.setViewport({ width: 420, height: 260 });
+    await page.waitForSelector('.toolbar-overflow-panel .preview-export-trigger');
+    await page.click('.toolbar-overflow-indicator');
+    await page.focus('.preview-export-trigger');
+    await workbench.keyboard.press('ArrowDown');
+    await workbench.keyboard.press('End');
+    await painted();
+    assert.ok(await page.$eval('.preview-export-menu', menu => {
+      const item = menu.querySelector('[data-format=docx][data-include-table-of-contents=true]:focus');
+      if (!item) return false;
+      const row = item.getBoundingClientRect(), bounds = menu.getBoundingClientRect();
+      return menu.scrollTop > 0 && row.top >= bounds.top && row.bottom <= bounds.bottom && bounds.bottom <= innerHeight
+        && item.contains(document.elementFromPoint(row.left + row.width / 2, row.top + row.height / 2));
+    }), 'The last export choice must scroll into view without moving the host or toolbar');
+    await workbench.keyboard.press('Escape');
+    await workbench.keyboard.press('Escape');
     await phase('window resize');
     for (const viewport of [{ width: 600, height: 360 }, { width: 1000, height: 640 }]) {
       await workbench.setViewport(viewport);

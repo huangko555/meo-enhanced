@@ -11,8 +11,8 @@ const build = await Bun.build({
 });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
 
-const browser = await launchTestBrowser();
-async function openEditor(mode: 'live' | 'preview', text: string, width: number, height: number, compact = false) {
+const browser = await launchTestBrowser(undefined, undefined, true);
+async function openEditor(mode: 'live' | 'source' | 'preview', text: string, width: number, height: number, compact = false, language = 'zh-CN') {
   const page = await browser.newPage();
   await page.setViewport({ width, height });
   await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div>');
@@ -24,19 +24,252 @@ async function openEditor(mode: 'live' | 'preview', text: string, width: number,
   }));
   await page.addScriptTag({ content: `window.__hostMessages=[];window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(message){window.__hostMessages.push(message);if(message.type==='requestPreviewRender')window.__renderPreview(message).then(value=>window.dispatchEvent(new MessageEvent('message',{data:{type:'previewRenderResult',requestId:message.requestId,result:{ok:true,value}}})));}});` });
   await page.addScriptTag({ content: await build.outputs[0]!.text() });
-  await page.evaluate(({ text, mode, editingPreferences }) => window.dispatchEvent(new MessageEvent('message', { data: {
+  await page.evaluate(({ text, mode, editingPreferences, language }) => window.dispatchEvent(new MessageEvent('message', { data: {
     type: 'init', documentId: 'file:///preview-export-menu.md', text, version: 1,
-    savedRevision: { version: 1, text }, diagnostics: [], mode, editingPreferences, uiLanguage: 'zh-CN',
+    savedRevision: { version: 1, text }, diagnostics: [], mode, editingPreferences, uiLanguage: language,
     sourceLineNumbers: 'on', previewAppearance: 'light', previewFontFamily: '', previewSourceColoring: true,
     previewShowComments: false,
     editorAppearance: 'dark', gitChangesGutter: false, gitDiffLineHighlights: false, gitDiffDetailsVisible: false,
     diffBaselineMode: 'current-edit', fixedBaselinePinned: false, fixedBaselineActive: false,
     contentMaxWidthEnabled: false, findOptions: { wholeWord: false, caseSensitive: false },
     outlinePosition: 'right', outlineVisible: false, outlineWidth: 260, vscodeTheme: null
-  } })), { text, mode, editingPreferences: { input: defaultInputAssistance, shortcuts: {}, toolbarLayout: compact ? 'compact' : 'full' } });
+  } })), { text, mode, language, editingPreferences: { input: defaultInputAssistance,
+    shortcuts: mode === 'source' ? { goToLine: ['Ctrl + G'] } : {}, toolbarLayout: compact ? 'compact' : 'full' } });
   await page.waitForFunction(mode => document.querySelector<HTMLElement>('.editor-root')?.dataset.mode === mode, {}, mode);
   await page.waitForFunction(() => !document.querySelector('.meo-preload-toolbar'));
   return page;
+}
+
+async function checkShortExportMenu(width: number, height: number, language: string) {
+  const page = await openEditor('preview', '# Export', width, height, false, language);
+  const trigger = '.preview-export-trigger';
+  const menu = '.preview-export-menu';
+  const last = menu + ' [data-format=docx][data-include-table-of-contents=true]';
+  if (width < 600) {
+    await page.waitForSelector('.toolbar-overflow-panel .preview-export-control');
+    await page.click('.toolbar-overflow-indicator');
+    assert.ok(await page.$eval('.toolbar-overflow-panel', panel => {
+      const bounds = panel.getBoundingClientRect();
+      return panel.scrollHeight === panel.clientHeight && [...panel.querySelectorAll('.preview-select-control button')].every(item =>
+        !item.getClientRects().length || item.getBoundingClientRect().right <= bounds.right);
+    }), 'Preview controls fit beside or below their labels, without the hidden export list adding scroll range');
+  }
+  await page.hover(trigger);
+  await page.waitForSelector(menu, { visible: true });
+  const box = await page.$eval(menu, el => {
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+  });
+  assert.ok(box.top >= 0 && box.bottom <= height && box.left >= 0 && box.right <= width, JSON.stringify(box));
+  assert.ok(await page.$$eval(menu + ' [role=menuitem]', items => items.every(item =>
+    item.scrollWidth <= item.clientWidth && item.getBoundingClientRect().right <= innerWidth)), 'Labels must fit or wrap');
+  const visible = (selector: string) => page.$eval(selector, item => {
+    const r = item.getBoundingClientRect(), bounds = item.closest('[role=menu]')!.getBoundingClientRect();
+    return r.top >= bounds.top && r.bottom <= bounds.bottom &&
+      item.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  });
+  assert.ok(await visible('.preview-manage-widths'));
+  assert.equal(await visible(last), false, 'This fixture must need vertical scrolling');
+  await page.mouse.move((box.left + box.right) / 2, (box.top + box.bottom) / 2, { steps: 6 });
+  await page.mouse.wheel({ deltaY: 500 });
+  await page.waitForFunction(last => {
+    const item = document.querySelector(last)!;
+    return item.getBoundingClientRect().bottom <= item.closest('[role=menu]')!.getBoundingClientRect().bottom;
+  }, { timeout: 3000 }, last);
+  assert.ok(await visible(last), 'The last Word command must be reachable by wheel');
+  await page.keyboard.press('Escape');
+  await page.focus(trigger);
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await visible('.preview-manage-widths:focus'), 'Reopening starts at the first command');
+  await page.keyboard.press('End');
+  assert.ok(await visible(last + ':focus'), 'End reveals the last command');
+  if (width === 225) {
+    await page.setViewport({ width, height: 196 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.ok(await visible(last + ':focus'), 'Resizing a split keeps the focused export command in view');
+  }
+  await page.keyboard.press('Home');
+  assert.ok(await visible('.preview-manage-widths:focus'));
+  await page.keyboard.press('Escape');
+  assert.ok(await page.$(trigger + ':focus[aria-expanded=false]'), 'Escape returns focus without reopening');
+  await page.keyboard.press('ArrowUp');
+  assert.ok(await visible(last + ':focus'));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => (window as any).__hostMessages.some((m: any) =>
+    m.type === 'exportDocument' && m.format === 'docx' && m.includeTableOfContents));
+  await page.close();
+}
+
+async function checkShortPreviewOptions() {
+  const page = await openEditor('preview', '# Fonts', 1350, 290, false, 'en');
+  await page.waitForSelector('.preview-frame', { visible: true });
+  const options = '.preview-options-trigger';
+  const font = '.preview-font-family-dropdown';
+  const list = '.preview-font-family-dropdown-panel .preview-font-results';
+  await page.click(options);
+  await page.click(font);
+  assert.ok(await page.$eval(list, el => {
+    el.scrollTop = el.scrollHeight;
+    return !el.querySelector('[aria-selected=true]') && el.scrollTop > 0;
+  }));
+  await page.keyboard.press('Escape');
+  await page.click(font);
+  assert.equal(await page.$eval(list, el => el.scrollTop), 0, 'An unselected font list reopens at the top');
+  await page.keyboard.press('Escape');
+  await page.setViewport({ width: 1350, height: 158 });
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('.preview-options-panel')!;
+    return panel.scrollHeight > panel.clientHeight;
+  });
+  await page.$eval('.preview-options-panel', panel => { panel.scrollTop = panel.scrollHeight; });
+  await page.focus(options);
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await page.$eval(font + ':focus', button => {
+    const r = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }), 'Re-entering options by keyboard reveals the focused control');
+  await page.close();
+}
+
+async function checkNarrowInsertMenu(mode: 'live' | 'source', width: number) {
+  const page = await openEditor(mode, '# Narrow', width, 254, mode === 'live', 'en');
+  const trigger = '.toolbar-overflow-indicator';
+  const panel = '.toolbar-overflow-panel';
+  const refreshViews = async () => {
+    await page.evaluate(() => {
+      window.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'documentViewsChanged', views: [1, 2].map(i => ({
+          id: 'test/view' + i, label: 'View ' + i, entryUri: 'https://document-view.test/' + i + '.js'
+        }))
+      } }));
+      return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+  };
+  if (mode === 'source') {
+    await refreshViews();
+    await page.waitForSelector(panel + ' .document-view-entry');
+  }
+  await page.waitForSelector(trigger, { visible: true });
+  assert.ok(await page.$eval(trigger, button => {
+    const r = button.getBoundingClientRect();
+    return r.right <= document.querySelector('.toolbar-right')!.getBoundingClientRect().left &&
+      button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }), mode + ' must leave room for More at ' + width + 'px');
+  await page.click(trigger);
+  const assertFits = async (selector: string) => {
+    const result = await page.$eval(selector, menu => {
+      const r = menu.getBoundingClientRect();
+      menu.scrollLeft = 1000;
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, travel: menu.scrollLeft };
+    });
+    assert.ok(result.left >= 0 && result.right <= width && result.top >= 0 && result.bottom <= 254 &&
+      result.travel === 0, selector + ' ' + JSON.stringify(result));
+  };
+  await assertFits(panel);
+  if (mode === 'source') {
+    assert.equal(await page.$$eval(panel + ' .document-view-entry', buttons => buttons.length), 2);
+    const view = panel + ' [data-view-id="test/view2"]';
+    await page.focus(view);
+    await refreshViews();
+    assert.ok(await page.$(view + ':focus'), 'Refreshing the same views keeps the focused entry in More');
+    await page.keyboard.press('Escape');
+    await page.focus('.cm-content');
+    await page.keyboard.down('Control');
+    await page.keyboard.press('g');
+    await page.keyboard.up('Control');
+    await page.waitForSelector(panel + ' .line-jump-input:focus', { visible: true });
+    await page.keyboard.press('0');
+    assert.equal(await page.$eval('.line-jump-input', el => (el as HTMLInputElement).value), '');
+    await page.keyboard.press('1');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(panel + '[hidden]');
+    await page.click(trigger);
+  }
+  for (const action of ['heading', 'table']) {
+    const parent = panel + ' [data-action=' + action + ']';
+    await page.hover(parent);
+    assert.equal(await page.$eval(parent, el => el.getAttribute('aria-expanded')), 'false',
+      'A narrow submenu must wait for explicit activation');
+    await page.click(parent);
+    const submenu = '.' + action + '-dropdown';
+    await page.waitForSelector(submenu, { visible: true });
+    await assertFits(submenu);
+    await page.click(submenu + ' .insert-menu-back');
+    assert.ok(await page.$(parent + ':focus'), 'Back restores the parent command');
+    await page.keyboard.press('ArrowRight');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    if (mode === 'source') await refreshViews();
+    assert.ok(await page.$(submenu + ' button:focus:not(.insert-menu-back)'));
+    await page.keyboard.press('ArrowLeft');
+    assert.ok(await page.$(parent + ':focus'));
+  }
+  await page.keyboard.press('Escape');
+  await page.click('.more-tools-wrapper > button');
+  await page.waitForSelector('.more-tools-panel', { visible: true });
+  await assertFits('.more-tools-panel');
+  assert.ok(await page.$$eval('.more-tools-panel .more-tools-control-label', labels =>
+    labels.some(label => label.clientWidth > 0) && labels.every(label => !label.clientWidth || label.scrollWidth <= label.clientWidth)),
+    'Narrow settings labels wrap without horizontal clipping');
+  await page.keyboard.press('Escape');
+  const session = await page.createCDPSession();
+  await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+  await page.click(trigger);
+  await assertFits(panel);
+  assert.ok(await page.$eval(panel, el => matchMedia('(forced-colors: active)').matches &&
+    getComputedStyle(el).outlineStyle === 'solid'), 'The menu keeps a visible edge when the system removes shadows');
+  assert.equal(await page.$eval('.line-jump-input', el => getComputedStyle(el, '::placeholder').opacity),
+    mode === 'source' ? '1' : '0', 'Only the full line input in More has room for a placeholder beside the icon');
+  await page.keyboard.press('Escape');
+  await session.send('Emulation.setEmulatedMedia', { features: [] });
+  await page.setViewport({ width: 1400, height: 520 });
+  await page.waitForSelector('.mode-toolbar > [data-action=outline]', { visible: true });
+  await page.waitForSelector('.right-group > [data-action=find]', { visible: true });
+  if (mode === 'source') {
+    await page.waitForSelector('.right-group > .source-preview-button', { visible: true });
+    await page.waitForSelector('.right-group .document-view-entry', { visible: true });
+  }
+  await page.close();
+}
+
+async function checkReopenedInsertMenus() {
+  for (const compact of [false, true]) {
+    const page = await openEditor('live', '# Insert', compact ? 610 : 1400, 185, compact);
+    const trigger = compact ? '.toolbar-overflow-indicator' : '[data-action=heading]';
+    const menu = compact ? '.toolbar-overflow-panel.is-insert-menu' : '.heading-dropdown';
+    const open = () => compact ? page.click(trigger) : page.hover(trigger);
+    await open();
+    await page.waitForSelector(menu, { visible: true });
+    assert.ok(await page.$eval(menu, el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0; }));
+    if (!compact) {
+      await page.focus(trigger);
+      await page.keyboard.press('ArrowDown');
+      assert.ok(await page.$(menu + ' [data-level="1"]:focus'));
+      assert.equal(await page.$eval(menu, el => el.scrollTop), 0, 'Entering an already hovered list reveals its first row');
+      await page.keyboard.press('ArrowDown');
+      assert.ok(await page.$(menu + ' [data-level="2"]:focus'));
+      await page.keyboard.press('End');
+      assert.ok(await page.$(menu + ' [data-level="6"]:focus'));
+      assert.ok(await page.$eval(menu, el => el.scrollTop > 0));
+    }
+    await page.mouse.move(5, 180);
+    await page.keyboard.press('Escape');
+    await open();
+    assert.equal(await page.$eval(menu, el => el.scrollTop), 0, 'A reopened command list starts at the top');
+    if (compact) {
+      await page.setViewport({ width: 610, height: 630 });
+      await page.focus(menu + ' [data-action=table]');
+      await page.keyboard.press('ArrowRight');
+      await page.waitForSelector('.table-grid-cell:focus');
+      await page.setViewport({ width: 610, height: 174 });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(await page.$eval('.table-grid-cell:focus', cell => {
+        const r = cell.getBoundingClientRect(), menu = cell.closest('.table-dropdown')!.getBoundingClientRect();
+        return menu.top >= 0 && menu.bottom <= innerHeight &&
+          cell.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), 'Shortening a split must keep the open table picker and active cell in the viewport');
+    }
+    await page.close();
+  }
 }
 
 async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert' | 'sticky', outside = false) {
@@ -49,7 +282,11 @@ async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert'
   const surface = preview ? (await (await page.waitForSelector('.preview-frame'))!.contentFrame())! : page;
   await surface.waitForSelector('thead th', { visible: true });
   if (sticky) {
-    await page.$eval('.editor-host .cm-scroller', el => { el.scrollTop = 110; });
+    // A raw scrollTop assignment can race the initial reading-position restore.
+    // Use the same user scroll that takes ownership of the viewport in the editor.
+    await page.waitForSelector('.editor-wrapper:not([aria-hidden])');
+    await page.mouse.move(width / 2, 180);
+    await page.mouse.wheel({ deltaY: 110 });
     await page.waitForSelector('.meo-md-html-table-sticky-table thead th', { visible: true });
   }
   const header = sticky ? '.meo-md-html-table-sticky-table thead' : 'thead';
@@ -138,6 +375,13 @@ async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert'
 
 try {
   mkdirSync('tmp/preview-toolbar', { recursive: true });
+  await checkNarrowInsertMenu('live', 255);
+  await checkNarrowInsertMenu('source', 180);
+  await checkShortExportMenu(1070, 202, 'zh-CN');
+  await checkShortExportMenu(420, 264, 'zh-CN');
+  await checkShortExportMenu(225, 270, 'en');
+  await checkShortPreviewOptions();
+  await checkReopenedInsertMenus();
   await checkTableOverlap('insert', true);
   await checkTableOverlap('table', true);
   for (const kind of ['table', 'heading', 'export', 'insert', 'sticky'] as const) await checkTableOverlap(kind);

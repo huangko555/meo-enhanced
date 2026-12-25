@@ -1,4 +1,5 @@
 import { overlayScrollbar } from './overlayScrollbar';
+import { focusMenuItem, revealMenuFocus } from './commandMenu';
 
 /** One menu and its authoritative controls, opened from either preview surface. */
 export function createPreviewOptionsMenu(label: string, controls: readonly HTMLElement[], onClose: () => void) {
@@ -60,7 +61,7 @@ export function createPreviewOptionsMenu(label: string, controls: readonly HTMLE
       if (event.key !== 'ArrowDown') return;
       event.preventDefault();
       open(trigger);
-      panel.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+      focusMenuItem(panel, panel.querySelector<HTMLButtonElement>('button:not(:disabled)'));
     });
   };
   document.addEventListener('pointerdown', event => {
@@ -76,7 +77,11 @@ export function createPreviewOptionsMenu(label: string, controls: readonly HTMLE
     close();
     activeTrigger?.focus({ preventScroll: true });
   });
-  window.addEventListener('resize', position);
+  window.addEventListener('resize', () => {
+    if (panel.hidden) return;
+    position();
+    revealMenuFocus(panel);
+  });
   window.addEventListener('scroll', position, true);
   return {
     panel,

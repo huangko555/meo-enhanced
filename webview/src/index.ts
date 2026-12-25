@@ -1,4 +1,5 @@
 import { overlayScrollbar } from './adapters/overlayScrollbar';
+import { bindCommandMenu, revealMenuFocus } from './adapters/commandMenu';
 import { openDocumentTableLayout } from './editor/tableLayoutPanel';
 import { tableSampleContentStyles } from './documentContentStyles';
 import { connectHostMessages, openingTextId, vscode, webviewPageId } from './adapters/webviewBootstrap';
@@ -217,8 +218,19 @@ headingBtn.dataset.tooltipPlacement = 'right';
 headingBtn.dataset.tooltip = activeUiStrings.heading;
 headingBtn.appendChild(createElement(Heading, { width: 18, height: 18 }));
 
+function createInsertBack() {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'insert-menu-back';
+  const label = document.createTextNode('');
+  button.append(createElement(commandIcons.syntaxLeft, { width: 14, height: 14, 'aria-hidden': 'true' }), label);
+  return { button, label };
+}
+const { button: headingBack, label: headingBackLabel } = createInsertBack();
+headingBack.setAttribute('role', 'menuitem');
 const headingDropdown = document.createElement('div');
 headingDropdown.className = 'heading-dropdown';
+headingDropdown.append(headingBack);
 overlayScrollbar(headingDropdown);
 headingDropdown.setAttribute('role', 'menu');
 headingDropdown.setAttribute('aria-label', activeUiStrings.headingLevels);
@@ -233,6 +245,7 @@ for (let level = 1; level <= 6; level++) {
   const option = document.createElement('button');
   option.type = 'button';
   option.className = 'heading-dropdown-option';
+  option.setAttribute('role', 'menuitem');
   option.dataset.tooltipPlacement = 'right';
   option.dataset.level = String(level);
   option.dataset.tooltipCommand = 'heading' + level;
@@ -772,11 +785,8 @@ tableDropdown.className = 'table-dropdown';
 const tableDropdownWrapper = document.createElement('div');
 tableDropdownWrapper.className = 'table-dropdown-wrapper';
 
-const tableBack = document.createElement('button');
-tableBack.type = 'button';
-tableBack.className = 'table-dropdown-back';
-const tableBackLabel = document.createTextNode('');
-tableBack.append(createElement(commandIcons.syntaxLeft, { width: 14, height: 14, 'aria-hidden': 'true' }), tableBackLabel);
+const { button: tableBack, label: tableBackLabel } = createInsertBack();
+tableBack.classList.add('table-dropdown-back');
 
 const tableGrid = document.createElement('div');
 tableGrid.className = 'table-grid';
@@ -811,7 +821,7 @@ const tableSizeText = (dataRows: number, cols: number) => activeUiLanguage === '
   ? (dataRows + 1) + ' 行 × ' + cols + ' 列'
   : (dataRows + 1) + ' rows × ' + cols + (cols === 1 ? ' col' : ' cols');
 const refreshTableLabels = () => {
-  tableBackLabel.data = settingsText(activeUiLanguage, '返回插入菜单', 'Back to Insert');
+  headingBackLabel.data = tableBackLabel.data = settingsText(activeUiLanguage, '返回插入菜单', 'Back to Insert');
   tableGrid.setAttribute('aria-label', activeUiStrings.table);
   const headerNote = settingsText(activeUiLanguage, '，含一行表头', ', including one header row');
   for (const cell of tableCells) {
@@ -1150,6 +1160,7 @@ exportMenu.id = 'preview-export-menu';
 exportMenu.className = 'preview-export-menu preview-dropdown-panel';
 exportMenu.setAttribute('role', 'menu');
 exportMenu.setAttribute('aria-label', activeUiStrings.exportDocument);
+const openExportCommands = bindCommandMenu(exportMenu);
 
 const exportOptionDefinitions = [
   { format: 'zip', includeTableOfContents: false, labelKey: 'exportZip' },
@@ -1231,54 +1242,62 @@ root.addEventListener('meo-manage-table-widths', event => {
   void manageTableWidths(line);
 });
 exportControl.className = 'preview-export-control';
-exportControl.append(exportButton, exportMenu);
+// Keep the path from the trigger to the list outside the list's scroll clip.
+const exportFlyout = document.createElement('div');
+exportFlyout.className = 'preview-export-flyout';
+exportFlyout.append(exportMenu);
+exportControl.append(exportButton, exportFlyout);
 
 let stopExportTracking: (() => void) | undefined;
+const positionExportMenu = (): void => {
+  const anchor = exportControl.getBoundingClientRect();
+  const gutter = 8;
+  const gap = 4;
+  const below = window.innerHeight - gutter - anchor.bottom - gap;
+  const above = anchor.top - gap - gutter;
+  const openAbove = above > below && exportMenu.scrollHeight > below;
+  exportFlyout.classList.toggle('opens-above', openAbove);
+  exportFlyout.style.top = openAbove ? 'auto' : anchor.bottom + 'px';
+  exportFlyout.style.bottom = openAbove ? window.innerHeight - anchor.top + 'px' : 'auto';
+  exportMenu.style.maxHeight = Math.max(0, openAbove ? above : below) + 'px';
+  const width = exportFlyout.getBoundingClientRect().width;
+  const left = Math.max(gutter, Math.min(anchor.left, window.innerWidth - width - gutter));
+  exportFlyout.style.left = left + 'px';
+  revealMenuFocus(exportMenu);
+};
 const setExportMenuExpanded = (expanded: boolean): void => {
   if (expanded === !!stopExportTracking) return;
   stopExportTracking?.();
-  stopExportTracking = expanded ? trackHoverMenu(exportButton, exportMenu, toolbar, dismissExportMenu) : undefined;
+  stopExportTracking = expanded ? trackHoverMenu(exportButton, exportFlyout, toolbar, dismissExportMenu) : undefined;
   exportControl.classList.toggle('is-expanded', expanded);
   exportButton.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-};
-const positionExportMenu = (): void => {
-  refreshExportWidthHint();
-  exportMenu.style.left = '0px';
-  const bounds = exportMenu.getBoundingClientRect();
-  const viewportPadding = 8;
-  if (bounds.right > window.innerWidth - viewportPadding) {
-    exportMenu.style.left = `${window.innerWidth - viewportPadding - bounds.right}px`;
-  } else if (bounds.left < viewportPadding) {
-    exportMenu.style.left = `${viewportPadding - bounds.left}px`;
+  if (expanded) {
+    refreshExportWidthHint();
+    openExportCommands();
+    positionExportMenu();
   }
 };
 exportControl.addEventListener('pointerenter', event => {
   if (event.buttons || event.pointerType === 'touch') return;
   previewOptionsMenu.close();
-  positionExportMenu();
-  exportControl.classList.remove('is-dismissed');
   setExportMenuExpanded(true);
 });
 exportControl.addEventListener('focusin', () => {
   previewOptionsMenu.close();
-  positionExportMenu();
-  exportControl.classList.remove('is-dismissed');
   setExportMenuExpanded(true);
 });
 exportControl.addEventListener('focusout', (event) => {
-  if (!(event.relatedTarget instanceof Node) || !exportControl.contains(event.relatedTarget)) {
-    if (!exportControl.matches(':hover') || exportControl.classList.contains('is-dismissed')) setExportMenuExpanded(false);
-    if (!exportControl.matches(':hover')) exportControl.classList.remove('is-dismissed');
-  }
+  if (event.relatedTarget instanceof Node && exportControl.contains(event.relatedTarget)) return;
+  if (!exportControl.matches(':hover')) setExportMenuExpanded(false);
 });
+exportButton.addEventListener('click', () => setExportMenuExpanded(true));
 exportButton.addEventListener('keydown', (event) => {
-  if (event.key === 'ArrowDown') {
-    event.preventDefault();
-    manageWidths.focus();
-  }
+  if (event.isComposing || !['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) return;
+  event.preventDefault();
+  setExportMenuExpanded(true);
+  openExportCommands(event.key === 'ArrowUp' ? 'last' : 'first');
 });
 const dismissExportMenu = (): void => {
-  exportControl.classList.add('is-dismissed');
   setExportMenuExpanded(false);
   if (exportControl.contains(document.activeElement)) {
     (document.activeElement as HTMLElement).blur();
@@ -1287,7 +1306,9 @@ const dismissExportMenu = (): void => {
 window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || event.isComposing || exportButton.getAttribute('aria-expanded') !== 'true') return;
   event.preventDefault(); event.stopPropagation();
-  dismissExportMenu();
+  // Return focus before closing so focusin does not reopen the flyout.
+  if (exportMenu.contains(document.activeElement)) exportButton.focus({ preventScroll: true });
+  setExportMenuExpanded(false);
 }, { capture: true });
 window.addEventListener('pointerdown', (event) => {
   if (exportButton.getAttribute('aria-expanded') === 'true' && event.target instanceof Node && !exportControl.contains(event.target)) dismissExportMenu();
@@ -1695,9 +1716,9 @@ const modeControl = createSegmentedControl<EditorMode>({
   role: 'tablist',
   width: '170px',
   options: [
-    { value: 'live', label: activeUiStrings.live },
-    { value: 'source', label: activeUiStrings.source },
-    { value: 'preview', label: activeUiStrings.preview }
+    { value: 'live', label: activeUiStrings.live, renderLeading: () => createElement(commandIcons.liveMode, { 'aria-hidden': 'true' }) },
+    { value: 'source', label: activeUiStrings.source, renderLeading: () => createElement(commandIcons.sourceMode, { 'aria-hidden': 'true' }) },
+    { value: 'preview', label: activeUiStrings.preview, renderLeading: () => createElement(commandIcons.previewMode, { 'aria-hidden': 'true' }) }
   ]
 });
 const modeGroup = modeControl.element;
@@ -1758,7 +1779,7 @@ toolbarOverflowIndicator.hidden = true;
 toolbarOverflowIndicator.appendChild(createElement(Ellipsis, { width: 18, height: 18 }));
 
 const insertMenu = bindInsertMenu(toolbarOverflowSection, [
-  { trigger: headingBtn, popup: headingDropdownWrapper },
+  { trigger: headingBtn, popup: headingDropdownWrapper, back: headingBack },
   { trigger: tableBtn, popup: tableDropdownWrapper, back: tableBack }
 ]);
 const fullToolbarTitles = ['显示完整工具栏', 'Use full toolbar'] as const;
@@ -1775,11 +1796,16 @@ fullToolbarButton.addEventListener('click', () => {
   void changeDisplayPreference({ type: 'toolbarLayout', value: 'full' });
 });
 const setToolbarOverflowVisible = (visible: boolean): void => {
-  if (!visible && !toolbarOverflowSection.hidden) insertMenu.close();
+  const opening = visible && toolbarOverflowSection.hidden;
+  if (!visible && !toolbarOverflowSection.hidden) {
+    insertMenu.close();
+    if (toolbarOverflowSection.contains(exportControl)) setExportMenuExpanded(false);
+  }
   toolbarOverflowSection.hidden = !visible;
   toolbarOverflowIndicator.setAttribute('aria-expanded', String(visible));
   toolbarOverflowIndicator.classList.toggle('is-active', visible);
   if (visible) {
+    if (opening) toolbarOverflowSection.scrollTop = 0;
     const toolbarLeft = toolbar.getBoundingClientRect().left;
     const buttonLeft = toolbarOverflowIndicator.getBoundingClientRect().left;
     const panelWidth = toolbarOverflowSection.getBoundingClientRect().width + insertMenu.submenuSpace();
@@ -1787,9 +1813,24 @@ const setToolbarOverflowVisible = (visible: boolean): void => {
   }
 };
 toolbarOverflowSection.addEventListener('click', event => {
-  if (root.dataset.mode === 'preview' || !(event.target instanceof Element)) return;
+  if (!(event.target instanceof Element)) return;
+  if (root.dataset.mode === 'preview' && !event.target.closest('.format-button')) return;
   const choice = event.target.closest('button, .table-dropdown, .heading-dropdown-option');
   if (choice && choice !== headingBtn && choice !== tableBtn) setToolbarOverflowVisible(false);
+});
+lineJumpInput.addEventListener('keydown', event => {
+  if (!toolbarOverflowSection.contains(lineJumpControl) || event.isComposing || !event.defaultPrevented) return;
+  if (event.key === 'Escape' || (event.key === 'Enter' && document.activeElement !== lineJumpInput)) {
+    setToolbarOverflowVisible(false);
+    if (event.key === 'Escape') toolbarOverflowIndicator.focus({ preventScroll: true });
+  }
+});
+toolbarOverflowSection.addEventListener('scroll', () => {
+  if (!stopExportTracking || !toolbarOverflowSection.contains(exportControl)) return;
+  const anchor = exportControl.getBoundingClientRect();
+  const panel = toolbarOverflowSection.getBoundingClientRect();
+  if (anchor.bottom < panel.top || anchor.top > panel.bottom) dismissExportMenu();
+  else positionExportMenu();
 });
 toolbarOverflowIndicator.addEventListener('click', event => {
   setToolbarOverflowVisible(toolbarOverflowSection.hidden);
@@ -1858,6 +1899,7 @@ let toolbarOverflowLayoutKey = '';
 
 const restoreToolbarOverflowItems = (): void => {
   insertMenu.close();
+  if (stopExportTracking) setExportMenuExpanded(false);
   fullToolbarSeparator.remove();
   fullToolbarButton.remove();
   for (const [item, home] of toolbarOverflowHomes) {
@@ -1906,7 +1948,7 @@ const syncToolbarOverflow = () => {
     } else {
       quickActionsMenuLabel.remove();
       quickActionsButton.removeAttribute('role');
-      findToggleBtn.before(quickActionsButton);
+      (toolbarOverflowHomes.get(findToggleBtn) ?? findToggleBtn).before(quickActionsButton);
     }
   }
   // Separate search from preceding actions only when one is actually visible,
@@ -1918,13 +1960,24 @@ const syncToolbarOverflow = () => {
   }
   rightToolsSeparator.hidden = !hasLeadingAction;
   const compact = toolbarLayout() === 'compact' && root.dataset.mode !== 'preview';
-  const nextLayoutKey = String(compact) + `${toolbar.clientWidth}:${rightGroup.offsetWidth}:${root.dataset.mode ?? ''}:${activeUiLanguage}:${previewController.getPresetState().preset}`;
-  if (nextLayoutKey === toolbarOverflowLayoutKey) return;
-  toolbarOverflowLayoutKey = nextLayoutKey;
-  changesReviewControl.positionMenus();
+  // Contributed view buttons have a fixed width. While in More, their count
+  // can change without changing the observed width of the right group.
+  const entries = documentViews?.toolbarEntries;
+  const layoutKey = () => [
+    compact, toolbar.clientWidth, rightGroup.offsetWidth, entries?.childElementCount,
+    root.dataset.mode, activeUiLanguage, previewController.getPresetState().preset
+  ].join(':');
+  if (layoutKey() === toolbarOverflowLayoutKey) return;
   // Source's options belong to the preview pane, outside the toolbar being rearranged.
   if (!previewOptionsPanel.classList.contains('source-preview-more-panel')) previewOptionsMenu.close();
   restoreToolbarOverflowItems();
+  const iconModes = toolbar.clientWidth <= 300;
+  modeGroup.classList.toggle('is-icon-only', iconModes);
+  for (const mode of ['live', 'source', 'preview'] as const) {
+    const button = modeControl.getButton(mode);
+    if (iconModes) button.dataset.tooltip = activeUiStrings[mode];
+    else delete button.dataset.tooltip;
+  }
 
   const toolbarBounds = toolbar.getBoundingClientRect();
   const visibleLeftGroup = previewFormatGroup.getClientRects().length > 0
@@ -1933,10 +1986,12 @@ const syncToolbarOverflow = () => {
   const leftItems = Array.from(visibleLeftGroup.children).filter((child): child is HTMLElement => (
     child instanceof HTMLElement && getComputedStyle(child).display !== 'none'
   ));
-  const rightBoundary = toolbarRight.getBoundingClientRect().left;
+  let rightBoundary = toolbarRight.getBoundingClientRect().left;
   const maxItems = compact ? leftItems.indexOf(formatSeparator) : leftItems.length;
   const hasOverflow = compact || leftItems.some(item => item.getBoundingClientRect().right > rightBoundary);
   if (!hasOverflow) {
+    toolbarOverflowLayoutKey = layoutKey();
+    changesReviewControl.positionMenus();
     toolbarOverflowIndicator.hidden = true;
     if (!moreToolsPanel.hidden) setMoreToolsVisible(true);
     return;
@@ -1955,15 +2010,26 @@ const syncToolbarOverflow = () => {
   toolbarOverflowIndicator.replaceChildren(createElement(insertOnly ? Plus : Ellipsis, { width: 16, height: 16 }));
   if (insertOnly) toolbarOverflowIndicator.append(settingsText(activeUiLanguage, '插入', 'Insert'), createElement(ChevronDown, { width: 12, height: 12 }));
   toolbarOverflowIndicator.hidden = false;
-  const limit = rightBoundary - indicatorGap - toolbarOverflowIndicator.offsetWidth;
-  // The shared outline toggle is outside both overflow groups. Keep the
-  // line input and reload accessible even when the save / undo group wraps.
   const reloadIndex = leftItems.indexOf(discardBtn);
   const reloadWidth = editing ? discardBtn.getBoundingClientRect().width + (parseFloat(getComputedStyle(formatGroup).columnGap) || 0) : 0;
-  let visibleCount = editing ? 1 : 0;
+  // At high zoom even the line input, reload and More may meet the right
+  // group. Move the original buttons so their shortcuts and state stay intact.
+  const indicatorWidth = toolbarOverflowIndicator.offsetWidth + indicatorGap;
+  for (const item of [entries, sourcePreviewButton, outlineBtn, findToggleBtn]) {
+    const minimum = editing ? lineJumpControl.getBoundingClientRect().right + reloadWidth + indicatorGap
+      : visibleLeftGroup.getBoundingClientRect().left;
+    if (minimum + indicatorWidth <= rightBoundary) break;
+    if (!item || !(item === entries ? item.childElementCount : item.getClientRects().length)) continue;
+    moveToolbarItemToOverflow(item);
+    rightBoundary = toolbarRight.getBoundingClientRect().left;
+  }
+  toolbarOverflowLayoutKey = layoutKey();
+  changesReviewControl.positionMenus();
+  const limit = rightBoundary - indicatorWidth;
+  let visibleCount = 0;
   while (visibleCount < maxItems) {
     const reserve = visibleCount < reloadIndex ? reloadWidth : 0;
-    if (leftItems[visibleCount].getBoundingClientRect().right + reserve > limit) break;
+    if (leftItems[visibleCount].getBoundingClientRect().right + reserve + indicatorGap > limit) break;
     visibleCount++;
   }
 
@@ -3588,7 +3654,10 @@ function viewAction(id: ViewCommandId, outline?: ReturnType<typeof chapterContex
   switch (id) {
     case 'organizeAttachments': return canOrganizeAttachments() ? attachmentOrganizer.action.run : undefined;
     case 'outline': return () => setOutlineVisible(!outlineController.isVisible());
-    case 'goToLine': return editing ? () => lineJumpInput.focus() : undefined;
+    case 'goToLine': return editing ? () => {
+      if (toolbarOverflowSection.contains(lineJumpControl)) setToolbarOverflowVisible(true);
+      lineJumpInput.focus();
+    } : undefined;
     case 'toggleToolbar': return () => changeDisplayPreference({ type: 'toolbarLayout', value: toolbarLayout() === 'compact' ? 'full' : 'compact' });
     case 'settings': return () => moreSettingsButton.click();
     case 'shortcutSettings': return () => getSettingsWindow().open('shortcuts');
@@ -5002,6 +5071,7 @@ function receiveHostMessage(input: unknown): void {
   if (message?.type === 'documentOperationRequest') { documentOperationResponder.accept(message); return; }
   if (message?.type === 'documentViewsChanged') {
     documentViews?.setViews(message.views); documentBlocks.setViews(message.views);
+    requestToolbarOverflow();
     editor?.refreshDocumentBlocks(); return;
   }
   if (!message) {
@@ -5624,6 +5694,7 @@ window.addEventListener('unload', terminateWebviewSession);
 
 window.addEventListener('resize', () => {
   readingLayout.refresh();
+  if (stopExportTracking) positionExportMenu();
   changesReviewControl.positionMenus();
   findPanelController.updateAnchor();
   if (editor) {

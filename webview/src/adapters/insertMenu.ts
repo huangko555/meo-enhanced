@@ -1,11 +1,13 @@
 import { ChevronRight, createElement } from 'lucide';
+import { focusMenuItem, navigateMenu, revealMenuFocus, revealMenuItem } from './commandMenu';
 import { trackHoverMenu } from './hoverMenu';
 
-type Branch = { trigger: HTMLButtonElement; popup: HTMLElement; back?: HTMLButtonElement };
+type Branch = { trigger: HTMLButtonElement; popup: HTMLElement; back: HTMLButtonElement };
 
 /** Use the existing heading and table pickers both on the toolbar and inside its overflow. */
 export function bindInsertMenu(panel: HTMLElement, branches: Branch[]) {
   let active: Branch | undefined;
+  let openingScrollTop = 0;
   let stopTracking: (() => void) | undefined;
   const inMenu = () => !panel.hidden && panel.classList.contains('is-insert-menu');
   const submenuSpace = () => {
@@ -26,24 +28,27 @@ export function bindInsertMenu(panel: HTMLElement, branches: Branch[]) {
     panel.classList.remove('is-drilled-in');
     active = undefined;
   };
+  const position = ({ trigger, popup, back }: Branch, menu: DOMRect, replace: boolean) => {
+    const list = back.parentElement!;
+    const row = trigger.getBoundingClientRect();
+    const left = replace ? Math.max(8, Math.min(menu.left, innerWidth - popup.offsetWidth - 8)) : menu.right;
+    const inset = list.clientTop + parseFloat(getComputedStyle(list).paddingTop);
+    const top = Math.max(6, Math.min(replace ? menu.top : row.top - inset, innerHeight - popup.offsetHeight - 6));
+    popup.style.setProperty('--submenu-left', left + 'px');
+    popup.style.setProperty('--submenu-top', top + 'px');
+  };
   const open = (branch: Branch, hover = false) => {
     if (active === branch || branch.trigger.disabled) return;
     close();
     const { trigger, popup } = branch;
     const menu = inMenu() ? panel.getBoundingClientRect() : null;
-    const replace = !!menu && !!branch.back && menu.right + popup.offsetWidth > innerWidth - 8;
+    const replace = !!menu && menu.right + popup.offsetWidth > innerWidth - 8;
     if (replace && hover) return;
     active = branch;
+    openingScrollTop = panel.scrollTop;
     panel.classList.toggle('is-drilled-in', replace);
-    if (menu) {
-      const row = trigger.getBoundingClientRect();
-      const left = replace ? Math.max(8, Math.min(menu.left, innerWidth - popup.offsetWidth - 8)) : menu.right;
-      const list = popup.firstElementChild!;
-      const inset = list.clientTop + parseFloat(getComputedStyle(list).paddingTop);
-      const top = Math.max(6, Math.min(replace ? menu.top : row.top - inset, innerHeight - popup.offsetHeight - 6));
-      popup.style.setProperty('--submenu-left', left + 'px');
-      popup.style.setProperty('--submenu-top', top + 'px');
-    }
+    branch.back.parentElement!.scrollTop = 0;
+    if (menu) position(branch, menu, replace);
     popup.classList.add('is-open');
     trigger.setAttribute('aria-expanded', 'true');
     if (!replace) {
@@ -51,12 +56,21 @@ export function bindInsertMenu(panel: HTMLElement, branches: Branch[]) {
       stopTracking = trackHoverMenu(trigger, popup, peers, close, { side: !!menu });
     }
   };
+  const enterBranch = (branch: Branch, last = false) => {
+    open(branch);
+    const list = branch.back.parentElement!;
+    focusMenuItem(list, items(list).filter(item => item !== branch.back).at(last ? -1 : 0));
+  };
   for (const branch of branches) {
     const { trigger, popup, back } = branch;
-    back?.addEventListener('click', event => {
+    const list = back.parentElement!;
+    if (list.matches('[role=menu]')) {
+      list.addEventListener('keydown', event => navigateMenu(event, list, () => items(list)));
+    }
+    back.addEventListener('click', event => {
       event.stopPropagation();
       close();
-      trigger.focus({ preventScroll: true });
+      focusMenuItem(panel, trigger);
     });
     const arrow = createElement(ChevronRight, { width: 14, height: 14, 'aria-hidden': 'true' });
     arrow.classList.add('insert-branch-icon');
@@ -71,10 +85,9 @@ export function bindInsertMenu(panel: HTMLElement, branches: Branch[]) {
     });
     trigger.addEventListener('click', () => open(branch));
     trigger.addEventListener('keydown', event => {
-      if (inMenu() || !['ArrowDown', 'Enter', ' '].includes(event.key)) return;
+      if (inMenu() || event.isComposing || !['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) return;
       event.preventDefault();
-      open(branch);
-      items(popup).find(item => item !== back)?.focus({ preventScroll: true });
+      enterBranch(branch, event.key === 'ArrowUp');
     });
   }
   document.addEventListener('keydown', event => {
@@ -88,28 +101,39 @@ export function bindInsertMenu(panel: HTMLElement, branches: Branch[]) {
   document.addEventListener('pointerdown', event => {
     if (active && !inMenu() && !active.trigger.parentElement?.contains(event.target as Node)) close();
   }, true);
-  panel.addEventListener('scroll', close);
+  // Focusing a parent row can deliver its scroll event after the submenu opens.
+  panel.addEventListener('scroll', () => { if (panel.scrollTop !== openingScrollTop) close(); });
+  window.addEventListener('resize', () => {
+    if (!active) {
+      if (inMenu()) revealMenuFocus(panel);
+      return;
+    }
+    if (inMenu()) {
+      revealMenuItem(panel, active.trigger);
+      openingScrollTop = panel.scrollTop;
+      position(active, panel.getBoundingClientRect(), panel.classList.contains('is-drilled-in'));
+    }
+    revealMenuFocus(active.back.parentElement!);
+  });
   panel.addEventListener('focusin', event => {
     if (active && !active.trigger.parentElement?.contains(event.target as Node)) close();
   });
   panel.addEventListener('keydown', event => {
-    if (!inMenu() || !(event.target instanceof HTMLButtonElement)) return;
+    if (!inMenu() || event.isComposing || !(event.target instanceof HTMLButtonElement)) return;
     const target = event.target;
     const branch = branches.find(item => item.trigger === target);
     if (branch && ['ArrowRight', 'Enter', ' '].includes(event.key)) {
-      open(branch);
-      items(branch.popup).find(item => item !== branch.back)?.focus({ preventScroll: true });
+      enterBranch(branch);
     } else if (active && (event.key === 'ArrowLeft' || event.key === 'Escape')) {
       const trigger = active.trigger;
       close();
-      trigger.focus({ preventScroll: true });
-    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      const choices = items(active?.popup.contains(target) ? active.popup : panel);
-      const delta = event.key === 'ArrowUp' ? -1 : 1;
-      choices[(choices.indexOf(target) + delta + choices.length) % choices.length]?.focus();
-    } else return;
+      focusMenuItem(panel, trigger);
+    } else {
+      const list = active?.popup.contains(target) ? active.back.parentElement! : panel;
+      return navigateMenu(event, list, () => items(list));
+    }
     event.preventDefault();
     event.stopPropagation();
   });
-  return { close, submenuSpace, focusFirst: () => items(panel)[0]?.focus() };
+  return { close, submenuSpace, focusFirst: () => focusMenuItem(panel, items(panel)[0]) };
 }
