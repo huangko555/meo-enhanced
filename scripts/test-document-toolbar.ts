@@ -309,7 +309,9 @@ try {
           const dispatch = view.dispatch;
           view.focus();
           view.dispatch = (...args: any[]) => {
-            if (args.some(transaction => transaction?.isUserEvent?.('undo') || transaction?.userEvent === 'undo')) {
+            // A replay can batch the native undo and its selection/reading
+            // restoration into one view update. Fail before either is applied.
+            if (args.flat().some(transaction => transaction?.isUserEvent?.('undo') || transaction?.userEvent === 'undo')) {
               view.dispatch = dispatch;
               throw new Error('Injected native history failure');
             }
