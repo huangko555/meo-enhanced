@@ -218,11 +218,13 @@ export const createFindPanelController = (
   let surfaceRefreshFrame: number | null = null;
   let surfaceRefreshTimer: number | null = null;
   let activeSearchAnchor: SearchMatchAnchor | null = null;
+  let pendingFind: object | undefined;
   let searchSignature = '';
   let regexActive = false;
   let regexTask: { key: unknown; signature: string; cancel(): void; result?: RegexResult; onReady?: () => void } | undefined;
   const cancelRegex = () => { regexTask?.cancel(); regexTask = undefined; };
   const replacementReview = createReplaceReviewDialog(() => uiStrings, replaced => {
+    if (replaced) clearance.clear();
     setFindStatus(replaced === null ? uiStrings.replacementReviewStale : uiStrings.replacedMatches(replaced), replaced === null);
   });
 
@@ -265,6 +267,7 @@ export const createFindPanelController = (
   };
 
   const setFindStatus = (text: string, isError = false): void => {
+    if (isError) clearance.clear();
     elements.findStatus.textContent = text;
     elements.panel.classList.toggle('has-find-message', text.length > 10 || (regexActive && isError));
     elements.findStatus.classList.toggle('is-error', isError);
@@ -332,7 +335,7 @@ export const createFindPanelController = (
     return { caseSensitive: options.caseSensitive, wholeWord: false, regex };
   };
 
-  const updateFindStatusSummary = (): void => {
+  const updateFindStatusSummary = (restoreAnchor = false): void => {
     const editor = getEditor();
     if (!editor || !visible) {
       return;
@@ -341,9 +344,12 @@ export const createFindPanelController = (
     const query = elements.findInput.value;
     const signature = JSON.stringify([query, getSearchOptions(), regexActive]);
     if (signature !== searchSignature) {
+      clearance.clear();
       searchSignature = signature;
       activeSearchAnchor = null;
+      pendingFind = undefined;
     }
+    if (pendingFind !== editor) pendingFind = undefined;
     const searchOptions = optionsForOperation(editor);
     if (!searchOptions) return;
     editor.setSearchQuery(query, searchOptions);
@@ -354,17 +360,23 @@ export const createFindPanelController = (
       return;
     }
 
+    if (restoreAnchor && !pendingFind) editor.setSearchAnchor?.(activeSearchAnchor);
     if (editor.isSearchPending?.()) {
-      setFindStatus('');
+      if (!pendingFind) setFindStatus('');
       return;
+    }
+    if (pendingFind) {
+      activeSearchAnchor = editor.getSearchAnchor?.() ?? null;
+      pendingFind = undefined;
     }
     const total = editor.countMatches(query, searchOptions);
     if (!total) {
       setFindStatus(uiStrings.noMatches, true);
       return;
     }
-    setFindStatus(uiStrings.findMatches(total));
-    if (editor.getActivePreviewMatch?.()) clearance.schedule();
+    const index = editor.getActiveSearchIndex?.() ?? -1;
+    setFindStatus(index >= 0 && index < total ? `${index + 1}/${total}` : uiStrings.findMatches(total));
+    if (editor.getActivePreviewMatch?.() || activeSearchAnchor) clearance.schedule();
   };
 
   const refreshForModeChange = (): void => {
@@ -376,8 +388,7 @@ export const createFindPanelController = (
       if (!visible) return;
       const editor = getEditor();
       if (!editor || editor.isSearchReady?.() === false) return;
-      updateFindStatusSummary();
-      editor.setSearchAnchor?.(activeSearchAnchor);
+      updateFindStatusSummary(true);
       clearance.schedule();
     };
     surfaceRefreshFrame = window.requestAnimationFrame(() => {
@@ -393,6 +404,7 @@ export const createFindPanelController = (
     replacementReview.close();
     cancelSurfaceRefresh();
     activeSearchAnchor = null;
+    pendingFind = undefined;
     cancelRegex();
     visible = false;
     elements.panel.classList.remove('is-visible');
@@ -483,6 +495,13 @@ export const createFindPanelController = (
     }
     const searchOptions = { ...options, ...resolved };
     const result = backward ? editor.findPrevious(query, searchOptions) : editor.findNext(query, searchOptions);
+    // A windowed Preview resolves the destination in its document worker.
+    // Its provisional result is not a failed search.
+    if (editor.isSearchPending?.()) {
+      pendingFind = editor;
+      return true;
+    }
+    pendingFind = undefined;
     activeSearchAnchor = editor.getSearchAnchor?.() ?? null;
     return applyFindResult(result);
   };
@@ -518,6 +537,7 @@ export const createFindPanelController = (
       return true;
     }
 
+    clearance.clear();
     setFindStatus(result.total ? uiStrings.replacedRemaining(result.total) : uiStrings.replaced);
     return true;
   };
@@ -537,6 +557,8 @@ export const createFindPanelController = (
     const options = optionsForOperation(editor, true);
     if (!options) return false;
     const result = editor.replaceAll(query, elements.replaceInput.value, options);
+    activeSearchAnchor = null;
+    clearance.clear();
     if (!result.replaced) {
       setFindStatus(uiStrings.noMatches, true);
       return false;

@@ -280,7 +280,9 @@ function nextIndex(matches: readonly SearchMatchRange[], from: number, to: numbe
 export const editorSearch = {
   nextIndex,
   extension: [searchQueryField, searchAnchorField, searchSelectionField] as Extension,
-  highlightExtension: Prec.high([searchMatchField, searchHighlights]),
+  // Place the match inside syntax marks. Inline token colors can otherwise
+  // override the paired search foreground even when the parent is !important.
+  highlightExtension: [Prec.high(searchMatchField), Prec.highest(searchHighlights)],
   query: (state: EditorState) => state.field(searchQueryField),
   anchor: (state: EditorState) => state.field(searchAnchorField),
   matches: (state: EditorState) => state.field(searchMatchField),

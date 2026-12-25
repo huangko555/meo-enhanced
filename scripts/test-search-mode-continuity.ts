@@ -194,6 +194,41 @@ try {
 
   // The first heading cannot scroll any higher. A narrow panel covers the
   // match in all three modes, while a wide panel leaves it visible on the left.
+  const query = async (text: string) => {
+    await page.$eval('.find-input', (input, text) => {
+      (input as HTMLInputElement).value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }, text);
+    if (text) await waitForMatchCount(1);
+  };
+  const inset = (mode: string) => page.evaluate(mode => {
+    const root = mode === 'preview' ? document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.documentElement
+      : document.querySelector<HTMLElement>('.editor-host .cm-scroller')!;
+    return parseFloat(getComputedStyle(root).paddingTop);
+  }, mode);
+  const settle = () => page.evaluate(async () => { for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame); });
+  const navigate = async (mode: string, text: string) => {
+    await query(text);
+    const frames = await page.evaluate(async mode => {
+      document.querySelector<HTMLButtonElement>('.find-next')!.click();
+      const samples: { top: number; covered: boolean }[] = [];
+      for (let i = 0; i < 10; i++) {
+        await new Promise(requestAnimationFrame);
+        const frame = mode === 'preview' ? document.querySelector<HTMLIFrameElement>('.preview-frame') : null;
+        const mark = frame ? frame.contentDocument?.querySelector('.meo-preview-search-match.is-active')
+          : document.querySelector('.editor-host .meo-search-match-active');
+        if (!mark) continue;
+        const r = mark.getBoundingClientRect(), panel = document.querySelector('.find-panel')!.getBoundingClientRect();
+        const y = frame?.getBoundingClientRect().top ?? 0, x = frame?.getBoundingClientRect().left ?? 0;
+        if (r.height && r.bottom + y > panel.top && r.top + y < innerHeight) {
+          samples.push({ top: r.top + y, covered: r.right + x > panel.left && r.left + x < panel.right && r.top + y < panel.bottom });
+        }
+      }
+      return samples;
+    }, mode);
+    assert.ok(frames.length, mode + ': navigation must expose the match');
+    assert.ok(frames.every(sample => !sample.covered), mode + ': hit was painted under the panel ' + JSON.stringify(frames));
+  };
   for (const mode of ['preview', 'source', 'live']) {
     await page.setViewport({ width: 380, height: 550 });
     await page.click(`button[data-mode="${mode}"]`);
@@ -219,6 +254,45 @@ try {
     }, {}, mode);
     assert.deepEqual(await page.$eval('.find-panel', panel => panel.getBoundingClientRect().toJSON()), initial,
       mode + ': navigation must not move the panel');
+    const required = await inset(mode);
+    assert.ok(required > 0);
+    if (mode === 'source') {
+      await page.waitForSelector('.meo-mode-source .cm-line .meo-source-token');
+      assert.equal(await page.evaluate(() => {
+        const mark = document.querySelector<HTMLElement>('.meo-mode-source .meo-search-match-active')!;
+        const ink = getComputedStyle(mark).getPropertyValue('--meo-semantic-searchMatchActiveForeground');
+        const probe = document.createElement('span');
+        probe.style.color = ink;
+        return [mark, ...mark.querySelectorAll('*')].every(node => getComputedStyle(node).webkitTextFillColor === probe.style.color);
+      }), true, 'Source syntax colors must not override the search foreground');
+    }
+    await page.setViewport({ width: 1100, height: 550 });
+    await settle();
+    assert.equal(await inset(mode), 0, mode + ': widening must retire the first-line spacer');
+    await page.setViewport({ width: 380, height: 550 });
+    await settle();
+    assert.equal(await inset(mode), required, mode + ': narrowing restores only the clearance needed');
+    await navigate(mode, 'Section 65');
+    assert.equal(await inset(mode), 0, mode + ': a distant hit leaves no space above the document');
+    await navigate(mode, 'Section 0');
+    assert.equal(await inset(mode), required);
+    await page.$eval('.find-input', input => {
+      (input as HTMLInputElement).value = 'unmatched text';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelector('.find-status')?.textContent === 'No matches');
+    assert.equal(await inset(mode), 0, mode + ': an unmatched query must clear the previous inset');
+    await navigate(mode, 'Section 0');
+    if (mode !== 'preview') {
+      for (const [replacement, action] of [['Changed heading', 'Replace current match'], ['Section 0', 'Replace all matches']]) {
+        await page.$eval('.find-replace-row .find-input', (input, value) => { (input as HTMLInputElement).value = value; }, replacement);
+        await page.click('.find-replace-row [aria-label="' + action + '"]');
+        await settle();
+        assert.equal(await inset(mode), 0, mode + ': ' + action + ' must retire obsolete clearance');
+        await navigate(mode, replacement);
+        assert.ok(await inset(mode) > 0);
+      }
+    }
     await page.click('.find-close-button');
     assert.equal(await page.evaluate(mode => {
       const root = mode === 'preview' ? document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.documentElement

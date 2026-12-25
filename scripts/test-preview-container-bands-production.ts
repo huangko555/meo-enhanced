@@ -103,6 +103,61 @@ try {
       });
       await frames(page, 24);
       assert.ok((await state()).visible.some(text => text?.includes('Item 5999')));
+      stage = `${kind} narrow search across unmounted windows`;
+      await page.setViewport({ width: 380, height: 550 });
+      await page.click('[data-action="find"]');
+      await page.waitForSelector('.find-panel.is-visible');
+      await page.evaluate(() => {
+        const status = document.querySelector('.find-status')!;
+        (window as any).__searchErrors = [];
+        new MutationObserver(() => {
+          if (status.classList.contains('is-error')) (window as any).__searchErrors.push(status.textContent);
+        }).observe(status, { childList: true });
+      });
+      const find = async (query: string) => {
+        await page.$eval('.find-input', (input, query) => {
+          (input as HTMLInputElement).value = query;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }, query);
+        await page.focus('.find-input');
+        await page.keyboard.press('Enter');
+      };
+      for (const query of ['Added heading', 'Item 5990', 'Added heading']) {
+        await find(query);
+        await page.waitForFunction(query => {
+          const frame = document.querySelector<HTMLIFrameElement>('.preview-frame')!;
+          const doc = frame.contentDocument!;
+          const mark = doc.querySelector('.meo-preview-search-match.is-active');
+          const rect = mark?.getBoundingClientRect();
+          const panel = document.querySelector('.find-panel')!.getBoundingClientRect();
+          return mark?.textContent === query && rect && rect.top + frame.getBoundingClientRect().top >= panel.bottom
+            && rect.bottom <= frame.clientHeight;
+        }, { timeout: 10000 }, query);
+        await frames(page, 4);
+        const result = await page.evaluate(() => {
+          const root = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.documentElement;
+          return { windowed: root.dataset.meoPreviewLargeDocument, inset: parseFloat(getComputedStyle(root).paddingTop),
+            errors: (window as any).__searchErrors };
+        });
+        assert.equal(result.windowed, 'true');
+        assert.deepEqual(result.errors, [], 'A pending worker response must not flash a failed search');
+        assert.equal(result.inset > 0, query === 'Added heading', 'Only the obscured first heading needs clearance');
+      }
+      stage = `${kind} async search selection across modes`;
+      await find('Item 599');
+      await page.keyboard.press('Enter');
+      for (const [step, mode] of ['preview', 'source', 'preview'].entries()) {
+        if (step) await page.click(`button[data-mode="${mode}"]`);
+        await page.waitForFunction(mode => {
+          const current = mode === 'preview'
+            ? document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!
+              .querySelector('.meo-preview-search-match.is-active')?.closest('li,p')
+            : document.querySelector('.meo-mode-source .meo-search-match-active')?.closest('.cm-line');
+          return document.querySelector<HTMLElement>('#app')!.dataset.mode === mode
+            && current?.textContent?.includes('Item 5990') && document.querySelector('.find-status')!.textContent === '2/11';
+        }, { timeout: 10000 }, mode);
+      }
+      await page.click('.find-close-button');
       assert.deepEqual(host.errors, []);
     } finally { host.dispose(); await page.close(); }
   }

@@ -80,12 +80,15 @@ export function createPreviewDocumentSearch(manifest: PreviewDocumentManifest, d
       total = result.total; active = result.active; dirty = false;
       if (!reuseCounts) counts = result.blocks;
       if (active) anchor = { line: active.line, occurrence: active.occurrence };
-      publishVisibleAnchor(); drawRuler(reuseCounts); dependencies.onResultsChanged();
       if (steps && total) {
         const next = ((active?.index ?? (steps > 0 ? -1 : 0)) + steps % total + total) % total;
         steps = 0;
-        await run(next, true);
-      } else if (navigate && active && navigation === navigationGeneration && canRun()) {
+        // A queued navigation owns the result. Publishing the count-only
+        // response first would clear the pending selection in the Find panel.
+        return run(next, true);
+      }
+      publishVisibleAnchor(); drawRuler(reuseCounts); dependencies.onResultsChanged();
+      if (navigate && active && navigation === navigationGeneration && canRun()) {
         const target = active;
         await dependencies.viewport.ensure({ block: target.block, align: 'center',
           isCurrent: () => !disposed && revision === generation && navigation === navigationGeneration && canRun() });
@@ -126,6 +129,7 @@ export function createPreviewDocumentSearch(manifest: PreviewDocumentManifest, d
       isSearchReady: canRun,
       isSearchPending: () => dirty,
       countMatches: () => total,
+      getActiveSearchIndex: () => active?.index ?? -1,
       getSearchAnchor: () => anchor,
       setSearchAnchor(next: SearchMatchAnchor | null) {
         if (anchor?.line === next?.line && anchor?.occurrence === next?.occurrence) return;

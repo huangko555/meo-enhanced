@@ -662,7 +662,8 @@ html[data-editor-appearance='light'] .editor-notice {
 
 .find-panel.has-find-message { padding-bottom: 29px; }
 @media (max-width: 410px) {
-  .find-panel:has(.find-status:not(:empty)) { padding-bottom: 29px; }
+  /* Pending Preview results use the same row as their eventual count. */
+  .find-panel:has(.find-status:not(:empty), .find-input-wrap-with-status .find-input:not(:placeholder-shown)) { padding-bottom: 29px; }
   .find-panel .find-input-wrap-with-status .find-input { padding-right: 30px; }
   .find-panel .find-status { inset: calc(200% + 12px) auto auto 0; transform: none; white-space: nowrap; }
 }

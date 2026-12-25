@@ -372,6 +372,7 @@ export function createPreviewSearchController({
       isSearchReady: canRun,
       isSearchPending: () => dirty,
       countMatches: () => matches.length,
+      getActiveSearchIndex: () => activeIndex,
       getSearchAnchor: () => anchor,
       setSearchAnchor: (nextAnchor: SearchMatchAnchor | null) => {
         if (anchor?.line === nextAnchor?.line && anchor?.occurrence === nextAnchor?.occurrence) return;

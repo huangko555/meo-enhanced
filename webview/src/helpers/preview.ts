@@ -1034,6 +1034,7 @@ export function createPreviewController({
     isSearchReady: () => !showingOpeningSection() && searchTarget().isSearchReady(),
     isSearchPending: () => showingOpeningSection() && hasPendingRequest || searchTarget().isSearchPending(),
     countMatches: () => searchTarget().countMatches(),
+    getActiveSearchIndex: () => searchTarget().getActiveSearchIndex(),
     getSearchAnchor: () => searchAnchor = searchTarget().getSearchAnchor(),
     setSearchAnchor(anchor) { searchAnchor = anchor; searchTarget().setSearchAnchor(anchor); },
     findNext(text, options) { searchAdapter.setSearchQuery(text, options); return searchTarget().findNext(text, options); },

@@ -2038,8 +2038,8 @@ function* createEditorSteps({
     // On a settled document the selection transaction can retire the previous
     // source and reveal the new one together with the table and search marks.
     // Pending input still owns its presentation until the parser catches up.
-    const revealNow = currentMode === 'live' && !isLiveInputDerivedWorkPending(view.state)
-      && markdownStructureAvailable(view.state) && isLiveInputDerivedWorkReady(view.state, view);
+    const revealNow = currentMode === 'source' || (!isLiveInputDerivedWorkPending(view.state)
+      && markdownStructureAvailable(view.state) && isLiveInputDerivedWorkReady(view.state, view));
     view.dispatch({
       selection: { anchor: from, head: to },
       annotations: Transaction.userEvent.of('select.search'),
@@ -2075,7 +2075,8 @@ function* createEditorSteps({
         y: 'center-if-outside', schedule: revealNow ? 'immediate' : 'next-frame'
       }, isRevealCurrent);
     }
-    // Commit the source height, gutter and navigation measurement together.
+    // Source has no Live decoration handoff. Mount its destination together
+    // with the selection so Find can measure clearance before the first paint.
     if (revealNow) flushEditorLayout(view);
     if (focusEditor && !restoredTable && !tableNode) {
       view.focus();
@@ -2917,10 +2918,10 @@ function* createEditorSteps({
       liveShikiSession,
       sourcePreparationCompartment.of(lightweightSourceSyntax ? [] : sourceSyntaxPreparation),
       createHtmlSourceEditing(getHtmlEditingRange, supportedHtmlTags),
+      editorSearch.highlightExtension,
       modeCompartment.of(startMode === 'live' ? [shikiCodeHighlight, ...liveModeExtensions({ largeDocument: boundedEditorWork, language: modeLanguage() })] : sourceMode(boundedEditorWork, lightweightSourceSyntax, modeLanguage())),
       editorSearch.extension,
       historySelectionAdapter.extension,
-      editorSearch.highlightExtension,
       diagnosticDataField,
       diagnosticField,
       createEditorScrollOwnership(),
@@ -3965,18 +3966,18 @@ function* createEditorSteps({
       view, gitOverviewDerivedConsumer, operation
     )
   });
+  const getActiveSearchIndex = () => {
+    const selection = view.state.selection.main;
+    const active = editorSearch.anchor(view.state);
+    return editorSearch.selectedMatchIndex(editorSearch.matches(view.state), active?.start ?? selection.from, active?.end ?? selection.to);
+  };
   searchOverviewRuler = createSearchOverviewRulerController({
     view,
     scheduleDerived: (operation) => requestLiveInputDerivedWork(
       view, searchOverviewDerivedConsumer, operation
     ),
     getMatches: () => editorSearch.matches(view.state),
-    getActiveMatch: () => {
-      const matches = editorSearch.matches(view.state);
-      const selection = view.state.selection.main;
-      const active = editorSearch.anchor(view.state);
-      return matches[editorSearch.selectedMatchIndex(matches, active?.start ?? selection.from, active?.end ?? selection.to)];
-    }
+    getActiveMatch: () => editorSearch.matches(view.state)[getActiveSearchIndex()]
   });
   syncModeClasses();
   syncGitGutterVisibility();
@@ -4242,11 +4243,10 @@ function* createEditorSteps({
       const host = view.dom.closest<HTMLElement>('.editor-host');
       return !editorDestroyed && !host?.hidden && !host?.inert;
     },
+    getActiveSearchIndex,
     getSearchAnchor(): SearchMatchAnchor | null {
       const matches = editorSearch.matches(view.state);
-      const selection = view.state.selection.main;
-      const active = editorSearch.anchor(view.state);
-      const index = editorSearch.selectedMatchIndex(matches, active?.start ?? selection.from, active?.end ?? selection.to);
+      const index = getActiveSearchIndex();
       if (index < 0) return null;
       const line = view.state.doc.lineAt(matches[index]!.start);
       return { line: line.number, occurrence: index - editorSearch.firstMatchStartingAtOrAfter(matches, line.from) };

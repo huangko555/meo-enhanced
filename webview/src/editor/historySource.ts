@@ -12,7 +12,7 @@ export function createHistorySource<T>(parent: HTMLElement, text: string, syntax
     // CodeMirror rewrites the editor class list on focus changes.
     EditorView.editorAttributes.of({ class: 'meo-mode-source' }),
     EditorView.contentAttributes.of({ tabindex: '0', 'aria-readonly': 'true' }),
-    syntax, changes.of([]), editorSearch.extension, editorSearch.highlightExtension
+    editorSearch.highlightExtension, syntax, changes.of([]), editorSearch.extension
   ] });
   const { doc } = view.state;
   let headings: T[] | null = null;
