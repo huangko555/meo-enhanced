@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
+import { closeTestBrowser, launchTestBrowser, serveBrowserFixture } from './browser-test-helpers';
 import { checkBlockMenuOverflow, checkShortBlockMenu } from './block-menu-checks';
 import exportRuntime from '../src/export/runtime';
 import { createPreviewDocument } from '../src/export/previewDocument';
@@ -12,14 +12,14 @@ const build = await Bun.build({ entrypoints: ['scripts/test-preview-code-update-
 assert.ok(build.success, build.logs.map(String).join('\n'));
 let release = () => {}, hold = false, fail = false, failJump = false, recovered = false, tall = false;
 let lateImage = Promise.resolve(), releaseLateImage = () => {};
-const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+const server = serveBrowserFixture(async request => {
   const url = new URL(request.url);
   if (url.pathname === '/late.svg') await lateImage;
   if (url.searchParams.has('meoReload') && hold) await new Promise<void>(resolve => { release = resolve; });
   if ((url.searchParams.has('meoReload') && (fail || failJump && url.pathname === '/jump.svg')) || (url.pathname === '/broken.svg' && !recovered)) return new Response('', { status: 404 });
   return new Response(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="${tall ? 420 : 240}"><rect width="640" height="100%" fill="#4579ad"/><text x="32" y="80" fill="white" font-size="36">Image detail</text></svg>`,
     { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' } });
-} });
+});
 const browser = await launchTestBrowser();
 const output = '.local/probes/preview-image-actions';
 fs.mkdirSync(output, { recursive: true });
@@ -519,7 +519,12 @@ try {
       await page.evaluate((text, layout) => (window as any).__previewController.requestRender(text, { layout }), wikiText, layout);
       await waitImage('wiki.svg');
       await waitImage('signed');
-      await frame.waitForFunction(() => document.querySelector<HTMLImageElement>('img[alt=native]')?.naturalHeight === 240);
+      // Poll from the owning page just like waitImage. A refresh can suspend
+      // iframe animation-frame polling even after the new image has decoded.
+      const waitNativeHeight = (height: number) => page.waitForFunction(expected =>
+        document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument
+          ?.querySelector<HTMLImageElement>('img[alt=native]')?.naturalHeight === expected, {}, height);
+      await waitNativeHeight(240);
       const remoteCount = remoteRequests();
       const signed = await frame.$eval('img[alt="signed"]', image => image.src);
       assert.equal(signed, signedUrl, 'a previous manual batch must not modify newly mounted signed URLs after disk reload');
@@ -530,7 +535,7 @@ try {
         return scope.__previewController.requestRender(text, { layout, force: true, preserveViewport: true });
       }, wikiText, layout);
       await waitImage('wiki.svg', 420);
-      await frame.waitForFunction(() => document.querySelector<HTMLImageElement>('img[alt=native]')?.naturalHeight === 420);
+      await waitNativeHeight(420);
       assert.equal(await frame.$eval('img[alt="signed"]', image => image.src), signed);
       assert.equal(remoteRequests(), remoteCount, 'same-text disk reload preserves the signed network image');
       await clickAction('wiki.svg', 'address');

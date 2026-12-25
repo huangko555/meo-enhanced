@@ -1449,7 +1449,14 @@ export function createPreviewController({
           && interaction === viewportInteractionGeneration && activePreviewScrollbarPointers.size === 0) restore?.();
       }
       const restore = slot.restore;
-      if (restore?.isCurrent()) {
+      // Mounting a cold linked destination can itself commit several resource
+      // batches. Their reading anchors still describe the old window and must
+      // not replace the in-flight Source projection before ensure() resolves.
+      const pending = pendingWindowPosition;
+      const linkedDestination = !documentChange && pending?.readingFlow
+        && pending.generation === frameGeneration && pending.interaction === viewportInteractionGeneration
+        && pending.ownerIsCurrent?.() !== false;
+      if (restore?.isCurrent() && !linkedDestination) {
         restoreTopLine(
           restore.line,
           restore.lineOffset,

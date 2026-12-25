@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { assessLargeDocument } from '../src/foundation/largeDocument';
 import { browser as initialBrowser, server, open } from './input-presentation-test-helpers';
-import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
+import { closeTestBrowser, launchTestBrowser, serveBrowserFixture } from './browser-test-helpers';
 
 const requests: string[] = [], resolutions: string[] = [];
 const network: { source: string; phase: string; time: number }[] = [];
 let heldImage = Promise.resolve(), releaseHeldImage = () => {};
-const assets = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+const assets = serveBrowserFixture(async request => {
   requests.push(new URL(request.url).pathname);
   network.push({ source: new URL(request.url).pathname, phase: 'request', time: Date.now() });
   if (new URL(request.url).pathname === '/held.svg') await heldImage;
@@ -15,7 +15,7 @@ const assets = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) 
   network.push({ source: new URL(request.url).pathname, phase: 'response', time: Date.now() });
   return new Response('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="260"><rect width="640" height="260" fill="#35678a"/><text x="30" y="120" fill="white">Prepared image</text></svg>',
     { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store', 'Timing-Allow-Origin': '*' } });
-} });
+});
 const paragraph = (id: string) => `Reading ${id}. ${'Stable prose with mixed 中文 text and **emphasis**. '.repeat(5)}\n\n`;
 const fixture = (large: boolean) => Array.from({ length: 24 }, (_, index) => paragraph(`opening-${index}`)).join('')
   + Array.from({ length: 8 }, (_, index) => [
@@ -43,6 +43,10 @@ try {
     const text = fixture(large);
     assert.equal(assessLargeDocument(text).windowedPreview, large);
     const page = await browser.newPage();
+    const failedRequests: string[] = [];
+    page.on('requestfailed', request => {
+      if (request.url().startsWith(assets.url.href)) failedRequests.push(`${request.url()} ${request.failure()?.errorText}`);
+    });
     let renderRequestedAt = 0;
     if (coldWorker) await page.evaluateOnNewDocument(() => {
       const nativeFetch = window.fetch;
@@ -124,7 +128,7 @@ try {
         return { key, frames: visible.length, ready: ready.length, initialBlank: ready.length ? visible.indexOf(ready[0]!) : visible.length,
           firstVisible: visible[0]?.time, lastVisible: visible.at(-1)?.time, firstReady: anyReady?.time };
       }).filter(entry => entry.frames >= 8);
-      reports.push({ large, coldWorker, entries, requests: [...requests], errors: host.errors,
+      reports.push({ large, coldWorker, entries, requests: [...requests], failedRequests, errors: host.errors,
         blankCode: moving.flatMap(sample => sample.targets.filter(target => target.kind === 'code' && !target.ready)
           .map(target => ({ time: sample.time, ...target }))),
         network: network.map(event => ({ ...event, time: event.time - observation.origin })) });

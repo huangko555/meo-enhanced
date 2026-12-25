@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { launchTestBrowser } from './browser-test-helpers';
+import { launchTestBrowser, serveBrowserFixture } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
 import { previewPresets } from '../src/foundation/previewPresets';
 import { createPreviewPresetLibrary, type StoredPreviewPreset } from '../src/host/customPreviewPresets';
@@ -21,12 +21,12 @@ const presets = [...previewPresets, example];
 const wideSvg = readFileSync('scripts/fixtures/github-readme/wide.svg', 'utf8');
 let release = () => {};
 let held = Promise.resolve();
-const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+const server = serveBrowserFixture(async request => {
   await held;
   return new Response(new URL(request.url).pathname === '/wide.svg' ? wideSvg
     : '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"/>',
     { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' } });
-} });
+});
 const browser = await launchTestBrowser();
 let caseNumber = 0;
 try {
