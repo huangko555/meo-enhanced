@@ -202,10 +202,26 @@ async function main(): Promise<void> {
       await waitForFrames(page, 12);
 
       const initialHeading = await page.$eval('.outline-item.is-visible-first', (element) => element.textContent?.trim() ?? '');
+      await page.hover('.outline-content');
+      await page.mouse.wheel({ deltaY: 600 });
+      await page.waitForFunction(() => document.querySelector('.outline-content')!.scrollTop > 400);
+      await waitForFrames(page, 4);
+      const manualTop = await page.$eval('.outline-content', element => element.scrollTop);
+      // A late scroll notification for the same section must not undo manual navigation.
+      await page.evaluate(() => (window as any).__outlineEditor.getScrollElement().dispatchEvent(new Event('scroll')));
+      await waitForFrames(page, 4);
+      if (await page.$eval('.outline-content', element => element.scrollTop) !== manualTop) {
+        throw new Error(`A late ${mode} scroll took over the manually scrolled outline`);
+      }
       await page.evaluate(() => (window as any).__outlineEditor.scrollToLine(121, 'top'));
       await waitForFrames(page, 12);
       const scrolledHeading = await page.$eval('.outline-item.is-visible-first', (element) => element.textContent?.trim() ?? '');
-      if (initialHeading === scrolledHeading || scrolledHeading !== 'Heading 13') {
+      const inView = await page.$eval('.outline-item.is-visible-first', item => {
+        const pane = item.closest('.outline-content')!.getBoundingClientRect();
+        const row = item.getBoundingClientRect();
+        return row.top >= pane.top && row.bottom <= pane.bottom;
+      });
+      if (initialHeading === scrolledHeading || scrolledHeading !== 'Heading 13' || !inView) {
         throw new Error(`Outline did not follow ${mode} scrolling: ${JSON.stringify({ initialHeading, scrolledHeading })}`);
       }
 

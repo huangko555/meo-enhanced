@@ -209,7 +209,8 @@ export function createOutlineController({
     return true;
   }
   let activeHeadingIndex = -1;
-  let visibleHeadingIndexes = new Set<number>();
+  let visibleHeadingIndexes: number[] = [];
+  let followedScrollTop = 0;
   let boundScrollElement: EventTarget | null = null;
   let scrollFrame = 0;
   let headingRefreshTimer: number | null = null;
@@ -284,7 +285,7 @@ export function createOutlineController({
   const highlightVisibleHeadings = (followContent = true) => {
     if (windowed && rowOffsets.length) {
       if (followContent) {
-        const indexes = [...visibleHeadingIndexes].map(expandedHeadingIndex).filter((index): index is number => index !== undefined);
+        const indexes = visibleHeadingIndexes.map(expandedHeadingIndex).filter((index): index is number => index !== undefined);
         if (!indexes.length) {
           const index = expandedHeadingIndex(activeHeadingIndex);
           if (index !== undefined) indexes.push(index);
@@ -325,7 +326,10 @@ export function createOutlineController({
       visibleRangeHighlight.style.height = `${Math.ceil(bottom - top)}px`;
       visibleRangeHighlight.hidden = false;
     }
-    if (followContent) scrollItemsIntoView(visibleItems);
+    if (followContent) {
+      scrollItemsIntoView(visibleItems);
+      followedScrollTop = outlineContent.scrollTop;
+    }
   };
 
   const updateActiveHeadings = () => {
@@ -333,7 +337,7 @@ export function createOutlineController({
     const editor = getEditor();
     if (!editor) return false;
     const visibleRange = editor.getVisibleDocumentRange();
-    visibleHeadingIndexes = new Set(visibleOutlineHeadingIndexes(currentOutlineHeadings, headingLines, visibleRange));
+    visibleHeadingIndexes = visibleOutlineHeadingIndexes(currentOutlineHeadings, headingLines, visibleRange);
     if (!visibleRange) {
       activeHeadingIndex = -1;
       return true;
@@ -350,8 +354,12 @@ export function createOutlineController({
   };
 
   const refreshActive = () => {
+    const previousFirst = visibleHeadingIndexes[0] ?? activeHeadingIndex;
     if (!visible || !updateActiveHeadings()) return;
-    highlightVisibleHeadings();
+    // Delayed layout corrections can scroll the body again after a user has
+    // scrolled the outline. Update the highlight without taking their place.
+    const first = visibleHeadingIndexes[0] ?? activeHeadingIndex;
+    highlightVisibleHeadings(first !== previousFirst || outlineContent.scrollTop === followedScrollTop);
   };
 
   const bindScroll = () => {
