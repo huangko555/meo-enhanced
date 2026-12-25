@@ -9,7 +9,7 @@ import { sanitizeHtmlStylesheet } from './htmlStyle';
 import { exportAssetMimeType } from '../export/assetPaths';
 import { safeDecodeURIComponent } from '../agents/resourceMatching';
 import { WIKI_IMAGE_SCHEME, WIKI_LINK_SCHEME, wikiTargetFromImageSrc } from '../foundation/wikiReference';
-import { resolveWikiResource } from '../host/wikiResources';
+import { resolveWikiResource, type WikiResourceResolution } from '../host/wikiResources';
 import { canResolveImageFromRoot, getImagePathCandidates } from '../host/imagePaths';
 import { normalizeLinkDestination, isLikelyLocalLinkDestination, isLocalImagePath } from '../foundation/linkDestination';
 import { markdownPathTarget, resolveMarkdownReference } from '../host/markdownPathTargets';
@@ -31,23 +31,38 @@ export async function openExternalLink(rawHref: string): Promise<void> {
   }
 }
 
-async function resolveImageFile(rawUrl: string, documentUri: vscode.Uri) {
+async function resolveImageFile(rawUrl: string, documentUri: vscode.Uri): Promise<WikiResourceResolution> {
   const wikiTarget = wikiTargetFromImageSrc(rawUrl);
-  return wikiTarget === null ? resolveLocalImageTargetUri(rawUrl, documentUri)
-    : (await resolveWikiResource(wikiTarget, documentUri)).uri;
+  return wikiTarget === null ? { uri: await resolveLocalImageTargetUri(rawUrl, documentUri) ?? undefined }
+    : resolveWikiResource(wikiTarget, documentUri);
+}
+
+export class ImagePathCopyError extends Error {
+  constructor(readonly reason: 'unavailable' | 'ambiguous' | 'lookup' | 'clipboard') {
+    super('Image path copy failed (' + reason + ')');
+  }
 }
 
 export async function copyImageAbsolutePath(rawUrl: string, documentUri: vscode.Uri): Promise<void> {
-  const uri = await resolveImageFile(rawUrl, documentUri);
-  if (uri?.scheme !== 'file' || !path.isAbsolute(uri.fsPath)
-    || !((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.File)) {
-    throw new Error('Image file unavailable');
+  let file: string;
+  try {
+    const { uri, candidates, issue } = await resolveImageFile(rawUrl, documentUri);
+    if (candidates?.length) throw new ImagePathCopyError('ambiguous');
+    if (issue) throw new ImagePathCopyError('lookup');
+    if (uri?.scheme !== 'file' || !path.isAbsolute(uri.fsPath)
+      || !((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.File)) {
+      throw new ImagePathCopyError('unavailable');
+    }
+    file = uri.fsPath;
+  } catch (error) {
+    throw error instanceof ImagePathCopyError ? error : new ImagePathCopyError('unavailable');
   }
-  await vscode.env.clipboard.writeText(uri.fsPath);
+  try { await vscode.env.clipboard.writeText(file); }
+  catch { throw new ImagePathCopyError('clipboard'); }
 }
 
 export async function openImageExternally(rawUrl: string, documentUri: vscode.Uri): Promise<void> {
-  const localImageUri = await resolveImageFile(rawUrl, documentUri);
+  const { uri: localImageUri } = await resolveImageFile(rawUrl, documentUri);
   if (localImageUri) {
     await openLocalImageWithSystemApp(localImageUri);
     return;

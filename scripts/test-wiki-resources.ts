@@ -42,6 +42,7 @@ const opened: string[] = [];
 const openRoutes: Array<{ command: string; editor: unknown }> = [];
 const warnings: string[] = [];
 const copiedPaths: string[] = [];
+let denyClipboard = false;
 let overflow: 'none' | 'assets' | 'all' = 'none';
 let standaloneAssets = false;
 let excludePrivate = true;
@@ -51,7 +52,10 @@ let workspaceEnabled = true;
 mock.module('vscode', () => ({
   Uri: { file: URI.file, parse: URI.parse, joinPath: Utils.joinPath },
   FileType: { File: 1, Directory: 2, SymbolicLink: 64 },
-  env: { language: 'zh-cn', clipboard: { writeText: async (value: string) => { copiedPaths.push(value); } } },
+  env: { language: 'zh-cn', clipboard: { writeText: async (value: string) => {
+    if (denyClipboard) throw new Error('Clipboard busy');
+    copiedPaths.push(value);
+  } } },
   RelativePattern: class { constructor(readonly baseUri: URI, readonly pattern: string) {} },
   CancellationTokenSource: class {
     private cancellationState = { isCancellationRequested: false };
@@ -172,8 +176,14 @@ try {
   }
   const writes = copiedPaths.length;
   for (const source of ['missing.png', 'assets', wikiImageSrc('same.png'), 'https://example.com/image.png', 'data:image/png;base64,AA==']) {
-    await assert.rejects(copyImageAbsolutePath(source, document as never));
+    await assert.rejects(copyImageAbsolutePath(source, document as never), {
+      reason: source === wikiImageSrc('same.png') ? 'ambiguous' : 'unavailable'
+    });
   }
+  denyClipboard = true;
+  try {
+    await assert.rejects(copyImageAbsolutePath(image.toString(), document as never), { reason: 'clipboard' });
+  } finally { denyClipboard = false; }
   assert.equal(copiedPaths.length, writes, 'unresolved, ambiguous or non-file targets must leave the clipboard intact');
 
   const resources = await resolveDocumentWikiResources(source + '\n\n![[same.png]]', document as never);
@@ -253,6 +263,8 @@ try {
   const incomplete = await resolveWikiResource('missing.png', document as never);
   assert.match(incomplete.issue!, /未完成/);
   assert.ok(!incomplete.uri, 'an incomplete index cannot claim a unique match');
+  await assert.rejects(copyImageAbsolutePath(wikiImageSrc('missing.png'), document as never), { reason: 'lookup' });
+  assert.equal(copiedPaths.length, writes);
   assert.ok((await resolveWikiResource('./assets/图片 50%🖼️.png', document as never)).uri, 'explicit paths work even when an index is too large');
   console.log('Wiki syntax, vault lookup, conflicts, invalidation, Preview and export checks passed');
 } finally {

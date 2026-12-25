@@ -69,6 +69,7 @@ import { selectInitialEditorMode } from '../application/largeDocumentPolicy';
 import { openingMermaidHints, shouldPrepareOpeningMath } from './webviewResourceHints';
 import {
   copyImageAbsolutePath,
+  ImagePathCopyError,
   openImageExternally,
   openLink,
   resolveImageSearchRoots,
@@ -1425,10 +1426,18 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       case 'copyImageAbsolutePath':
         try {
           await copyImageAbsolutePath(raw.url, documentUri);
-        } catch {
-          void vscode.window.showErrorMessage(getUiLanguage() === 'zh-CN'
-            ? '无法复制图片的绝对路径，请检查图片是否指向可访问的本地文件。'
-            : 'Could not copy the absolute path. Check that the image points to an accessible local file.');
+        } catch (error) {
+          const zh = getUiLanguage() === 'zh-CN';
+          const reason = error instanceof ImagePathCopyError ? error.reason : 'unavailable';
+          void vscode.window.showErrorMessage({
+            clipboard: zh ? '无法将图片路径写入剪贴板，请重试。' : 'Could not write the image path to the clipboard. Try again.',
+            ambiguous: zh ? '有多张同名图片，请在 Wiki 引用中补全路径后再复制。'
+              : 'Multiple images match this Wiki reference. Specify the path before copying.',
+            lookup: zh ? '未能完成 Wiki 图片查找，请重试或在引用中指定路径。'
+              : 'Could not finish the Wiki image lookup. Try again or specify the path.',
+            unavailable: zh ? '无法复制图片的绝对路径，请检查图片是否指向可访问的本地文件。'
+              : 'Could not copy the absolute path. Check that the image points to an accessible local file.'
+          }[reason]);
         }
         return;
       case 'resolveHtmlStyles': {
