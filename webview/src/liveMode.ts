@@ -4613,6 +4613,9 @@ type PendingReadingOrigin = {
   state: EditorState;
   changes: ChangeDesc;
   cellsOnly: boolean;
+  // The latest window stays in the accepted source coordinates. Each jump
+  // retires its measured widgets without retaining intermediate editor states.
+  reading?: { band: SourceRange; decorations: DecorationSet };
   input?: { band: SourceRange; decorations: DecorationSet; markers: ReadingGutters };
 };
 const pendingReadingOrigins = new WeakMap<EditorState, PendingReadingOrigin>();
@@ -4635,7 +4638,7 @@ function carryPendingReadingOrigin(transaction: Transaction) {
   const state = prior?.state ?? before;
   const changes = prior ? prior.changes.composeDesc(transaction.changes) : transaction.changes.desc;
   const cellsOnly = (prior?.cellsOnly ?? true) && isTableCellContentTransaction(transaction);
-  pendingReadingOrigins.set(transaction.state, { state, changes, cellsOnly });
+  pendingReadingOrigins.set(transaction.state, { state, changes, cellsOnly, reading: cellsOnly ? prior?.reading : undefined });
 }
 
 // Undo followed by Redo can restore the exact original text while its
@@ -4790,19 +4793,22 @@ function projectPendingReadingWindow(decorations: DecorationSet, transaction: Tr
   }
   const { source, changes, tree, next, sourceBand } = target;
   return withMarkdownSyntaxSnapshot(source, tree, () => {
-    const previous = livePresentationWindow(source, tree);
+    const cells = changes && origin?.cellsOnly ? { changes, doc: state.doc } : undefined;
+    const reading = cells ? origin?.reading : undefined;
+    const previous = livePresentationWindow(source, tree, reading?.band);
     if (!previous) return;
     const { scope } = next;
-    const original = source.field(liveDecorationField);
+    const original = reading?.decorations ?? source.field(liveDecorationField);
     const ranges = buildDecorationRanges(source, original, undefined, scope, sourceBand).ranges;
     const projected = replaceLivePresentationRanges(original, scope.from, scope.to, ranges);
-    const advanced = next.advance(projected, previous, original);
+    const advanced = next.advance(projected, previous, original, cells);
     if (!advanced) return;
     const mapped = changes ? mapStableLiveDecorations(advanced, changes, state)?.decorations : advanced;
     if (!mapped) return;
     const priorBand = getLivePresentationBand(transaction.startState);
-    if (!transaction.docChanged && origin && !origin.input && priorBand) pendingReadingOrigins.set(state, { ...origin,
-      input: { band: priorBand, decorations, markers: {
+    if (!transaction.docChanged && origin && priorBand) pendingReadingOrigins.set(state, { ...origin,
+      reading: cells ? { band: sourceBand, decorations: advanced } : undefined,
+      input: origin.input ?? { band: priorBand, decorations, markers: {
         live: transaction.startState.field(liveLineNumberMarkerField), styled: transaction.startState.field(styledLineNumberMarkerField)
       } } });
     liveDecorationMetadata.set(transaction.state, { complete: false });

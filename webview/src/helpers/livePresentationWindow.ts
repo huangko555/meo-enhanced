@@ -1,4 +1,4 @@
-import type { EditorState, Range, Text } from '@codemirror/state';
+import type { ChangeDesc, EditorState, Range, Text } from '@codemirror/state';
 import { Decoration, type DecorationSet, type WidgetType } from '@codemirror/view';
 import { IterMode, type Tree } from '@lezer/common';
 import { getLivePresentationBand, createLiveViewportPlaceholder, isLiveViewportPlaceholder, restrictLiveWidgetPresentation } from './liveViewportPresentation';
@@ -15,6 +15,7 @@ import { replaceLivePresentationRanges, updateLivePresentationRanges } from '../
 type Bounds = { from: number; to: number };
 type Scope = Bounds & { fromLine: number; toLine: number };
 type Block = Bounds & { block: LiveRenderedBlock };
+type CellProjection = { changes: ChangeDesc; doc: Text };
 const estimatedWidgets = new WeakSet<WidgetType>();
 const widgetSources = new WeakMap<WidgetType, Bounds & { doc: Text; preview: boolean }>();
 const blockIndexes = new WeakMap<readonly LiveRenderedBlock[], { doc: Text; roots: Block[]; index: RangeIndex<Block> }>();
@@ -27,7 +28,8 @@ type PresentationWindow = {
     changed: readonly Bounds[]): DecorationSet | undefined;
   refreshWidgets(decorations: DecorationSet, previous: EditorState,
     build: (scope: Scope) => Range<Decoration>[]): DecorationSet | undefined;
-  advance(decorations: DecorationSet, previous: PresentationWindow, previousDecorations: DecorationSet): DecorationSet | undefined;
+  advance(decorations: DecorationSet, previous: PresentationWindow, previousDecorations: DecorationSet,
+    cells?: CellProjection): DecorationSet | undefined;
 };
 const windowInputs = new WeakMap<PresentationWindow, { doc: Text; tree: Tree; blocks: object; details: object }>();
 
@@ -146,10 +148,13 @@ export function livePresentationWindow(state: EditorState, tree: Tree, band = ge
   const first = state.doc.lineAt(from), last = state.doc.lineAt(to);
   const scope: Scope = { from: first.from, to: last.to, fromLine: first.number, toLine: last.number };
   const intersects = (start: number, end: number) => start <= scope.to && end >= scope.from;
-  const remember = (range: Range<Decoration>) => {
-    const widget = range.value.spec.widget as WidgetType | undefined;
-    if (widget && !estimatedWidgets.has(widget)) widgetSources.set(widget, { from: range.from, to: range.to, doc: state.doc,
-      preview: hasRenderedBlockPreview(widget) });
+  const remember = ({ from, to, value }: Range<Decoration>, cells?: CellProjection) => {
+    const widget = value.spec.widget as WidgetType | undefined;
+    if (!widget || estimatedWidgets.has(widget)) return;
+    widgetSources.set(widget, {
+      from: cells ? cells.changes.mapPos(from, -1) : from, to: cells ? cells.changes.mapPos(to, 1) : to,
+      doc: cells?.doc ?? state.doc, preview: hasRenderedBlockPreview(widget)
+    });
   };
   // Only unmeasured placeholders are interchangeable. Mounted widgets can
   // carry a measured height which must stay attached to its own source.
@@ -195,11 +200,22 @@ export function livePresentationWindow(state: EditorState, tree: Tree, band = ge
     return input && input.doc === state.doc && input.tree === markdownStructureIdentity(tree)
       && input.blocks === blocks && input.details === details;
   };
-  const retire = (root: Block, previous: DecorationSet) => {
-    let widget: WidgetType | undefined;
+  const retire = (root: Block, previous: DecorationSet, cells?: CellProjection) => {
+    let replacement: Decoration | undefined;
     previous.between(root.from, root.to, (from, to, value) => {
-      if (from === root.from && to === root.to && value.spec.widget) widget = value.spec.widget;
+      if (from === root.from && to === root.to && value.spec.widget) replacement = value;
     });
+    const widget = replacement?.spec.widget as WidgetType | undefined;
+    // Both callers proved the same source window. A mounted table at these
+    // exact bounds owns its height even if a local rebuild replaced the widget.
+    // A pending batch can edit several tables before the Worker responds.
+    // Attach the mapped source to the new placeholder, never to a checkpoint.
+    if (root.block.kind === 'table' && replacement?.spec.meoTable && widget && !isLiveViewportPlaceholder(widget)) {
+      const range = Decoration.replace({ block: true,
+        widget: createLiveViewportPlaceholder(widget.estimatedHeight, widget) }).range(root.from, root.to);
+      remember(range, cells);
+      return range;
+    }
     return placeholder(root, widget);
   };
   const result: PresentationWindow = {
@@ -322,13 +338,13 @@ export function livePresentationWindow(state: EditorState, tree: Tree, band = ge
       }
       return next;
     },
-    advance(decorations, previous, previousDecorations) {
+    advance(decorations, previous, previousDecorations, cells) {
       if (!sameSource(previous)) return;
       if (scope.from === previous.scope.from && scope.to === previous.scope.to) return decorations;
       const retired: Range<Decoration>[] = [];
       index.between(previous.scope.from, previous.scope.to, root => {
         if (intersects(root.from, root.to)) return;
-        retired.push(retire(root, previousDecorations));
+        retired.push(retire(root, previousDecorations, cells));
       }, true);
       // Only the old reading band can contain live presentation to retire.
       // Layered updates retain all distant height points and RangeSet chunks.

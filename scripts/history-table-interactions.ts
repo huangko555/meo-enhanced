@@ -215,16 +215,19 @@ export async function checkPendingReading() {
     ['merge', ['Join the next line\n', '']], ['undo-enter', ['Paragraph 85', '']],
     ['enter', ['Paragraph 85', '\n']], ['fence', ['Paragraph 85', '```\n']]
   ]);
-  for (const mode of ['cell-transfer', 'cell-continue', 'cell-switch', ...precedingInput.keys(),
+  for (const mode of ['cell-transfer', 'cell-sequence', 'cell-continue', 'cell-switch', ...precedingInput.keys(),
     'return', 'edit', 'undo-wheel', 'undo-click', 'undo-ime']) {
-    const adjacent = mode === 'cell-transfer';
+    const sequence = mode === 'cell-sequence';
+    const adjacent = mode === 'cell-transfer' || sequence;
     const startTables = adjacent ? table('Tool', 2) + '\n| Extra | Value |\n| --- | --- |\n| Middle | Entry |\n' : table('Tool');
     const text = [paragraphs(0, 85), '', '## Section title', '', '> Quote here and more.', '',
       '- [ ] Task item', '', 'Some **formatted** prose.', '',
       '📖 混排段文字，含 `code`、[链接](abc)、$x^2$ 与 ~~删除线~~。', '',
       'Join the next line', 'here.', '', paragraphs(85, 175),
       '## Target heading', startTables, '', paragraphs(300, 350),
-      '> **User target** original content.', '', '## Start heading', table('Start'), '', paragraphs(700, 8200)].join('\n');
+      '> **User target** original content.', '', '## Start heading', table('Start'), '',
+      ...(sequence ? [paragraphs(700, 350), '## Fourth heading', table('Fourth', 3), '', paragraphs(1050, 7850)]
+        : [paragraphs(700, 8200)])].join('\n');
     assert.ok(assessLargeDocument(text).boundedEditorWork);
     const origin = text.indexOf('Paragraph 85 ') + 12, target = text.indexOf('User target') + 'User target'.length;
     const insert = (pos: number, value: string) => text.slice(0, pos) + value + text.slice(pos);
@@ -240,7 +243,11 @@ export async function checkPendingReading() {
         }, anchor);
         await frames(page, 15);
       };
-      const read = () => page.evaluate(() => {
+      // These edits stay inside cells. Track each original table by line,
+      // even after an earlier cell changes all subsequent source offsets.
+      const tableLine = (name: string) => text.slice(0, text.indexOf('| ' + name + ' |')).split('\n').length;
+      const inputLines = mode.startsWith('cell-') ? (adjacent ? ['Tool', 'Extra'] : ['Tool']).map(tableLine) : [];
+      const read = () => page.evaluate(lines => {
         const view = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
         const rect = view.scrollDOM.getBoundingClientRect();
         const visible = (node: Element) => {
@@ -251,11 +258,12 @@ export async function checkPendingReading() {
         const table = [...document.querySelectorAll('.meo-md-html-table-shell')].find(visible);
         const active = document.activeElement;
         return { scroll: view.scrollDOM.scrollTop, head: view.state.selection.main.head,
+          inputHeights: lines.map(line => view.lineBlockAt(view.state.doc.line(line).from).height),
           tableLine: table?.getAttribute('data-meo-rendered-block-start-line'),
           focus: active instanceof HTMLTextAreaElement ? [active.value, active.selectionStart] : view.hasFocus,
           table: table?.getBoundingClientRect().top, heading: title?.textContent,
           height: title?.getBoundingClientRect().height, placeholder: [...document.querySelectorAll('.meo-live-viewport-placeholder')].some(visible) };
-      });
+      }, inputLines);
       if (mode.startsWith('cell-')) {
         const clickCell = async (value: string, at: number) => {
           const point = await page.evaluate(value => {
@@ -276,6 +284,7 @@ export async function checkPendingReading() {
         await page.mouse.wheel({ deltaY: (await read()).table! - 205 });
         await frames(page, 10);
         await clickCell('A0', 2);
+        const measured = (await read()).inputHeights;
         const release = await holdMarkdownWorker(page);
         const edited = text.replace('| A0 |', '| A0xy |');
         const first = adjacent ? edited.replace('| Middle |', '| MiddleV |') : edited;
@@ -293,6 +302,7 @@ export async function checkPendingReading() {
         await frames(page, 10);
         await expectHost(page, host.readHost, first, mode + ': first cell saved on leaving');
         const away = await read();
+        assert.deepEqual(away.inputHeights, measured, mode + ': scrolling away discarded a measured table height');
         assert.ok(!away.placeholder && away.table !== undefined && away.heading?.includes('Start heading'),
           mode + ': the second table is usable during the first commit');
         assert.deepEqual(away.focus, adjacent ? ['MiddleV', 7] : ['A0xy', 4], 'Scrolling alone must not discard the focused native input');
@@ -300,17 +310,46 @@ export async function checkPendingReading() {
         if (transfer) await clickCell('Start', 2);
         await page.keyboard.type('Z');
         await frames(page, 8);
-        const final = transfer ? first.replace('| Start |', '| StZart |') : first.replace('A0xy', 'A0xyZ');
-        const before = await read();
+        let final = transfer ? first.replace('| Start |', '| StZart |') : first.replace('A0xy', 'A0xyZ');
+        const revisions = adjacent ? [text, edited, first, final] : [text, first, final];
+        let before = await read();
+        assert.deepEqual(before.inputHeights, measured, mode + ': changing focus discarded a measured table height');
         assert.deepEqual(before.focus, transfer ? ['StZart', 3] : ['A0xyZ', 5], mode + ': next key reached its owner');
         assert.equal(before.height, away.height, mode + ': heading must be styled before parser publication');
+        if (sequence) {
+          // This table was still an estimate in the original document window.
+          // A second jump must retire the newly measured window as well.
+          inputLines.push(tableLine('Start'));
+          const third = await read();
+          measured.push(third.inputHeights.at(-1)!);
+          const step = await page.evaluate(line => {
+            const view = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
+            return Math.round(view.documentTop + view.lineBlockAt(view.state.doc.line(line).from).top - 203);
+          }, tableLine('Fourth'));
+          await page.mouse.wheel({ deltaY: step });
+          await frames(page, 10);
+          await expectHost(page, host.readHost, final, mode + ': third table saved on leaving');
+          const next = await read();
+          assert.ok(!next.placeholder && next.heading?.includes('Fourth heading'));
+          assert.deepEqual(next.focus, third.focus);
+          assert.deepEqual(next.inputHeights, measured);
+          await clickCell('Fourth', 2);
+          await page.keyboard.type('K');
+          await frames(page, 8);
+          final = final.replace('| Fourth |', '| FoKurth |');
+          revisions.push(final);
+          before = await read();
+          assert.deepEqual(before.focus, ['FoKurth', 3]);
+          assert.deepEqual(before.inputHeights, measured, 'A second transfer lost the newly measured window');
+          assert.deepEqual([before.scroll, before.table, before.height], [next.scroll, next.table, next.height]);
+        }
         await release();
-        await expectHost(page, host.readHost, final, mode + ': both cell edits preserved');
+        await expectHost(page, host.readHost, final, mode + ': all cell edits preserved');
         await frames(page, 24);
         const after = await read();
+        assert.deepEqual(after.inputHeights, measured, mode + ': Worker publication discarded a measured table height');
         assert.deepEqual([after.focus, after.height, after.table, after.scroll], [before.focus, before.height, before.table, before.scroll],
           mode + ': Worker publication changed the active target or its layout');
-        const revisions = adjacent ? [text, edited, first, final] : [text, first, final];
         for (const key of ['z', 'y'] as const) {
           for (const expected of key === 'z' ? revisions.slice(0, -1).reverse() : revisions.slice(1)) {
             await replay(page, key);
