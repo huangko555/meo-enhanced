@@ -91,7 +91,7 @@ try {
         doc.open(); doc.write('<!doctype html><style>' + alertCss + '</style><article class="meo-export-doc">' + alertHtml + '</article>'); doc.close();
         const previewTip = doc.querySelector('blockquote > blockquote.meo-export-alert-tip')!;
         const lines = Array.from(host.querySelectorAll('.cm-line.meo-md-alert-tip'));
-        const note = host.querySelector('.cm-line.meo-md-alert-note')!;
+        const notes = Array.from(host.querySelectorAll('.cm-line.meo-md-alert-note'));
         const colors = (line: Element) => {
           const background = getComputedStyle(line, '::before').backgroundImage;
           return [...background.matchAll(/linear-gradient\((.+?), \1\)/g)].map(match => match[1]);
@@ -107,7 +107,11 @@ try {
           tipForeground = palette('alertTipForeground'), noteBorder = palette('alertNoteBorder');
         probe.remove();
         const result = { live: lines.map(line => ({ bars: colors(line), fill: getComputedStyle(line).webkitTextFillColor })),
-          note: colors(note), expected: { bars: [quote, tip], fill: tipForeground }, noteBorder,
+          note: notes.map(line => {
+            const rail = getComputedStyle(line, '::before');
+            return { color: rail.backgroundColor, image: rail.backgroundImage, width: rail.width,
+              visible: parseFloat(rail.height) > 0 && rail.opacity === '1' && rail.visibility === 'visible' };
+          }), expected: { bars: [quote, tip], fill: tipForeground }, noteBorder,
           optimized: harness.usesLargeDocumentDerivedWorkBudget(editor.view.state),
           inset: lines.every(line => getComputedStyle(line).backgroundImage.startsWith('linear-gradient(to right,')),
           preview: { outerIsQuote: !previewTip.parentElement!.classList.contains('meo-export-alert'),
@@ -123,7 +127,8 @@ try {
       await page.evaluate(() => { (window as any).__alertEditor.destroy(); delete (window as any).__alertEditor; });
       assert.equal(alert.optimized, large);
       assert.deepEqual(alert.preview, { outerIsQuote: true, distinctBorders: true });
-      assert.deepEqual(alert.note, [alert.noteBorder]);
+      const noteRail = { color: alert.noteBorder, image: 'none', width: '3px', visible: true };
+      assert.deepEqual(alert.note, [noteRail, noteRail], 'Note heading and body each paint one solid rail');
       assert.deepEqual(alert.live, [alert.expected, alert.expected], 'The nested Alert colors only its own rule and text');
       assert.equal(alert.inset, true, 'The nested Alert tint starts at the inner quote');
       for (const fixture of fixtures) {
