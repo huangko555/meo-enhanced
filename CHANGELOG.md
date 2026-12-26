@@ -5,6 +5,8 @@ Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
 ## 0.4.18
 
+- Reduced pauses when scrolling through images and tables. Fixed jumps during middle-click autoscroll on Windows and restored scrolling over image and table controls.
+- In split view, Source and Preview stay in sync near the end of documents with long, wrapped lines. Jumping to a distant heading in Live mode now shows its formatting immediately.
 - Drag a table’s row or column handle to select a range in Live mode. Release to open the menu for that range, or press Esc to cancel.
 - See how many rows and columns you’ve selected as you drag. Tables scroll automatically near the edges, even when the starting cell or selection extends beyond the visible area.
 - Copy the absolute path of a local image, including images embedded with Wiki syntax. Reloading a document from disk also refreshes its local images.
