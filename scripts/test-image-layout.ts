@@ -354,6 +354,16 @@ async function main() {
       return editor.view.state.doc.toString();
     });
     const openViewer = '.meo-md-image button[data-tooltip="Fullscreen image"]';
+    const openFromImage = async (image = '.meo-md-image-img') => {
+      // Hidden controls have no pointer target. Hover the image first so the
+      // button is positioned in the current scroller before measuring it.
+      await page.hover(image);
+      assert.ok(await page.$eval(openViewer, button => {
+        const rect = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      }), 'The visible fullscreen action must be reachable by pointer');
+      await page.click(openViewer);
+    };
     await page.waitForSelector(openViewer);
     await page.evaluate(() => (window as any).TableStabilityHarness.initializeImageHandling({ postMessage() {} }));
     const assertImageEditing = async (source: string) => {
@@ -372,7 +382,7 @@ async function main() {
     await page.waitForSelector(openViewer);
     const expectedSrc = await page.$eval(openViewer, button =>
       button.closest('.meo-md-image')!.querySelector<HTMLImageElement>('img')!.src);
-    await page.click(openViewer);
+    await openFromImage();
     await page.waitForSelector('.meo-md-image-fullscreen-img');
     const toolbar = '.meo-md-image-fullscreen-controls';
     assert.deepEqual(await page.$$eval(toolbar + ' button:not([hidden])', buttons => buttons.map(b => b.getAttribute('data-action'))),
@@ -491,7 +501,8 @@ async function main() {
     assert.deepEqual(await transform(), { zoom: 1, x: 0, y: 0 }, 'Reset recovers an offscreen image');
     await page.keyboard.press('Escape');
     assert.equal(await page.$('.meo-md-image-fullscreen-scrim'), null);
-    await page.click(openViewer);
+    await openFromImage();
+    assert.equal(await page.$eval('.meo-md-image-fullscreen-img', image => (image as HTMLImageElement).src), expectedSrc);
     await page.click('.meo-md-image-fullscreen button[data-tooltip="Exit fullscreen"]');
     assert.equal(await page.$('.meo-md-image-fullscreen-scrim'), null);
     assert.equal(await page.evaluate(() => (window as any).__imageLayoutEditor.view.state.doc.toString()), beforeViewer);
@@ -504,8 +515,7 @@ async function main() {
     await page.waitForFunction(() => (window as any).TableStabilityHarness.usesLargeDocumentDerivedWorkBudget(
       (window as any).__imageLayoutEditor.view.state));
     await assertImageEditing(largeSource);
-    await page.hover('.meo-md-image-img');
-    await page.click(openViewer);
+    await openFromImage();
     await page.waitForSelector('.meo-md-image-fullscreen-img');
     await page.mouse.move(600, 450);
     await page.mouse.down();
@@ -534,8 +544,7 @@ async function main() {
         selection: { anchor: 0 }, scrollIntoView: true });
     });
     await page.waitForSelector('.meo-md-image-img[alt="only"]', { timeout: 5000 });
-    await page.hover('.meo-md-image-img[alt="only"]');
-    await page.click(openViewer);
+    await openFromImage('.meo-md-image-img[alt="only"]');
     await page.waitForSelector('.meo-md-image-fullscreen-img:not([hidden])', { timeout: 5000 });
     assert.equal(await page.$$eval('.meo-fullscreen-controls button', nodes => nodes.length), 4);
     assert.equal(await page.$('.meo-image-counter'), null);
@@ -549,8 +558,7 @@ async function main() {
     await page.waitForSelector(fold, { timeout: 5000 });
     await page.$eval(fold, button => (button as HTMLElement).click());
     await page.waitForSelector(fold + '[aria-expanded="false"]', { timeout: 5000 });
-    await page.hover('.meo-md-image-img[alt="only"]');
-    await page.click(openViewer);
+    await openFromImage('.meo-md-image-img[alt="only"]');
     await page.waitForSelector('.meo-image-counter', { timeout: 5000 });
     await page.keyboard.press('ArrowRight');
     await page.waitForSelector('.meo-md-image-fullscreen-img[alt="folded"]:not([hidden])', { timeout: 5000 });

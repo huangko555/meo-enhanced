@@ -341,13 +341,23 @@ async function main() {
     // Earlier mode changes can move blocks under the initial mouse position.
     // Establish an actual pointer exit before checking the non-hovered state.
     await page.mouse.move(-10, -10);
-    await page.waitForFunction(() => Array.from(document.querySelectorAll('.cm-scroller .meo-code-block-actions'))
-      .every((toolbar) => getComputedStyle(toolbar).opacity === '0'));
-    const hiddenActionOpacities = await page.$$eval('.cm-scroller .meo-code-block-actions', (toolbars) => (
+    // The pinned toolbar shares the native scroller, but only the in-document
+    // actions follow block hover. Check both surfaces independently.
+    const inlineActions = '.cm-scroller > .cm-content .meo-code-block-actions';
+    await page.waitForFunction(selector => {
+      const actions = Array.from(document.querySelectorAll(selector));
+      return actions.length > 0 && actions.every(toolbar => getComputedStyle(toolbar).opacity === '0');
+    }, {}, inlineActions);
+    const hiddenActionOpacities = await page.$$eval(inlineActions, (toolbars) => (
       toolbars.map((toolbar) => getComputedStyle(toolbar).opacity)
     ));
-    if (hiddenActionOpacities.some((opacity) => opacity !== '0')) {
+    if (!hiddenActionOpacities.length || hiddenActionOpacities.some((opacity) => opacity !== '0')) {
       throw new Error(`Code block actions were visible before hover: ${JSON.stringify(hiddenActionOpacities)}`);
+    }
+    const pinnedActions = '.meo-block-sticky-header:not([hidden]) .meo-code-block-actions';
+    if (!await page.$$eval(pinnedActions, toolbars => toolbars.every(toolbar =>
+      getComputedStyle(toolbar).opacity === '1' && toolbar.getBoundingClientRect().width > 0))) {
+      throw new Error('Pinned code actions must remain visible after pointer exit');
     }
 
     const middleCodeLine = await page.$eval(
@@ -358,16 +368,16 @@ async function main() {
       }
     );
     await page.mouse.move(middleCodeLine.x, middleCodeLine.y);
-    await page.waitForFunction(() => {
-      const states = Array.from(document.querySelectorAll<HTMLElement>('.cm-scroller .meo-code-block-actions'))
+    await page.waitForFunction(selector => {
+      const states = Array.from(document.querySelectorAll<HTMLElement>(selector))
         .map((toolbar) => ({
           hovered: toolbar.classList.contains('is-block-hovered'),
           opacity: Number.parseFloat(getComputedStyle(toolbar).opacity)
         }));
       return states.filter((state) => state.hovered && state.opacity >= 0.99).length === 1
         && states.filter((state) => state.opacity >= 0.99).length === 1;
-    });
-    const hoveredActionState = await page.$$eval('.cm-scroller .meo-code-block-actions', (toolbars) => (
+    }, {}, inlineActions);
+    const hoveredActionState = await page.$$eval(inlineActions, (toolbars) => (
       toolbars.map((toolbar) => ({
         hovered: toolbar.classList.contains('is-block-hovered'),
         opacity: Number.parseFloat(getComputedStyle(toolbar).opacity)
@@ -395,7 +405,7 @@ async function main() {
     );
     await page.mouse.move(syncedCodeLine.x, syncedCodeLine.y);
     await waitForFrames(page);
-    const hoveredAfterExternalSync = await page.$$eval('.cm-scroller .meo-code-block-actions', (toolbars) => (
+    const hoveredAfterExternalSync = await page.$$eval(inlineActions, (toolbars) => (
       toolbars.filter((toolbar) => (
         toolbar.classList.contains('is-block-hovered') && Number.parseFloat(getComputedStyle(toolbar).opacity) >= 0.99
       )).length
@@ -406,10 +416,10 @@ async function main() {
 
     // Click the toolbar the user sees. Scrolling the original button into view
     // can switch headers between pointer movement and the click itself.
-    const floatingToolbarSelector = '.meo-block-sticky-header:not([hidden]) .meo-code-block-actions[data-meo-block-from="0"]';
+    const floatingToolbarSelector = `${pinnedActions}[data-meo-block-from="0"]`;
     const interactedToolbarSelector = await page.$(floatingToolbarSelector)
       ? floatingToolbarSelector
-      : '.cm-scroller .meo-code-block-actions[data-meo-block-from="0"]';
+      : `${inlineActions}[data-meo-block-from="0"]`;
     await page.click(`${interactedToolbarSelector} .meo-block-more`);
     await page.click(`${interactedToolbarSelector} .meo-select-all-code-btn`);
     await page.waitForFunction(() => Array.from(document.querySelectorAll<HTMLElement>('.meo-code-block-actions[data-meo-block-from="0"]'))
@@ -477,8 +487,8 @@ async function main() {
     const longBlockScrollBefore = await page.evaluate(() => (
       (window as any).__codeBlockLineNumbersEditor.view.scrollDOM.scrollTop
     ));
-    await page.click('.cm-scroller .meo-code-block-actions .meo-block-more');
-    await page.click('.cm-scroller .meo-code-block-actions .meo-select-all-code-btn');
+    await page.click(`${inlineActions} .meo-block-more`);
+    await page.click(`${inlineActions} .meo-select-all-code-btn`);
     await waitForFrames(page, 2);
     const longBlockSelection = await page.evaluate(() => {
       const editor = (window as any).__codeBlockLineNumbersEditor;
