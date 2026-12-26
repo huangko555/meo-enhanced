@@ -1625,9 +1625,15 @@ function parseTableInlineMarkdownLink(text: string, index: number, syntax: Retur
     url = url.slice(1, -1).trim();
   }
 
+  const label = text.slice(link.labelFrom - offset, link.labelTo - offset);
+  // An empty label has no hit area. Use the source spelling of the destination
+  // so clicking it maps to real characters even when the href was normalized.
+  const showDestination = !image && !label.trim();
+  const labelFrom = showDestination ? ('urlFrom' in link ? link.urlFrom - offset : index) : link.labelFrom - offset;
   return {
-    label: text.slice(link.labelFrom - offset, link.labelTo - offset),
-    labelFrom: link.labelFrom - offset,
+    label: showDestination ? text.slice(labelFrom, ('urlTo' in link ? link.urlTo : link.to) - offset) : label,
+    labelFrom,
+    literalLabel: showDestination,
     pending: 'referenceLabel' in link && links?.pending === true,
     urlOffset: 'referenceLabel' in link ? undefined : link.urlFrom - offset - index
       + Math.max(0, text.slice(link.urlFrom - offset, link.urlTo - offset).indexOf(url)),
@@ -2158,14 +2164,13 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
           appendTableInlinePreviewLink(parent, link.label, decodeTableInlineEscapes(link.url), {
             ...options,
             pendingLink: link.pending,
+            literalLabel: link.literalLabel,
             baseOffset: baseOffset + link.labelFrom,
             editRange: { from: baseOffset + i, to: baseOffset + link.nextIndex }
           });
         } else {
-          appendTableInlinePreviewNodes(parent, link.label, {
-            ...options,
-            baseOffset: baseOffset + i + 1
-          });
+          // Keep the whole editable token, including [](), just like Live prose.
+          appendTablePlainText(parent, text.slice(i, link.nextIndex), baseOffset + i, diagnostics, searchState, sourceRange);
         }
         i = link.nextIndex;
         continue;

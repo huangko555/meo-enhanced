@@ -1627,6 +1627,48 @@ async function checkCellEditingAudit(page: import('puppeteer-core').Page) {
   const lineText = () => page.$eval(activeLine, element => element.textContent);
   const caretTop = () => page.$eval(`${activeLine} .meo-md-table-source-caret`, element => parseFloat(getComputedStyle(element).top));
   try {
+    for (const large of [false, true]) {
+      const links = 'X[]()Y<br>[label]()<br>[](www.example.org)<br>[ok](#ok)';
+      const original = await open(links, '---', large);
+      assert.equal(assessLargeDocument(original).boundedEditorWork, large);
+      await page.waitForFunction(large => {
+        const app = window as any;
+        return app.TableStabilityHarness.usesLargeDocumentDerivedWorkBudget(app.__tableCellEditor.view.state) === large;
+      }, {}, large);
+      const preview = cell + ' .meo-md-html-table-cell-preview';
+      assert.deepEqual(await page.$$eval(preview + ' .meo-md-html-table-cell-line', lines => lines.map(el => el.textContent)),
+        ['X[]()Y', '[label]()', 'www.example.org', 'ok'], 'Incomplete links retain an editable target in reading mode');
+      assert.deepEqual(await page.$$eval(preview + ' .meo-md-link', links => links.map(el => el.getAttribute('data-meo-link-href'))),
+        ['https://www.example.org', '#ok']);
+      const point = await page.$eval(preview, element => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const index = node.textContent!.indexOf('[]()');
+          if (index < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, index + 3);
+          range.setEnd(node, index + 4);
+          const rect = range.getBoundingClientRect();
+          return { x: rect.left + rect.width / 5, y: rect.top + rect.height / 2 };
+        }
+        throw new Error('Missing empty link');
+      });
+      await page.mouse.click(point.x, point.y);
+      assert.deepEqual(await selection(), { from: 4, to: 4 });
+      await page.keyboard.type('guide.md');
+      await press('Escape');
+      assert.equal(await page.evaluate(() => (window as any).__tableCellEditor.getText()), original.replace('[]()', '[](guide.md)'));
+      assert.equal(await page.$eval(preview + ' .meo-md-link', el => el.textContent), 'guide.md');
+      assert.equal(await page.evaluate(() => (window as any).__tableCellEditor.undo()), true);
+      assert.equal(await page.evaluate(() => (window as any).__tableCellEditor.getText()), original);
+      assert.deepEqual(await selection(), { from: 4, to: 4 });
+      assert.equal(await page.evaluate(() => (window as any).__tableCellEditor.redo()), true);
+      assert.equal(await page.evaluate(() => (window as any).__tableCellEditor.getText()), original.replace('[]()', '[](guide.md)'));
+      assert.deepEqual(await selection(), { from: 12, to: 12 });
+      await page.keyboard.type('#part');
+      assert.equal(await page.evaluate(() => (window as any).__tableCellEditor.getTextForSave()),
+        original.replace('[]()', '[](guide.md#part)'));
+    }
     const marked = '1. First<br>133333333. Second item has quite long text<br>3. Third';
     const orderedSource = await open(marked);
     const initial = marked.indexOf('Second') + 5;
