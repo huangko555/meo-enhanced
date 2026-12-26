@@ -3905,6 +3905,12 @@ html[data-editor-appearance='dark'] .meo-tooltip-shortcut { background: rgba(255
   pointer-events: none;
 }
 
+/* A single quote rail only needs a solid rectangle. Avoid the first-use
+   gradient cost as a quote, table or diagram scrolls into view. */
+.cm-editor .meo-single-quote-rail::before {
+  max-width: 3px;
+}
+
 .cm-editor.meo-mode-live .meo-md-quote-prefix-space {
   display: inline-block;
   width: var(--meo-quote-space-width);

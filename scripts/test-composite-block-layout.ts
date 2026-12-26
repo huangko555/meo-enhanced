@@ -582,6 +582,7 @@ async function main() {
     await page.evaluate(async()=>{for(let i=0;i<12;i++)await new Promise<void>(r=>requestAnimationFrame(()=>r()));});
     const before = await page.evaluate(()=>{
       const block = document.querySelector<HTMLElement>('#quote .meo-rendered-block-preview')!;
+      const quoteRail = getComputedStyle(block, '::before');
       const shell = document.querySelector<HTMLElement>('#table .meo-md-html-table-shell');
       const footnoteTable = document.querySelector<HTMLElement>('#footnote .meo-md-html-table-shell');
       const quoteLines = [...document.querySelectorAll<HTMLElement>('#quote .cm-line')];
@@ -598,7 +599,8 @@ async function main() {
       const ruleLeft=footnoteTable!.getBoundingClientRect().left+parseFloat(getComputedStyle(footnoteTable!,'::before').left);
       return {
         diagramHeader:{labelBottom:block.querySelector('.meo-rendered-block-preview-language')!.getBoundingClientRect().bottom,contentTop:block.querySelector('.meo-mermaid-svg-wrapper')!.getBoundingClientRect().top},
-        quote:{overflow:getComputedStyle(block).overflowX,rule:getComputedStyle(block,'::before').backgroundImage,indent:block.style.getPropertyValue('--meo-live-block-indent'),bars:block.style.getPropertyValue('--meo-live-block-quote-depth'),x:block.getBoundingClientRect().left,lineX:continuation.getBoundingClientRect().left},
+        quote:{overflow:getComputedStyle(block).overflowX,rule:quoteRail.backgroundImage,ruleWidth:quoteRail.width,
+          color:quoteRail.backgroundColor,indent:block.style.getPropertyValue('--meo-live-block-indent'),bars:block.style.getPropertyValue('--meo-live-block-quote-depth'),x:block.getBoundingClientRect().left,lineX:continuation.getBoundingClientRect().left},
         table:{rendered:!!shell,text:shell?.textContent,refs:shell?.querySelectorAll('.meo-md-footnote-ref').length,alignments:[...document.querySelectorAll<HTMLElement>('#table .meo-md-html-table:not(.meo-md-html-table-sticky-table) th')].map(e=>e.style.textAlign)},
         footnote:{textClearOfRule:textLeft>ruleLeft+3,rendered:!!footnoteTable,indent:footnoteTable?.style.getPropertyValue('--meo-html-table-indent'),bars:footnoteTable?.style.getPropertyValue('--meo-live-block-quote-depth'),refs:document.querySelectorAll('#footnote .meo-md-footnote-ref').length},
         backlinks:[...preview.querySelectorAll<HTMLAnchorElement>('.footnote-backref')].map(a=>({href:a.getAttribute('href'),targetExists:!!document.getElementById(a.hash.slice(1)),label:a.getAttribute('aria-label'),text:a.textContent})),
@@ -746,7 +748,11 @@ async function main() {
       assert.ok(Math.abs(geometry.continuationLeft-geometry.code.panelLeft)<=1, 'nested code should align with the list continuation');
       assert.ok(!(geometry.code.after.content==='"1"'&&geometry.code.after.bg!=='none'), 'code line number and quote rails share the same painted layer');
     });
-    check('Quoted diagram retains container',()=>{assert.ok(before.quote.indent);assert.equal(before.quote.bars,'1');assert.ok(before.quote.x>before.quote.lineX);assert.equal(before.quote.overflow,'visible');assert.notEqual(before.quote.rule,'none');});
+    check('Quoted diagram retains container',()=>{
+      assert.ok(before.quote.indent);assert.equal(before.quote.bars,'1');assert.ok(before.quote.x>before.quote.lineX);
+      assert.equal(before.quote.overflow,'visible');assert.equal(before.quote.rule,'none');
+      assert.equal(before.quote.ruleWidth,'3px');assert.notEqual(before.quote.color,'rgba(0, 0, 0, 0)');
+    });
     check('Quoted diagram editing opens and preserves source',()=>{assert.ok(after.split);assert.equal(after.sources.quote,fixtures.quote);});
     check('Double quote/list table renders with source alignment',()=>{assert.ok(before.table.rendered);assert.ok(before.table.text?.includes('nested cell'));assert.deepEqual(before.table.alignments,['left','right']);assert.equal(before.table.refs,1);assert.ok(after.footnoteNavigation);assert.equal(after.sources.table,fixtures.table);});
     check('Footnote blocks retain both definition and quote indentation',()=>{assert.ok(before.footnote.rendered);assert.equal(before.footnote.refs,1);assert.ok(before.footnote.indent?.includes('calc'));assert.equal(before.footnote.bars,'1');assert.ok(before.footnote.textClearOfRule);assert.equal(after.sources.footnote,fixtures.footnote);});

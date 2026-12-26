@@ -321,11 +321,11 @@ try {
       const gapLines = [...graphShell.parentElement!.children].filter(element => {
         const rect = element.getBoundingClientRect();
         return rect.height > 0 && rect.top >= graphBottom - 0.1 && rect.bottom <= mathTop + 0.1;
-      }).map(element => ({
-        height: element.getBoundingClientRect().height,
-        quoted: element.classList.contains('meo-md-quote'),
-        rail: getComputedStyle(element, '::before').backgroundImage
-      }));
+      }).map(element => {
+        const rail = getComputedStyle(element, '::before');
+        return { height: element.getBoundingClientRect().height, quoted: element.classList.contains('meo-md-quote'),
+          width: rail.width, image: rail.backgroundImage, color: rail.backgroundColor };
+      });
       const result = {
         liveTables: host.querySelectorAll('.meo-md-html-table:not(.meo-md-html-table-sticky-table)').length,
         previewTables: preview.querySelectorAll('table').length,
@@ -347,7 +347,11 @@ try {
     assert.equal(result.gapLines.length, 1, container.name + ': only the source blank line may separate rendered blocks');
     assert.ok(Math.abs(result.renderedGap - result.gapLines[0]!.height) < 1, container.name + ': extra widget spacing');
     if (container.prefix.includes('>')) {
-      assert.ok(result.gapLines[0]!.quoted && result.gapLines[0]!.rail !== 'none', container.name + ': source blank loses its quote rail');
+      const gap = result.gapLines[0]!;
+      const depth = container.prefix.split('>').length - 1;
+      assert.ok(gap.quoted && (depth === 1
+        ? gap.width === '3px' && gap.image === 'none' && gap.color !== 'rgba(0, 0, 0, 0)'
+        : gap.image.match(/linear-gradient/g)?.length === depth), container.name + ': source blank loses its quote rails');
     }
     assert.equal(result.liveTables, 1, container.name + ': Live nested table missing');
     assert.equal(result.previewTables, 1, container.name + ': Preview nested table missing');
@@ -395,7 +399,11 @@ try {
           const gapLines = siblings.filter(element => {
             const rect = element.getBoundingClientRect();
             return rect.height > 0 && rect.top >= first.bottom - 0.1 && rect.bottom <= last.top + 0.1;
-          }).map(element => ({ height: element.getBoundingClientRect().height, rail: getComputedStyle(element, '::before').backgroundImage }));
+          }).map(element => {
+            const rail = getComputedStyle(element, '::before');
+            return { height: element.getBoundingClientRect().height, width: rail.width,
+              railHeight: parseFloat(rail.height), color: rail.backgroundColor, image: rail.backgroundImage };
+          });
           const trailingLines = siblings.filter(element => element.getBoundingClientRect().height > 0 && element.getBoundingClientRect().top >= last.bottom - 0.1);
           const result = { widgets: widgets.length, gap: last.top - first.bottom, gapLines, trailingLines: trailingLines.length, unchanged: editor.getText() === source };
           editor.destroy(); return result;
@@ -405,7 +413,9 @@ try {
         assert.equal(result.gapLines.length, blankCount, label + ': phantom line between widgets');
         assert.ok(Math.abs(result.gap - result.gapLines.reduce((sum, line) => sum + line.height, 0)) < 1, label + ': unexpected block spacing');
         assert.equal(result.trailingLines, 0, label + ': phantom line after the final block at EOF');
-        if (quoted) assert.ok(result.gapLines.every(line => line.rail !== 'none'), label + ': blank line loses its quote rail');
+        if (quoted) assert.ok(result.gapLines.every(line => line.width === '3px' && line.image === 'none'
+          && line.color !== 'rgba(0, 0, 0, 0)' && Math.abs(line.height - line.railHeight) < 1),
+          label + ': blank line loses its quote rail');
         assert.ok(result.unchanged, label + ': rendering changes source');
         spacingCases++;
       }

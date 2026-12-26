@@ -2887,6 +2887,7 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
     const backgrounds = orderedBars.map(([, bar], index) => {
       const role = bar.alertType ? alertBorderRoles[bar.alertType] : 'blockquoteBorder';
       const ruleColor = `var(--meo-semantic-${role})`;
+      if (orderedBars.length === 1) return ruleColor;
       return `linear-gradient(${ruleColor}, ${ruleColor}) ${relativeColumns[index]} 0 / 3px 100% no-repeat`;
     }).join(',');
     const firstAlert = orderedBars.findIndex(([, bar]) => bar.alertType !== undefined);
@@ -2894,7 +2895,8 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
     const firstListMarker = parsedContainers.markers.get(lineNo)?.[0]?.listMarkFrom;
     const leadingQuote = firstListMarker !== undefined && (parsedContainers.quoteMarks.get(lineNo)?.at(-1)?.to ?? line.from) <= firstListMarker;
     ranges.push(Decoration.line({ attributes: {
-      class: 'meo-md-quote-source-order' + (leadingQuote ? ' meo-md-quote-leading' : '') + (alertIndent ? ' meo-md-alert-indented' : ''),
+      class: 'meo-md-quote-source-order' + (orderedBars.length === 1 ? ' meo-single-quote-rail' : '')
+        + (leadingQuote ? ' meo-md-quote-leading' : '') + (alertIndent ? ' meo-md-alert-indented' : ''),
       style: `--meo-quote-first-column:${firstColumn};--meo-quote-bars:${backgrounds};${alertIndent}`
     } }).range(state.doc.line(lineNo).from));
   }

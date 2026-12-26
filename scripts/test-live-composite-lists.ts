@@ -601,12 +601,13 @@ async function main(): Promise<void> {
       const alertLine = Array.from(document.querySelectorAll<HTMLElement>('#order-host .cm-line'))
         .find((line) => line.innerText.includes('alert quote'))!;
       const alertMarker = alertLine.querySelector<HTMLElement>('.meo-md-list-marker')!;
+      const alertRail = getComputedStyle(alertLine, '::before');
       const alert = {
         className: alertLine.className,
         quoteLeft: alertLine.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(alertLine, '::before').left),
         markerRight: alertMarker.getBoundingClientRect().right,
         borderLeftWidth: getComputedStyle(alertLine).borderLeftWidth,
-        quoteBackground: getComputedStyle(alertLine, '::before').backgroundImage
+        railWidth: alertRail.width, railImage: alertRail.backgroundImage, railColor: alertRail.backgroundColor
       };
       const wrappedLine = Array.from(document.querySelectorAll<HTMLElement>('#order-host .cm-line'))
         .find((line) => line.innerText.includes('wrapped quote task'))!;
@@ -651,7 +652,8 @@ async function main(): Promise<void> {
     assert.ok(quoteOrder.alert.className.includes('meo-md-alert')
       && quoteOrder.alert.quoteLeft >= quoteOrder.alert.markerRight - 1
       && quoteOrder.alert.borderLeftWidth === '0px'
-      && quoteOrder.alert.quoteBackground !== 'none',
+      && quoteOrder.alert.railWidth === '3px' && quoteOrder.alert.railImage === 'none'
+      && quoteOrder.alert.railColor !== 'rgba(0, 0, 0, 0)',
       `an alert quote inside a list must follow the same order: ${JSON.stringify(quoteOrder.alert)}`);
     assert.ok(quoteOrder.wrapped.lineHeight > 40
       && Math.abs(quoteOrder.wrapped.quoteHeight - quoteOrder.wrapped.lineHeight) <= 1

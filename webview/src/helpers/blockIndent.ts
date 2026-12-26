@@ -150,6 +150,7 @@ export function applyLiveBlockIndent(element: HTMLElement, indent: LiveBlockInde
 
   const quotes = typeof indent === 'number' ? [] : indent.quoteColumns ?? [];
   element.classList.toggle('meo-live-quoted-block', quotes.length > 0);
+  element.classList.toggle('meo-single-quote-rail', quotes.length === 1);
   if (!quotes.length) {
     element.style.removeProperty('--meo-live-block-quote-depth');
     element.style.removeProperty('--meo-live-block-quote-bars');
@@ -157,12 +158,15 @@ export function applyLiveBlockIndent(element: HTMLElement, indent: LiveBlockInde
     return;
   }
   element.style.setProperty('--meo-live-block-quote-depth', String(quotes.length));
-  element.style.setProperty('--meo-live-block-quote-base',
-    typeof indent !== 'number' && indent.footnoteNumber !== null
-      ? `calc(${String(indent.footnoteNumber).length + 1} * var(--meo-live-container-ch) + 0.45 * var(--meo-user-editor-font-size, var(--meo-font-live-size)))` : '0px');
+  const base = typeof indent !== 'number' && indent.footnoteNumber !== null
+    ? `calc(${String(indent.footnoteNumber).length + 1} * var(--meo-live-container-ch) + 0.45 * var(--meo-user-editor-font-size, var(--meo-font-live-size)))` : '0px';
   const rule = 'var(--meo-semantic-blockquoteBorder)';
-  element.style.setProperty('--meo-live-block-quote-bars', quotes.map((column, index) => {
+  const positions = quotes.map((column, index) => {
     const taskOffset = typeof indent !== 'number' && indent.quoteTaskIndents?.[index];
-    return `linear-gradient(${rule}, ${rule}) calc(${column} * var(--meo-live-container-ch) + ${taskOffset ? liveTaskListIndentCssValue(taskOffset) : '0px'}) 0 / 3px 100% no-repeat`;
-  }).join(','));
+    return `calc(${column} * var(--meo-live-container-ch) + ${taskOffset ? liveTaskListIndentCssValue(taskOffset) : '0px'})`;
+  });
+  // A solid rail carries its column offset on the pseudo-element itself.
+  element.style.setProperty('--meo-live-block-quote-base', quotes.length === 1 ? `calc(${base} + ${positions[0]})` : base);
+  element.style.setProperty('--meo-live-block-quote-bars', quotes.length === 1 ? rule
+    : positions.map(position => `linear-gradient(${rule}, ${rule}) ${position} 0 / 3px 100% no-repeat`).join(','));
 }

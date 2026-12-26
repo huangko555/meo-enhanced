@@ -130,6 +130,7 @@ try {
           samples.push({ left: parseFloat(divider.left), top: parseFloat(divider.top), width: parseFloat(divider.width),
             border: divider.borderTopWidth, quoteBorder: quote.borderTopWidth,
             quoteLeft: parseFloat(quote.left), quoteBackground: quote.backgroundImage,
+            quoteColor: quote.backgroundColor, quoteWidth: quote.width,
             widthMatches: Math.abs(parseFloat(divider.width) - bounds.width) < 1,
             label: root.querySelector('.meo-math-result-status,.meo-md-html-result-status')?.textContent });
         }
@@ -138,7 +139,9 @@ try {
       assert.ok(samples.every(s => s.left === 0 && s.top === 8 && s.border === '1px' && s.widthMatches),
         label + ': source/result divider stays inside its panel in every frame: ' + JSON.stringify(samples));
       assert.ok(samples.every(s => s.quoteBorder === '0px'), label + ': quotation rule must not inherit the horizontal divider');
-      if (kind === 'math' && container.prefix.includes('>')) assert.ok(samples.every(s => s.quoteLeft < 0 && s.quoteBackground !== 'none'),
+      if (kind === 'math' && container.prefix.includes('>')) assert.ok(samples.every(s => s.quoteLeft < 0
+        && (container.name === 'nested-quote' ? s.quoteBackground.match(/linear-gradient/g)?.length === 2
+          : s.quoteWidth === '3px' && s.quoteBackground === 'none' && s.quoteColor !== 'rgba(0, 0, 0, 0)')),
         label + ': quotation rules remain outside the panel: ' + JSON.stringify(samples));
       assert.equal(samples.at(-1)!.label, narrow ? '预览' : 'Preview', label);
       assert.equal(await page.evaluate(() => (window as any).appearanceEditor.getText()), text, label + ': presentation preserves source');
