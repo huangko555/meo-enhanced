@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { closeTestBrowser } from './browser-test-helpers';
-import { browser, server, open, captureResult, assertStablePaint } from './input-presentation-test-helpers';
+import { browser, server, open, frames, captureResult, assertStablePaint } from './input-presentation-test-helpers';
 
 const sections: string[] = [];
 for (let index = 0; index < 420; index++) sections.push([
@@ -23,8 +23,64 @@ const tail = ['# Reading at a table boundary', '', '| Record | Value | Status | 
 const text = sections.join('\n') + '\n\n' + tail;
 assert.ok(Buffer.byteLength(text) > 1_000_000);
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+async function checkContinuousTracking(windowed: boolean) {
+  const fixture = '\n\nIntro\n\n| ID | Description |\n| --- | --- |\n| 1 | First row |\n\n'
+    + 'Following text with a stable reading position.\n\n'.repeat(windowed ? 12000 : 120);
+  const page = await browser.newPage(), host = await open(page, fixture, false, 'source');
+  try {
+    await page.click('.source-preview-button');
+    await page.waitForFunction(() => document.querySelector<HTMLElement>('.preview-loading')?.hidden
+      && document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.querySelector('thead'));
+    await frames(page, 8);
+    const target = await page.evaluate(() => {
+      const view = (document.querySelector('.editor-host .cm-content') as any).cmTile.root.view;
+      const line = view.lineBlockAt(view.state.doc.line(6).from);
+      const source = view.scrollDOM.getBoundingClientRect(), frame = document.querySelector<HTMLIFrameElement>('.preview-frame')!;
+      return { top: Math.ceil((view.documentPadding.top + line.top) / view.scaleY) + 2,
+        delta: Math.floor((line.bottom - line.top) / view.scaleY) - 5,
+        sourceX: source.left + 140, previewX: frame.getBoundingClientRect().left + 140, y: source.top + 200,
+        windowed: frame.contentDocument!.documentElement.dataset.meoPreviewWindowed === 'true' };
+    });
+    assert.equal(target.windowed, windowed);
+    assert.ok(target.delta > 0);
+    const position = () => page.evaluate(() => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+      return { source: document.querySelector('.editor-host .cm-scroller')!.scrollTop, preview: doc.scrollingElement!.scrollTop,
+        header: doc.querySelector('thead')!.getBoundingClientRect().bottom };
+    });
+    await page.mouse.move(target.sourceX, target.y);
+    await page.mouse.wheel({ deltaY: 8 }); await frames(page, 8);
+    const first = await position();
+    assert.equal(first.source, 8);
+    assert.ok(first.preview > 0 && first.preview < 24, `Jump over leading blank lines: ${JSON.stringify({ windowed, first })}`);
+    await page.mouse.move(target.previewX, target.y);
+    await page.mouse.wheel({ deltaY: -Math.ceil(first.preview / 2) }); await frames(page, 8);
+    const back = await position();
+    assert.ok(back.source > 0 && back.source < first.source, `Reverse jump in leading blank lines: ${JSON.stringify({ windowed, first, back })}`);
+    await page.mouse.wheel({ deltaY: -back.preview }); await frames(page, 8);
+    const top = await position();
+    assert.equal(top.preview, 0);
+    assert.equal(top.source, 0, `Linked panes did not return to the page origin: ${JSON.stringify({ windowed, first, back, top })}`);
+    await page.mouse.move(target.sourceX, target.y);
+    await page.mouse.wheel({ deltaY: target.top }); await frames(page, 8);
+    const before = await position();
+    await page.mouse.wheel({ deltaY: target.delta }); await frames(page, 8);
+    const after = await position();
+    assert.equal(before.source, target.top);
+    assert.equal(after.source - before.source, target.delta);
+    const progress = before.header - after.header;
+    assert.ok(progress > 1 && after.header >= -1, `Preview stopped on the table separator: ${JSON.stringify({ windowed, before, after })}`);
+    await page.mouse.move(target.previewX, target.y);
+    await page.mouse.wheel({ deltaY: -Math.round(progress) }); await frames(page, 8);
+    const reversed = await position();
+    assert.ok(Math.abs(reversed.source - before.source) <= 2, 'Reverse tracking must return to the same point inside the separator');
+    assert.deepEqual(host.errors, []);
+    assert.equal(host.readHost(), fixture);
+  } finally { host.dispose(); await page.close(); }
+}
 let primary: unknown;
 try {
+  if (!process.argv.includes('--tail-only')) for (const windowed of [false, true]) await checkContinuousTracking(windowed);
   const page = await browser.newPage(), host = await open(page, text, true);
   try {
     await page.setViewport({ width: 780, height: 570 });

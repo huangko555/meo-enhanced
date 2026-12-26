@@ -3072,6 +3072,11 @@ for (const padding of [0, 16]) {
     if (scroll.scrollTop !== 1310 + padding) throw new Error(`Preview follower reused estimated Source pixels: ${scroll.scrollTop}`);
     if (measurements !== 1 || lineReads > 8) throw new Error(`Linked scrolling must use bounded local geometry: ${measurements}/${lineReads}`);
     if (scroll.scrollLeft !== 17 || selection.anchor !== 3 || selection.head !== 8) throw new Error('Linked scrolling changed selection or horizontal position');
+    // Both panes have a 40px line here. A one-pixel wheel step is real input,
+    // even when a passive anchor would ignore the same rounding difference.
+    previewTop -= 1;
+    controller.previewViewportChanged();
+    checkViewport(scroll.scrollTop === 1309 + padding, `One-pixel Preview motion was lost: ${scroll.scrollTop}`);
     previewTop = 0;
     controller.previewViewportChanged();
     if (scroll.scrollTop !== 0) throw new Error(`Preview top must preserve the Source top margin: ${scroll.scrollTop}`);

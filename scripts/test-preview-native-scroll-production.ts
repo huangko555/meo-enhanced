@@ -11,6 +11,10 @@ const prose = (count: number) => Array.from({ length: count }, (_, index) =>
 const ordinary = prose(120), large = prose(4000);
 assert.ok(!assessLargeDocument(ordinary).boundedEditorWork && assessLargeDocument(large).boundedEditorWork);
 const boundedStable = prose(650);
+const wrappedSections = Array.from({ length: 4200 }, (_, index) =>
+  (index % 6 === 0 ? `## Section ${index}\n\n` : '')
+  + `Paragraph ${index} ${'Some text to read while moving across the viewport. '.repeat(3)}\n`).join('\n');
+assert.ok(assessLargeDocument(wrappedSections).windowedPreview);
 const code = '```js\n' + Array.from({ length: 18000 }, (_, index) => `const row${index} = "value ${index}";`).join('\n') + '\n```';
 const list = Array.from({ length: 6000 }, (_, index) => `${index + 1}. Item ${index} with a stable reading witness.`).join('\n');
 const nearbyResources = Array.from({ length: 60 }, (_, index) => [
@@ -37,6 +41,7 @@ const cases = [
   { name: 'bounded-stable-split', text: boundedStable, mode: 'source', split: true },
   { name: 'nearby-resources', text: nearbyResources, mode: 'preview' },
   { name: 'large-prose', text: large, mode: 'preview' },
+  { name: 'split-wrapped', text: wrappedSections, mode: 'source', split: true },
   { name: 'long-code', text: code, mode: 'preview' },
   { name: 'long-list', text: list, mode: 'preview' },
   { name: 'split-independent', text: list, mode: 'source', split: false },
@@ -69,6 +74,24 @@ async function result(page: Page) {
       samples: trace.samples as Array<{ top: number; height: number; witness: number | null; source: number; reading: number | null; epoch: number; compensation: number }>,
       visualDelta: trace.witness.isConnected ? trace.witness.getBoundingClientRect().top - trace.witnessTop as number : null };
   });
+}
+
+function assertLinkedProgress(motion: Awaited<ReturnType<typeof result>>, driver: 'source' | 'top', sign: number,
+  packet: number, minimumSteps: number) {
+  const follower = driver === 'source' ? 'top' : 'source';
+  let steps = 0;
+  for (let i = 1; i < motion.samples.length; i++) {
+    const previous = motion.samples[i - 1]!, current = motion.samples[i]!;
+    const delta = sign * (current[driver] - previous[driver]);
+    if (delta < packet / 2) continue;
+    const follow = sign * (current[follower] - previous[follower]);
+    // Allow unequal line wrapping and heading margins, but require continuous
+    // progress through the opening margin and this fixture's regular prose.
+    assert.ok(follow > 0 && follow <= 4 * delta,
+      `Discontinuous linked scrolling: ${JSON.stringify({ driver, previous, current })}`);
+    steps++;
+  }
+  assert.ok(steps >= minimumSteps, 'Sample the follower throughout the reading band');
 }
 
 function accountForSettledResourceGeometry(value: Awaited<ReturnType<typeof result>>, destination: number,
@@ -221,6 +244,45 @@ try {
         doc.caretRangeFromPoint = (x, y) => { (window as any).__nativeReadingAnchorSamples++; return find(x, y); };
       });
       await page.mouse.move(point.x, point.y);
+      if (testCase.name === 'split-wrapped') {
+        // The Source marker stays attached to the first heading while new
+        // paragraphs mount after it. A binary lookup including that overlay
+        // can jump several paragraphs and then freeze until Preview catches up.
+        for (const sign of [1, -1]) {
+          await record(page, false);
+          for (let i = 0; i < 38; i++) {
+            await page.mouse.wheel({ deltaY: sign * 16 });
+            await frames(page, 1);
+          }
+          await settleNativeMotion(page);
+          const motion = await result(page);
+          assert.equal(motion.top - motion.initial, sign * 608);
+          assert.ok(motion.wheels.every(wheel => wheel.trusted && !wheel.prevented));
+          assertLinkedProgress(motion, 'top', sign, 16, 10);
+        }
+      }
+      if (testCase.name === 'split-wrapped' || testCase.name === 'ordinary-split') {
+        const source = await page.$eval('.editor-host .cm-scroller', element => {
+          const bounds = element.getBoundingClientRect();
+          return { x: bounds.left + 200, y: bounds.top + 250 };
+        });
+        await page.mouse.move(source.x, source.y);
+        // The padding above the first line belongs to the linked range on
+        // both surfaces. It must not consume several packets or snap away.
+        for (const sign of [1, -1]) {
+          await record(page, false);
+          for (let i = 0; i < 5; i++) {
+            await page.mouse.wheel({ deltaY: sign * 8 });
+            await frames(page, 2);
+          }
+          await page.waitForFunction(target => document.querySelector('.editor-host .cm-scroller')!.scrollTop === target,
+            {}, sign > 0 ? 40 : 0);
+          await frames(page, 6);
+          assertLinkedProgress(await result(page), 'source', sign, 8, 3);
+        }
+        assert.equal(await page.evaluate(() => (window as any).__nativeScrollElement.scrollTop), 0);
+        await page.mouse.move(point.x, point.y);
+      }
       if (testCase.name === 'long-list') {
         await crossWindow(3600);
         await crossWindow(-3600);

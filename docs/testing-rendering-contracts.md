@@ -570,14 +570,25 @@ and split ownership on/off after deliberately slow loading. Forward/reverse
 witness and bounded DOM. Window measurement compensation uses the existing prefix
 gap rather than writing `scrollTop`, which would abandon native animation. The
 split cases also retain Source's position marker ahead of the reading flow and
-cover 125% DPI. The list repeats the crossing before smaller gestures warm its
-height map; all cases preserve document content and the editor selection.
+cover 125% DPI. Fine wheel steps start in either pane at the page margin and
+check that the other pane advances smoothly. A windowed case follows wrapped
+paragraphs mounted after a floating marker. The long list repeats the crossing
+before smaller gestures warm its height map. All cases preserve document content
+and the editor selection.
 The nearby-resource case accepts layout corrections only after reaching the full
 native destination, including reversal. After arrival, a real document-height
 change may reflow another paragraph without moving the accepted anchor; native
 motion retains its original witness bounds.
 Physical mouse-wheel and trackpad inertia/feel still require device testing;
 CDP packets and native `smooth` calls do not establish that evidence.
+
+`scripts/test-linked-preview-cold-scroll.ts` checks both directions across leading
+blank lines and back to the page origin. It measures the painted table header
+as Source crosses a Markdown separator, then scrolls Preview back to the same
+fraction of the source line on both complete and windowed documents.
+`scripts/test-viewport-controller.ts` verifies that a one-pixel gesture moves
+the follower even when passive layout would ignore the same difference.
+
 The tall-Mermaid viewport contract checks each trusted pixel-wheel event's target,
 delta and scroll response, then waits for stable anchor/gap/scroll geometry before
 applying its unchanged displacement limit. Failure reports retain event and frame

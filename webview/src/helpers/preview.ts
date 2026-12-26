@@ -31,7 +31,7 @@ import { documentWorkLimits } from '../../../src/foundation/largeDocument';
 import { getPreviewViewportResources, observePreviewViewportResources, hasBoundedPreviewResources } from './previewViewportResources';
 import { openingPreviewSection } from '../../../src/foundation/openingMarkdown';
 import { openingPreviewKey } from '../../../src/protocol/previewRender';
-import { comparePreviewVisualSourceEntries, createPreviewSourceEntries, createPreviewSourceGeometry, measurePreviewSourceEntry, type PreviewSourceEntry } from './previewSourceGeometry';
+import { comparePreviewVisualSourceEntries, createPreviewSourceEntries, createPreviewSourceGeometry, linkedPreviewSourceEntry, measurePreviewSourceEntry, type PreviewSourceEntry } from './previewSourceGeometry';
 import { capturePreviewReadingAnchor, restoreFullPreviewReadingScrollTop } from './previewReadingAnchor';
 import { createPreviewScrollRange } from './previewScrollRange';
 import { revealPreviewDocumentElement } from './previewDocumentReveal';
@@ -3293,7 +3293,8 @@ export function createPreviewController({
         entry.element.closest('section.footnotes:not(.meo-preview-source-footnote), [data-meo-preview-footnotes]')));
       let bodyLastLine = 0;
       for (const entry of entries) if (!footnotes.has(entry)) bodyLastLine = Math.max(bodyLastLine, entry.end);
-      readingSourceMap = entries.filter(entry => !footnotes.has(entry) || entry.start >= bodyLastLine);
+      readingSourceMap = entries.filter(entry => !footnotes.has(entry) || entry.start >= bodyLastLine)
+        .map(linkedPreviewSourceEntry);
       readingSourceElements = new Set(readingSourceMap.map(entry => entry.element));
     }
     return readingSourceMap;
@@ -3310,8 +3311,8 @@ export function createPreviewController({
     if (ranges.some(entry => !entry.element.isConnected)) {
       const entries = getVisualSourceMap();
       if (readingFlow) getReadingSourceMap();
-      ranges = entries.filter(entry => (!readingFlow || readingSourceElements.has(entry.element))
-        && entry.start === sourceRange.startLine && entry.end === sourceRange.endLine
+      const current = readingFlow ? entries.filter(entry => readingSourceElements.has(entry.element)).map(linkedPreviewSourceEntry) : entries;
+      ranges = current.filter(entry => entry.start === sourceRange.startLine && entry.end === sourceRange.endLine
         && !entry.element.hasAttribute('data-meo-preview-gap'));
     } else {
       ranges = ranges.map(entry => {
@@ -3549,6 +3550,10 @@ export function createPreviewController({
   let pendingWindowPosition: { line: number; generation: number; interaction: number;
     lineOffset: number; viewportOffset: number; sourceRange?: { startLine: number; endLine: number; progress: number };
     ownerIsCurrent?: () => boolean; readingFlow: boolean } | null = null;
+  // Linked scrolling spans from the page origin through the first block,
+  // just like the complete pixel map. Passive anchors keep the real margin.
+  const readingRangeTop = (entry: PreviewSourceMapEntry, linked: boolean) =>
+    linked && entry.start === 1 ? 0 : entry.top;
   const restoreTopLine = (
     line: number,
     lineOffset = 0,
@@ -3575,7 +3580,8 @@ export function createPreviewController({
     if (sourceRange) {
       const range = findVisualRangeProjection(sourceRange, scrollElement.scrollTop + Math.max(0, viewportOffset), readingFlow);
       if (range) {
-        const top = range.top + (range.bottom - range.top) * Math.max(0, Math.min(1, sourceRange.progress))
+        const start = readingRangeTop(range, readingFlow);
+        const top = start + (range.bottom - start) * Math.max(0, Math.min(1, sourceRange.progress))
           - Math.max(0, viewportOffset);
         if (previewViewport) {
           if (previewViewport.restoreReadingScrollTop(top, preserveNativeReading)) { sourceMapDirty = true; localGeometryViewport = null; }
@@ -3619,21 +3625,24 @@ export function createPreviewController({
       const progress = sourceRange?.startLine === line && sourceRange.endLine === line
         ? sourceRange.progress : 0;
       const ratio = Math.max(0, Math.min(1, (line - source.exact.start + progress) / lineSpan));
-      restoreProjectedTop(source.exact.top
-        + (source.exact.bottom - source.exact.top) * ratio
+      const start = readingRangeTop(source.exact, readingFlow);
+      restoreProjectedTop(start
+        + (source.exact.bottom - start) * ratio
         + Math.max(0, lineOffset)
         - Math.max(0, viewportOffset));
       return;
     }
-    if (source.before && source.after) {
-      const lineGap = Math.max(1, source.after.start - source.before.end);
+    // Empty source lines before the first block share the leading margin.
+    const before = source.before ?? (readingFlow ? { end: 0, bottom: 0 } : undefined);
+    if (before && source.after) {
+      const lineGap = Math.max(1, source.after.start - before.end);
       const gapLines = lineGap - 1;
       const continuous = gapLines > 0 && sourceRange?.startLine === line && sourceRange.endLine === line;
       const ratio = Math.max(0, Math.min(1, continuous
-        ? (line - source.before.end - 1 + sourceRange.progress) / gapLines
-        : (line - source.before.end) / lineGap));
-      restoreProjectedTop(source.before.bottom
-        + (source.after.top - source.before.bottom) * ratio
+        ? (line - before.end - 1 + sourceRange.progress) / gapLines
+        : (line - before.end) / lineGap));
+      restoreProjectedTop(before.bottom
+        + (source.after.top - before.bottom) * ratio
         - Math.max(0, viewportOffset));
       return;
     }
@@ -3659,6 +3668,15 @@ export function createPreviewController({
     const source = findSourceProjection(line);
     getReadingSourceMap();
     return !source?.exact || readingSourceElements.has(source.exact.element);
+  };
+  const linkedGapPosition = (startLine: number, next: PreviewSourceMapEntry, top: number, anchor: number, viewportOffset: number) => {
+    const lines = next.start - startLine;
+    const progress = Math.max(0, Math.min(1, (anchor - top) / (next.top - top)));
+    return {
+      topLine: startLine + Math.min(lines - 1, Math.floor(progress * lines)),
+      topLineOffset: 0, editorLineOffset: 0, viewportOffset,
+      sourceRange: { startLine, endLine: next.start - 1, progress }
+    };
   };
   const getTopVisiblePosition = (viewportOffset = 0, linked = false): {
     topLine: number;
@@ -3694,7 +3712,7 @@ export function createPreviewController({
     }
     if (retained) retainedViewportProjection = null;
     const visualEntries = getVisualSourceMap();
-    if (linked) getReadingSourceMap();
+    const firstReadingLine = linked ? getReadingSourceMap()[0]?.start : undefined;
     const entries = linked ? visualEntries.filter(entry => readingSourceElements.has(entry.element)) : visualEntries;
     if (entries.length === 0) {
       return null;
@@ -3702,7 +3720,10 @@ export function createPreviewController({
     const viewportTop = scrollElement?.scrollTop ?? 0;
     const viewportAnchor = viewportTop + boundedViewportOffset;
     const first = entries[0];
-    if (boundedViewportOffset === 0 && viewportAnchor < first.top) {
+    if (linked && first.start > 1 && first.start === firstReadingLine && viewportAnchor < first.top) {
+      return linkedGapPosition(1, first, 0, viewportAnchor, boundedViewportOffset);
+    }
+    if (boundedViewportOffset === 0 && viewportAnchor < readingRangeTop(first, linked)) {
       // The leading page margin is part of the current reading position. A
       // passive layout update must not align the first heading to the frame top.
       return {
@@ -3720,16 +3741,12 @@ export function createPreviewController({
       else high = middle - 1;
     }
     const candidate = entries[Math.max(0, high)];
-    const range = candidate;
+    const range = linked ? linkedPreviewSourceEntry(candidate) : candidate;
     const next = entries[Math.max(0, high) + 1];
     if (candidate.bottom < viewportAnchor && next) {
       if (next.top > viewportAnchor) {
-        const gapLines = next.start - candidate.end - 1;
-        if (linked && gapLines > 0) {
-          const progress = Math.max(0, Math.min(1, (viewportAnchor - candidate.bottom) / (next.top - candidate.bottom)));
-          return { topLine: candidate.end + 1 + Math.min(gapLines - 1, Math.floor(progress * gapLines)),
-            topLineOffset: 0, editorLineOffset: 0, viewportOffset: boundedViewportOffset,
-            sourceRange: { startLine: candidate.end + 1, endLine: next.start - 1, progress } };
+        if (linked && next.start > range.end + 1) {
+          return linkedGapPosition(range.end + 1, next, candidate.bottom, viewportAnchor, boundedViewportOffset);
         }
         // A same-surface capture in whitespace must retain the visible gap.
         // Mode transitions sample a nonzero reading band and keep interpolation.
@@ -3752,8 +3769,9 @@ export function createPreviewController({
         };
       }
     }
-    const height = candidate.bottom - candidate.top;
-    const ratio = height > 0 ? Math.max(0, Math.min(1, (viewportAnchor - candidate.top) / height)) : 0;
+    const start = readingRangeTop(candidate, linked);
+    const height = candidate.bottom - start;
+    const ratio = height > 0 ? Math.max(0, Math.min(1, (viewportAnchor - start) / height)) : 0;
     const topLine = Math.round(range.start + (range.end - range.start) * ratio);
     return {
       topLine,
@@ -4254,7 +4272,7 @@ export function createPreviewController({
       return {
         regions: localSourceGeometry ? localSourceGeometry.linkedRegions() : getSourceMap().map(entry => ({
           startLine: entry.start,
-          endLine: entry.end,
+          endLine: linkedPreviewSourceEntry(entry).end,
           top: entry.top,
           bottom: entry.bottom
         })),

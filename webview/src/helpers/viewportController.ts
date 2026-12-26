@@ -420,6 +420,9 @@ const REQUIRED_STABLE_FRAMES = 2;
 // CSS pixels. Treat an adjacent-pixel correction as already stable so layout
 // variants cannot make the viewport oscillate by one pixel on every toggle.
 const POSITION_EPSILON = 1;
+// Linked gestures include single-pixel steps and fractional positions at
+// display scaling. Match Preview's scroll writer, keeping passive anchors stable.
+const LINKED_SCROLL_EPSILON = 0.1;
 const WHEEL_GESTURE_IDLE_MS = 250;
 // A jump of a screen per scroll event leaves no overlap to read. Allow a
 // short pause to present the destination even with the mouse still down.
@@ -1175,7 +1178,7 @@ export class ViewportController {
     this.writeScrollPosition({
       top: 0,
       left: this.view.scrollDOM.scrollLeft
-    });
+    }, LINKED_SCROLL_EPSILON);
     this.previewSurface.writeScrollTop(0);
     return true;
   }
@@ -1402,7 +1405,7 @@ export class ViewportController {
         this.writeScrollPosition({
           top: linkedMap.previewToSource(this.previewSurface.readScrollTop()),
           left: this.view.scrollDOM.scrollLeft
-        });
+        }, LINKED_SCROLL_EPSILON);
       }
       this.linkedViewportPosition = {
         source: this.view.scrollDOM.scrollTop,
@@ -1413,7 +1416,7 @@ export class ViewportController {
     const position = { source: this.view.scrollDOM.scrollTop, preview: this.previewSurface.readScrollTop?.() ?? 0 };
     const previous = this.linkedViewportPosition;
     if (previous && (owner === 'editor' || this.previewSurface.readScrollTop)
-      && Math.abs(owner === 'editor' ? position.source - previous.source : position.preview - previous.preview) <= POSITION_EPSILON) return;
+      && Math.abs(owner === 'editor' ? position.source - previous.source : position.preview - previous.preview) <= LINKED_SCROLL_EPSILON) return;
     this.linkedViewportPosition = position;
     // A later scroll in the same drag supersedes an earlier cold destination,
     // even when the new destination is already mounted. Idle geometry does not
@@ -1423,7 +1426,7 @@ export class ViewportController {
     if (origin && !origin.point) this.rebaseLinkedSemanticOrigin(origin.sourceTop);
     const reference = this.linkedSemanticOrigin?.point;
     if (owner === 'editor') {
-      if (position.source <= POSITION_EPSILON && this.previewSurface.writeScrollTop) {
+      if (position.source <= LINKED_SCROLL_EPSILON && this.previewSurface.writeScrollTop) {
         this.linkedSemanticOrigin = null;
         this.previewSurface.writeScrollTop(0);
         return;
@@ -1512,7 +1515,7 @@ export class ViewportController {
     }
     const top = scrollEndTop(follower, progress ?? 0);
     if (owner === 'editor') preview.writeScrollTop(top);
-    else this.writeScrollPosition({ top, left: this.view.scrollDOM.scrollLeft });
+    else this.writeScrollPosition({ top, left: this.view.scrollDOM.scrollLeft }, LINKED_SCROLL_EPSILON);
     this.linkedViewportPosition = { source: this.view.scrollDOM.scrollTop, preview: preview.readScrollTop() };
     return true;
   }
@@ -1575,14 +1578,23 @@ export class ViewportController {
     };
   }
 
+  // Both directions use scroll coordinates, including the first line's
+  // leading padding. Clamping to document height loses the first few packets.
+  private linkedSourceBlockRange(block: { from: number; top: number; bottom: number }) {
+    return {
+      top: block.from === 0 ? 0 : this.scrollTopAtDocumentHeight(block.top),
+      bottom: this.scrollTopAtDocumentHeight(block.bottom)
+    };
+  }
+
   private captureLinkedSourcePosition(scrollTop: number, viewportOffset: number) {
-    const height = this.documentHeightAtScrollTop(scrollTop);
-    const block = this.view.lineBlockAtHeight(height);
+    const block = this.view.lineBlockAtHeight(this.documentHeightAtScrollTop(scrollTop));
+    const { top, bottom } = this.linkedSourceBlockRange(block);
     const start = this.view.state.doc.lineAt(block.from).number;
     const end = this.view.state.doc.lineAt(block.to).number;
     return { line: start, lineOffset: 0, viewportOffset,
       sourceRange: { startLine: start, endLine: end,
-        progress: Math.max(0, Math.min(1, (height - block.top) / Math.max(1, block.bottom - block.top))) } };
+        progress: Math.max(0, Math.min(1, (scrollTop - top) / Math.max(1, bottom - top))) } };
   }
 
   private readClock(): number {
@@ -1677,7 +1689,7 @@ export class ViewportController {
       this.linkedViewportDriver === 'editor'
         ? currentPosition.source - this.linkedViewportPosition.source
         : currentPosition.preview - this.linkedViewportPosition.preview
-    ) <= POSITION_EPSILON;
+    ) <= LINKED_SCROLL_EPSILON;
     if (!acceptedPosition && project && this.linkedSemanticOrigin?.point && !this.linkedProjectionPending && driverPositionUnchanged) {
       this.rebaseLinkedSemanticOrigin(this.view.scrollDOM.scrollTop);
     }
@@ -1707,7 +1719,7 @@ export class ViewportController {
     const target = this.resolveScrollTarget({
       top: this.linkedEditorDocumentTop(lineNumber, lineOffset, sourceRange) - viewportOffset
     }, this.readScrollPosition());
-    if (isCurrent()) this.writeScrollPosition(target);
+    if (isCurrent()) this.writeScrollPosition(target, LINKED_SCROLL_EPSILON);
   }
 
   private linkedEditorDocumentTop(lineNumber: number, lineOffset: number,
@@ -1716,18 +1728,18 @@ export class ViewportController {
       Math.max(1, Math.floor(Number.isFinite(lineNumber) ? lineNumber : 1)),
       this.view.state.doc.lines
     );
-    let line = this.view.state.doc.line(normalizedLine);
-    let offset = Number.isFinite(lineOffset) ? Math.max(0, lineOffset) : 0;
     if (sourceRange && this.getMode() === 'source') {
       const start = Math.min(this.view.state.doc.lines, Math.max(1, Math.floor(sourceRange.startLine)));
       const end = Math.min(this.view.state.doc.lines, Math.max(start, Math.floor(sourceRange.endLine)));
       const progress = Math.max(0, Math.min(1, sourceRange.progress));
       const span = end - start + 1, position = span * progress;
       const index = Math.min(span - 1, Math.floor(position));
-      line = this.view.state.doc.line(start + index);
-      const block = this.view.lineBlockAt(line.from);
-      offset = (block.bottom - block.top) * (progress >= 1 ? 1 : position - index);
+      const line = this.view.state.doc.line(start + index);
+      const { top, bottom } = this.linkedSourceBlockRange(this.view.lineBlockAt(line.from));
+      return top + (bottom - top) * (progress >= 1 ? 1 : position - index);
     }
+    const line = this.view.state.doc.line(normalizedLine);
+    const offset = Number.isFinite(lineOffset) ? Math.max(0, lineOffset) : 0;
     const height = this.view.lineBlockAt(line.from).top + offset;
     return height === 0 ? 0 : this.scrollTopAtDocumentHeight(height);
   }
@@ -4276,12 +4288,12 @@ export class ViewportController {
     };
   }
 
-  private writeScrollPosition(target: ScrollPosition): boolean {
+  private writeScrollPosition(target: ScrollPosition, verticalEpsilon = POSITION_EPSILON): boolean {
     // Background anchors and linked projection share this write boundary. A
     // live native edit keeps priority until actual navigation releases it.
     const nativeTop = this.nativeInputViewport.scrollTop(), top = nativeTop ?? target.top;
     const current = this.readScrollPosition();
-    const topChanged = Math.abs(current.top - top) > POSITION_EPSILON;
+    const topChanged = Math.abs(current.top - top) > (nativeTop === null ? verticalEpsilon : POSITION_EPSILON);
     const leftChanged = Math.abs(current.left - target.left) > POSITION_EPSILON;
     if (topChanged) this.view.scrollDOM.scrollTop = top;
     if (leftChanged) this.view.scrollDOM.scrollLeft = target.left;

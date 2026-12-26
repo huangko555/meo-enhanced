@@ -11,6 +11,19 @@ export type PreviewSourceEntry = {
 
 type SourceNode = { element: HTMLElement; entry?: PreviewSourceEntry; children: SourceNode[]; inlineRows?: boolean };
 
+/** Markdown's separator has no box between the header and first body row.
+ * Share the header's height during linked scrolling in either direction, but
+ * leave exact source locations alone for navigation and the caret marker. */
+export function linkedPreviewSourceEntry(entry: PreviewSourceEntry): PreviewSourceEntry {
+  const { element, start, end } = entry;
+  if (start !== end || (element.tagName !== 'THEAD' && element.tagName !== 'TR')) return entry;
+  const head = element.tagName === 'THEAD' ? element : element.parentElement;
+  const table = head?.parentElement;
+  if (head?.tagName !== 'THEAD' || !table?.parentElement?.classList.contains('meo-table-scroll')
+    || Number(table.dataset.sourceLine) !== start || !(Number(table.dataset.sourceEndLine) > start)) return entry;
+  return { ...entry, end: start + 1 };
+}
+
 /** Pair the renderer's empty markers once per accepted DOM. Keeping a live
  * DOM Range for every line makes every subsequent node removal update them. */
 export function createPreviewSourceEntries(main: HTMLElement): PreviewSourceEntry[] {
@@ -88,7 +101,7 @@ export function createPreviewSourceGeometry(document: Document) {
   const main = document.querySelector<HTMLElement>('main.meo-export-doc');
   if (!main) return null;
   const nodes = new WeakMap<HTMLElement, SourceNode>();
-  const roots = Array.from(main.children, element => {
+  const candidates = Array.from(main.children, element => {
     const node: SourceNode = { element: element as HTMLElement, children: [] };
     nodes.set(node.element, node);
     return node;
@@ -132,7 +145,10 @@ export function createPreviewSourceGeometry(document: Document) {
     }
     return { start, end };
   };
-  for (const root of roots) includeDescendantRanges(root);
+  // A window can append new blocks after the absolutely positioned Source
+  // marker. Its rectangle belongs to an earlier line and breaks the ordering
+  // required by viewport binary search. Keep wrappers with mapped descendants.
+  const roots = candidates.filter(root => Number.isFinite(includeDescendantRanges(root).start));
   entries.sort((left, right) => left.start - right.start || right.end - left.end);
   const collapsedOwner = (entry: PreviewSourceEntry): PreviewSourceEntry | undefined => {
     let owner: PreviewSourceEntry | undefined;
