@@ -71,6 +71,20 @@ try {
     assert.ok(result.correct, `Visible table line numbers missing or misaligned: ${JSON.stringify({ fraction, ...result, source: undefined })}`);
     assert.ok(result.labels <= 100 && result.reads <= 180,
       `Offscreen table rows consumed gutter work: ${JSON.stringify({ fraction, ...result, source: undefined })}`);
+    if (fraction === .45) {
+      // Exercise the pre-scroll reading witness, which a programmatic
+      // scroll alone never captures. All 1,600 accessible rows are mounted.
+      const reading = await page.evaluate(() => {
+        const scope = window as any, scroll = scope.editor.view.scrollDOM;
+        const before = scroll.scrollTop;
+        scope.rowReads = 0;
+        const native = scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: 25, bubbles: true, cancelable: true }));
+        return { native, reads: scope.rowReads, delta: scroll.scrollTop - before };
+      });
+      assert.ok(reading.native && reading.delta === 0);
+      assert.ok(reading.reads > 0 && reading.reads <= 20,
+        `A wheel must locate the visible row without reading all accessible rows: ${reading.reads}`);
+    }
     samples.push({ fraction, reads: result.reads, labels: result.labels, visible: result.visible });
   }
   await page.evaluate(() => {
@@ -104,6 +118,8 @@ try {
   assert.ok(endpoints.heights.every(height => height > 0));
   await page.setViewport({ width: 610, height: 480 });
   await frames();
+  assert.equal(await page.evaluate(() => (window as any).editor.view.scrollDOM.scrollTop), 0,
+    'Resizing after returning to the top must not follow a previously visible table row');
   await page.evaluate(() => {
     const editor = (window as any).editor;
     editor.setSourceLineNumbers('off');

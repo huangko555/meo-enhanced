@@ -2108,6 +2108,65 @@ if (readingWheelScrollDOM.listenerCount('scroll') !== 1 || readingWheelScrollDOM
   throw new Error('Destroy must detach the capture scroll listener and leave other observers intact');
 }
 
+// Even a short wheel burst can run several measurements per frame. Use
+// uneven painted positions so the height map alone cannot pick the witness.
+{
+  const scroller = Object.assign(new FakeEventTarget(), {
+    ownerDocument: new FakeEventTarget(), scrollTop: 1000, scrollLeft: 0,
+    scrollHeight: 5000, scrollWidth: 900, clientHeight: 500, clientWidth: 900,
+    getBoundingClientRect: () => ({ top: 10, bottom: 510, height: 500 })
+  });
+  let boxes = 0, positions = 0, queries = 0, shift = 0;
+  const content = { querySelectorAll: (): unknown[] => { queries++; return lines; } };
+  const makeLine = (index: number) => ({
+    index, parentElement: content as typeof content | null, classList: { contains: (name: string) => name === 'cm-line' },
+    getBoundingClientRect() {
+      boxes++;
+      const top = 10 + index * 20 + (index >= 42 ? 88 + shift : 0) - scroller.scrollTop;
+      return { top, bottom: top + 20, height: 20 };
+    }
+  });
+  const lines = Array.from({ length: 160 }, (_, index) => makeLine(index));
+  let retained = -1;
+  const controller = createTestViewportController({
+    dom: new FakeEventTarget(), scrollDOM: scroller, contentDOM: content,
+    posAtDOM: (node: typeof lines[number]) => {
+      if (!node.parentElement) throw new Error('A detached reading line was reused');
+      positions++;
+      return node.index;
+    },
+    lineBlockAt: (position: number) => ({ from: position, top: (retained = position) * 20 + (position >= 42 ? shift : 0) }),
+    requestMeasure: ({ read, write }: any) => write(read())
+  } as any);
+  scroller.dispatch('wheel', { deltaX: 0, deltaY: 40, ctrlKey: false });
+  scroller.scrollTop += 25;
+  scroller.dispatch('scroll', {});
+  checkViewport(retained === 52, 'The wheel must choose the nearest painted line, including preceding images');
+  checkViewport(boxes <= 16 && positions <= 6 && queries === 1,
+    `One wheel burst rescanned the reading buffer: ${JSON.stringify({ boxes, positions, queries })}`);
+  lines[52]!.parentElement = null;
+  lines[52] = makeLine(52);
+  shift = 45;
+  controller.reconcileAfterEditorUpdate();
+  checkViewport(scroller.scrollTop === 1070, 'A replacement DOM line must retain native progress after image growth');
+  scroller.scrollTop = 200;
+  scroller.dispatch('scroll', {});
+  shift += 65;
+  controller.reconcileAfterEditorUpdate();
+  checkViewport(scroller.scrollTop === 200, 'Growth below the new reading band must not follow an offscreen line');
+  scroller.scrollTop = 1050;
+  scroller.dispatch('scroll', {});
+  shift += 20;
+  controller.reconcileAfterEditorUpdate();
+  checkViewport(scroller.scrollTop === 1070, 'A long native scroll must keep following the newly visible reading band');
+  scroller.scrollTop = 0;
+  scroller.dispatch('scroll', {});
+  shift += 80;
+  controller.reconcileAfterEditorUpdate();
+  checkViewport(scroller.scrollTop === 0, 'A distant reading line must not pull the document off the top after reflow');
+  controller.destroy();
+}
+
 // A viewport can contain only a rendered table or a diagram, without a normal
 // CodeMirror line. Delayed height-map receipts still need a visual reading owner.
 for (const kind of ['table', 'mermaid']) {
@@ -2132,6 +2191,9 @@ for (const kind of ['table', 'mermaid']) {
     dom: new FakeEventTarget(), scrollDOM: scroller, state: { doc: source },
     contentDOM: { querySelectorAll: (selector: string) => {
       if (selector === ':scope > .cm-line') return [];
+      if (kind === 'table' && selector.includes('tbody')) {
+        return [{ tagName: 'TBODY', rows: [block], getBoundingClientRect: block.getBoundingClientRect }];
+      }
       return selector.includes(kind === 'table' ? 'data-source-line-number' : 'data-meo-rendered-block')
         ? [block] : [];
     } },

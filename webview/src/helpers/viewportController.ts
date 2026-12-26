@@ -184,6 +184,8 @@ export interface ViewportHistorySnapshot {
 interface LayoutAnchor {
   position: number;
   viewportOffset: number;
+  /** A lookup hint only. The node and its source position must still match. */
+  readingElement?: HTMLElement;
   /** Input/pointer retention follows painted DOM, independent of height-map estimates. */
   visualViewportOffset?: number;
   readingDocumentTop?: number;
@@ -538,18 +540,26 @@ export class ViewportController {
     }
     const anchor = this.activeLayoutAnchor;
     if (anchor?.readingDocumentTop !== undefined) {
-      const documentTop = this.readLayoutAnchorDocumentTop(anchor.position);
-      if (documentTop !== null && Math.abs(documentTop - anchor.readingDocumentTop) <= POSITION_EPSILON
+      const box = this.readLayoutAnchorBox(anchor);
+      if (box && Math.abs(box.documentTop - anchor.readingDocumentTop) <= POSITION_EPSILON
         && this.readingLayoutUnchanged(anchor)) {
         // A smooth/inertial tail can outlive its final wheel event. Only real
         // movement beyond the adopted position extends the gesture; our own
         // geometry corrections have already adopted their resulting scrollTop.
-        if (Math.abs(this.view.scrollDOM.scrollTop - (anchor.readingScrollTop ?? this.view.scrollDOM.scrollTop)) > POSITION_EPSILON) {
-          this.lastNativeScrollAt = performance.now();
+        const top = this.view.scrollDOM.scrollTop;
+        const moved = Math.abs(top - (anchor.readingScrollTop ?? top)) > POSITION_EPSILON;
+        if (moved) this.lastNativeScrollAt = performance.now();
+        // A long native tail can carry the old line out of view. Reflow of
+        // that line must not pull us back, especially at the document start.
+        if (top <= POSITION_EPSILON) {
+          this.activeLayoutAnchor = null;
+        } else {
+          const next = moved && box.offscreen ? this.captureInteractionLayoutAnchor({ from: -1, to: -1 }) : null;
+          if (next) Object.assign(anchor, next);
+          else this.adoptReadingLayout(anchor, box.documentTop);
+          anchor.readingNativeAdopted = true;
+          anchor.revision += 1;
         }
-        this.adoptReadingLayout(anchor, documentTop);
-        anchor.readingNativeAdopted = true;
-        anchor.revision += 1;
       }
       this.restartLayoutStabilization();
     }
@@ -4094,22 +4104,45 @@ export class ViewportController {
 
   private captureInteractionLayoutAnchor(changedRange: { from: number; to: number }): LayoutAnchor | null {
     const scrollerRect = this.view.scrollDOM.getBoundingClientRect();
-    const candidates = Array.from(this.view.contentDOM.querySelectorAll<HTMLElement>(':scope > .cm-line'))
-      .map((line) => ({
-        position: this.view.posAtDOM(line),
-        top: line.getBoundingClientRect().top
-      }))
-      .filter((candidate) => (
-        (candidate.position < changedRange.from || candidate.position > changedRange.to) &&
-        candidate.top >= scrollerRect.top && candidate.top < scrollerRect.bottom
-      ));
+    const readingY = scrollerRect.top + scrollerRect.height * 0.25;
+    const candidates: { position: number; top: number; element?: HTMLElement }[] = [];
+    // Body lines and rows in each table body are in vertical flow. Search
+    // painted boxes (including image growth not yet in the height map), then
+    // resolve only the nearest eligible item on either side. Earlier ties win.
+    const collectNearest = (items: ArrayLike<HTMLElement>, rows: boolean) => {
+      let low = 0, high = items.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (items[middle]!.getBoundingClientRect().top < readingY) low = middle + 1;
+        else high = middle;
+      }
+      for (const direction of [-1, 1]) {
+        for (let index = direction < 0 ? low - 1 : low; index >= 0 && index < items.length; index += direction) {
+          const element = items[index]!;
+          const rect = element.getBoundingClientRect();
+          if (rect.top >= scrollerRect.bottom || (rows ? rect.bottom <= scrollerRect.top : rect.top < scrollerRect.top)) break;
+          const position = rows ? this.readingBlockPosition(element) : this.view.posAtDOM(element);
+          if (position === null || (position >= changedRange.from && position <= changedRange.to)) continue;
+          candidates.push({ element, position, top: rect.top });
+          break;
+        }
+      }
+    };
+    collectNearest(this.view.contentDOM.querySelectorAll<HTMLElement>(':scope > .cm-line'), false);
     if (candidates.length === 0) {
       // A tall table or diagram can occupy the entire viewport. Its rendered
       // geometry remains a reading witness even when no text line is mounted.
       const seenPositions = new Set<number>();
       for (const element of this.view.contentDOM.querySelectorAll<HTMLElement>(
-        '.meo-md-html-table-wrap tr[data-source-line-number], [data-meo-rendered-block-kind][data-meo-rendered-block-start-line]'
+        '.meo-md-html-table-wrap > table > tbody, [data-meo-rendered-block-kind][data-meo-rendered-block-start-line]'
       )) {
+        if (element.tagName === 'TBODY') {
+          const rect = element.getBoundingClientRect();
+          if (rect.bottom > scrollerRect.top && rect.top < scrollerRect.bottom) {
+            collectNearest((element as HTMLTableSectionElement).rows, true);
+          }
+          continue;
+        }
         const position = this.readingBlockPosition(element);
         if (position === null || seenPositions.has(position)
           || (position >= changedRange.from && position <= changedRange.to)) continue;
@@ -4124,20 +4157,21 @@ export class ViewportController {
     }
     if (candidates.length === 0) return null;
 
-    const readingY = scrollerRect.top + scrollerRect.height * 0.25;
     const anchor = candidates.reduce((closest, candidate) => (
       Math.abs(candidate.top - readingY) < Math.abs(closest.top - readingY) ? candidate : closest
     ));
+    const scrolling = this.isUserScrolling();
+    const scrollTop = this.view.scrollDOM.scrollTop;
+    const blockTop = this.view.lineBlockAt(anchor.position).top;
     return {
       position: anchor.position,
-      viewportOffset: this.view.lineBlockAt(anchor.position).top - this.view.scrollDOM.scrollTop,
-      visualViewportOffset: this.isUserScrolling() ? undefined : anchor.top - scrollerRect.top,
-      readingDocumentTop: this.isUserScrolling()
-        ? anchor.top + this.view.scrollDOM.scrollTop - scrollerRect.top
-        : undefined,
-      readingScrollTop: this.isUserScrolling() ? this.view.scrollDOM.scrollTop : undefined,
-      readingHeightMapTop: this.isUserScrolling() ? this.view.lineBlockAt(anchor.position).top : undefined,
-      readingNativeAdopted: this.isUserScrolling() ? false : undefined
+      readingElement: anchor.element,
+      viewportOffset: blockTop - scrollTop,
+      visualViewportOffset: scrolling ? undefined : anchor.top - scrollerRect.top,
+      readingDocumentTop: scrolling ? anchor.top + scrollTop - scrollerRect.top : undefined,
+      readingScrollTop: scrolling ? scrollTop : undefined,
+      readingHeightMapTop: scrolling ? blockTop : undefined,
+      readingNativeAdopted: scrolling ? false : undefined
     };
   }
 
@@ -4210,21 +4244,32 @@ export class ViewportController {
     return Math.abs(heightMapTop - (anchor.readingHeightMapTop ?? heightMapTop)) <= POSITION_EPSILON;
   }
 
-  private readLayoutAnchorDocumentTop(position: number): number | null {
+  private readLayoutAnchorBox(anchor: LayoutAnchor): { documentTop: number; offscreen: boolean } | null {
     // Caret rectangles can move inside a stable line when fonts or tokens change.
     // Only the outer line box represents movement of the reading content.
-    const line = Array.from(this.view.contentDOM.querySelectorAll<HTMLElement>(':scope > .cm-line'))
-      .find((element) => this.view.posAtDOM(element) === position)
-      ?? Array.from(this.view.contentDOM.querySelectorAll<HTMLElement>(
-        '.meo-md-html-table-wrap tr[data-source-line-number], [data-meo-rendered-block-kind][data-meo-rendered-block-start-line]'
-      )).find((element) => this.readingBlockPosition(element) === position);
-    const box = line?.getBoundingClientRect();
+    const { readingElement, position } = anchor;
+    const content = this.view.contentDOM;
+    const retained = readingElement && (readingElement.tagName === 'TR'
+      ? content.contains(readingElement) && this.readingBlockPosition(readingElement) === position
+      : readingElement.parentElement === content && readingElement.classList.contains('cm-line')
+        && this.view.posAtDOM(readingElement) === position);
+    if (!retained) {
+      anchor.readingElement = Array.from(content.querySelectorAll<HTMLElement>(':scope > .cm-line'))
+        .find((element) => this.view.posAtDOM(element) === position)
+        ?? Array.from(content.querySelectorAll<HTMLElement>(
+          '.meo-md-html-table-wrap tr[data-source-line-number], [data-meo-rendered-block-kind][data-meo-rendered-block-start-line]'
+        )).find((element) => this.readingBlockPosition(element) === position);
+    }
+    const box = anchor.readingElement?.getBoundingClientRect();
     // A retained tab can keep its elements mounted without measurable boxes.
     // Do not adopt that projection as the baseline for its first visible frame.
     if (!box || box.height === 0) return null;
     const viewport = this.view.scrollDOM.getBoundingClientRect();
     if (viewport.height === 0) return null;
-    return box.top + this.view.scrollDOM.scrollTop - viewport.top;
+    return {
+      documentTop: box.top + this.view.scrollDOM.scrollTop - viewport.top,
+      offscreen: box.bottom <= viewport.top || box.top >= viewport.bottom
+    };
   }
 
   private readingBlockPosition(element: HTMLElement): number | null {
@@ -4240,8 +4285,8 @@ export class ViewportController {
   } {
     const current = this.readScrollPosition();
     if (anchor.readingDocumentTop !== undefined) {
-      const readingDocumentTop = this.readLayoutAnchorDocumentTop(anchor.position);
-      if (readingDocumentTop === null) {
+      const readingDocumentTop = this.readLayoutAnchorBox(anchor)?.documentTop;
+      if (readingDocumentTop === undefined) {
         // A large reflow can evict the very line we were following. Use the
         // same block's displacement to bring it back into the rendered range.
         // Keep the last real measurement until the DOM can confirm its offset.
@@ -4269,8 +4314,8 @@ export class ViewportController {
       };
     }
     if (anchor.visualViewportOffset !== undefined) {
-      const documentTop = this.readLayoutAnchorDocumentTop(anchor.position);
-      return { target: documentTop === null ? current : this.resolveScrollTarget({
+      const documentTop = this.readLayoutAnchorBox(anchor)?.documentTop;
+      return { target: documentTop === undefined ? current : this.resolveScrollTarget({
         top: documentTop - anchor.visualViewportOffset
       }, current) };
     }
