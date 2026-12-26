@@ -752,8 +752,7 @@ export class ImageWidget extends WidgetType {
       if (tracking || !container.isConnected) return;
       const scroller = container.closest<HTMLElement>('.cm-scroller');
       const place = () => {
-        if (container.isConnected && placeImageToolbar(image, controls, scroller)) controls.dataset.meoImageHover = 'true';
-        else hide();
+        if (!container.isConnected || !placeImageToolbar(image, controls, scroller)) hide();
       };
       const schedule = () => {
         if (frame === undefined) frame = browser.requestAnimationFrame(() => {
@@ -761,6 +760,7 @@ export class ImageWidget extends WidgetType {
           place();
         });
       };
+      controls.dataset.meoImageHover = 'true';
       place();
       if (!controls.hasAttribute('data-meo-image-hover')) return;
       tracking = new AbortController();

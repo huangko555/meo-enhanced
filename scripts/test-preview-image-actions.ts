@@ -120,6 +120,26 @@ try {
     const buttons = 'img[alt="local"] + .meo-preview-image-actions > [role="button"]:not([hidden])';
     assert.deepEqual(await frame.$$eval(buttons, nodes => nodes.map(node => node.getAttribute('aria-label'))), language === 'en'
       ? ['Fullscreen image', 'More actions'] : ['全屏查看图片', '更多操作']);
+    if (process.platform === 'win32') {
+      await frame.hover('img[alt="local"]');
+      const primary = await frame.waitForSelector(buttons, { visible: true });
+      const bounds = await primary?.boundingBox();
+      assert.ok(bounds);
+      assert.ok(await primary!.evaluate(button => {
+        const rect = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      }), 'Middle click must hit the Preview image action');
+      const start = await frame.evaluate(() => document.scrollingElement!.scrollTop);
+      const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+      await page.mouse.click(x, y, { button: 'middle' });
+      await page.mouse.move(x, y + 72);
+      await page.waitForFunction(top => document.querySelector<HTMLIFrameElement>('.preview-frame')!
+        .contentDocument!.scrollingElement!.scrollTop > top + 40, { timeout: 2000 }, start);
+      assert.equal(await page.$('.meo-md-image-fullscreen'), null);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !(window as any).__previewController.isViewportInteracting());
+      await frame.evaluate(top => { document.scrollingElement!.scrollTop = top; }, start);
+    }
     const clickAction = async (alt: string, index: 'refresh' | 'all' | 'external' | 'fullscreen' | 'markdown' | 'address') => {
       const image = await frame.$(`img[alt="${alt}"]`); assert.ok(image);
       let box = await image.boundingBox(); assert.ok(box);

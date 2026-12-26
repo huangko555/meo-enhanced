@@ -397,8 +397,11 @@ async function main(): Promise<void> {
             '| --- | --- |',
             '| Other cell | Next column |',
             '',
+            '| [![Header only](short.svg)](#target) | Text |',
+            '| --- | --- |',
+            '',
             '# target',
-            ...(large ? ['', 'padding text\n'.repeat(8100)] : [])
+            '', 'padding text\n'.repeat(large ? 8100 : 80)
           ].join('\n'),
           initialMode: 'live',
           onApplyChanges() {}
@@ -406,17 +409,42 @@ async function main(): Promise<void> {
         if (harness.usesLargeDocumentDerivedWorkBudget(editor.view.state) !== large) throw new Error('Unexpected document budget');
         (window as any).__imageHoverEditor = editor;
       }, large);
-      await page.waitForFunction(() => new Set(Array.from(document.querySelectorAll<HTMLImageElement>('.meo-md-image-img'), image => image.alt)).size === 4);
+      await page.waitForFunction(() => new Set(Array.from(document.querySelectorAll<HTMLImageElement>('.meo-md-image-img'), image => image.alt)).size === 5);
       const beforeAll = await page.evaluate(() => (window as any).__imageHoverEditor.getText());
       await page.hover('.meo-md-image-img[alt="Regular"]');
       await page.click('.meo-md-image:has([alt="Regular"]) .meo-block-more');
       await page.click('.meo-block-menu:popover-open [aria-label="Refresh all images"]');
       await page.waitForFunction(() => {
         const images = Array.from(document.querySelectorAll<HTMLImageElement>('.meo-md-image-img'));
-        return new Set(images.map(image => image.alt)).size === 4 && images.every(image => decodeURIComponent(image.src).includes('data-version="2"'));
+        return new Set(images.map(image => image.alt)).size === 5 && images.every(image => decodeURIComponent(image.src).includes('data-version="2"'));
       });
       assert.deepEqual(await page.evaluate(() => [...(window as any).__liveImageCounts.values()]), [2, 2, 2],
         'Each distinct source resolves once per refresh, including the repeated table image');
+      assert.equal(await page.evaluate(() => (window as any).__imageHoverEditor.getText()), beforeAll);
+      for (const alt of ['Regular', 'Linked table image', 'Header only']) {
+        const picture = `.meo-md-image-img[alt="${alt}"]`;
+        await page.hover(picture);
+        const target = `.meo-md-image:has(> ${picture}) .meo-block-more`;
+        await page.hover(target);
+        const start = await page.$eval(target, button => {
+          const rect = button.getBoundingClientRect();
+          const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+          return { x, y, hit: button.contains(document.elementFromPoint(x, y)), top: button.closest('.cm-scroller')!.scrollTop };
+        });
+        assert.ok(start.hit, `Scrolling must start on ${alt}'s action, without clipping`);
+        const middle = alt === 'Header only' && process.platform === 'win32';
+        if (middle) {
+          await page.mouse.click(start.x, start.y, { button: 'middle' });
+          await page.mouse.move(start.x, start.y + 72);
+        } else await page.mouse.wheel({ deltaY: 96 });
+        await page.waitForFunction(top => (window as any).__imageHoverEditor.view.scrollDOM.scrollTop > top + 40,
+          { timeout: 2000 }, start.top);
+        if (middle) await page.keyboard.press('Escape');
+        assert.equal(await page.$('.meo-block-menu:popover-open'), null);
+        await page.mouse.move(1, 1);
+        await page.evaluate(() => { (window as any).__imageHoverEditor.view.scrollDOM.scrollTop = 0; });
+        await page.waitForFunction(() => (window as any).__imageHoverEditor.view.scrollDOM.scrollTop === 0);
+      }
       assert.equal(await page.evaluate(() => (window as any).__imageHoverEditor.getText()), beforeAll);
       for (const [alt, expected, compact = false] of [
         ['Short', 'below'], ['Regular', 'inside'], ['Narrow', 'above'], ['Linked table image', 'below'], ['Narrow', 'above', true]

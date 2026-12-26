@@ -6031,6 +6031,9 @@ html[data-editor-appearance='light'] .meo-visual-surface {
 }
 
 .cm-editor .meo-md-image-controls[data-meo-image-hover] {
+  /* A viewport-fixed button skips the editor's native wheel and middle-click
+     scroll chain. Only visible controls need to share the image's coordinates. */
+  position: absolute;
   opacity: 1;
   pointer-events: auto;
 }

@@ -164,8 +164,11 @@ export function addBlockMenu(actions: HTMLElement, language: UiLanguage, ...grou
     const above = rect.top - menu.offsetHeight - 4;
     menu.style.top = Math.max(6, below <= space ? below : above >= 6 ? above : space) + 'px';
   };
-  for (const type of ['pointerdown', 'mousedown']) actions.addEventListener(type, event => {
-    event.preventDefault(); event.stopPropagation();
+  for (const type of ['pointerdown', 'mousedown'] as const) actions.addEventListener(type, event => {
+    // Keep the document's native middle-click scroll on the toolbar itself.
+    // The open popover owns its own scroll and focus.
+    if (event.button !== 1 || menu.contains(event.target as Node)) event.preventDefault();
+    event.stopPropagation();
   });
   trigger.addEventListener('click', event => {
     event.preventDefault(); event.stopPropagation();

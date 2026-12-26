@@ -135,7 +135,6 @@ export function createPreviewImageActions(owner: Document, options: {
         event.preventDefault(); event.stopPropagation();
         if (element.getAttribute('aria-disabled') !== 'true') action(event.type === 'click' && (event as MouseEvent).detail > 0);
       };
-      element.addEventListener('mousedown', event => event.preventDefault(), { signal });
       element.addEventListener('click', activate, { signal });
       element.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') activate(event); }, { signal });
       controls.append(element);
@@ -230,6 +229,7 @@ export function createPreviewImageActions(owner: Document, options: {
       position(record);
     }, { signal });
     controls.addEventListener('pointerdown', event => {
+      if (event.button === 1) return;
       if (event.button === 0) event.preventDefault();
       suppressRenderedBlockPointerFocus(controls);
       const button = (event.target as Element).closest<HTMLElement>('[role="button"]');
