@@ -853,7 +853,6 @@ export class ImageWidget extends WidgetType {
     const strings = getUiStrings(this.uiLanguage);
     const controls = document.createElement('div');
     controls.className = 'meo-visual-controls meo-md-image-controls';
-    const items: HTMLElement[] = [];
     if (this.linkUrl) {
       const fragment = this.linkUrl.startsWith('#');
       const link = document.createElement('button');
@@ -869,31 +868,36 @@ export class ImageWidget extends WidgetType {
       link.className = 'meo-visual-control-btn meo-md-image-control-btn';
       controls.append(link);
     }
-    const refresh = blockAction(document, RefreshCw, strings.refreshImage, () => {
-      const work = mount.presentationHandle?.refresh();
-      if (!work) return;
-      refresh.setAttribute('aria-disabled', 'true');
-      void work.finally(() => refresh.setAttribute('aria-disabled', 'false'));
-    });
-    if (img) items.push(refresh);
-    items.push(blockAction(document, RefreshCw, strings.refreshAllImages, () => this.presentationFactory.reload.refreshAll()));
-    if (view && !view.state.readOnly && (this.imageUrlOffset !== undefined
-      || !this.sourceFromResolver && this.replacementRange(view, mount.sourceFrom()))) {
-      items.push(blockAction(document, ImagePlus, strings.replaceImage, () => this.replaceImage(view, controls, mount.sourceFrom())));
-    }
-    const external = blockAction(document, AppWindow, /^https?:/i.test(this.url) ? strings.openImageInBrowser : strings.openWithSystemApp,
-      () => openImageExternally(this.url));
-    external.setAttribute('aria-disabled', String(/^(data|blob):/i.test(this.url)));
-    items.push(external);
-    const copies = imageCopyActions(controls, this.uiLanguage, () => img, this.url,
-      url => vscodeApi?.postMessage({ type: 'copyImageAbsolutePath', url }),
-      () => this.markdown(mount.sourceFrom(), view), () => resolveEmbeddedImageSrc(this.url));
+    const createRefresh = () => {
+      const refresh = blockAction(document, RefreshCw, strings.refreshImage, () => {
+        const work = mount.presentationHandle?.refresh();
+        if (!work) return;
+        refresh.setAttribute('aria-disabled', 'true');
+        void work.finally(() => refresh.setAttribute('aria-disabled', 'false'));
+      });
+      return refresh;
+    };
     const primary = img ? blockAction(document, Maximize2, strings.fullscreenImage,
-      () => this.openFullscreen(img.currentSrc || img.src, mount, view, primary)) : refresh;
+      () => this.openFullscreen(img.currentSrc || img.src, mount, view, primary)) : createRefresh();
     primary.className = 'meo-visual-control-btn meo-md-image-control-btn';
     primary.dataset.tooltip = primary.getAttribute('aria-label')!;
     controls.append(primary);
-    addBlockMenu(controls, this.uiLanguage, items, copies);
+    addBlockMenu(controls, this.uiLanguage, () => {
+      const items = img ? [createRefresh()] : [];
+      items.push(blockAction(document, RefreshCw, strings.refreshAllImages, () => this.presentationFactory.reload.refreshAll()));
+      if (view && !view.state.readOnly && (this.imageUrlOffset !== undefined
+        || !this.sourceFromResolver && this.replacementRange(view, mount.sourceFrom()))) {
+        items.push(blockAction(document, ImagePlus, strings.replaceImage, () => this.replaceImage(view, controls, mount.sourceFrom())));
+      }
+      const external = blockAction(document, AppWindow, /^https?:/i.test(this.url) ? strings.openImageInBrowser : strings.openWithSystemApp,
+        () => openImageExternally(this.url));
+      external.setAttribute('aria-disabled', String(/^(data|blob):/i.test(this.url)));
+      items.push(external);
+      const copies = imageCopyActions(controls, this.uiLanguage, () => img, this.url,
+        url => vscodeApi?.postMessage({ type: 'copyImageAbsolutePath', url }),
+        () => this.markdown(mount.sourceFrom(), view), () => resolveEmbeddedImageSrc(this.url));
+      return [items, copies];
+    });
     return controls;
   }
 

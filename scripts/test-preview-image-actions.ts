@@ -180,12 +180,14 @@ try {
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true,
       value: { writeText(text: string) { (window as any).__markdown = text; } }
     }));
+    assert.equal(await frame.$('.meo-preview-image-actions [role=menuitem]'), null,
+      'Preview should not build unopened menus for all mounted images');
+    await clickAction('local', 'address');
     assert.deepEqual(await frame.$$eval('img[alt="local"] + .meo-preview-image-actions [role=menuitem]',
       items => items.slice(0, 2).map(item => item.getAttribute('aria-label'))), language === 'en'
       ? ['Refresh this image', 'Refresh all images'] : ['刷新当前图片', '刷新全部图片']);
     assert.equal(await frame.$eval('img[alt="local"] + .meo-preview-image-actions .meo-copy-image-address-btn',
       node => node.getAttribute('aria-label')), language === 'en' ? 'Copy absolute path' : '复制绝对路径');
-    await clickAction('local', 'address');
     await page.waitForFunction(() => (window as any).__previewMessages.some((message: any) => message.type === 'copyImageAbsolutePath'));
     assert.equal(messages.filter(message => message.type === 'copyImageAbsolutePath').at(-1).url, 'local.svg');
     assert.equal(await page.evaluate(() => (window as any).__markdown), undefined);
@@ -354,9 +356,9 @@ try {
     assert.equal(await frame.$eval('img[alt="html"]', image => image.getAttribute('width')), '160');
     assert.equal(await frame.$eval(linkedActions('jump') + ' > [data-tooltip-link-href="#image-actions"]',
       button => button.getAttribute('aria-label')), language === 'en' ? 'Jump within document' : '在文档内跳转');
+    await clickAction('html', 'address');
     assert.equal(await frame.$eval('img[alt="html"] + .meo-preview-image-actions .meo-copy-image-address-btn',
       node => node.getAttribute('aria-label')), language === 'en' ? 'Copy image address' : '复制图片地址');
-    await clickAction('html', 'address');
     assert.equal(await page.evaluate(() => (window as any).__markdown), new URL('/remote.svg?v=2#icon', server.url).href);
     await clickAction('html', 'external');
     assert.equal(await frame.$('.meo-export-html-block .meo-preview-code-actions:not(.meo-preview-image-actions)'), null,

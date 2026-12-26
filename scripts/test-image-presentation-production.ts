@@ -37,12 +37,18 @@ async function checkFractionalImageMenus() {
       const trigger = '.meo-md-image .meo-block-more';
       await page.waitForSelector('.meo-md-image-img', { visible: true });
       await page.hover('.meo-md-image-img');
+      assert.equal(await page.$('.meo-md-image-controls [role=menuitem]'), null,
+        'Reading or hovering an image must not build its unopened action menu');
       await page.click(trigger);
+      const firstItems = await page.$$eval('.meo-md-image-controls [role=menuitem]', items => items.length);
+      assert.ok(firstItems > 0);
       await checkBlockMenuOverflow(page.mainFrame(), false);
       await page.keyboard.press('Escape');
       await page.setViewport({ ...viewport, height: 165 });
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await checkShortBlockMenu(page, page.mainFrame(), trigger);
+      assert.equal(await page.$$eval('.meo-md-image-controls [role=menuitem]', items => items.length), firstItems,
+        'Reopening the same image menu must not duplicate commands');
       if (!large) {
         const session = await page.createCDPSession();
         await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
@@ -237,13 +243,11 @@ async function main(): Promise<void> {
       '.meo-md-image:first-of-type .meo-md-image-img',
       (image) => image.getAttribute('src') ?? ''
     );
-    await page.$eval(
-      '.meo-md-image:first-of-type button[aria-label="Refresh this image"]',
-      button => {
-        button.closest('.meo-md-image-controls')!.querySelector<HTMLButtonElement>('.meo-block-more')!.click();
-        (button as HTMLButtonElement).click();
-      }
-    );
+    const refreshFirst = async () => {
+      await page.$eval('.meo-md-image:first-of-type .meo-block-more', trigger => (trigger as HTMLButtonElement).click());
+      await page.click('.meo-md-image:first-of-type .meo-block-menu:popover-open button[aria-label="Refresh this image"]');
+    };
+    await refreshFirst();
     await page.waitForFunction(() => (
       (window as any).__imageRefresh.resolutions.get('first.png') === 2
     ));
@@ -271,13 +275,7 @@ async function main(): Promise<void> {
     );
     assert.notEqual(refreshedSource, firstSourceBeforeRefresh);
 
-    await page.$eval(
-      '.meo-md-image:first-of-type button[aria-label="Refresh this image"]',
-      button => {
-        button.closest('.meo-md-image-controls')!.querySelector<HTMLButtonElement>('.meo-block-more')!.click();
-        (button as HTMLButtonElement).click();
-      }
-    );
+    await refreshFirst();
     await page.waitForFunction(() => (
       (window as any).__imageRefresh.resolutions.get('first.png') === 3
     ));

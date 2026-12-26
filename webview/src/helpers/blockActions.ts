@@ -53,11 +53,16 @@ html body :is(.meo-preview-code-actions,.meo-md-image-controls,.meo-code-block-a
   opacity: 1; pointer-events: auto;
 }`;
 
+function actionIcon(owner: Document, icon: IconNode, size: number) {
+  const svg = createElement(icon, { width: size, height: size, 'aria-hidden': 'true' });
+  return svg.ownerDocument === owner ? svg : owner.importNode(svg, true);
+}
+
 export function blockAction(owner: Document, icon: IconNode, label: string, run: () => void): HTMLElement {
   const item = owner.createElement('button');
   item.type = 'button';
   item.setAttribute('aria-label', label);
-  item.append(owner.importNode(createElement(icon, { width: 15, height: 15, 'aria-hidden': 'true' }), true));
+  item.append(actionIcon(owner, icon, 15));
   item.addEventListener('click', event => {
     event.preventDefault(); event.stopPropagation();
     if (item.getAttribute('aria-disabled') !== 'true') run();
@@ -89,7 +94,25 @@ export function reportBlockFailure(actions: HTMLElement, message: string): void 
   setTimeout(() => status.remove(), 4000);
 }
 
-export function addBlockMenu(actions: HTMLElement, language: UiLanguage, ...groups: HTMLElement[][]): void {
+function populateBlockMenu(menu: HTMLElement, groups: HTMLElement[][]): void {
+  for (const group of groups) {
+    if (!group.length) continue;
+    if (menu.childElementCount) {
+      const separator = menu.ownerDocument.createElement('span');
+      separator.setAttribute('role', 'separator');
+      menu.append(separator);
+    }
+    for (const item of group) {
+      item.setAttribute('role', 'menuitem');
+      item.tabIndex = -1;
+      if (!item.dataset.tooltipCommand) item.removeAttribute('data-tooltip');
+      menu.append(item);
+    }
+  }
+}
+
+export function addBlockMenu(actions: HTMLElement, language: UiLanguage,
+  ...groups: [HTMLElement[], ...HTMLElement[][]] | [() => HTMLElement[][]]): void {
   const owner = actions.ownerDocument;
   if (!owner.head.querySelector('style[data-meo-block-menu]')) {
     const style = owner.createElement('style');
@@ -107,27 +130,19 @@ export function addBlockMenu(actions: HTMLElement, language: UiLanguage, ...grou
   trigger.setAttribute('aria-label', label);
   trigger.setAttribute('aria-haspopup', 'menu');
   trigger.setAttribute('aria-expanded', 'false');
-  trigger.append(owner.importNode(createElement(Ellipsis, { width: 16, height: 16, 'aria-hidden': 'true' }), true));
+  trigger.append(actionIcon(owner, Ellipsis, 16));
   const menu = owner.createElement('span');
   menu.className = 'meo-block-menu';
   menu.popover = 'auto';
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', label);
   trigger.popoverTargetElement = menu;
-  for (const group of groups) {
-    if (!group.length) continue;
-    if (menu.childElementCount) {
-      const separator = owner.createElement('span');
-      separator.setAttribute('role', 'separator');
-      menu.append(separator);
-    }
-    for (const item of group) {
-      item.setAttribute('role', 'menuitem');
-      item.tabIndex = -1;
-      if (!item.dataset.tooltipCommand) item.removeAttribute('data-tooltip');
-      menu.append(item);
-    }
-  }
+  // The trigger participates in Tab order immediately. Unopened image menus
+  // need no command DOM until the first pointer or keyboard invocation.
+  const [first, ...rest] = groups;
+  if (typeof first === 'function') {
+    menu.addEventListener('beforetoggle', () => populateBlockMenu(menu, first()), { once: true });
+  } else populateBlockMenu(menu, [first, ...rest]);
   actions.append(trigger, menu);
   const openMenu = bindCommandMenu(menu);
   let events: AbortController | undefined;

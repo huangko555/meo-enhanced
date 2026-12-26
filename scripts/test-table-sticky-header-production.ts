@@ -719,8 +719,10 @@ async function main(): Promise<void> {
         '.meo-md-html-table:not(.meo-md-html-table-sticky-table) .meo-md-image-controls'
       )!;
       const pressMainControl = (label: string) => {
+        if (!mainControls.querySelector(`:scope > [aria-label="${label}"]`)) {
+          mainControls.querySelector<HTMLButtonElement>('.meo-block-more')!.click();
+        }
         const button = mainControls.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
-        if (button.closest('.meo-block-menu')) mainControls.querySelector<HTMLButtonElement>('.meo-block-more')!.click();
         const rect = button.getBoundingClientRect();
         button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0,
           clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));

@@ -161,6 +161,13 @@ async function main(): Promise<void> {
         document.querySelectorAll<HTMLElement>(selector),
         (element) => element.getAttribute('aria-label')
       );
+      const imageLabels = () => {
+        const menu = document.querySelector<HTMLElement>('.meo-md-image-controls .meo-block-menu')!;
+        menu.showPopover();
+        const labels = readLabels('.meo-md-image-controls [aria-label]:not([role=menu])');
+        menu.hidePopover();
+        return labels;
+      };
       const read = () => ({
         openLink: readLabel('.meo-md-link-open-btn'),
         footnote: readLabel('.meo-md-footnote-ref'),
@@ -168,7 +175,7 @@ async function main(): Promise<void> {
         codeActions: readLabels('.meo-code-block-actions [aria-label]:not([role=menu])'),
         longCode: readLabel('.meo-md-long-code-placeholder .meo-long-code-action'),
         longCodeFloating: readLabel('.meo-long-code-floating-action'),
-        imageActions: readLabels('.meo-md-image-controls [aria-label]:not([role=menu])'),
+        imageActions: imageLabels(),
         task: readLabel('.meo-task-checkbox'),
         alert: document.querySelector('.meo-md-alert-label')?.textContent ?? null,
         html: document.querySelector<HTMLElement>('.meo-md-html-block')?.dataset.meoRenderedBlockKind ?? null,

@@ -15,13 +15,15 @@ type ImageActions = {
   image: HTMLImageElement;
   controls: HTMLElement;
   linkHref: string;
-  imageSource: string;
-  refresh: HTMLElement;
-  refreshAll: HTMLElement;
+  menu?: {
+    imageSource: string;
+    refresh: HTMLElement;
+    refreshAll: HTMLElement;
+    copy: HTMLElement;
+    address: HTMLElement;
+    external: HTMLElement;
+  };
   retry: HTMLElement;
-  copy: HTMLElement;
-  address: HTMLElement;
-  external: HTMLElement;
   fullscreen: HTMLElement;
   events: AbortController;
 };
@@ -137,12 +139,11 @@ export function createPreviewImageActions(owner: Document, options: {
       };
       element.addEventListener('click', activate, { signal });
       element.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') activate(event); }, { signal });
-      controls.append(element);
       return element;
     };
     const runRefresh = () => {
       controls.querySelector('[role="status"]')?.remove();
-      setActionDisabled(refresh, true);
+      if (record.menu) setActionDisabled(record.menu.refresh, true);
       setActionDisabled(retry, true);
       void options.refresh(record.image).catch(() => {
         if (!signal.aborted) reportFailure(record);
@@ -158,12 +159,8 @@ export function createPreviewImageActions(owner: Document, options: {
       link.dataset.tooltipLinkHref = linkHref;
       link.dataset.tooltipKind = 'description';
       link.dataset.tooltip = linkHref;
+      controls.append(link);
     }
-    const refresh = button(RefreshCw, strings().refreshImage, runRefresh);
-    const refreshAll = button(RefreshCw, strings().refreshAllImages, options.refreshAll);
-    const external = button(AppWindow, externalLabel(image), () => options.openExternally(source(record.image)));
-    external.setAttribute('aria-disabled', String(!canOpenExternally(image)));
-    if (!canOpenExternally(image)) external.tabIndex = -1;
     const fullscreen = button(Maximize2, strings().fullscreenImage, pointerDriven => {
       if (!ready(record.image)) return;
       const mounted = new Set<number>();
@@ -206,11 +203,19 @@ export function createPreviewImageActions(owner: Document, options: {
       viewing = record;
     });
     const retry = button(RefreshCw, strings().refreshImage, runRefresh);
-    const imageSource = source(image);
-    const [copy, address, markdown] = imageCopyActions(controls, options.language(), () => ready(image) ? image : null,
-      () => source(image), options.copyPath, () => previewImageMarkdown(image, source(image)), () => options.resolve(source(image), signal));
-    const record: ImageActions = { image, controls, linkHref, imageSource, refresh, refreshAll, retry, copy, address, external, fullscreen, events: imageEvents };
-    addBlockMenu(controls, options.language(), [refresh, refreshAll, external], [copy, address, markdown]);
+    controls.append(fullscreen, retry);
+    const record: ImageActions = { image, controls, linkHref, retry, fullscreen, events: imageEvents };
+    addBlockMenu(controls, options.language(), () => {
+      const refresh = button(RefreshCw, strings().refreshImage, runRefresh);
+      const refreshAll = button(RefreshCw, strings().refreshAllImages, options.refreshAll);
+      const external = button(AppWindow, externalLabel(image), () => options.openExternally(source(record.image)));
+      setActionDisabled(external, !canOpenExternally(image));
+      const [copy, address, markdown] = imageCopyActions(controls, options.language(), () => ready(image) ? image : null,
+        () => source(image), options.copyPath, () => previewImageMarkdown(image, source(image)), () => options.resolve(source(image), signal));
+      record.menu = { imageSource: source(image), refresh, refreshAll, copy, address, external };
+      update(record);
+      return [[refresh, refreshAll, external], [copy, address, markdown]];
+    });
     const enter = () => hover(record);
     const leave = (event: PointerEvent) => {
       const next = event.relatedTarget as Node | null;
@@ -240,18 +245,9 @@ export function createPreviewImageActions(owner: Document, options: {
     records.set(image, record); update(record);
   };
   const update = (record: ImageActions) => {
-    const current = source(record.image);
-    if (current !== record.imageSource) {
-      record.imageSource = current;
-      record.address.setAttribute('aria-label', isLocalImageSource(current) ? strings().copyAbsolutePath : strings().copyImageAddress);
-      record.external.setAttribute('aria-label', externalLabel(record.image));
-      setActionDisabled(record.external, !canOpenExternally(record.image));
-    }
     // A window update retains most pictures. Writing the same ARIA and
     // visibility state still wakes style calculation and mutation observers.
     const refreshing = refreshingAll || record.image.dataset.meoPreviewImageRefreshing === 'true';
-    setActionDisabled(record.refreshAll, refreshingAll);
-    setActionDisabled(record.refresh, refreshing);
     setActionDisabled(record.retry, refreshing);
     const enabled = ready(record.image);
     setActionDisabled(record.fullscreen, !enabled);
@@ -259,8 +255,19 @@ export function createPreviewImageActions(owner: Document, options: {
     if (record.fullscreen.tabIndex !== tabIndex) record.fullscreen.tabIndex = tabIndex;
     record.fullscreen.toggleAttribute('hidden', !enabled);
     record.retry.toggleAttribute('hidden', enabled);
-    record.refresh.toggleAttribute('hidden', !enabled);
-    setActionDisabled(record.copy, !enabled);
+    const menu = record.menu;
+    if (!menu) return;
+    const current = source(record.image);
+    if (current !== menu.imageSource) {
+      menu.imageSource = current;
+      menu.address.setAttribute('aria-label', isLocalImageSource(current) ? strings().copyAbsolutePath : strings().copyImageAddress);
+      menu.external.setAttribute('aria-label', externalLabel(record.image));
+      setActionDisabled(menu.external, !canOpenExternally(record.image));
+    }
+    setActionDisabled(menu.refreshAll, refreshingAll);
+    setActionDisabled(menu.refresh, refreshing);
+    menu.refresh.toggleAttribute('hidden', !enabled);
+    setActionDisabled(menu.copy, !enabled);
   };
   return {
     settled(image: HTMLImageElement) {

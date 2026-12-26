@@ -1029,6 +1029,10 @@ async function main(): Promise<void> {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
       const read = (selector: string) => document.querySelector<HTMLElement>(selector)?.getAttribute('aria-label');
+      for (const menu of document.querySelectorAll<HTMLElement>('.meo-md-image-controls .meo-block-menu')) {
+        menu.showPopover();
+        menu.hidePopover();
+      }
       const baseOutput = {
         openLink: read('.meo-md-link-open-btn'),
         details: read('.meo-md-details-summary'),
