@@ -3145,6 +3145,125 @@ for (const padding of [0, 16]) {
   } finally { controller.destroy(); }
 }
 
+// Below the initial viewport, CodeMirror estimates the source height. As
+// wrapped lines are measured, previously unreachable rows can become valid
+// scroll targets during a single Preview gesture.
+for (const extra of [0, 300]) {
+  const doc = Text.of(Array.from({ length: 100 }, () => 'wrapped line'));
+  const scroll = { scrollTop: 0, scrollLeft: 17, scrollHeight: 2000 + extra, clientHeight: 400 };
+  let previewTop = 0, measurements = 0;
+  const view = { dom: {}, state: { doc }, scrollDOM: scroll, documentPadding: { top: 0, bottom: 64 + extra },
+    ...uniformLineGeometry(doc, 20) };
+  const controller = createTestViewportController(view as any, {
+    attachInteractions: false, getMode: () => 'source', scrollPastEndEnabled: () => extra > 0,
+    previewSurface: {
+      captureTopVisiblePosition: () => null, restoreTopVisiblePosition() {},
+      readScrollTop: () => previewTop, writeScrollTop: top => { previewTop = top; },
+      scrollEndRange: () => extra ? { start: 3600, end: 3600 + extra } : null,
+      captureLinkedGeometry: () => {
+        measurements++;
+        return { maximumScrollTop: 3600 + extra, regions: Array.from({ length: 100 }, (_, index) => ({
+          startLine: index + 1, endLine: index + 1, top: index * 40, bottom: (index + 1) * 40
+        })) };
+      }
+    }
+  });
+  try {
+    controller.setLinkedPreviewEnabled(true);
+    controller.markPreviewInteraction();
+    Object.assign(view, uniformLineGeometry(doc, 40));
+    scroll.scrollHeight += 2000;
+    for (const top of [3200, 3400, 3599, 3600, 3600 + extra / 2, 3600, 3400]) {
+      previewTop = top;
+      controller.previewViewportChanged();
+      checkViewport(scroll.scrollTop === top && previewTop === top,
+        `Wrapped Source stopped following Preview near the end: ${scroll.scrollTop}/${previewTop} at ${top}`);
+    }
+    checkViewport(measurements === 1 && scroll.scrollLeft === 17,
+      'Source measurement must not rescan Preview or move it horizontally');
+  } finally { controller.destroy(); }
+}
+
+// The final viewport can show different amounts of text in the two panes.
+// Cover the missing distance progressively, without snapping on the last pixel.
+for (const driver of ['editor', 'preview'] as const) {
+  const doc = Text.of(Array.from({ length: 100 }, () => 'line'));
+  const sourceHeight = driver === 'editor' ? 20 : 40;
+  const previewHeight = driver === 'preview' ? 20 : 40;
+  const scroll = { scrollTop: 0, scrollLeft: 0, scrollHeight: sourceHeight * doc.lines, clientHeight: 400 };
+  let previewTop = 0;
+  const controller = createTestViewportController({ dom: {}, state: { doc }, scrollDOM: scroll,
+    ...uniformLineGeometry(doc, sourceHeight)
+  } as any, { attachInteractions: false, getMode: () => 'source', previewSurface: {
+    captureTopVisiblePosition: () => null, restoreTopVisiblePosition() {},
+    readScrollTop: () => previewTop, writeScrollTop: top => { previewTop = top; },
+    captureLinkedGeometry: () => ({ maximumScrollTop: doc.lines * previewHeight - 400,
+      regions: Array.from({ length: doc.lines }, (_, index) => ({
+        startLine: index + 1, endLine: index + 1, top: index * previewHeight, bottom: (index + 1) * previewHeight
+      })) })
+  } });
+  try {
+    controller.setLinkedPreviewEnabled(true, driver);
+    for (const top of [1200, 1400, 1599, 1600, 1599, 1400, 1200]) {
+      if (driver === 'editor') { scroll.scrollTop = top; controller.editorViewportChanged(); }
+      else { previewTop = top; controller.previewViewportChanged(); }
+      const follower = driver === 'editor' ? previewTop : scroll.scrollTop;
+      checkViewport(follower === 2400 + (top - 1200) * 3,
+        `Unequal final viewports lost continuous ${driver} progress at ${top}: ${follower}`);
+    }
+    if (driver === 'editor') controller.markPreviewInteraction();
+    else controller.markInteraction();
+    for (const top of [2400, 3000, 3597, 3600, 3597, 3000]) {
+      if (driver === 'editor') { previewTop = top; controller.previewViewportChanged(); }
+      else { scroll.scrollTop = top; controller.editorViewportChanged(); }
+      const follower = driver === 'editor' ? scroll.scrollTop : previewTop;
+      checkViewport(follower === 1200 + (top - 2400) / 3,
+        `Switching sides stalled the ${driver} follower near the end at ${top}: ${follower}`);
+    }
+    // A newly measured wrap below the current pair must affect the distance
+    // still to travel, never replay the part of the gesture already read.
+    // The new bottom can even move more than a screen from the current
+    // position. The segment already being traversed must stay active.
+    scroll.scrollHeight += 350;
+    if (driver === 'editor') {
+      previewTop += 3;
+      controller.previewViewportChanged();
+      checkViewport(scroll.scrollTop > 1400 && scroll.scrollTop < 1403,
+        `A height correction jumped past the current Source reading line: ${scroll.scrollTop}`);
+    } else {
+      scroll.scrollTop += 3;
+      controller.editorViewportChanged();
+      checkViewport(previewTop > 1400 && previewTop < 1403,
+        `A height correction reversed the linked Preview: ${previewTop}`);
+    }
+  } finally { controller.destroy(); }
+}
+
+// A small mismatch at the end must leave earlier line anchors intact,
+// even when they are already within one screen of the bottom.
+{
+  const doc = Text.of(Array.from({ length: 100 }, () => 'line'));
+  const scroll = { scrollTop: 1400, scrollLeft: 0, scrollHeight: 2000, clientHeight: 400 };
+  let previewTop = 0;
+  const controller = createTestViewportController({ dom: {}, state: { doc }, scrollDOM: scroll,
+    ...uniformLineGeometry(doc)
+  } as any, { attachInteractions: false, getMode: () => 'source', previewSurface: {
+    captureTopVisiblePosition: () => null, restoreTopVisiblePosition() {},
+    readScrollTop: () => previewTop, writeScrollTop: top => { previewTop = top; },
+    captureLinkedGeometry: () => ({ maximumScrollTop: 1700,
+      regions: Array.from({ length: doc.lines }, (_, index) => ({
+        startLine: index + 1, endLine: index + 1, top: index * 21, bottom: (index + 1) * 21
+      })) })
+  } });
+  try {
+    controller.setLinkedPreviewEnabled(true);
+    checkViewport(previewTop === 1470, `End alignment displaced a reachable reading line: ${previewTop}`);
+    scroll.scrollTop = 1600;
+    controller.editorViewportChanged();
+    checkViewport(previewTop === 1700, 'The entire Preview body should remain reachable');
+  } finally { controller.destroy(); }
+}
+
 // An image below the synchronized top can grow inside the Preview viewport.
 // Source still owns that top; preserving a glyph below the image would instead
 // move it upward. Independent Preview reading retains its usual reading band.

@@ -1637,8 +1637,8 @@ export class ViewportController {
     if (!geometry) return null;
     // Source pixels are provisional until CodeMirror has measured each wrapped
     // line. Keep the cached map in source-line space so a height-map correction
-    // cannot become another follower scroll. Only the current line is measured
-    // on projection; Preview geometry remains frozen for the gesture.
+    // cannot become another follower scroll. Project with local line geometry;
+    // Preview geometry remains frozen for the gesture.
     const sourceMode = this.getMode() === 'source';
     const sourceCoordinate = (height: number): number => {
       if (!sourceMode) return height;
@@ -1646,10 +1646,11 @@ export class ViewportController {
       const range = position.sourceRange;
       return range.startLine - 1 + (range.endLine - range.startLine + 1) * range.progress;
     };
-    const sourceMaximum = this.editorScrollEndRange()?.start
-      ?? Math.max(0, this.view.scrollDOM.scrollHeight - this.view.scrollDOM.clientHeight);
+    const previewMaximum = this.linkedPreviewScrollEndRange()?.start ?? Math.max(0, geometry.maximumScrollTop);
+    let previewExtent = previewMaximum;
     const points: LinkedViewportPoint[] = [];
     for (const region of geometry.regions) {
+      if (sourceMode) previewExtent = Math.max(previewExtent, region.bottom);
       const startLineNumber = Math.min(
         Math.max(1, region.startLine),
         this.view.state.doc.lines
@@ -1665,12 +1666,15 @@ export class ViewportController {
           preview: region.bottom }
       );
     }
+    // A cold estimate of the last scrollable Source line can be many lines
+    // short. Keep the whole flow in the frozen map and bound the projected
+    // position against the current body, before any scroll-past-end padding.
     const linkedMap = createLinkedViewportMap(points, {
-      sourceMaximum: sourceCoordinate(sourceMaximum),
-      previewMaximum: this.linkedPreviewScrollEndRange()?.start ?? Math.max(0, geometry.maximumScrollTop)
+      sourceMaximum: sourceMode ? this.view.state.doc.lines : this.linkedSourceMaximum(),
+      previewMaximum: previewExtent
     }, pinnedPoint ? { source: sourceCoordinate(pinnedPoint.source), preview: pinnedPoint.preview } : undefined);
     if (!sourceMode) return linkedMap;
-    return {
+    return this.alignLinkedBodyEnds({
       sourceToPreview: top => {
         const before = this.view.scrollDOM.scrollTop;
         const coordinate = sourceCoordinate(top);
@@ -1685,6 +1689,63 @@ export class ViewportController {
           startLine: index + 1, endLine: index + 1, progress: coordinate - index
         });
       }
+    }, previewMaximum, pinnedPoint);
+  }
+
+  private linkedSourceMaximum(): number {
+    return this.editorScrollEndRange()?.start
+      ?? Math.max(0, this.view.scrollDOM.scrollHeight - this.view.scrollDOM.clientHeight);
+  }
+
+  private alignLinkedBodyEnds(
+    { sourceToPreview: toPreview, previewToSource: toSource }: LinkedViewportMap,
+    previewMaximum: number,
+    pinnedPoint?: LinkedViewportPoint
+  ): LinkedViewportMap {
+    // One last screen can contain many more lines than the other. Join both
+    // body ends with one segment so neither pane stops early. Only borrow as
+    // much travel as the missing distance, capped at one viewport: stretching
+    // a whole screen for a small gap would displace reachable line anchors.
+    const viewport = this.view.scrollDOM.clientHeight;
+    const tailStart = (maximum: number): LinkedViewportPoint => {
+      const missingPreview = previewMaximum - toPreview(maximum);
+      if (missingPreview > 0) {
+        const source = Math.max(pinnedPoint?.source ?? 0, maximum - Math.min(viewport, missingPreview));
+        return { source, preview: toPreview(source) };
+      }
+      const missingSource = Math.max(0, maximum - toSource(previewMaximum));
+      const preview = Math.max(pinnedPoint?.preview ?? 0, previewMaximum - Math.min(viewport, missingSource));
+      return { source: toSource(preview), preview };
+    };
+    let tail: { start: LinkedViewportPoint; end: LinkedViewportPoint; accepted?: LinkedViewportPoint } | undefined;
+    const projectBody = (source: number, preview: number, driver: keyof LinkedViewportPoint) => {
+      const maximum = this.linkedSourceMaximum();
+      const target = driver === 'source' ? Math.min(previewMaximum, preview) : Math.min(maximum, source);
+      const top = driver === 'source' ? source : preview;
+      if ((!tail || top <= tail.start[driver]) &&
+        source <= maximum - viewport && preview <= previewMaximum - viewport) return target;
+      if (!tail || tail.end.source !== maximum) {
+        // A wrap measured in the final screen changes only the remaining
+        // distance. Keep the last accepted pair as a knot in both directions.
+        const last = this.linkedViewportPosition;
+        const end = { source: maximum, preview: previewMaximum };
+        if (tail && last && last.source > tail.start.source && last.source < maximum
+          && last.preview > tail.start.preview && last.preview < previewMaximum) {
+          tail = { start: tail.start, end, accepted: last };
+        } else {
+          tail = { start: tailStart(maximum), end };
+        }
+      }
+      const follower = driver === 'source' ? 'preview' : 'source';
+      const { accepted } = tail;
+      const start = accepted && top > accepted[driver] ? accepted : tail.start;
+      const end = accepted && top <= accepted[driver] ? accepted : tail.end;
+      const progress = scrollEndProgress({ start: start[driver], end: end[driver] }, top);
+      return progress === null ? target : scrollEndTop({ start: start[follower], end: end[follower] }, progress);
+    };
+    return {
+      sourceToPreview: top => projectBody(top, toPreview(top), 'source'),
+      previewToSource: top => projectBody(toSource(top), top, 'preview')
     };
   }
 
