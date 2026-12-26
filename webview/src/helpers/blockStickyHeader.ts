@@ -16,6 +16,7 @@ import { prepareBackgroundMarkdownPresentation } from '../editor/backgroundMarkd
 
 const HEADER_HEIGHT = 30;
 const shellSelector = '.meo-rendered-block-preview, .meo-rendered-block-mode-shell';
+const headerCandidateSelector = `${shellSelector}, .meo-md-code-block, .meo-md-long-code-placeholder, .meo-mermaid-block`;
 
 type BlockHeader = {
   from: number;
@@ -122,6 +123,7 @@ class BlockStickyHeader {
   private inlinePreview: HTMLElement | null = null;
   private destroyed = false;
   private measurePending = false;
+  private hasHeaderCandidate: boolean | undefined;
   private stale = false;
   private pendingRange: { from: number; to: number } | null = null;
 
@@ -146,7 +148,10 @@ class BlockStickyHeader {
       });
     }
     view.scrollDOM.addEventListener('scroll', this.requestMeasure, { passive: true });
-    this.layoutObserver = new MutationObserver(this.requestMeasure);
+    this.layoutObserver = new MutationObserver(() => {
+      this.hasHeaderCandidate = undefined;
+      this.requestMeasure();
+    });
     this.layoutObserver.observe(view.contentDOM, { childList: true, subtree: true });
     this.layoutObserver.observe(view.dom.ownerDocument.body, { childList: true });
     this.inlineResizeObserver = new ResizeObserver(this.requestMeasure);
@@ -154,6 +159,8 @@ class BlockStickyHeader {
   }
 
   update(update: ViewUpdate): void {
+    // CodeMirror can redecorate a retained line without replacing its DOM.
+    if (update.viewportChanged || update.transactions.length) this.hasHeaderCandidate = undefined;
     if (update.docChanged) {
       this.stale = true;
       if (this.pendingRange) this.pendingRange = {
@@ -182,6 +189,13 @@ class BlockStickyHeader {
   private measure(): Measurement | 'fullscreen' | 'pending' | null {
     const view = this.view;
     if (this.destroyed) return null;
+    // A hit test forces pre-paint of newly attached tables and images. Only
+    // probe for a code/diagram header when its presentation is mounted or
+    // an existing toolbar still owns focus or pending input.
+    if (!this.pendingRange) {
+      this.hasHeaderCandidate ??= !!view.contentDOM.querySelector(headerCandidateSelector);
+      if (!this.hasHeaderCandidate) return null;
+    }
     // Header geometry must not rediscover every rich block between keystrokes.
     // The accepted presentation refresh schedules another measurement.
     if (view.dom.ownerDocument.querySelector('.meo-mermaid-fullscreen-scrim, .meo-latex-math-fullscreen-scrim')) return 'fullscreen';

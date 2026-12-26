@@ -952,6 +952,9 @@ function appendTableCellSourceLine(
 }
 
 function splitTableCellLogicalLines(text: string): TableCellLogicalLine[] {
+  // The only source break is a <br> tag. Without a candidate, even a
+  // link or image needs no protected-span parse to find logical lines.
+  if (!text.includes('<')) return [{ text, from: 0, breakText: '' }];
   const lines: TableCellLogicalLine[] = [];
   const syntax = text.includes('[') || text.includes('`') ? parseTableInlineSyntax(text, 0) : null;
   let lineStart = 0;
@@ -976,6 +979,7 @@ function splitTableCellLogicalLines(text: string): TableCellLogicalLine[] {
 }
 
 export function tableCellEditorValueToSource(value: string): string {
+  if (!/[\r\n]/.test(value)) return value;
   let source = '';
   const syntax = value.includes('[') || value.includes('`') ? parseTableInlineSyntax(value, 0) : null;
   for (let index = 0; index < value.length;) {
@@ -1008,6 +1012,7 @@ export function tableCellEditorValueToSource(value: string): string {
 }
 
 export function tableCellSourceToEditorValue(value: string): string {
+  if (!value.includes('<')) return value;
   return splitTableCellLogicalLines(value)
     .map((line) => line.text + (line.breakText ? `${line.breakText}\n` : ''))
     .join('');
@@ -1903,6 +1908,12 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
   reusableImages?: ReusableTablePreviewImages;
 }) {
   const { baseOffset = 0, diagnostics = [], disableLinkParsers = false, searchState = null, sourceRange = null } = options;
+  // Lists, quotes and line breaks have already been split. Ordinary labels
+  // and numbers need only the mapped text, diagnostics and search marks.
+  if (/^[\p{L}\p{M}\p{N} \t-]+$/u.test(text)) {
+    appendTablePlainText(parent, text, baseOffset, diagnostics, searchState, sourceRange);
+    return;
+  }
   const inlineSyntax = options.inlineSyntax ?? parseTableInlineSyntax(text, baseOffset, options.view.state.facet(latexDelimitersFacet));
   options = { ...options, inlineSyntax };
   const colorRangesByStart = new Map(collectHexColorRangesFromText(text).map((range) => [range.from, range]));
@@ -3508,6 +3519,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   tableData: WidgetTableData;
   view: EditorView | null;
   layoutFrame: number;
+  private lineNumbersScheduled = false;
   pendingResizeRows: boolean;
   domRefs: DomRefs | null;
   cleanupFns: (() => void)[];
@@ -3576,7 +3588,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
         this.layoutTasks.add(task);
         return {
           request: () => {
-            if (active) this.scheduleLayout();
+            if (active) this.scheduleLayout({ stickyOnly: true });
           },
           dispose: () => {
             if (!active) return;
@@ -6606,11 +6618,17 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       }
       // Retain full-row editing targets, but discard the previous minimum before
       // reading natural CSS heights so input deletion and wider columns shrink.
-      const heights = rows.map(contents => Math.max(0, ...contents.map(content =>
+      const heights = rows.map(contents => contents.map(content =>
         Number.parseFloat(getComputedStyle(content).height) || 0
-      )));
+      ));
       rows.forEach((contents, index) => {
-        for (const content of contents) content.style.minHeight = `${heights[index]}px`;
+        // Most reading rows already have equal heights. Only shorter cells
+        // need a minimum to make the whole row an editing target.
+        const natural = heights[index]!;
+        const tallest = Math.max(0, ...natural);
+        contents.forEach((content, column) => {
+          if (natural[column]! < tallest) content.style.minHeight = `${tallest}px`;
+        });
       });
       return;
     }
@@ -6785,12 +6803,13 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     const { diffMarkerLayer } = this.domRefs;
     // Sticky headers share this layout pass. Do not flush gutter layout just
     // to discover that the table has no markers in the mounted reading band.
-    const rows = this.tableRowsForGutter().flatMap(({ row }) => {
+    const { diffFlagsByLine } = this.tableData;
+    const rows = diffFlagsByLine && this.tableRowsForGutter().flatMap(({ row }) => {
       const lineNumber = Number.parseInt(row.dataset.sourceLineNumber ?? '', 10);
-      const flags = this.tableData.diffFlagsByLine?.[lineNumber];
+      const flags = diffFlagsByLine[lineNumber];
       return flags && (flags.added || flags.modified || flags.deleted) ? [{ lineNumber, flags, row }] : [];
     });
-    if (!rows.length) {
+    if (!rows?.length) {
       if (diffMarkerLayer.childElementCount) diffMarkerLayer.replaceChildren();
       return;
     }
@@ -6827,9 +6846,24 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     while (diffMarkerLayer.children.length > itemIndex) diffMarkerLayer.lastElementChild?.remove();
   }
 
-  scheduleLayout({ resizeRows = false } = {}) {
+  private tracksViewportRows(): boolean {
+    return !!this.rowWindow || (this.domRefs?.rowEntries.length ?? 0) >= 256;
+  }
+
+  scheduleLayout({ resizeRows = false, stickyOnly = false } = {}) {
     if (resizeRows) this.pendingResizeRows = true;
+    this.requestLayoutFrame();
+    // Only windowed labels move relative to the gutter during scrolling.
+    // Queue them during capture so CodeMirror can consume the request in
+    // its scroll measurement. A later resize can upgrade a sticky-only frame.
+    if (this.lineNumbersScheduled || (stickyOnly && !this.tracksViewportRows())) return;
+    this.lineNumbersScheduled = true;
+    this.view?.plugin(tableLineNumbers)?.request();
+  }
+
+  private requestLayoutFrame() {
     if (this.layoutFrame) return;
+    this.lineNumbersScheduled = false;
     this.layoutFrame = requestAnimationFrame(() => {
       this.layoutFrame = 0;
       this.recalcLayout();
@@ -6838,7 +6872,6 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       if (this.pendingResizeRows) this.view?.plugin(tableLineNumbers)?.request({ beforePaint: true });
       this.pendingResizeRows = false;
     });
-    this.view?.plugin(tableLineNumbers)?.request();
   }
 
   flushPendingLayout(navigated: boolean, resizeRows: boolean): boolean {
@@ -7740,7 +7773,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     }
     const cancelCaretReveal = () => { this.tableCaretRevealGeneration += 1; };
     const updateActiveTableLayout = () => {
-      if (!this.domRefs || (!this.rowWindow && this.domRefs.rowEntries.length < 256 &&
+      if (!this.domRefs || (!this.tracksViewportRows() &&
         !this.domRefs.shell.matches(':focus-within, .is-interacting'))) return;
       this.scheduleLayout();
     };
@@ -8008,17 +8041,18 @@ function mergeTableDiffRanges(
 function collectTableDiffFlags(
   data: BuiltTableData,
   diffLineFlags: readonly (TableDiffFlags | undefined)[] | null | undefined
-): Record<number, TableDiffFlags> {
-  if (!Array.isArray(diffLineFlags)) return {};
-  const result: Record<number, TableDiffFlags> = {};
+): Record<number, TableDiffFlags> | undefined {
+  if (!Array.isArray(diffLineFlags)) return undefined;
+  let result: Record<number, TableDiffFlags> | undefined;
   const visibleLines = [data.headerLine, ...data.dataLines].filter((line): line is ParsedTableLine => line !== null);
   for (const line of visibleLines) {
     const flags = diffLineFlags[line.lineNo - 1];
-    if (flags) result[line.lineNo] = { ...flags };
+    if (flags) (result ??= {})[line.lineNo] = { ...flags };
   }
   const delimiterLine = data.delimiterIdx >= 0 ? data.lines[data.delimiterIdx] : null;
   const delimiterFlags = delimiterLine ? diffLineFlags[delimiterLine.lineNo - 1] : null;
   if (delimiterFlags && data.headerLine) {
+    result ??= {};
     const current = result[data.headerLine.lineNo] ?? {};
     result[data.headerLine.lineNo] = {
       ...current,

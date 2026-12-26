@@ -25,6 +25,13 @@ const build = await Bun.build({
       return { loader: 'ts', contents: source.replace(marker, marker
         + '\n        (globalThis as any).__shikiSyntaxVisits = ((globalThis as any).__shikiSyntaxVisits ?? 0) + 1;') };
     });
+    builder.onLoad({ filter: /webview[\\/]src[\\/]helpers[\\/]inlineMarkdownParser\.ts$/ }, async ({ path }) => {
+      const source = await Bun.file(path).text(), start = source.indexOf('export function parseTableInlineSyntax(');
+      assert.ok(start >= 0);
+      const body = source.indexOf('{', start) + 1;
+      return { loader: 'ts', contents: source.slice(0, body)
+        + '\n  (globalThis as any).__cellParses?.push(text);\n' + source.slice(body) };
+    });
   } }]
 });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
@@ -89,6 +96,7 @@ try {
   // inputs. Those probes invalidate page layout and wake floating block chrome.
   await page.evaluate(() => {
     (window as any).passiveCaretProbes = 0;
+    (window as any).__cellParses = [];
     (window as any).detachedTableGeometryReads = 0;
     (window as any).tableTeardownGeometryReads = 0;
     const getBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
@@ -109,16 +117,38 @@ try {
       return appendChild.call(this, node) as T;
     };
   });
-  await page.evaluate(async () => {
+  const sizing = await page.evaluate(async () => {
     const harness = (window as any).RenderedBlockScrollLayoutHarness;
     const text = ['| A | B | C |', '| --- | --- | --- |',
-      ...Array.from({ length: 60 }, (_, index) => `| row ${index} | value | value |`), '', 'end'].join('\n');
+      ...Array.from({ length: 60 }, (_, index) =>
+        `| row ${index} | ${index === 1 ? '[label](#target)' : 'value'} | ${index === 0 ? '**bold**<br>second' : 'value'} |`), '', 'end'].join('\n');
+    const host = document.getElementById('app')!;
+    let writes = 0;
+    const styles = new MutationObserver(records => {
+      for (const { target } of records) {
+        if (target instanceof HTMLElement && target.matches('tbody tr:not(:first-child) .meo-md-html-table-cell-content')) writes++;
+      }
+    });
+    styles.observe(host, { subtree: true, attributes: true, attributeFilter: ['style'] });
     (window as any).scrollLayoutEditor = harness.createEditor({
-      parent: document.getElementById('app'), text, initialMode: 'live', onApplyChanges() {}
+      parent: host, text, initialMode: 'live', onApplyChanges() {}
     });
     for (let n = 0; n < 12; n++) await new Promise(requestAnimationFrame);
+    styles.disconnect();
+    const heights = [...host.querySelectorAll('tbody tr:first-child .meo-md-html-table-cell-content')]
+      .map(cell => cell.getBoundingClientRect().height);
+    return { writes, heights, single: host.querySelector('tbody tr:nth-child(2) .meo-md-html-table-cell-content')!.getBoundingClientRect().height };
   });
   const mountLayouts = (await layoutCount()) - initial;
+  assert.ok(sizing.heights.length === 3 && sizing.heights.every(height => height > sizing.single
+    && Math.abs(height - sizing.heights[0]!) < .1), 'Each editing target must fill a multiline row');
+  assert.equal(sizing.writes, 0, 'Equal-height reading cells must not invalidate styles during row sizing');
+  const cellParses = await page.evaluate(() => (window as any).__cellParses as string[]);
+  assert.ok(cellParses.includes('**bold**'), 'Formatted cells must keep their inline syntax');
+  assert.equal(cellParses.filter(value => value === '[label](#target)').length, 1,
+    'A single-line link needs one inline parse, without rescanning for absent line breaks');
+  assert.equal(cellParses.filter(value => value === 'value' || value.startsWith('row ')).length, 0,
+    'Plain cell text must not start an inline parser per cell');
   assert.equal(await page.evaluate(() => (window as any).detachedTableGeometryReads), 0,
     'Table construction must leave geometry to the attached layout pass');
   assert.equal(await page.evaluate(() => (window as any).passiveCaretProbes), 0,
@@ -165,6 +195,86 @@ try {
     'Refreshing unchanged table positions must not wake layout and header observers');
   assert.equal(await page.evaluate(() => (window as any).passiveCaretProbes), 0,
     'Scrolling an inactive table must not create caret mirrors');
+  // Moving the floating header does not change document-relative row positions.
+  const reading = await page.evaluate(async () => {
+    const view = (window as any).scrollLayoutEditor.view;
+    for (let n = 0; n < 8; n++) await new Promise(requestAnimationFrame);
+    const rows = view.contentDOM.querySelectorAll('tbody tr');
+    const labels = view.scrollDOM.querySelectorAll('.meo-md-html-table-line-number');
+    const bounds = HTMLElement.prototype.getBoundingClientRect;
+    const hitTest = document.elementsFromPoint;
+    const query = view.contentDOM.querySelector;
+    let reads = 0, hitTests = 0, headerScans = 0;
+    view.contentDOM.querySelector = function (selector: string) {
+      if (selector.includes('.meo-md-code-block') && selector.includes('.meo-mermaid-block')) headerScans++;
+      return query.call(this, selector);
+    };
+    HTMLElement.prototype.getBoundingClientRect = function() {
+      if (this instanceof HTMLTableRowElement && this.closest('tbody')) reads++;
+      return bounds.call(this);
+    };
+    document.elementsFromPoint = (x, y) => { hitTests++; return hitTest.call(document, x, y); };
+    try {
+      for (let n = 0; n < 6; n++) {
+        view.scrollDOM.scrollTop += 5;
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+      }
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = bounds;
+      document.elementsFromPoint = hitTest;
+      Reflect.deleteProperty(view.contentDOM, 'querySelector');
+    }
+    return { reads, hitTests, headerScans, rows: rows.length, labels: labels.length, top: view.scrollDOM.scrollTop,
+      pinned: !!view.scrollDOM.querySelector('.meo-md-html-table-sticky-chrome.is-visible') };
+  });
+  console.log('Steady table reading', reading);
+  assert.ok(reading.rows === 60 && reading.labels >= 60 && reading.pinned && reading.top >= 209);
+  assert.ok(reading.reads < reading.rows, 'Scrolling the sticky header must not remeasure every body row');
+  assert.equal(reading.hitTests, 0, 'A table-only viewport must not hit-test for code block controls');
+  assert.ok(reading.headerScans <= 1, 'Steady scrolling must not search the same cells for code block controls every frame');
+
+  // CodeMirror refreshes the cursor layer as the reading window moves.
+  // Count affected elements, independent of the speed of the test machine.
+  await page.evaluate(async () => {
+    const view = (window as any).scrollLayoutEditor.view;
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    view.focus();
+    for (let n = 0; n < 4; n++) await new Promise(requestAnimationFrame);
+  });
+  await page.tracing.start({ categories: ['devtools.timeline', 'blink.user_timing'] });
+  const cellCount = await page.evaluate(() => {
+    const view = (window as any).scrollLayoutEditor.view;
+    if (!view.hasFocus) throw new Error('Expected an active reading surface');
+    const layer = view.scrollDOM.querySelector('.cm-cursorLayer')!;
+    const count = view.contentDOM.querySelectorAll('tbody td').length;
+    const marker = document.createElement('div');
+    marker.className = 'cm-cursor cm-cursor-primary';
+    void view.dom.offsetHeight;
+    performance.mark('table-cursor-start');
+    for (let i = 0; i < 4; i++) {
+      layer.appendChild(marker);
+      void view.dom.offsetHeight;
+      marker.remove();
+      void view.dom.offsetHeight;
+    }
+    performance.mark('table-cursor-end');
+    return count;
+  });
+  const traceBytes = await page.tracing.stop();
+  assert.ok(traceBytes && cellCount === 180);
+  const trace = JSON.parse(Buffer.from(traceBytes).toString()) as {
+    traceEvents: Array<{ name: string; ts: number; tid: number; args?: { elementCount?: number } }>;
+  };
+  const start = trace.traceEvents.find(event => event.name === 'table-cursor-start');
+  const end = trace.traceEvents.find(event => event.name === 'table-cursor-end');
+  assert.ok(start && end);
+  const counts = trace.traceEvents.filter(event => event.name === 'UpdateLayoutTree'
+    && event.tid === start.tid && event.ts >= start.ts && event.ts <= end.ts)
+    .map(event => event.args?.elementCount ?? 0);
+  assert.ok(counts.filter(count => count > 0).length >= 4);
+  console.log('Cursor layer style counts', counts);
+  assert.ok(Math.max(...counts) < cellCount / 2,
+    `Cursor updates restyled the reading table: ${counts.join(', ')}`);
   await page.evaluate(async () => {
     const view = (window as any).scrollLayoutEditor.view;
     view.scrollDOM.scrollTop = 0;

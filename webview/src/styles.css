@@ -7744,23 +7744,22 @@ html[data-meo-ui-contrast='high'] .meo-preview-viewport-alignment {
 .cm-editor .meo-md-html-table-sticky-shadow {
   position: fixed;
   height: 8px;
+  overflow: clip;
   pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    rgb(0 0 0 / 14%) 0%,
-    rgb(0 0 0 / 6%) 50%,
-    transparent 100%
-  );
+}
+
+/* First use of a gradient can stall Chromium as the first header pins.
+   Clip a wider box's soft lower edge to the same eight-pixel strip. */
+.cm-editor .meo-md-html-table-sticky-shadow::before {
+  content: '';
+  position: absolute;
+  inset: -14px -14px 100%;
+  box-shadow: 0 0 9px rgb(0 0 0 / 28%);
 }
 
 html[data-editor-appearance='dark'] body.vscode-dark
-  .cm-editor .meo-md-html-table-sticky-shadow {
-  background: linear-gradient(
-    to bottom,
-    rgb(0 0 0 / 32%) 0%,
-    rgb(0 0 0 / 14%) 50%,
-    transparent 100%
-  );
+  .cm-editor .meo-md-html-table-sticky-shadow::before {
+  box-shadow: 0 0 9px rgb(0 0 0 / 64%);
 }
 
 .cm-editor .meo-md-html-table-sticky-chrome * {
@@ -8243,8 +8242,10 @@ html[data-editor-appearance='dark'] body.vscode-dark
   caret-color: var(--meo-caret-color);
 }
 
-/* Keep Chromium's caret for IME and until a measured insertion point exists. */
-.cm-editor.cm-focused:not(.meo-body-caret-composing) > .cm-scroller:has(> .cm-cursorLayer > .cm-cursor-primary) > .cm-content:focus {
+/* CodeMirror appends its layers after the body. Keep the dependency on the
+   focused body so cursor changes don't restyle tables throughout the scroller.
+   Chromium still owns the caret during IME and before the first measurement. */
+.cm-editor.cm-focused:not(.meo-body-caret-composing) > .cm-scroller > .cm-content:focus:has(~ .cm-cursorLayer > .cm-cursor-primary) {
   caret-color: transparent;
 }
 

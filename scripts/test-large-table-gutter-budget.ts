@@ -31,9 +31,13 @@ try {
     scope.editor = scope.createBudgetEditor({ parent: document.getElementById('app'), text, initialMode: 'live', onApplyChanges() {} });
     const original = Element.prototype.getBoundingClientRect;
     scope.rowReads = 0;
+    scope.bodyReads = 0;
     scope.originalRect = original;
     Element.prototype.getBoundingClientRect = function () {
-      if (this instanceof HTMLTableRowElement && this.dataset.sourceLineNumber) scope.rowReads++;
+      if (this instanceof HTMLTableRowElement && this.dataset.sourceLineNumber) {
+        scope.rowReads++;
+        if (this.parentElement?.tagName === 'TBODY') scope.bodyReads++;
+      }
       return original.call(this);
     };
   }, text);
@@ -129,6 +133,17 @@ try {
   await frames();
   assert.ok(await page.evaluate(() => document.querySelector('.meo-md-html-table-line-number')?.textContent === '4'),
     'Line-number remount and source-line changes must invalidate visible table labels');
+  await page.evaluate(() => (window as any).editor.setSourceLineNumbers('off'));
+  await frames();
+  await page.evaluate(() => {
+    const scope = window as any;
+    // Sticky positioning still needs the header's own rectangle.
+    scope.bodyReads = 0;
+    scope.editor.view.scrollDOM.scrollTop = 900;
+  });
+  await frames();
+  assert.equal(await page.evaluate(() => (window as any).bodyReads), 0,
+    'A table with no line numbers or diff markers must not measure a gutter band during scrolling');
   await page.evaluate(() => {
     const scope = window as any;
     scope.editor.destroy();

@@ -302,6 +302,7 @@ async function main(): Promise<void> {
       }, scenario);
       let visualBoundary: null | {
         nearLuma: number;
+        middleLuma: number;
         farLuma: number;
         contrast: number;
         dividerContrast: number;
@@ -366,6 +367,7 @@ async function main(): Promise<void> {
           const sideFarLuma = columnLuma(image.width - 1);
           return {
             nearLuma,
+            middleLuma: rowLuma(Math.floor((headerHeight + 3) * scaleY)),
             farLuma,
             contrast: farLuma - nearLuma,
             dividerContrast: Math.abs(rowLuma(interiorRow) - rowLuma(dividerRow)),
@@ -417,6 +419,9 @@ async function main(): Promise<void> {
           `sticky-header divider must remain visible at DPR ${dpr} and zoom ${zoom}: ${JSON.stringify(geometryResult.visualBoundary)}`
         );
         if (dpr === 1 && zoom === 1) {
+          const { nearLuma, middleLuma, farLuma } = geometryResult.visualBoundary;
+          assert.ok(nearLuma < middleLuma && middleLuma < farLuma,
+            `The shadow must fade downward below the divider: ${JSON.stringify(geometryResult.visualBoundary)}`);
           assert.ok(
             geometryResult.visualBoundary.contrast >= 3,
             `sticky-header shadow must be visibly darker than the surface below it: ${JSON.stringify(geometryResult.visualBoundary)}`
@@ -814,10 +819,10 @@ async function main(): Promise<void> {
       'none',
       'the sticky chrome box must not spread shadow around its sides'
     );
-    assert.match(
+    assert.equal(
       result.domContract.boundary.shadowBackground,
-      /linear-gradient/,
-      'the sticky shadow must paint a downward-only gradient below the shared edge'
+      'none',
+      'First pin must not start a gradient paint in the scroll path'
     );
     assert.equal(
       result.domContract.boundary.headerShadow,
