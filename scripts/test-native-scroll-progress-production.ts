@@ -18,6 +18,11 @@ const rich = [
   ...Array.from({ length: 150 }, (_, index) => `After line ${index + 1}`)
 ].join('\n');
 const middleTable = rich.split('\n').slice(27).join('\n').replace('| 1 |', '| ![sample](reading.svg) |');
+const nearbyTables = [
+  ...Array.from({ length: 84 }, (_, i) => `Reading line ${i + 1}`),
+  ...Array.from({ length: 12 }, (_, i) => `\n| Table ${i + 1} | Value |\n| --- | --- |\n| One | a<br>b |\n| Two | c |\n`),
+  'Plain text\n'.repeat(8100)
+].join('\n');
 
 async function frames(page: Page, count: number): Promise<void> {
   await page.evaluate(async count => {
@@ -25,6 +30,52 @@ async function frames(page: Page, count: number): Promise<void> {
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     }
   }, count);
+}
+
+async function checkNearbyTables(page: Page, crossBuffer: boolean) {
+  const snapshot = () => page.evaluate(() => {
+    const { view, band, bounded } = (window as any).__nativeReading();
+    const rect = view.scrollDOM.getBoundingClientRect();
+    const line = (pos: number) => view.state.doc.lineAt(pos).number;
+    return { end: line(band.to), viewportEnd: line(view.viewport.to), top: view.scrollDOM.scrollTop,
+      visibleEnd: line(view.lineBlockAtHeight(rect.bottom - view.documentTop).to),
+      mounted: view.contentDOM.querySelectorAll('.meo-md-html-table-shell').length,
+      x: rect.right - 35, y: rect.top + rect.height / 2, bounded };
+  });
+  const start = await snapshot();
+  assert.ok(start.bounded && start.end < 86, 'The table run starts beyond the initial reading band');
+  await page.mouse.move(start.x, start.y);
+  let first: Awaited<ReturnType<typeof snapshot>> | undefined;
+  let last = start;
+  if (crossBuffer) {
+    // Land the visible bottom just inside the old band in a single update.
+    // The editor's offscreen buffer has already moved past it.
+    await page.mouse.wheel({ deltaY: 1 });
+    await page.waitForFunction(() => (window as any).__nativeReading().viewport.isUserScrolling());
+    await page.evaluate(end => {
+      const { view } = (window as any).__nativeReading();
+      const bottom = view.lineBlockAt(view.state.doc.line(end - 9).from).top + view.documentTop;
+      view.scrollDOM.scrollTop += bottom - view.scrollDOM.getBoundingClientRect().bottom;
+    }, start.end);
+    await frames(page, 5);
+    first = await snapshot();
+    assert.ok(first.visibleEnd <= start.end && first.viewportEnd > start.end && first.end < start.end + 80
+      && first.end >= first.viewportEnd + 20,
+      `Crossing the buffer must not prepare the entire table run: ${JSON.stringify({ start, first })}`);
+  }
+  for (let packet = 0; packet < 48; packet++) {
+    await page.mouse.wheel({ deltaY: 220 });
+    await frames(page, 5);
+    last = await snapshot();
+    if (last.end > start.end) first ??= last;
+    if (last.mounted && last.end > 155) break;
+  }
+  if (!crossBuffer) {
+    assert.ok(first && first.top > 0 && first.end >= first.viewportEnd + 20 && first.end < 141,
+      `Prepare nearby tables without measuring the whole group at once: ${JSON.stringify({ start, first })}`);
+  }
+  assert.ok(last.mounted && last.end > 155, 'Continued reading must mount tables and prepare the rest');
+  assert.equal(await page.evaluate(() => (window as any).__nativeReading().view.state.doc.toString()), nearbyTables);
 }
 
 // Windows starts native autoscroll on a middle click. Releasing the button
@@ -108,6 +159,8 @@ const browser = await launchTestBrowser();
 let primaryError: unknown;
 try {
   for (const testCase of [
+    { name: 'nearby-tables', mode: 'live', text: nearbyTables, fontSize: 28 },
+    { name: 'nearby-tables-buffer', mode: 'live', text: nearbyTables, fontSize: 28 },
     ...(process.platform === 'win32' ? [false, true].map(large => ({
       name: large ? 'middle-large' : 'middle-ordinary', mode: 'live', fontSize: 14,
       text: middleTable + (large ? ('\n' + plain).repeat(30) : '')
@@ -158,6 +211,11 @@ try {
         && !document.querySelector('.editor-host')?.hasAttribute('inert'));
       await page.click('.editor-host > .cm-editor .cm-content .cm-line');
       await frames(page, 4);
+      if (testCase.name.startsWith('nearby-tables')) {
+        await checkNearbyTables(page, testCase.name === 'nearby-tables-buffer');
+        console.log('Native scrolling prepares dense table runs in stages');
+        continue;
+      }
       if (testCase.name.startsWith('middle-')) {
         await checkMiddleClick(page, testCase.text, testCase.name === 'middle-large', testCase.mode === 'source');
         console.log(`${testCase.name}: native middle click retained continuous reading until Escape`);

@@ -8,6 +8,8 @@ import { commitObservedEditorSize } from '../editor/layoutMeasurement';
 
 type Band = { from: number; to: number; input?: Range<Decoration> };
 const overscanLines = 80;
+const readingMargin = 20;
+const denseOverscanLines = 30;
 const setPresentationBand = StateEffect.define<Band>();
 function initialBand(state: EditorState, viewport?: Band): Band {
   const { doc, selection } = state;
@@ -20,9 +22,17 @@ function initialBand(state: EditorState, viewport?: Band): Band {
   return lineBand(state, line);
 }
 
-function lineBand({ doc }: Pick<EditorState, 'doc'>, first: number, last = first): Band {
-  return { from: doc.line(Math.max(1, first - overscanLines)).from,
-    to: doc.line(Math.min(doc.lines, last + overscanLines)).to };
+function lineBand({ doc }: Pick<EditorState, 'doc'>, line: number): Band {
+  return { from: doc.line(Math.max(1, line - overscanLines)).from,
+    to: doc.line(Math.min(doc.lines, line + overscanLines)).to };
+}
+
+function hasMultiplePendingBlocks(decorations: DecorationSet, from: number, to: number): boolean {
+  let count = 0;
+  decorations.between(from, to, (_from, _to, value) => {
+    if (value.spec.block && isLiveViewportPlaceholder(value.spec.widget) && ++count === 2) return false;
+  });
+  return count >= 2;
 }
 
 const presentationBand = StateField.define<Band>({
@@ -212,13 +222,30 @@ export function liveViewportPresentationExtensions(initialViewport?: Band, table
       }
       cancelThumbWait?.();
       const band = getLivePresentationBand(view.state)!;
-      const first = view.state.doc.lineAt(view.viewport.from).number, last = view.state.doc.lineAt(view.viewport.to).number;
-      if (view.state.doc.line(Math.max(1, first - 20)).from >= band.from
-        && view.state.doc.line(Math.min(view.state.doc.lines, last + 20)).to <= band.to) return;
-      tables?.commitLeaving(view, first - overscanLines, last + overscanLines);
+      const { doc } = view.state;
+      const first = doc.lineAt(view.viewport.from).number, last = doc.lineAt(view.viewport.to).number;
+      const leading = doc.line(Math.max(1, first - readingMargin)).from < band.from;
+      const trailing = doc.line(Math.min(doc.lines, last + readingMargin)).to > band.to;
+      if (!leading && !trailing) return;
+      let fromLine = Math.max(1, first - overscanLines), toLine = Math.min(doc.lines, last + overscanLines);
+      // Promoting a run of placeholders measures all of their cells in one
+      // height-map update. CodeMirror's buffers can already cross the old
+      // band during continuous reading. Keep the whole buffered viewport
+      // and ten lines beyond the refill threshold. Disjoint jumps retain
+      // the full overscan in both directions.
+      if (tables && viewport?.isUserScrolling() && view.viewport.from <= band.to && view.viewport.to >= band.from) {
+        const decorations = tables.decorations(view.state);
+        if (leading && hasMultiplePendingBlocks(decorations, doc.line(fromLine).from, band.from)) {
+          fromLine = Math.max(fromLine, first - denseOverscanLines);
+        }
+        if (trailing && hasMultiplePendingBlocks(decorations, band.to, doc.line(toLine).to)) {
+          toLine = Math.min(toLine, last + denseOverscanLines);
+        }
+      }
+      tables?.commitLeaving(view, fromLine, toLine);
       // Cell breaks serialize inside one source line. Re-read offsets after
       // the commit, since a native draft may have changed the line lengths.
-      const next = lineBand(view.state, first, last);
+      const next = { from: view.state.doc.line(fromLine).from, to: view.state.doc.line(toLine).to };
       view.dispatch({ effects: setPresentationBand.of({ ...next, input: focusedTable(view, next, tables?.decorations) }) });
       // Prepared offscreen geometry can change the leading virtual gap without
       // mounting a block/ResizeObserver. Finish CodeMirror's anchoring in this
@@ -242,8 +269,8 @@ export function liveViewportPresentationExtensions(initialViewport?: Band, table
         const band = getLivePresentationBand(view.state)!;
         const { from, to } = view.viewport;
         const first = view.state.doc.lineAt(from).number, last = view.state.doc.lineAt(to).number;
-        const innerFrom = view.state.doc.line(Math.max(1, first - 20)).from;
-        const innerTo = view.state.doc.line(Math.min(view.state.doc.lines, last + 20)).to;
+        const innerFrom = view.state.doc.line(Math.max(1, first - readingMargin)).from;
+        const innerTo = view.state.doc.line(Math.min(view.state.doc.lines, last + readingMargin)).to;
         if (innerFrom >= band.from && innerTo <= band.to) return;
         // CodeMirror's viewport includes offscreen buffers. Their crossing must
         // not force another presentation into the native scroll task while the
