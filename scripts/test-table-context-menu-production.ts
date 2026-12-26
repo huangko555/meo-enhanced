@@ -337,8 +337,11 @@ async function checkDragSelection(page: import('puppeteer-core').Page, large: bo
   const stopped = await top();
   assert.ok(await page.$(menu + '[data-menu-edge=row]'));
   assert.ok(await page.$(cell(2, 0) + selected));
+  assert.ok(stopped > 0);
+  await page.keyboard.press('Home');
   await waitForFrames(page);
-  assert.equal(await top(), stopped);
+  assert.equal(await top(), stopped, 'Home after a row drag navigates the menu, not the document');
+  assert.ok(await page.$(menu + ' [data-keyboard-active][data-table-action=insert-row-above]'));
   await page.keyboard.press('Escape');
   assert.ok(await page.$(cell(2, 0) + selected));
   const sticky = '.meo-md-html-table-sticky-chrome.is-visible';
@@ -353,6 +356,19 @@ async function checkDragSelection(page: import('puppeteer-core').Page, large: bo
   assert.equal(await page.$eval(menu, el => el.ariaLabel), '列操作（3列）');
   assert.equal(await top(), stopped, 'Sticky drag does not navigate to the source header');
   await page.keyboard.press('Escape');
+  await page.hover(sticky + ' th:nth-child(2)');
+  await page.click(col);
+  assert.equal(await page.$(menu + ' [data-keyboard-active]'), null);
+  for (const [key, action] of [['Home', 'insert-column-left'], ['End', 'delete-column'],
+    ['ArrowDown', 'insert-column-left'], ['ArrowUp', 'delete-column']] as const) {
+    await page.keyboard.press(key);
+    await waitForFrames(page, 3);
+    assert.equal(await top(), stopped, key + ' in a pointer-opened column menu must not scroll the document');
+    assert.equal(await page.$eval(menu + ' [data-keyboard-active]', el => el.getAttribute('data-table-action')), action);
+    assert.ok(await page.$('table:focus[aria-activedescendant="meo-table-menu-item"]'));
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await page.$('table[aria-activedescendant], table[aria-controls="meo-table-menu"]'), null);
   await page.keyboard.press('Escape');
   assert.equal(await page.$(table + ' ' + selected), null);
   assert.equal(await page.evaluate(() => (window as any).editor.getText()), text);

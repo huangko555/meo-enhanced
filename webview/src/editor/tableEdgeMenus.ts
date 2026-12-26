@@ -290,6 +290,12 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     overControls = false;
   };
   const edges: Edge[] = ['row', 'column'];
+  function beginKeyboardNavigation(panel: HTMLElement) {
+    // Selection stays on the table, including when a pointer opened the menu.
+    keyboardOwner = document.activeElement;
+    panel.id = 'meo-table-menu';
+    keyboardOwner?.setAttribute('aria-controls', panel.id);
+  }
   function highlight(item: HTMLButtonElement) {
     activeItem?.removeAttribute('data-keyboard-active');
     activeItem?.removeAttribute('id');
@@ -302,7 +308,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     if (!popup || !keyboardOwner) return;
     const buttons = Array.from((submenu ?? popup).panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
     if (!buttons.length) return;
-    const index = activeItem ? buttons.indexOf(activeItem) : -1;
+    const index = activeItem ? buttons.indexOf(activeItem) : key === 'ArrowUp' ? 0 : -1;
     const delta = key === 'ArrowUp' ? -1 : 1;
     const item = buttons[key === 'Home' ? 0 : key === 'End' ? buttons.length - 1
       : (index + delta + buttons.length) % buttons.length];
@@ -322,12 +328,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     panel.dataset.menuEdge = edge;
     panel.setAttribute('role', 'group');
     popup = { panel, trigger: button, scope, top: viewport.scrollTop, left: wrap.scrollLeft };
-    if (keyboard) {
-      // The table keeps focus while the menu exposes its active descendant.
-      keyboardOwner = document.activeElement;
-      panel.id = 'meo-table-menu';
-      keyboardOwner?.setAttribute('aria-controls', panel.id);
-    }
+    if (keyboard) beginKeyboardNavigation(panel);
     button.ariaExpanded = 'true';
     panel.onmousedown = e => e.preventDefault();
     const run = (apply: () => void) => {
@@ -391,12 +392,12 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
           const stop = trackHoverMenu(branch, child, actions, closeSubmenu, { side: true, keyboard: () => !!keyboardOwner });
           lifetime.signal.addEventListener('abort', stop, { once: true });
         }
-        if (keyboard) highlight(list.querySelector<HTMLButtonElement>('[data-table-action=copy-table]')!);
+        if (keyboardOwner) highlight(list.querySelector<HTMLButtonElement>('[data-table-action=copy-table]')!);
       };
       branch.onpointerenter = event => { if (!event.buttons && event.pointerType !== 'touch') showTable(true); };
       branch.onclick = () => showTable(false);
       actions.onscroll = closeSubmenu;
-      if (keyboard) navigate('Home');
+      if (keyboardOwner) navigate('Home');
       if (reopen) showTable(false);
     };
     project();
@@ -548,10 +549,11 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         cancelPress();
         return;
       }
-      if (popup && keyboardOwner && !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey &&
+      if (popup && (keyboardOwner || event.target === table) && !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey &&
         ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' '].includes(event.key)) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        if (!keyboardOwner) beginKeyboardNavigation(popup.panel);
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           if (submenu) {
             if (event.key === 'ArrowLeft') closeSubmenu();
@@ -568,7 +570,8 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
           const offset = event.key === 'ArrowLeft' ? -1 : 1;
           if (available.length) open(available[(available.indexOf(edge) + offset + available.length) % available.length], true);
         } else if (event.key === 'Enter' || event.key === ' ') {
-          if (!event.repeat) activeItem?.click();
+          if (!activeItem) navigate('Home');
+          else if (!event.repeat) activeItem.click();
         } else navigate(event.key);
         return;
       }
