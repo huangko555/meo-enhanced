@@ -279,21 +279,30 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
     for (const index of indices) { addGap(from, index, mounted.get(index)!.start); from = index + 1; }
     addGap(from, manifest.blocks.length, null);
   };
-  const measure = () => {
-    let changed = false;
-    const indices = [...mounted.keys()].sort((left, right) => left - right);
-    for (let cursor = 0; cursor < indices.length; cursor += 1) {
-      const index = indices[cursor]!;
-      const current = elements(mounted.get(index)!);
-      if (!current.length) { changed = layout.measure(index, 1) || changed; continue; }
-      const first = current[0]!.getBoundingClientRect();
-      const nextIndex = indices[cursor + 1];
-      const next = nextIndex === index + 1 ? elements(mounted.get(nextIndex)!)?.[0] : null;
-      const last = current.at(-1)!;
-      const bottom = next ? next.getBoundingClientRect().top
-        : last.getBoundingClientRect().bottom + (Number.parseFloat(window.getComputedStyle(last).marginBottom) || 0);
-      changed = layout.measure(index, Math.max(1, bottom - first.top)) || changed;
+  const readHeightChanges = () => {
+    // Adjacent blocks share a boundary. Read each first box once and keep
+    // the accepted height map intact until the reading anchor is captured.
+    const band = [...mounted.keys()].sort((left, right) => left - right).map(index => {
+      const items = elements(mounted.get(index)!);
+      return { index, items, first: items[0]?.getBoundingClientRect() };
+    });
+    const changes = new Map<number, number>();
+    for (const [cursor, { index, items, first }] of band.entries()) {
+      let height = 1;
+      if (first) {
+        const next = band[cursor + 1], last = items.at(-1)!;
+        const bottom = next?.index === index + 1 && next.first ? next.first.top
+          : (items.length === 1 ? first : last.getBoundingClientRect()).bottom
+            + (Number.parseFloat(window.getComputedStyle(last).marginBottom) || 0);
+        height = Math.max(1, bottom - first.top);
+      }
+      if (layout.needsMeasurement(index, height)) changes.set(index, height);
     }
+    return changes;
+  };
+  const measure = (changes = readHeightChanges()) => {
+    let changed = false;
+    for (const [index, height] of changes) changed = layout.measure(index, height) || changed;
     return changed;
   };
   const commit = () => {
@@ -320,9 +329,13 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
     const reproject = limit !== nextLimit || projectedLayout !== layout;
     if (!structureChanged && !geometryDirty && !reproject) return indices;
     limit = nextLimit;
+    geometryDirty = false;
+    // ResizeObserver also reports our own gap updates. If the mounted band
+    // is unchanged, avoid a glyph hit test and a linked projection round trip.
+    const pendingHeights = !structureChanged && !reproject ? readHeightChanges() : undefined;
+    if (pendingHeights?.size === 0) return indices;
     const atBottom = !dependencies.hasScrollEnd?.() && scroll.scrollHeight > scroll.clientHeight
       && scroll.scrollTop >= scroll.scrollHeight - scroll.clientHeight - 1;
-    geometryDirty = false;
     dependencies.mutate(() => {
       for (const [index, block] of mounted) if (!wanted.has(index)) {
         for (const node of [block.start, ...nodes(block), block.end]) node.parentNode?.removeChild(node);
@@ -351,7 +364,7 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
         rebuildGaps();
         dependencies.prepare?.();
       }
-      const measured = measure();
+      const measured = measure(pendingHeights);
       if (measured || (reproject && !structureChanged)) rebuildGaps();
       if (structureChanged || measured || reproject) dependencies.changed();
     });

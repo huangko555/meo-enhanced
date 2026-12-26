@@ -109,9 +109,11 @@ try {
     const chunks = blocks.map(({ index }) => ({ index, hasMermaid: false,
       html: index === 20 ? '<video style="display:block;height:40px"></video>'
         : `<div style="height:${index === 0 ? 100 : 40}px">Block ${index}</div>` }));
+    let transactions = 0, changes = 0;
     const viewport = (window as any).__createPreviewViewport(root, { id: 'media', anchorLine: 1, blocks, headings: [], chunks: chunks.slice(0, 21) }, {
       request: async (_id: string, operation: { indices: number[] }) => ({ kind: 'blocks', chunks: operation.indices.map(index => chunks[index]) }),
-      mutate: (run: () => void) => run(), changed: () => {}, error: (error: unknown) => { throw error; },
+      mutate: (run: () => void) => { transactions++; run(); }, changed: () => { changes++; },
+      error: (error: unknown) => { throw error; },
       reveal: (element: HTMLElement, block: ScrollLogicalPosition) => element.scrollIntoView({ block }), writeClipboard: async () => {}
     });
     try {
@@ -119,12 +121,42 @@ try {
       const pastMountBand = original.getBoundingClientRect().top > frame.clientHeight * 2;
       await viewport.whenReady();
       const retained = root.querySelector('video') === original;
+      const settle = async () => {
+        for (let n = 0; n < 6; n++) await new Promise(resolve => frame.contentWindow!.requestAnimationFrame(resolve));
+      };
+      await settle();
+      transactions = changes = 0;
+      // Resize a real mounted block, then deliver another root resize with
+      // the same block positions. Only the first needs a reading transaction.
+      const first = root.querySelector<HTMLElement>('[data-meo-preview-block="0"]')!;
+      first.style.height = '125px';
+      await settle();
+      const growth = { changes, transactions };
+      transactions = changes = 0;
+      // Keep subpixel noise below the block layout's existing threshold.
+      first.style.height = '125.25px';
+      await settle();
+      root.style.height = (root.offsetHeight + 8) + 'px';
+      await settle();
+      const unchanged = { changes, transactions };
+      root.style.removeProperty('height');
+      transactions = changes = 0;
+      first.style.height = '125.5px';
+      await settle();
+      const accumulated = { changes, transactions };
       await viewport.ensure({ block: 80 });
       await viewport.whenReady();
-      return { pastMountBand, retained, released: !original.isConnected };
+      return { pastMountBand, retained, released: !original.isConnected, growth, unchanged, accumulated };
     } finally { viewport.dispose(); frame.remove(); }
   });
-  assert.deepEqual(retainedMedia, { pastMountBand: true, retained: true, released: true },
+  const { growth: resizedBand, unchanged, accumulated, ...media } = retainedMedia;
+  assert.ok(resizedBand.changes > 0 && resizedBand.transactions === resizedBand.changes,
+    `A changed reading band must retain its anchor during resize: ${JSON.stringify(resizedBand)}`);
+  assert.deepEqual(unchanged, { changes: 0, transactions: 0 },
+    'A resize with unchanged blocks must not capture another reading anchor');
+  assert.ok(accumulated.changes > 0 && accumulated.transactions === accumulated.changes,
+    'A cumulative half-pixel change must still be measured against the last accepted height');
+  assert.deepEqual(media, { pastMountBand: true, retained: true, released: true },
     'Measured heights can shrink the mount band without discarding nearby media. Distant media must still be released.');
   stage = 'long paragraph inline source geometry';
   const inline = exportRuntime.renderPreviewDocument({ sourceDocumentPath: '/fixture/lines.md', uiLanguage: 'en',

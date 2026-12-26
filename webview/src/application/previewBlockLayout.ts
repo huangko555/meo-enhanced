@@ -58,6 +58,11 @@ export function createPreviewBlockLayout(blocks: readonly PreviewDocumentBlock[]
     }
     return Math.max(0, Math.min(lastVisible, index));
   };
+  const measurementDelta = (index: number, height: number) => {
+    if (index < 0 || index >= blocks.length || hidden?.[index] || !Number.isFinite(height) || height < 0) return 0;
+    const delta = Math.max(1, height) - heights[index]!;
+    return Math.abs(delta) < 0.5 ? 0 : delta;
+  };
   return {
     top,
     at,
@@ -108,17 +113,16 @@ export function createPreviewBlockLayout(blocks: readonly PreviewDocumentBlock[]
       };
       return { toDOM: (offset: number) => map(offset, false), fromDOM: (offset: number) => map(offset, true) };
     },
+    needsMeasurement: (index: number, height: number) => measurementDelta(index, height) !== 0,
     measure(index: number, height: number) {
-      if (index < 0 || index >= blocks.length || hidden?.[index] || !Number.isFinite(height) || height < 0) return false;
-      height = Math.max(1, height);
-      const delta = height - heights[index]!;
-      if (Math.abs(delta) < 0.5) return false;
+      const delta = measurementDelta(index, height);
+      if (!delta) return false;
       if (shared) {
         heights = heights.slice();
         sums = sums.slice();
         shared = false;
       }
-      heights[index] = height;
+      heights[index] = Math.max(1, height);
       add(index, delta);
       return true;
     },
