@@ -889,6 +889,26 @@ try {
   await new Promise(resolve => setTimeout(resolve, 250));
   const frameBounds = await (await page.$('.preview-frame'))!.boundingBox();
   assert.ok(frameBounds);
+  if (process.platform === 'win32') {
+    const x = frameBounds.x + 32, y = frameBounds.y + 72;
+    await page.mouse.click(x, y, { button: 'middle' });
+    // Pause in the dead zone longer than the initial pointer deadline.
+    await new Promise(resolve => setTimeout(resolve, 320));
+    await page.mouse.move(x, y + 72);
+    await page.waitForFunction(() => (window as any).__previewController.host.querySelector('iframe')
+      .contentDocument.scrollingElement.scrollTop > 60);
+    assert.equal(await page.evaluate(() => (window as any).__previewController.isViewportInteracting()), true,
+      'Native middle-click movement must renew Preview resource protection after the pointer was released');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !(window as any).__previewController.isViewportInteracting());
+    await page.evaluate(() => {
+      (window as any).__previewController.host.querySelector('iframe').contentDocument.scrollingElement.scrollTop = 0;
+    });
+    await page.waitForFunction(() => (window as any).__previewController.host.querySelector('iframe')
+      .contentDocument.scrollingElement.scrollTop === 0);
+    assert.equal(await page.evaluate(() => (window as any).__previewController.isViewportInteracting()), false,
+      'A later programmatic scroll must not inherit a cancelled middle click');
+  }
   await page.mouse.move(frameBounds.x + 5, frameBounds.y + 50);
   await page.mouse.down();
   await new Promise(resolve => setTimeout(resolve, 350));

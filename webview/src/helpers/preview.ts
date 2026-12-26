@@ -1,4 +1,5 @@
 import { previewScrollbarStyles } from '../scrollbarStyles';
+import { MiddleClickScroll } from '../adapters/middleClickScroll';
 import { previewScrollbarColors } from './uiTheme';
 import { compactReadingTableStyles } from '../../../src/shared/readingTableStyles';
 import { previewReconciliation, type PreviewCodeBlockUpdate } from './previewReconciliation';
@@ -1100,6 +1101,7 @@ export function createPreviewController({
   const activePreviewScrollbarPointers = new Set<number>();
   let previewScrollRange: ReturnType<typeof createPreviewScrollRange> | null = null;
   let previewGestureUntil = 0;
+  const middleClick = new MiddleClickScroll();
   const isViewportInteracting = () => !host.hidden && (activePreviewPointers.size > 0 || performance.now() < previewGestureUntil);
   // Geometry ahead of the screen cannot move its reading witness. Updates to
   // visible/preceding content wait for native motion instead of cancelling it
@@ -2242,6 +2244,7 @@ export function createPreviewController({
         return;
       }
       if (reusableDocument !== frameDocument) {
+        middleClick.cancel();
         activePreviewPointers.clear();
         activePreviewScrollbarPointers.clear();
         previewGestureUntil = 0;
@@ -2382,10 +2385,11 @@ export function createPreviewController({
       attachPreviewMathViewports(frameDocument);
       syncPreviewCodeHighlight(frameDocument);
       ensureReadableCode(frameDocument);
-      frameDocument.addEventListener('scroll', () => {
+      frameDocument.addEventListener('scroll', event => {
         // Native smooth motion continues after its last wheel packet. Keep
         // window compensation off scrollTop until that motion has settled.
-        if (performance.now() < previewGestureUntil) previewGestureUntil = performance.now() + 250;
+        const middleMovement = event.isTrusted && middleClick.direction() !== 0;
+        if (middleMovement || performance.now() < previewGestureUntil) previewGestureUntil = performance.now() + 250;
         if (!disposed && activeFrameDocument === frameDocument) scheduleViewportHighlight(frameDocument);
         if (!disposed && activeFrameDocument === frameDocument) {
           onViewportChange?.();
@@ -2401,6 +2405,9 @@ export function createPreviewController({
         if (event.type === 'keydown') {
           const key = (event as KeyboardEvent).key;
           if (!['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(key)) return;
+        }
+        if (event.type === 'pointerdown' && (event as PointerEvent).button === 1) {
+          middleClick.start(event as PointerEvent, frameDocument.scrollingElement);
         }
         if (event.type === 'pointerdown' && (event as PointerEvent).button === 0) {
           activePreviewPointers.add((event as PointerEvent).pointerId);
@@ -2569,6 +2576,7 @@ export function createPreviewController({
     disposePreviewMathViewports();
     previewScrollRange?.dispose();
     previewScrollRange = null;
+    middleClick.cancel();
     activePreviewPointers.clear();
     activePreviewScrollbarPointers.clear();
     previewGestureUntil = 0;
@@ -4176,6 +4184,7 @@ export function createPreviewController({
         previewScrollRange?.cancel();
         cancelHighlightFrame();
         cancelElementReveal();
+        middleClick.cancel();
         activePreviewPointers.clear();
         activePreviewScrollbarPointers.clear();
         previewGestureUntil = 0;
@@ -4378,6 +4387,7 @@ export function createPreviewController({
       localSourceGeometry = null;
       previewScrollRange?.dispose();
       previewScrollRange = null;
+      middleClick.cancel();
       activePreviewPointers.clear();
       activePreviewScrollbarPointers.clear();
       previewGestureUntil = 0;

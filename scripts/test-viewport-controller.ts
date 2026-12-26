@@ -938,8 +938,12 @@ const readingScroller = Object.assign(new FakeEventTarget(), {
 });
 let readingLineTop = 1200;
 let readingHeightMapTop = -1400;
+let readingLineReads = 0;
 const readingLine = {
-  getBoundingClientRect: () => ({ top: 40 + readingLineTop - readingScroller.scrollTop })
+  getBoundingClientRect: () => {
+    readingLineReads++;
+    return { top: 40 + readingLineTop - readingScroller.scrollTop };
+  }
 };
 let afterReadingMeasure: (() => void) | null = null;
 const readingView = {
@@ -993,7 +997,10 @@ try {
     afterReadingMeasure = null;
     readingScroller.scrollTop += 14;
   };
+  readingLineReads = 0;
   await readingFrame();
+  checkViewport(readingLineReads === 1,
+    `Reading compensation should measure the latest line once per queued check, got ${readingLineReads}`);
   if (Math.abs(readingScroller.scrollTop - beforeMeasureGap - 14) > 1) {
     throw new Error('A queued reading measurement overwrote newer native scroll progress');
   }
@@ -2099,6 +2106,10 @@ try {
   if (readingWheelScrollDOM.scrollTop !== 900) {
     throw new Error(`Idle reading lost its anchor before a deferred block measurement: ${readingWheelScrollDOM.scrollTop}`);
   }
+  readingWheelScrollDOM.scrollTop = 850;
+  readingWheelScrollDOM.dispatch('scroll', {});
+  checkViewport(!readingWheelController.isUserScrolling(),
+    'An idle reading anchor must not turn later programmatic movement into user momentum');
 } finally {
   readingWheelController.markInteraction();
   performance.now = originalMomentumNow;
@@ -2179,7 +2190,9 @@ for (const kind of ['table', 'mermaid']) {
   const source = Text.of(Array.from({ length: 80 }, () => 'source'));
   const position = source.line(42).from;
   let estimateDelta = 0;
+  let scans = 0;
   const block = {
+    tagName: kind === 'table' ? 'TR' : 'DIV',
     dataset: kind === 'table' ? { sourceLineNumber: '42' }
       : { meoRenderedBlockStartLine: '42', meoRenderedBlockKind: kind },
     getBoundingClientRect: () => ({
@@ -2189,7 +2202,8 @@ for (const kind of ['table', 'mermaid']) {
   };
   const view = {
     dom: new FakeEventTarget(), scrollDOM: scroller, state: { doc: source },
-    contentDOM: { querySelectorAll: (selector: string) => {
+    contentDOM: { contains: (element: unknown) => element === block, querySelectorAll: (selector: string) => {
+      scans++;
       if (selector === ':scope > .cm-line') return [];
       if (kind === 'table' && selector.includes('tbody')) {
         return [{ tagName: 'TBODY', rows: [block], getBoundingClientRect: block.getBoundingClientRect }];
@@ -2203,6 +2217,7 @@ for (const kind of ['table', 'mermaid']) {
   };
   const controller = createTestViewportController(view as any);
   scroller.dispatch('wheel', { deltaX: 0, deltaY: -120, ctrlKey: false });
+  const captureScans = scans;
   scroller.scrollTop = 900;
   scroller.dispatch('scroll', {});
   estimateDelta = 90;
@@ -2211,6 +2226,7 @@ for (const kind of ['table', 'mermaid']) {
   if (scroller.scrollTop !== 900) {
     throw new Error(`A ${kind}-only viewport rebounded after delayed measurement: ${scroller.scrollTop}`);
   }
+  checkViewport(scans === captureScans, `A retained ${kind} must not rescan the document on every scroll`);
   controller.destroy();
 }
 

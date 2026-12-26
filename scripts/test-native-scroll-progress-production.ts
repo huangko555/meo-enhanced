@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Page } from 'puppeteer-core';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
+import { assessLargeDocument } from '../src/foundation/largeDocument';
 
 const root = path.resolve(import.meta.dir, '..');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'meo-native-scroll-progress-'));
@@ -16,6 +17,7 @@ const rich = [
   '<div><p>HTML reading block</p></div>', '',
   ...Array.from({ length: 150 }, (_, index) => `After line ${index + 1}`)
 ].join('\n');
+const middleTable = rich.split('\n').slice(27).join('\n').replace('| 1 |', '| ![sample](reading.svg) |');
 
 async function frames(page: Page, count: number): Promise<void> {
   await page.evaluate(async count => {
@@ -23,6 +25,77 @@ async function frames(page: Page, count: number): Promise<void> {
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     }
   }, count);
+}
+
+// Windows starts native autoscroll on a middle click. Releasing the button
+// and pausing at the origin emits no wheel events, even once motion starts.
+async function checkMiddleClick(page: Page, text: string, large: boolean, source: boolean) {
+  assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+  const start = await page.evaluate(() => {
+    const scope = window as any;
+    const { view, viewport, bounded } = scope.__nativeReading();
+    const rect = view.scrollDOM.getBoundingClientRect();
+    scope.__reading = { wheel: 0, idle: 0, unchanged: viewport.captureUserScrollCurrentness(),
+      selection: view.state.selection.toJSON(), top: view.scrollDOM.scrollTop };
+    view.scrollDOM.addEventListener('wheel', () => scope.__reading.wheel++, { passive: true });
+    return { x: rect.left + rect.width / 2, y: rect.top + 68, bounded };
+  });
+  assert.equal(start.bounded, large);
+  await page.mouse.click(start.x, start.y, { button: 'middle' });
+  // A click alone must not suspend the resource queue indefinitely.
+  await new Promise(resolve => setTimeout(resolve, 320));
+  assert.equal(await page.evaluate(() => (window as any).__nativeReading().viewport.isUserScrolling()), false);
+  await page.mouse.move(start.x, start.y + 72);
+  await page.waitForFunction(() => {
+    const scope = window as any;
+    return scope.__nativeReading().view.scrollDOM.scrollTop > scope.__reading.top + 40;
+  });
+  const moving = await page.evaluate(async source => {
+    const scope = window as any, reading = scope.__reading;
+    const { view, viewport } = scope.__nativeReading();
+    const witness = source
+      ? Array.from<HTMLElement>(view.contentDOM.querySelectorAll('.cm-line'))
+        .find(line => line.getBoundingClientRect().top >= view.scrollDOM.getBoundingClientRect().top + 250)
+      : view.contentDOM.querySelector('.meo-md-html-table-shell');
+    if (!witness) throw new Error('The autoscroll fixture must cross a rendered table or source line');
+    const start = witness.getBoundingClientRect().top;
+    const top = view.scrollDOM.scrollTop;
+    viewport.afterUserScroll(() => reading.idle++);
+    // Settle an actual table image after movement begins. Its known dimensions
+    // reserve the same geometry before and after the decoded image arrives.
+    if (!source) {
+      if (!witness.querySelector('.meo-md-image-size-placeholder')) throw new Error('Missing reserved table image');
+      scope.__releaseReadingImage();
+    }
+    const position = view.posAtDOM(witness);
+    let commits = 0;
+    viewport.preserveLayoutChange({ element: witness, from: position, to: position }, () => commits++);
+    const until = performance.now() + 380;
+    while (performance.now() < until) await new Promise(requestAnimationFrame);
+    return { active: viewport.isUserScrolling(), idle: reading.idle, wheel: reading.wheel, commits,
+      decoded: source || witness.querySelector('img.meo-md-image-img')?.naturalWidth === 120,
+      unchanged: reading.unchanged(), distance: view.scrollDOM.scrollTop - top,
+      visual: start - witness.getBoundingClientRect().top, connected: witness.isConnected, top: view.scrollDOM.scrollTop };
+  }, source);
+  assert.ok(moving.active && !moving.unchanged && moving.idle === 0, `Lost native autoscroll: ${JSON.stringify(moving)}`);
+  assert.equal(moving.wheel, 0);
+  assert.equal(moving.commits, 1);
+  assert.equal(moving.decoded, true, 'The image should finish loading during native motion');
+  assert.ok(moving.connected && moving.distance > 30 && Math.abs(moving.distance - moving.visual) <= 2,
+    `Autoscroll must advance the visible content through layout: ${JSON.stringify(moving)}`);
+  await page.mouse.move(start.x, start.y - 55);
+  await page.waitForFunction(top => (window as any).__nativeReading().view.scrollDOM.scrollTop < top - 16, {}, moving.top);
+  assert.equal(await page.evaluate(() => (window as any).__nativeReading().viewport.isUserScrolling()), true);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => (window as any).__reading.idle === 1);
+  await page.evaluate(() => { (window as any).__nativeReading().view.scrollDOM.scrollTop = 0; });
+  await frames(page, 3);
+  const stopped = await page.evaluate((text) => {
+    const scope = window as any, { view, viewport } = scope.__nativeReading();
+    return { active: viewport.isUserScrolling(), idle: scope.__reading.idle, unchanged: view.state.doc.toString() === text,
+      selection: JSON.stringify(scope.__reading.selection) === JSON.stringify(view.state.selection.toJSON()) };
+  }, text);
+  assert.deepEqual(stopped, { active: false, idle: 1, unchanged: true, selection: true });
 }
 
 const build = await Bun.build({
@@ -35,6 +108,11 @@ const browser = await launchTestBrowser();
 let primaryError: unknown;
 try {
   for (const testCase of [
+    ...(process.platform === 'win32' ? [false, true].map(large => ({
+      name: large ? 'middle-large' : 'middle-ordinary', mode: 'live', fontSize: 14,
+      text: middleTable + (large ? ('\n' + plain).repeat(30) : '')
+    })) : []),
+    ...(process.platform === 'win32' ? [{ name: 'middle-source', mode: 'source', text: plain, fontSize: 14 }] : []),
     { name: 'live-prose', mode: 'live', text: plain, fontSize: 14 },
     { name: 'source-control', mode: 'source', text: plain, fontSize: 14 },
     { name: 'live-rich-large-font', mode: 'live', text: rich, fontSize: 32 },
@@ -46,11 +124,25 @@ try {
       await page.setViewport({ width: 1000, height: 700, deviceScaleFactor: 1 });
       await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}#app{display:flex;flex-direction:column}</style><div id="app"><div class="mode-toolbar meo-preload-toolbar"></div><div class="editor-wrapper meo-preload-editor-shell"><div class="editor-host"></div></div></div>');
       await page.addStyleTag({ path: path.join(root, 'webview/src/styles.css') });
-      await page.addScriptTag({ content: 'window.acquireVsCodeApi=()=>({postMessage(){},getState(){},setState(){}});' });
+      await page.evaluate(() => {
+        const scope = window as any;
+        const imageReady = new Promise<void>(resolve => { scope.__releaseReadingImage = resolve; });
+        scope.acquireVsCodeApi = () => ({
+          getState() {}, setState() {},
+          async postMessage(message: { type: string; requestId: string; url: string }) {
+            if (message.type !== 'resolveImageSrc' || message.url !== 'reading.svg') return;
+            await imageReady;
+            const resolvedUrl = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="66"/>');
+            window.dispatchEvent(new MessageEvent('message', { data: { type: 'resolvedImageSrc',
+              requestId: message.requestId, result: { ok: true, value: { resolvedUrl } } } }));
+          }
+        });
+      });
       await page.addScriptTag({ path: path.join(temp, 'bundle.js') });
       await page.evaluate(({ mode, text, fontSize }) => window.dispatchEvent(new MessageEvent('message', { data: {
         type: 'init', documentId: 'file:///native-scroll-progress.md', text, version: 1,
         savedRevision: { version: 1, text }, diagnostics: [], mode, uiLanguage: 'en',
+        imageIntrinsicSizes: text.includes('reading.svg') ? [{ src: 'reading.svg', width: 120, height: 66 }] : [],
         sourceLineNumbers: 'on', previewAppearance: 'light', previewFontFamily: '',
         previewSourceColoring: true, editorAppearance: 'light', editorFontSizeMode: 'custom',
         editorFontSize: fontSize, gitChangesGutter: false, gitDiffLineHighlights: false,
@@ -60,8 +152,17 @@ try {
         outlineVisible: false, outlineWidth: 260, vscodeTheme: null
       } })), testCase);
       await page.waitForSelector('.editor-wrapper:not(.meo-preload-editor-shell) .cm-content');
+      // A visible pending image can keep the opening cover above the already
+      // mounted editor. The native click must land on the reading surface.
+      await page.waitForFunction(() => !document.querySelector('.meo-startup-loading')
+        && !document.querySelector('.editor-host')?.hasAttribute('inert'));
       await page.click('.editor-host > .cm-editor .cm-content .cm-line');
       await frames(page, 4);
+      if (testCase.name.startsWith('middle-')) {
+        await checkMiddleClick(page, testCase.text, testCase.name === 'middle-large', testCase.mode === 'source');
+        console.log(`${testCase.name}: native middle click retained continuous reading until Escape`);
+        continue;
+      }
       const bounds = await page.$eval('.editor-host > .cm-editor .cm-scroller', element => {
         const rect = element.getBoundingClientRect();
         return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };

@@ -5,6 +5,7 @@ import { tableRowWindowFor } from '../editor/tableRowWindow';
 import { tableHeaderFitsStickyViewport } from '../editor/tableStickyHeaderPolicy';
 import { sourceLinePositionAtTarget } from '../editor/domSourceLine';
 import { NativeInputViewport } from '../editor/nativeInputViewport';
+import { MiddleClickScroll } from '../adapters/middleClickScroll';
 import { commitObservedEditorSize } from '../editor/layoutMeasurement';
 import type { CaretRetentionReference } from '../editor/blockInteraction';
 import { EditorView } from '@codemirror/view';
@@ -442,6 +443,7 @@ export class ViewportController {
   private lastWheelAt = Number.NEGATIVE_INFINITY;
   private lastTouchMoveAt = Number.NEGATIVE_INFINITY;
   private lastNativeScrollAt = Number.NEGATIVE_INFINITY;
+  private readonly middleClick = new MiddleClickScroll();
   private userScrollGeneration = 0;
   private readonly scrollIdleCallbacks = new Set<() => void>();
   private scrollIdleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -466,6 +468,7 @@ export class ViewportController {
   };
   private activeScrollTarget: ActiveScrollTarget | null = null;
   private activeLayoutAnchor: ActiveLayoutAnchor | null = null;
+  private layoutMeasureFrame: number | null = null;
   private anchorStabilizationGeneration: number | null = null;
   private lastTouchY: number | null = null;
   private scrollbarDragActive = false;
@@ -512,6 +515,15 @@ export class ViewportController {
   private pendingAsyncAnchorTransactions = 0;
   private readonly onWheel = (event: WheelEvent) => this.handleWheel(event);
   private readonly onScroll = (event: Event) => {
+    const direction = event?.target === this.view.scrollDOM && event.isTrusted ? this.middleClick.direction() : 0;
+    if (direction) {
+      this.userScrollGeneration += 1;
+      this.lastNativeScrollAt = performance.now();
+      this.lastScrollDirection = direction;
+      // A pending layout measured before the pointer left the dead zone
+      // must not pull the first native movement back to its idle position.
+      if (this.activeLayoutAnchor?.readingDocumentTop === undefined) this.activeLayoutAnchor = null;
+    }
     const drag = this.verticalDrag;
     if (drag && event.target === this.view.scrollDOM && this.getMode() === 'live') {
       const scroll = this.view.scrollDOM, top = scroll.scrollTop;
@@ -548,7 +560,9 @@ export class ViewportController {
         // geometry corrections have already adopted their resulting scrollTop.
         const top = this.view.scrollDOM.scrollTop;
         const moved = Math.abs(top - (anchor.readingScrollTop ?? top)) > POSITION_EPSILON;
-        if (moved) this.lastNativeScrollAt = performance.now();
+        // The anchor can outlive the gesture to absorb late height changes.
+        // A later programmatic write must not restart the resource deadline.
+        if (moved && this.isUserScrolling()) this.lastNativeScrollAt = performance.now();
         // A long native tail can carry the old line out of view. Reflow of
         // that line must not pull us back, especially at the document start.
         if (top <= POSITION_EPSILON) {
@@ -599,9 +613,7 @@ export class ViewportController {
     // Composition input need not have a preceding keydown. It must still retire
     // a wheel reading anchor before the edit can change the visible layout.
     if (this.activeLayoutAnchor?.readingDocumentTop !== undefined) this.activeLayoutAnchor = null;
-    this.lastWheelAt = Number.NEGATIVE_INFINITY;
-    this.lastTouchMoveAt = Number.NEGATIVE_INFINITY;
-    this.lastNativeScrollAt = Number.NEGATIVE_INFINITY;
+    this.resetNativeScroll();
     this.claimLinkedViewport('editor');
     this.navigationGeneration += 1;
     if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') this.nativeInputViewport.release();
@@ -683,10 +695,15 @@ export class ViewportController {
     this.activeScrollTarget = null;
     this.activeLayoutAnchor = null;
     this.anchorStabilizationGeneration = null;
+    this.resetNativeScroll();
+    this.lastTouchY = null;
+  }
+
+  private resetNativeScroll(): void {
+    this.middleClick.cancel();
     this.lastWheelAt = Number.NEGATIVE_INFINITY;
     this.lastTouchMoveAt = Number.NEGATIVE_INFINITY;
     this.lastNativeScrollAt = Number.NEGATIVE_INFINITY;
-    this.lastTouchY = null;
   }
 
   getLastViewportInteractionOwner(): ViewportAnchorOwner {
@@ -724,9 +741,7 @@ export class ViewportController {
     this.scrollLockGeneration += 1;
     this.activeScrollLockGeneration = null;
     this.activeScrollLockCorrection = null;
-    this.lastWheelAt = Number.NEGATIVE_INFINITY;
-    this.lastTouchMoveAt = Number.NEGATIVE_INFINITY;
-    this.lastNativeScrollAt = Number.NEGATIVE_INFINITY;
+    this.resetNativeScroll();
     this.lastTouchY = null;
   }
 
@@ -2519,6 +2534,9 @@ export class ViewportController {
 
   destroy(): void {
     this.destroyed = true;
+    this.middleClick.cancel();
+    if (this.layoutMeasureFrame !== null) cancelAnimationFrame(this.layoutMeasureFrame);
+    this.layoutMeasureFrame = null;
     this.scrollIdleCallbacks.clear();
     if (this.scrollIdleTimer !== null) clearTimeout(this.scrollIdleTimer);
     this.scrollIdleTimer = null;
@@ -3031,8 +3049,12 @@ export class ViewportController {
   }
 
   private handlePotentialLayoutInteraction(event: PointerEvent): void {
-    this.releaseLinkedPreviewAttention(event.button === 0 && event.target === this.view.scrollDOM);
+    this.releaseLinkedPreviewAttention(event.button === 1 || event.button === 0 && event.target === this.view.scrollDOM);
     this.markInteraction();
+    if (event.button === 1) {
+      this.middleClick.start(event, this.view.scrollDOM);
+      return;
+    }
     if (this.getMode() === 'source' && event.button === 0 && typeof Node !== 'undefined' && event.target instanceof Node
       && this.view.contentDOM.contains(event.target)) this.holdLinkedPreviewAttention();
     if (event.button === 0 && event.target === this.view.scrollDOM) {
@@ -3169,9 +3191,7 @@ export class ViewportController {
     this.activeScrollLockCorrection = null;
     this.cancelElementRetention();
     this.explicitNavigationGeneration += 1;
-    this.lastWheelAt = Number.NEGATIVE_INFINITY;
-    this.lastTouchMoveAt = Number.NEGATIVE_INFINITY;
-    this.lastNativeScrollAt = Number.NEGATIVE_INFINITY;
+    this.resetNativeScroll();
     this.lastTouchY = null;
     const navigationGeneration = ++this.navigationGeneration;
     this.pendingNavigationTarget = null;
@@ -4213,7 +4233,7 @@ export class ViewportController {
         seenPositions.add(position);
         const rect = element.getBoundingClientRect();
         if (rect.bottom > scrollerRect.top && rect.top < scrollerRect.bottom) {
-          candidates.push({ position, top: rect.top });
+          candidates.push({ element, position, top: rect.top });
         }
       }
     }
@@ -4254,18 +4274,20 @@ export class ViewportController {
       read: () => {
         const current = this.activeLayoutAnchor;
         if (!current || current !== activeAnchor) return null;
+        // Native motion can advance between CodeMirror's measure and our
+        // correction. Only a stationary anchor can use this earlier reading.
         return {
           revision: current.revision,
-          ...this.resolveLayoutAnchorTarget(current)
+          layout: current.readingDocumentTop === undefined ? this.resolveLayoutAnchorTarget(current) : null
         };
       },
       write: (measurement) => {
-        activeAnchor.frameScheduled = false;
         if (!measurement || this.activeLayoutAnchor !== activeAnchor) return;
         queueMicrotask(() => {
+          activeAnchor.frameScheduled = false;
           if (this.activeLayoutAnchor !== activeAnchor) return;
-          const resolved = activeAnchor.readingDocumentTop === undefined && measurement.revision === activeAnchor.revision
-            ? measurement
+          const resolved = measurement.layout && activeAnchor.readingDocumentTop === undefined && measurement.revision === activeAnchor.revision
+            ? measurement.layout
             : this.resolveLayoutAnchorTarget(activeAnchor);
           // Virtual height corrections may arrive after two stable frames while
           // the wheel gesture is still active. Settle within the existing frame
@@ -4287,7 +4309,14 @@ export class ViewportController {
             else this.activeLayoutAnchor = null;
             return;
           }
-          requestAnimationFrame(() => this.scheduleLayoutMeasure());
+          // Scroll events can flush requestMeasure synchronously before an
+          // earlier follow-up runs. Keep one wake-up for the current anchor.
+          if (this.layoutMeasureFrame === null) {
+            this.layoutMeasureFrame = requestAnimationFrame(() => {
+              this.layoutMeasureFrame = null;
+              this.scheduleLayoutMeasure();
+            });
+          }
         });
       }
     });
@@ -4311,7 +4340,7 @@ export class ViewportController {
     // Only the outer line box represents movement of the reading content.
     const { readingElement, position } = anchor;
     const content = this.view.contentDOM;
-    const retained = readingElement && (readingElement.tagName === 'TR'
+    const retained = readingElement && (readingElement.tagName === 'TR' || readingElement.dataset?.meoRenderedBlockKind !== undefined
       ? content.contains(readingElement) && this.readingBlockPosition(readingElement) === position
       : readingElement.parentElement === content && readingElement.classList.contains('cm-line')
         && this.view.posAtDOM(readingElement) === position);
