@@ -1546,7 +1546,9 @@ export function createPreviewController({
       commitFrame = frameDocument.defaultView?.requestAnimationFrame(flushCommits) ?? null;
       if (commitFrame === null) flushCommits();
     };
-    const headerGeometry = new WeakMap<HTMLImageElement, { width: number; height: number; aspectRatio: string; seededDimensions: boolean }>();
+    const headerGeometry = new WeakMap<HTMLImageElement, {
+      width: string | null; height: string | null; aspectRatio: string; seededDimensions: boolean;
+    }>();
     const imageControllers = new Map<HTMLImageElement, AbortController>();
     const observedImages = new Set<HTMLImageElement>();
     openingImagePending = visible => {
@@ -1637,7 +1639,10 @@ export function createPreviewController({
           // Preview initially uses a transparent 1px source, whose intrinsic
           // ratio would otherwise override width/height's automatic ratio.
           image.style.aspectRatio = `${size.width} / ${size.height}`;
-          headerGeometry.set(image, { width: image.width, height: image.height, aspectRatio: image.style.aspectRatio, seededDimensions });
+          // The reflected width/height properties read rendered CSS pixels and
+          // flush layout for every image. Track the actual attributes we own.
+          headerGeometry.set(image, { width: image.getAttribute('width'), height: image.getAttribute('height'),
+            aspectRatio: image.style.aspectRatio, seededDimensions });
           recordTableImageChange(image);
         }
       }
@@ -1729,10 +1734,16 @@ export function createPreviewController({
       prepared.removeAttribute('data-meo-preview-image-refreshing');
       prepared.dataset.meoPreviewImageReady = String(prepared.naturalWidth > 0);
       const header = headerGeometry.get(image);
+      let reservedSizeMatches = false;
       if (header && prepared.naturalWidth > 0 && prepared.naturalHeight > 0
-        && image.width === header.width && image.height === header.height
+        && image.getAttribute('width') === header.width && image.getAttribute('height') === header.height
         && image.style.aspectRatio === header.aspectRatio) {
-        if (header.seededDimensions) { prepared.width = prepared.naturalWidth; prepared.height = prepared.naturalHeight; }
+        if (header.seededDimensions) {
+          reservedSizeMatches = !forceReload && !picture && previousSet === null
+            && String(prepared.naturalWidth) === header.width && String(prepared.naturalHeight) === header.height;
+          prepared.width = prepared.naturalWidth;
+          prepared.height = prepared.naturalHeight;
+        }
         prepared.style.removeProperty('aspect-ratio');
       }
       const commitImage = () => {
@@ -1752,9 +1763,9 @@ export function createPreviewController({
             }
           });
         }
-        // The replacement was decoded off-DOM, so the mounted table may
-        // never see a load event for its new intrinsic column demand.
-        recordTableImageChange(prepared);
+        // The table already fitted the reserved dimensions. A changed or
+        // unknown intrinsic size still needs a fit after off-DOM decoding.
+        if (!reservedSizeMatches) recordTableImageChange(prepared);
         previewImageActions?.replace(image, prepared);
         pendingImages.delete(image);
         imageControllers.delete(image);
