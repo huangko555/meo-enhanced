@@ -171,7 +171,8 @@ export function protectedMarkdownEdit(state: EditorState, from: number, to: numb
   let blocked = false;
   tree.iterate({ from, to, enter(node) {
     if (blocked || !(node.from < to && from < node.to)) return false;
-    if (protectedBlockNames.test(node.name) || headings === 'protect' && headingNames.test(node.name)
+    // Source can have syntax before Live has published its document math ranges.
+    if (node.name === 'InlineMath' || protectedBlockNames.test(node.name) || headings === 'protect' && headingNames.test(node.name)
         || headings === 'setext' && node.name.startsWith('SetextHeading')) { blocked = true; return false; }
   } });
   return blocked;
@@ -219,8 +220,8 @@ export function planMarkdownBlockInsertion(state: EditorState, location: BlockIn
 }
 
 /** Wrapping consumes the selection, so both cuts must already be safe boundaries. */
-export function planMarkdownBlockWrap(state: EditorState, selection: SelectionRange, inputContext: MarkdownInputContextAt,
-  protectedRange: MarkdownBlockGuard, math: boolean) {
+export function markdownBlockWrapTarget(state: EditorState, selection: SelectionRange, inputContext: MarkdownInputContextAt,
+  protectedRange: MarkdownBlockGuard) {
   const { from, to } = selection;
   if (protectedMarkdownEdit(state, from, to, protectedRange, 'protect')) return null;
   const start = blockInsertionLocation(state, from, inputContext, protectedRange);
@@ -228,6 +229,15 @@ export function planMarkdownBlockWrap(state: EditorState, selection: SelectionRa
   if (start?.point !== from || end?.point !== to) return null;
   const first = blockContainers(start.tree, from), last = blockContainers(end.tree, to);
   if (first.length !== last.length || first.some((owner, index) => owner.from !== last[index]?.from || owner.name !== last[index]?.name)) return null;
+  return { start, first };
+}
+
+export function planMarkdownBlockWrap(state: EditorState, selection: SelectionRange, inputContext: MarkdownInputContextAt,
+  protectedRange: MarkdownBlockGuard, math: boolean) {
+  const target = markdownBlockWrapTarget(state, selection, inputContext, protectedRange);
+  if (!target) return null;
+  const { start, first } = target;
+  const { from, to } = selection;
   const prefix = continuationPrefix(state, first, '');
   const lines = state.sliceDoc(from, to).split('\n');
   const content = lines.map((line, index) => index && prefix && line.startsWith(prefix) ? line.slice(prefix.length) : line).join('\n');

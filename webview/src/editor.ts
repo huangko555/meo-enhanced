@@ -16,7 +16,7 @@ import { applyPrimaryEditorTransactions } from './editor/nativeSelectionRetentio
 import { sourceLinePositionAtTarget } from './editor/domSourceLine';
 import { currentHeadingSuggestions } from './editor/headingSuggestions';
 import { blockInsertionLocation, insertedTableLineCount, markdownSyntaxContext, planMarkdownBlockInsertion,
-  planMarkdownBlockWrap, protectedMarkdownEdit, type MarkdownInputContext } from './editor/blockInsertion';
+  markdownBlockWrapTarget, planMarkdownBlockWrap, type MarkdownInputContext } from './editor/blockInsertion';
 import { DocumentNavigation, type NavigationAction } from './application/documentNavigation';
 import { editorTemplate } from './application/slashCommands';
 import { activateTemplateFields, createInputSuggestions, refreshInputSuggestions, type SlashActions } from './editor/inputSuggestions';
@@ -30,7 +30,7 @@ import { emptyMarkdownTable, parseMarkdownTable, serializeDelimitedTable } from 
 import { adjustTableCellListIndent, openMountedTableMenu, bindMountedTableMenus, canRunMountedTableCommand, editMountedTableCell, requestMountedTableShortcut, mountedTableClipboardText } from './helpers/tables';
 import { htmlCommentEditing } from './editor/htmlCommentEditing';
 import { nativeSymbolInput, planNativeHtmlCommentToggle } from './editor/nativeTypingAssistance';
-import { canRunCustomEditorCommand, formatMultipleSelections, toggleMarkdownComment, runEditorCommand, secondarySelections } from './editor/commands';
+import { canRunCustomEditorCommand, canToggleLines, formatMultipleSelections, toggleMarkdownComment, runEditorCommand, secondarySelections } from './editor/commands';
 import type { EditorCommandId } from '../../src/foundation/editingPreferences';
 import { pasteAssistance, insertPlainClipboardText } from './editor/pasteAssistance';
 import { createMarkdownContentParser } from '../../src/shared/markdownContentParser';
@@ -68,7 +68,7 @@ import { canPresentLiveLine, isLiveListItemAt, liveModeExtensions, moveLiveHtmlB
 import { movedBeyondMarginClick, setLivePointerSelectionActiveEffect } from './editor/livePointerSelection';
 import { detailsBlockStateExtensions } from './helpers/detailsBlocks';
 import { insertMountedTableCellBreak } from './helpers/tables';
-import { planCodeBlockRemoval, resolveCodeLanguage, sourceCodeBlockLines } from './helpers/codeBlocks';
+import { codeBlockRemovalTarget, planCodeBlockRemoval, resolveCodeLanguage, sourceCodeBlockLines } from './helpers/codeBlocks';
 import { continueLiteralSourceNewline, insertIndentedCodeNewline, insertLiteralSourceNewline } from './editor/indentedCodeEditing';
 import { getCodeBlockSourceLines } from './helpers/blockIndent';
 import { markdownContentStyleTheme } from './helpers/markdownContentStyleTheme';
@@ -138,7 +138,7 @@ import {
   tableCellProjectedSourceAtPoint,
   tableCellSourceOffsetToEditorOffset,
   tableCellSourceRangeForInput,
-  planShortcutSnippet, isSafeCustomShortcutSelection,
+  planShortcutSnippet, isSafeCustomShortcutSelection, selectedMountedTable,
   mountedTableStatisticsSelection,
   commitPendingTableEdits,
   pendingTableDraftProjectionChanges,
@@ -185,7 +185,7 @@ import { canFormatDisplayMathSource, formatActiveDisplayMathSource, displayMathP
 import { createHtmlSourceEditing } from './editor/htmlSource';
 import { formatActiveHtmlSource, getHtmlEditingRange, reloadHtmlImages } from './helpers/htmlContent';
 import { supportedHtmlTags } from '../../src/shared/htmlPolicy';
-import { getDisplayMathSource, getMathCompletionBody } from './helpers/displayMathBlocks';
+import { getDisplayMathSource, getMathCompletionBody, readMathRangesBetween } from './helpers/displayMathBlocks';
 import {
   ViewportController,
   visualLineContextMargin,
@@ -273,6 +273,7 @@ type CreateEditorOptions = {
   onSelectionChange?: (state: SelectionMenuState & { from?: number; to?: number }) => void;
   /** Includes confirmed native-cell drafts; unfinished IME input keeps history unavailable. */
   onHistoryAvailabilityChange?: (availability: { undo: boolean; redo: boolean }) => void;
+  onFormatContextChange?: () => void;
   /** Reports both native replay and interaction-restore failures, including keyboard actions. */
   onHistoryError?: () => void;
   onSourcePositionChange?: (change: SourcePositionChange) => void;
@@ -355,6 +356,7 @@ function* createEditorSteps({
   onTablePasteLimit,
   onSelectionChange,
   onHistoryAvailabilityChange,
+  onFormatContextChange,
   onHistoryError,
   onSourcePositionChange,
   onGitDiffSummaryChange,
@@ -904,6 +906,7 @@ function* createEditorSteps({
 
     if (active) {
       const wasActive = tableInteractionActive;
+      if (!wasActive || tableInteractionOwner !== owner) onFormatContextChange?.();
       tableInteractionActive = true;
       tableInteractionOwner = owner;
       if (!wasActive && currentMode === 'live') {
@@ -928,6 +931,7 @@ function* createEditorSteps({
 
     tableInteractionActive = false;
     tableInteractionOwner = null;
+    onFormatContextChange?.();
     if (tableInteractionClassFrame) {
       cancelAnimationFrame(tableInteractionClassFrame);
       tableInteractionClassFrame = 0;
@@ -1276,9 +1280,7 @@ function* createEditorSteps({
     return active.closest('.meo-md-html-table-wrap') ? active : null;
   };
 
-  const prepareShortcutSnippet = (template: string, documentId: string) =>
-    imeCompositionActive || historyCompositionActive ? null : planShortcutSnippet(view, template, documentId, getActiveTableInput());
-
+  const selectedTableRange = () => selectedMountedTable(tableInteractionOwner);
   const getEditorReturnTarget = (): HTMLElement | null => {
     if (tablePointerFocus?.released && (tablePointerFocus.isCurrent?.() === false ||
       tablePointerFocus.nativeTarget?.isConnected === false)) tablePointerFocus = null;
@@ -1287,7 +1289,7 @@ function* createEditorSteps({
     if (tablePointerFocus && !tablePointerFocus.nativeTarget) return null;
     // A menu can select whole cells without a drag. Return to the selected
     // table even after keyboard input retires the pointer focus guard.
-    const selectedTable = tableInteractionOwner?.querySelector<HTMLTableElement>('table.has-table-cell-selection');
+    const selectedTable = selectedTableRange();
     if (selectedTable) return selectedTable;
     return tablePointerFocus?.nativeTarget ?? lastFocusedEditorTarget ?? view.contentDOM;
   };
@@ -1388,15 +1390,51 @@ function* createEditorSteps({
     }
     return ranges;
   };
-  const protectedBlockRange = (state: EditorState, from: number, to: number): boolean => {
+  const protectedBlockRange = (state: EditorState, from: number, to: number, cachedOnly = false): boolean => {
     const frontmatter = parseFrontmatterCandidate(state);
     if (frontmatter && from < frontmatter.to && to >= frontmatter.from) return true;
+    if (cachedOnly) return readMathRangesBetween(state, from, to, syntaxTree(state), true)
+      .some(range => !range.fenceSource && from < range.to && range.from < to);
     return readInputMathRanges(state).some(range => from < range.to && range.from < to);
   };
-  const inputContext = (state: EditorState, position: number): MarkdownInputContext => {
-    if (protectedBlockRange(state, position, position)) return 'excluded';
-    if (readInputMathRanges(state).some(range => range.fencedDisplay && (position === range.from || position === range.to))) return 'block';
+  const inputContext = (state: EditorState, position: number, cachedOnly = false): MarkdownInputContext => {
+    if (protectedBlockRange(state, position, position, cachedOnly)) return 'excluded';
+    const ranges = cachedOnly ? readMathRangesBetween(state, position, position, syntaxTree(state), true) : readInputMathRanges(state);
+    if (ranges.some(range => range.fencedDisplay && (position === range.from || position === range.to))) return 'block';
     return markdownSyntaxContext(state, position);
+  };
+
+  // A toolbar focus transfer must keep the same edit target. A whole-cell
+  // range or a nested reading selection must never edit the suspended body.
+  const textCommandTarget = () => {
+    if (view.state.readOnly) return null;
+    const target = getEditorReturnTarget();
+    if (!target || target instanceof HTMLTableElement) return null;
+    const input = getActiveTableInput();
+    if (input) return input;
+    if (target === view.contentDOM || !view.contentDOM.contains(target)) return view.contentDOM;
+    return target instanceof HTMLTextAreaElement && target.closest('.meo-md-html-table-wrap') ? target : null;
+  };
+  const prepareShortcutSnippet = (template: string, documentId: string) =>
+    imeCompositionActive || historyCompositionActive || !textCommandTarget() ? null
+      : planShortcutSnippet(view, template, documentId, getActiveTableInput());
+  const formatAvailability = () => {
+    const target = textCommandTarget();
+    const prose = target === view.contentDOM;
+    const inline = prose || (target instanceof HTMLTextAreaElement && !target.readOnly && !target.disabled);
+    // Never build transactions, materialize selected text or scan the document
+    // for math while refreshing controls. Execution still checks the live state.
+    const { state } = view, { main, ranges } = state.selection;
+    const guard = (s: EditorState, from: number, to: number) => protectedBlockRange(s, from, to, true);
+    const context = (s: EditorState, at: number) => inputContext(s, at, true);
+    const lines = prose && canToggleLines(state, false, guard);
+    const heading = lines || (prose && canToggleLines(state, true, guard));
+    const block = prose && !!blockInsertionLocation(state, main.to, context, guard);
+    const codeBlock = prose && ranges.length === 1 && (
+      (!guard(state, main.from, main.to) && !!codeBlockRemovalTarget(state, main))
+      || (main.empty ? block : !!markdownBlockWrapTarget(state, main, context, guard)));
+    return { heading, bulletList: lines, numberedList: lines, task: lines, quote: lines, table: block, hr: block,
+      codeBlock, link: inline, wikiLink: inline, image: prose };
   };
 
   const runCommentCommand = (lines: boolean): boolean => toggleMarkdownComment(view, lines, {
@@ -3084,6 +3122,9 @@ function* createEditorSteps({
       createEditorScrollOwnership(),
       EditorView.updateListener.of((update) => {
         if (update.docChanged || update.selectionSet) onStatisticsChange?.();
+        if (update.docChanged || update.selectionSet || update.focusChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
+          onFormatContextChange?.();
+        }
         if (update.docChanged) {
           navigation.change(pos => update.changes.mapPos(pos, 1), applyingExternal ? undefined : update.state.selection.main.head);
           if (pendingImageDrops.size) {
@@ -3313,6 +3354,7 @@ function* createEditorSteps({
       if (shell && target === view.contentDOM && lastFocusedEditorTarget instanceof HTMLTextAreaElement &&
         lastFocusedEditorTarget.closest('.meo-md-html-table-shell') === shell &&
         lastFocusedEditorTarget.parentElement?.classList.contains('is-editing')) return;
+      if (lastFocusedEditorTarget !== target) onFormatContextChange?.();
       lastFocusedEditorTarget = target;
       if (!(event.target instanceof Element) || !event.target.closest('.meo-md-html-table-shell')) endTableCellEditing(view);
     }
@@ -3947,6 +3989,7 @@ function* createEditorSteps({
     setTableInteractionActive,
     onTablePasteLimit,
     onTableSelectionChange() {
+      onFormatContextChange?.();
       onStatisticsChange?.();
       emitSelectionChange();
       emitHistoryAvailability();
@@ -5057,6 +5100,10 @@ function* createEditorSteps({
     canRunCustomShortcutCommand(command: EditorCommandId): boolean {
       if (view.state.readOnly) return false;
       if (command === 'undo' || command === 'redo') return readHistoryAvailability()[command];
+      if (selectedTableRange()) {
+        return command === 'copyMarkdown' || command === 'copyCsv' || canRunMountedTableCommand(view, command);
+      }
+      if (!textCommandTarget()) return false;
       if (editorTemplate(command)) return canInsertTemplate(command);
       const cellInput = getActiveTableInput();
       if (cellInput && (command === 'indentList' || command === 'outdentList')) {
@@ -5086,6 +5133,8 @@ function* createEditorSteps({
     executeCommand(command: EditorCommandId, reportFailure?: (error: unknown) => void, repeat = false): boolean {
       if (view.state.readOnly) return false;
       if (command === 'openTableMenu') return openMountedTableMenu(view);
+      if (command === 'editCell') return editMountedTableCell(view);
+      if (!tableShortcutCommands[command] && !textCommandTarget()) return false;
       if (command === 'completeHtml') return !getActiveTableInput() && !!view.plugin(inputSuggestions)?.completeHtml(false);
       if (command === 'indentList' || command === 'outdentList') {
         const input = getActiveTableInput();
@@ -5122,7 +5171,6 @@ function* createEditorSteps({
         if (getActiveTableInput() || isInTableStructure(view.state) || !isSafeCustomShortcutSelection(view.state)) return false;
         return formatMultipleSelections(view, command);
       }
-      if (command === 'editCell') return editMountedTableCell(view);
       let tableRequest = requestMountedTableShortcut(view, command, reportFailure !== undefined);
       if (tableRequest === false) return false;
       const tableCommand = tableShortcutCommands[command];
@@ -5211,10 +5259,14 @@ function* createEditorSteps({
         refreshRenderedBlockImageLabel(button, language);
       }
     },
+    formatAvailability,
     insertFormat(action: EditorFormatAction, level?: EditorFormatLevel) {
-      const activeTableInput = getActiveTableInput();
-      if (activeTableInput) {
-        return insertFormatInActiveTableInput(activeTableInput, action);
+      const target = textCommandTarget();
+      if (!target) return false;
+      if (target instanceof HTMLTextAreaElement) {
+        if (target.readOnly || target.disabled) return false;
+        if (target !== getActiveTableInput()) this.focus();
+        return target === getActiveTableInput() && insertFormatInActiveTableInput(target, action);
       }
 
       if (view.state.selection.ranges.length > 1 && formatMultipleSelections(view, action)) return;

@@ -885,7 +885,7 @@ tableGrid.addEventListener('keydown', event => {
 });
 tableDropdown.addEventListener('click', event => {
   const cell = tableCellAt(event);
-  if (!cell || !editor) return;
+  if (!cell || !editor || tableBtn.disabled) return;
   insertMenu.close();
   editor.insertFormat('table', { cols: Number(cell.dataset.col), rows: Number(cell.dataset.row) });
   editor.focus();
@@ -1782,6 +1782,26 @@ const insertMenu = bindInsertMenu(toolbarOverflowSection, [
   { trigger: headingBtn, popup: headingDropdownWrapper, back: headingBack },
   { trigger: tableBtn, popup: tableDropdownWrapper, back: tableBack }
 ]);
+const formatButtons = [headingBtn, bulletListBtn, numberedListBtn, taskBtn, tableBtn, codeBlockBtn,
+  linkBtn, wikiLinkBtn, imageBtn, quoteBtn, hrBtn];
+let formatRefreshFrame: number | undefined;
+function refreshFormatButtons() {
+  if (formatRefreshFrame !== undefined) cancelAnimationFrame(formatRefreshFrame);
+  formatRefreshFrame = undefined;
+  if (!editor || root.dataset.mode === 'preview' || (toolbarLayout() === 'compact' && toolbarOverflowSection.hidden)) return;
+  const available = editor.formatAvailability();
+  for (const button of formatButtons) {
+    const disabled = !available[button.dataset.action!];
+    if (button.disabled === disabled) continue;
+    if (disabled && button.getAttribute('aria-expanded') === 'true') insertMenu.close();
+    button.disabled = disabled;
+  }
+}
+function scheduleFormatRefresh() {
+  if (formatRefreshFrame === undefined && (toolbarLayout() === 'full' || !toolbarOverflowSection.hidden)) {
+    formatRefreshFrame = requestAnimationFrame(refreshFormatButtons);
+  }
+}
 const fullToolbarTitles = ['显示完整工具栏', 'Use full toolbar'] as const;
 const fullToolbarSeparator = document.createElement('div');
 fullToolbarSeparator.className = 'more-tools-separator is-toolbar-overflow-item';
@@ -1805,6 +1825,7 @@ const setToolbarOverflowVisible = (visible: boolean): void => {
   toolbarOverflowIndicator.setAttribute('aria-expanded', String(visible));
   toolbarOverflowIndicator.classList.toggle('is-active', visible);
   if (visible) {
+    if (opening) refreshFormatButtons();
     if (opening) toolbarOverflowSection.scrollTop = 0;
     const toolbarLeft = toolbar.getBoundingClientRect().left;
     const buttonLeft = toolbarOverflowIndicator.getBoundingClientRect().left;
@@ -4169,6 +4190,7 @@ const mountEditorForMode = async (mode: 'live' | 'source', signal: AbortSignal):
     onCommentBlocked: () => editorNotice.setEditorNotice(activeUiStrings.commentSelectionBlocked),
     onTablePasteLimit: () => failureNotice.setFailureNotice(() => activeUiStrings.tablePasteLimit, 'warning'),
     onSelectionChange: (state: any) => selectionMenuController.update(state),
+    onFormatContextChange: scheduleFormatRefresh,
     onHistoryAvailabilityChange: availability => {
       historyAvailability = availability;
       queueMicrotask(refreshDocumentActionButtons);
@@ -4482,6 +4504,7 @@ const editorModeEffectAdapter = createEditorModeEffectAdapter({
     presentModePreparation(null);
     if (mode === 'preview') documentCheck.reset();
     root.dataset.mode = mode;
+    scheduleFormatRefresh();
     if (mode === 'preview') finishEditorLoading();
     else beginEditorLoading(mode);
     refreshDocumentActionButtons();
@@ -4749,6 +4772,7 @@ const acceptEditingPreferences = (preferences: EditingPreferences, revision: num
   if (revision < editingPreferencesRevision) return;
   editingPreferencesRevision = revision; editingPreferences = preferences;
   root.dataset.toolbarLayout = toolbarLayout();
+  scheduleFormatRefresh();
   requestToolbarOverflow();
   editor?.setInputAssistance(preferences.input);
   if (!preferences.input.selectionToolbar) selectionMenuController.hide();
@@ -5817,7 +5841,7 @@ selectionMenuElements.menu.addEventListener('click', (event) => {
 
 headingDropdown.addEventListener('click', (event) => {
   const option = (event.target as Element).closest('.heading-dropdown-option') as HTMLElement | null;
-  if (!option || !editor) return;
+  if (!option || !editor || headingBtn.disabled) return;
   const level = parseInt(option.dataset.level ?? '', 10);
   insertMenu.close();
   editor.insertFormat('heading', level);

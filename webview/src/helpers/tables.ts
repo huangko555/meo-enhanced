@@ -8302,6 +8302,12 @@ export function bindMountedTableMenus(
   };
 }
 
+/** An edge hover can paint the same highlight without owning a selection. */
+export function selectedMountedTable(shell: HTMLElement | null): HTMLTableElement | null {
+  const owner = shell && tableDomOwners.get(shell);
+  return owner?.cellSelection.selectedCellRange() ? owner.domRefs?.table ?? null : null;
+}
+
 function mountedTableOwner(view: EditorView) {
   const active = view.dom.ownerDocument.activeElement;
   const shell = active instanceof Element ? active.closest<HTMLElement>('.meo-md-html-table-shell') : null;

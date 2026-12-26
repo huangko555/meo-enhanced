@@ -35,6 +35,114 @@ const tableExitPrefix = ('## A section\n\nParagraph with **bold**, `code`, and a
   + '```js\n' + 'const value = '.repeat(32) + '1;\n```\n\n$$\n\\sum_{k=1}^N k\n$$\n\n'
   + '> Quoted content\n> on two lines.\n\n<div><p>HTML content</p></div>\n\n').repeat(130);
 
+async function checkFormatTargets(large: boolean, layout: 'compact' | 'full') {
+  const text = 'Before\n\n<div><span id="reading-sample">Reading text</span></div>\n\n'
+    + '| A | B |\n| --- | --- |\n| one | two |\n' + (large ? '| first | second |\n'.repeat(1200) : '')
+    + '\nAfter\n\nFormula $a + b$ here\n\n$$\nx + y\n$$\n';
+  assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+  const page = await browser.newPage();
+  const host = await open(page, text, false, layout === 'full' ? 'source' : 'live', { toolbarLayout: layout });
+  const button = (action: string) => '.mode-toolbar .format-button[data-action="' + action + '"]';
+  const insert = '.toolbar-overflow-indicator.is-insert';
+  const blocked = ['heading', 'bulletList', 'numberedList', 'task', 'table', 'codeBlock', 'quote', 'hr'];
+  const all = [...blocked, 'link', 'wikiLink', 'image'];
+  const expect = async (disabled: string[], context: string) => {
+    if (layout === 'compact') await page.click(insert);
+    await frames(page, 3);
+    const actual = await page.evaluate(actions => actions.filter(action => {
+      const b = document.querySelector<HTMLButtonElement>('.mode-toolbar .format-button[data-action="' + action + '"]')!;
+      if (!b.offsetWidth) throw new Error('Missing toolbar action ' + action);
+      return b.disabled;
+    }), all);
+    assert.deepEqual(actual, disabled, [layout, large, context].join('/'));
+  };
+  const selectSource = async (point: string) => {
+    await page.$eval('.editor-host .cm-content', (el, anchor) => {
+      const view = (el as any).cmTile.root.view;
+      view.dispatch({ selection: { anchor }, scrollIntoView: true }); view.focus();
+    }, text.indexOf(point) + 2);
+    await frames(page, 5);
+  };
+  try {
+    await page.setViewport({ width: 1500, height: 750 });
+    if (layout === 'full') {
+      // A fresh Source editor has no math snapshot from Live.
+      for (const point of ['a + b', 'x + y']) {
+        await selectSource(point);
+        await expect(blocked, 'initial source formula ' + point);
+      }
+      await selectSource('Before');
+      await page.click('button[data-mode="live"]');
+    }
+    const cell = 'tbody td[data-table-row="1"][data-table-col="1"]';
+    await page.waitForSelector(cell, { visible: true });
+    assert.equal(await page.$eval(cell, td => td.closest('table')!.hasAttribute('data-meo-table-windowed')), large);
+    const reading = await page.waitForSelector('#reading-sample', { visible: true });
+    const rect = await reading!.boundingBox();
+    await page.mouse.move(rect!.x + 2, rect!.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(rect!.x + rect!.width - 3, rect!.y + 6, { steps: 6 });
+    await page.mouse.up();
+    assert.ok(await page.evaluate(() => document.activeElement?.matches('.meo-md-html-content') && !getSelection()?.isCollapsed));
+    await expect(all, 'HTML reading selection cannot edit the suspended body cursor');
+    await page.click(button('link'));
+    if (layout === 'compact') await page.click(insert);
+    assert.equal(await page.$eval('.editor-host .cm-content', el => (el as any).cmTile.root.view.state.doc.toString()), text);
+    await page.click(cell + ' .meo-md-html-table-cell-preview');
+    await page.$eval(cell + ' textarea', el => el.setSelectionRange(1, 2));
+    await expect([...blocked, 'image'], 'native cell');
+    await page.hover(button('table'));
+    await page.click(button('table'));
+    assert.equal(await page.$('.table-dropdown-wrapper.is-open'), null, 'Disabled pickers cannot open on hover or click');
+    assert.equal(host.readHost(), text);
+    await page.click(button('link'));
+    assert.equal(await page.$eval(cell + ' textarea', el => el.value), 't[w]()o');
+    await page.click(button('undo'));
+    await page.waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === 'two', {}, cell + ' textarea');
+    assert.deepEqual(await page.$eval(cell + ' textarea', el => [el === document.activeElement, el.selectionStart, el.selectionEnd]),
+      [true, 1, 2], 'Undo restores the selected cell text');
+    // Leave a real body cursor behind before selecting a column by its handle.
+    await page.click('.editor-host .cm-line');
+    await page.waitForSelector('.selection-inline-menu.is-visible', { hidden: true });
+    await page.hover('thead th:nth-child(2)');
+    await page.click('.meo-edge-column');
+    await page.waitForSelector('.meo-edge-menu[data-menu-edge=column]', { visible: true });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('table.has-table-cell-selection:focus');
+    for (const [modifiers, key] of [[['Control'], '/'], [['Alt', 'Shift'], 'ArrowDown']] as const) {
+      for (const modifier of modifiers) await page.keyboard.down(modifier);
+      await page.keyboard.press(key);
+      for (const modifier of [...modifiers].reverse()) await page.keyboard.up(modifier);
+      await frames(page, 3);
+      assert.ok(await page.$eval('.editor-host .cm-content', (el, text) => (el as any).cmTile.root.view.state.doc.toString() === text, text),
+        'A whole-column selection must not edit the previous body line via ' + key);
+      assert.ok(await page.$('table.has-table-cell-selection:focus'));
+    }
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('F10');
+    await page.keyboard.up('Shift');
+    await page.waitForSelector('.meo-edge-menu', { visible: true });
+    await page.keyboard.press('Escape');
+    await expect(all, 'column selection cannot format a suspended prose cursor');
+    await page.click(button('link'));
+    assert.equal(await page.$eval('.editor-host .cm-content', el => (el as any).cmTile.root.view.state.doc.toString()), text);
+    assert.ok(await page.$('table.has-table-cell-selection'));
+    if (layout === 'compact') await page.click(insert);
+    await page.click('.editor-host .cm-line');
+    await expect([], 'back to prose');
+    await page.click('button[data-mode="source"]');
+    await page.waitForSelector('.cm-editor.meo-mode-source');
+    await selectSource('two');
+    await expect(blocked, 'source table cell still accepts inline Markdown');
+    for (const point of ['a + b', 'x + y']) {
+      if (layout === 'compact') await page.click(insert);
+      await selectSource(point);
+      await expect(blocked, 'source math also rejects block and line commands');
+    }
+    assert.deepEqual(host.errors, []);
+  } finally { host.dispose(); await page.close(); }
+}
+
 async function checkTableInsertionPaint(atEnd: boolean, fromSlash: boolean, insideInline = false): Promise<void> {
   const label = `live-table-insertion-${atEnd ? 'end' : 'middle'}-${fromSlash ? 'slash' : 'toolbar'}${insideInline ? '-nested-link' : ''}`;
   const witness = 'Reading witness before table';
@@ -416,6 +524,7 @@ try {
   const paintOnly = process.argv.includes('--table-insertion-paint-only');
   const tableExitOnly = process.argv.includes('--table-exit-only');
   if (!tableExitOnly) {
+    for (const large of [false, true]) for (const layout of ['compact', 'full'] as const) await checkFormatTargets(large, layout);
     for (const atEnd of [false, true]) for (const fromSlash of [false, true]) await checkTableInsertionPaint(atEnd, fromSlash);
     await checkTableInsertionPaint(false, false, true);
     await checkTableInsertionPaint(true, true, true);

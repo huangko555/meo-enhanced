@@ -55,16 +55,19 @@ function headingTargets(state: EditorState, command: 'headingUp' | 'headingDown'
   return targets;
 }
 
+export function canToggleLines(state: EditorState, heading: boolean, protectedRange: MarkdownBlockGuard): boolean {
+  return state.selection.ranges.every(range => {
+    const first = state.doc.lineAt(range.from);
+    const last = state.doc.lineAt(range.empty ? range.to : range.to - 1);
+    return !protectedMarkdownEdit(state, first.from, last.to, protectedRange, heading ? 'allow' : 'setext');
+  });
+}
+
 function toggleLines(view: EditorView, command: EditorCommandId, protectedRange: MarkdownBlockGuard): boolean {
   const targets = command === 'headingUp' || command === 'headingDown' ? headingTargets(view.state, command) : null;
   if (targets && !targets.size) return false;
+  if (!canToggleLines(view.state, command.startsWith('heading'), protectedRange)) return false;
   let lines = targets ? [...targets.keys()].map(from => view.state.doc.lineAt(from)) : selectedLines(view);
-  const headings = command.startsWith('heading') ? 'allow' : 'setext';
-  if (view.state.selection.ranges.some(range => {
-    const first = view.state.doc.lineAt(range.from);
-    const last = view.state.doc.lineAt(range.empty ? range.to : range.to - 1);
-    return protectedMarkdownEdit(view.state, first.from, last.to, protectedRange, headings);
-  })) return false;
   const heading = /^heading([1-6])$/.exec(command);
   const setextByLine = new Map<number, SyntaxNode>();
   if (targets) {

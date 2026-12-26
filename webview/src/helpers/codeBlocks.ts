@@ -531,7 +531,7 @@ export function resolveLiveCodeLanguage(info: string | null | undefined): any {
   return languageMap[normalized] ?? null;
 }
 
-export function planCodeBlockRemoval(state: EditorState, selection: { from: number; to: number; empty: boolean }) {
+export function codeBlockRemovalTarget(state: EditorState, selection: { from: number; to: number; empty: boolean }) {
   const tree = resolvedSyntaxTreeAt(state, state.doc.lineAt(selection.to).to, 2);
   let node = tree.resolve(selection.from, 1);
   while (node.parent && node.name !== 'FencedCode') node = node.parent;
@@ -541,6 +541,13 @@ export function planCodeBlockRemoval(state: EditorState, selection: { from: numb
   if (open?.name !== 'CodeMark' || close?.name !== 'CodeMark' || open.from === close.from) return null;
   const first = state.doc.lineAt(open.from), last = state.doc.lineAt(close.from);
   if (first.number === last.number) return null;
+  return { node, first, last };
+}
+
+export function planCodeBlockRemoval(state: EditorState, selection: { from: number; to: number; empty: boolean }) {
+  const target = codeBlockRemovalTarget(state, selection);
+  if (!target) return null;
+  const { node, first, last } = target;
   const payload = getCodeBlockSourceLines(state, node, first.number + 1)[0];
   const content = payload && payload.from < last.from
     ? state.sliceDoc(payload.prefixTo, last.from - 1) : '';

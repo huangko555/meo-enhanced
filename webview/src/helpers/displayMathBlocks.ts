@@ -90,8 +90,9 @@ export function readFencedDisplayMathRanges(state: EditorState, tree: Tree = res
 /** Keep enclosing formulas when a viewport starts partway through a block.
  * Build this index only for readers that need positional lookups. */
 export function readMathRangesBetween(state: EditorState, from: number, to: number,
-  tree: Tree = resolvedSyntaxTree(state)): readonly Readonly<DocumentMathRange>[] {
-  const snapshot = mathSnapshot(state, tree);
+  tree: Tree = resolvedSyntaxTree(state), cachedOnly = false): readonly Readonly<DocumentMathRange>[] {
+  const snapshot = cachedOnly ? cachedMathSnapshot(state, tree) : mathSnapshot(state, tree);
+  if (!snapshot) return [];
   return (snapshot.mathIndex ??= indexOrderedSourceRanges(snapshot.ranges)).between(from, to);
 }
 

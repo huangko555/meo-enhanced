@@ -275,7 +275,8 @@ async function checkReopenedInsertMenus() {
 async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert' | 'sticky', outside = false) {
   const preview = kind === 'export', compact = kind === 'insert', sticky = kind === 'sticky' || outside;
   const row = kind === 'heading';
-  const text = '|' + Array.from({ length: 9 }, (_, i) => 'Column ' + i + ' |').join('') + '\n|' + '---|'.repeat(9)
+  const text = (preview || compact ? '' : 'Target\n\n')
+    + '|' + Array.from({ length: 9 }, (_, i) => 'Column ' + i + ' |').join('') + '\n|' + '---|'.repeat(9)
     + '\n' + ('|' + 'sample text|'.repeat(9) + '\n').repeat(kind === 'sticky' ? 1204 : 28);
   const width = preview ? 1000 : compact ? 850 : 1450;
   const page = await openEditor(preview ? 'preview' : 'live', text, width, kind === 'sticky' ? 285 : 530, compact);
@@ -290,7 +291,8 @@ async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert'
     await page.waitForSelector('.meo-md-html-table-sticky-table thead th', { visible: true });
   }
   const header = sticky ? '.meo-md-html-table-sticky-table thead' : 'thead';
-  await surface.hover(row ? 'tbody td' : header + ' th:nth-child(' + (preview || outside ? 6 : 4) + ')');
+  const hoverTarget = row ? 'tbody td' : header + ' th:nth-child(' + (preview || outside ? 6 : 4) + ')';
+  await surface.hover(hoverTarget);
   const handle = preview ? '.meo-column-marker' : row ? '.meo-edge-row' : '.meo-edge-column';
   await page.waitForSelector(handle, { visible: true });
   if (sticky) assert.ok(await page.$eval(handle, button => {
@@ -299,16 +301,40 @@ async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert'
       button.contains(document.elementFromPoint(b.left + b.width / 2, y)));
   }), 'Both halves of a sticky handle must be clickable under an idle toolbar');
   await page.click(handle);
-  const menu = (await page.waitForSelector('.meo-column-menu', { visible: true }))!;
+  let menu = (await page.waitForSelector('.meo-column-menu', { visible: true }))!;
   assert.ok(await menu.evaluate(el => el.getBoundingClientRect().top >= document.querySelector('.mode-toolbar')!.getBoundingClientRect().bottom),
     'The toolbar must remain usable even in a short window');
   const scope = preview ? '[data-meo-menu-scope]' : '.meo-md-html-table-cell-selected';
   await surface.waitForSelector(scope);
   const selection = () => surface.$$eval(scope, cells => cells.map(cell => [cell.getAttribute('data-table-row'), (cell as HTMLTableCellElement).cellIndex]));
-  const selected = await selection();
   const [trigger, panel] = preview ? ['.preview-export-trigger', '.preview-export-menu']
     : compact ? ['.toolbar-overflow-indicator', '.toolbar-overflow-panel']
     : row ? ['button[data-action=heading]', '.heading-dropdown'] : ['button[data-action=table]', '.table-dropdown'];
+  if (!compact && !preview) {
+    const selected = await selection();
+    await page.waitForSelector(trigger + ':disabled');
+    await page.hover(trigger);
+    assert.equal(await page.$eval(trigger, button => button.ariaExpanded), 'false');
+    assert.deepEqual(await selection(), selected, kind + ' hover preserves the table selection');
+    await page.click(trigger);
+    await page.waitForSelector(panel, { hidden: true });
+    await page.waitForSelector('.meo-column-menu', { hidden: true });
+    assert.deepEqual(await selection(), selected, kind + ' disabled click preserves the table selection');
+
+    // Restore an eligible body selection while the pointer keeps the table
+    // controls open. Both real menus can now participate in the overlap check.
+    await surface.hover(hoverTarget);
+    await page.click(handle);
+    menu = (await page.waitForSelector('.meo-column-menu', { visible: true }))!;
+    await page.$eval('.editor-host .cm-content', el => {
+      const view = (el as any).cmTile.root.view;
+      view.dispatch({ selection: { anchor: 1, head: 4 } });
+      view.focus();
+    });
+    await page.waitForSelector(trigger + ':enabled');
+    assert.ok(await menu.evaluate(el => el.isConnected));
+  }
+  const selected = await selection();
   if (compact) await page.click(trigger);
   else await page.hover(trigger);
   await page.waitForSelector(panel, { visible: true });
@@ -362,6 +388,10 @@ async function checkTableOverlap(kind: 'table' | 'heading' | 'export' | 'insert'
     await page.waitForSelector(panel, { hidden: true });
     assert.ok(await menu.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), hit), kind);
     assert.deepEqual(await selection(), selected, kind + ' hover preserves selection');
+    if (!preview) assert.deepEqual(await page.$eval('.editor-host .cm-content', el => {
+      const { anchor, head } = (el as any).cmTile.root.view.state.selection.main;
+      return [anchor, head];
+    }), [1, 4], kind + ' hover preserves the body selection');
     await page.hover(trigger);
     await page.waitForSelector(panel, { visible: true });
     await page.$eval(panel, el => el.addEventListener('click', () => el.setAttribute('data-clicked', ''), { capture: true, once: true }));
