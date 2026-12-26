@@ -1,4 +1,4 @@
-import { createElement, MoveHorizontal, RotateCcw, X, type IconNode } from 'lucide';
+import { createElement, Ellipsis, MoveHorizontal, RotateCcw, X, type IconNode } from 'lucide';
 import type { ColumnWidth } from '../../../src/foundation/tableLayouts';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import type { TableLayouts } from '../application/tableLayouts';
@@ -6,6 +6,11 @@ import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 
 export const menuIcon = (icon: IconNode) => createElement(icon, {
   width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true'
+});
+
+// Keep the three dots crisp at zoom without compiling a gradient on first hover.
+export const tableHandleIcon = () => createElement(Ellipsis, {
+  width: 20, height: 20, 'stroke-width': 1, fill: 'currentColor', 'aria-hidden': 'true'
 });
 
 const expandMatching: IconNode = [
@@ -213,6 +218,7 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
     const marker = document.createElement('button');
     marker.type = 'button';
     marker.className = 'meo-column-marker';
+    marker.append(tableHandleIcon());
     marker.ariaExpanded = 'false';
     marker.style.left = center + 'px';
     marker.style.top = anchor + 'px';

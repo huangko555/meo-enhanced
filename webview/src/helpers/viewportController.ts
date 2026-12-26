@@ -2986,6 +2986,7 @@ export class ViewportController {
       return;
     }
     if (this.getMode() !== 'live' || event.button !== 0) return;
+    if (event.target instanceof Element && event.target.closest('.meo-table-edge')) return;
     if (
       event.target instanceof Element &&
       event.target.closest(

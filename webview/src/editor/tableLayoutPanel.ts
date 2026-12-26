@@ -5,7 +5,7 @@ import { createTableColumnWidthSamples } from '../../../src/foundation/tableColu
 import type { ColumnWidth, TableSizing } from '../../../src/foundation/tableLayouts';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { withColumnPriority, type TableLayouts } from '../application/tableLayouts';
-import { priorityButtons } from './tableColumnMenu';
+import { priorityButtons, tableHandleIcon } from './tableColumnMenu';
 import { bindSettingsConfirmation } from '../adapters/settingsConfirmation';
 import { beginColumnDrag, bindTableDividers } from './tableDividers';
 import { createTableSampleRenderer, type SampleServices } from './tableLayoutSample';
@@ -64,6 +64,7 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
   const description = node('p', '', t('点击表头设置 ', 'Click a header to '));
   const priorityHint = node('span', 'meo-layout-priority-hint', t('优先展开', 'prioritize a column'));
   const marker = node('span', 'meo-layout-marker-sample');
+  marker.append(tableHandleIcon());
   marker.setAttribute('aria-hidden', 'true');
   priorityHint.prepend(priorityIcon(), marker);
   description.append(priorityHint, t('。', '. '));

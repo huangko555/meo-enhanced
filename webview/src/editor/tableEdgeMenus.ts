@@ -2,11 +2,13 @@ import { ChevronLeft, ChevronRight, Copy } from 'lucide';
 import { tableCommandIcons } from '../adapters/tableCommandIcons';
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { tableSelectionDrag } from './tableSelectionDrag';
+import { measureFixedContainingBlockMapping } from './fixedChromeDomGeometry';
+import { projectFixedChromeGeometry } from './fixedChromeGeometry';
 import { trackHoverMenu } from '../adapters/hoverMenu';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { action, columnPriorityActions, tableWidthActions, headerApproach, trackHeaderAbove, menuIcon,
-  positionTableMenu, tableControlHost, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
+  positionTableMenu, tableControlHost, tableHandleIcon, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
 
 type Edge = 'column' | 'row';
 type State = {
@@ -155,6 +157,7 @@ function marker(edge: Edge) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'meo-table-edge meo-edge-' + edge + (edge === 'column' ? ' meo-column-marker' : '');
+  button.append(tableHandleIcon());
   button.dataset.tableEdge = edge;
   button.dataset.hoverMenu = '';
   button.ariaExpanded = 'false';
@@ -166,7 +169,7 @@ function marker(edge: Edge) {
 // Probe just beyond the pointer instead of placing hit boxes over text or
 // line numbers. Share the listeners across all tables in a scroller.
 type Approach = (cell: HTMLTableCellElement) => void;
-const approaches = new WeakMap<HTMLElement, { owners: Map<Element, Approach>; stopAbove(): void }>();
+const approaches = new WeakMap<HTMLElement, { owners: Map<Element, Approach>; layer: HTMLElement; stopAbove(): void }>();
 function bindApproach(viewport: HTMLElement, shell: HTMLElement, show: Approach) {
   let binding = approaches.get(viewport);
   if (!binding) {
@@ -175,19 +178,25 @@ function bindApproach(viewport: HTMLElement, shell: HTMLElement, show: Approach)
       const shell = cell.closest('.meo-md-html-table-shell');
       if (shell) owners.get(shell)?.(cell);
     });
-    approaches.set(viewport, binding = { owners, stopAbove });
+    // A fixed button in the window portal swallows native wheel motion.
+    // Share a scrollport layer outside the editable cells and their hit tests.
+    const layer = document.createElement('div');
+    layer.className = 'meo-table-edge-layer';
+    viewport.append(layer);
+    approaches.set(viewport, binding = { owners, layer, stopAbove });
     viewport.addEventListener('pointermove', approachTable, true);
   }
-  const { owners, stopAbove } = binding;
+  const { owners, layer, stopAbove } = binding;
   owners.set(shell, show);
-  return () => {
+  return { layer, dispose() {
     owners.delete(shell);
     if (!owners.size) {
       stopAbove();
+      layer.remove();
       viewport.removeEventListener('pointermove', approachTable, true);
       approaches.delete(viewport);
     }
-  };
+  } };
 }
 
 function approachTable(event: PointerEvent) {
@@ -631,14 +640,26 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         return;
       }
       const button = current && current.button !== popup?.trigger ? current.button : marker(edge);
-      if (!button.isConnected) {
-        // Handles live outside the editor DOM and bypass its border hit policy.
-        bindHandle(button, edge);
-        tableControlHost(shell).append(button);
+      if (!button.isConnected) bindHandle(button, edge);
+      // Only a flush column handle crosses the toolbar boundary. Keep the
+      // pressed button in its current host until pointer capture ends.
+      const flush = edge === 'column' && head.top < view.top + 9;
+      const host = cancelPress && button.parentElement ? button.parentElement
+        : flush ? tableControlHost(shell) : approach.layer;
+      if (button.parentElement !== host) host.append(button);
+      if (host === approach.layer) {
+        const mapping = measureFixedContainingBlockMapping(button);
+        const local = mapping && projectFixedChromeGeometry(mapping, {
+          rect: { left: x, top: y, width: 0, height: 0 }, vectors: []
+        });
+        if (local?.ok) {
+          x = local.geometry.rect.left;
+          y = local.geometry.rect.top;
+        } else tableControlHost(shell).append(button);
       }
       button.classList.toggle('is-header-row', edge === 'row' && scope.last === 0);
       if (edge === 'column') updateColumnMarker(button, source.columnsFor(table), scope.first, scope.last, language());
-      button.classList.toggle('is-flush', edge !== 'row' && head.top < view.top + 9);
+      button.classList.toggle('is-flush', flush);
       button.style.left = x + 'px';
       button.style.top = y + 'px';
       if (button.getAttribute('aria-label') !== name) button.setAttribute('aria-label', name);
@@ -684,7 +705,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     // The hit area ends at the grid, including the gap beside the visible button.
     at(scope, left, (y1 + y2) / 2, name);
   }
-  const unbindApproach = bindApproach(viewport, shell, cell => {
+  const approach = bindApproach(viewport, shell, cell => {
     if (heldPointer !== undefined || hovered === cell) return;
     hovered = cell;
     refresh();
@@ -754,7 +775,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
     refresh, openForSelection,
     canOpen: () => commands.state().active && source.isCurrent(),
     dispose() {
-      unbindApproach();
+      approach.dispose();
       lifetime.abort();
       cancelAnimationFrame(frame);
       reset();

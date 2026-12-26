@@ -362,6 +362,8 @@ async function exerciseTableEdges(page: Page) {
         && rect.width === 10 && rect.height === 26
         && style.borderRadius === '4px' && style.boxShadow === 'none'
         && getComputedStyle(button, '::after').boxShadow === 'none'
+        && button.querySelectorAll('svg[aria-hidden="true"] circle').length === 3
+        && getComputedStyle(button.querySelector('svg')!).pointerEvents === 'none'
         && document.elementFromPoint(left - 17, y) === button
         && document.elementFromPoint(left - 1, y) === button
         && document.elementFromPoint(left + 1, y)?.closest('td')?.dataset.tableCol === '0';
@@ -596,6 +598,26 @@ async function exerciseTableEdges(page: Page) {
     }, sample), large);
     await settle(page);
     assert.equal(await page.$eval(selector, el => el.hasAttribute('data-meo-table-windowed')), large);
+    for (const [edge, cell, deltaY] of [
+      ['column', selector + ' thead th:nth-child(2)', 80], ['row', body(8, 0), -80]
+    ] as const) {
+      await page.hover(cell);
+      await settle(page);
+      const handle = '.meo-edge-' + edge;
+      await page.hover(handle);
+      await page.$eval(handle + ':hover', button => {
+        (window as any).handleWheel = false;
+        button.addEventListener('wheel', event => { (window as any).handleWheel = event.isTrusted; },
+          { once: true, passive: true });
+      });
+      const start = await page.$eval('.cm-scroller', el => el.scrollTop);
+      await page.mouse.wheel({ deltaY });
+      await settle(page);
+      assert.ok(await page.evaluate(() => (window as any).handleWheel), `Wheel starts on the ${edge} handle`);
+      assert.equal(await page.$eval('.cm-scroller', el => el.scrollTop) - start, deltaY,
+        `The ${edge} handle must pass wheel movement to the native scrollport (large=${large})`);
+      assert.equal(await text(), sample);
+    }
     await page.$eval('.cm-scroller', el => { el.scrollTop = 480; });
     await page.waitForSelector('.meo-md-html-table-sticky-chrome.is-visible', { visible: true });
     const floatingHeader = '.meo-md-html-table-sticky-chrome.is-visible thead th:nth-child(2)';
