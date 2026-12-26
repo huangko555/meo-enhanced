@@ -178,6 +178,8 @@ async function main(): Promise<void> {
 
     const firstImagePoint = await readImagePoint(0);
     await page.mouse.move(firstImagePoint.x, firstImagePoint.y);
+    assert.deepEqual((await readHoverState())[0], { hovered: true, opacity: 1 },
+      'An image moving under the pointer must expose its controls without a separate opacity animation');
     await settleControlAnimations();
     assert.deepEqual(await readHoverState(), [
       { hovered: true, opacity: 1 },

@@ -87,6 +87,13 @@ try {
       assert.equal(host.readHost(), text, `${mode}: reading must not edit the document`);
       assert.deepEqual(host.errors, []);
       const controls = await page.evaluate(() => (window as any).__finishReadingControls());
+      const surface = mode === 'preview' ? '.preview-host' : '.editor-host';
+      const topButton = await page.$eval(surface + ' > .document-scroll-top', button => {
+        const style = getComputedStyle(button);
+        return { visible: button.getBoundingClientRect().width > 0, border: style.borderTopWidth, shadow: style.boxShadow };
+      });
+      assert.deepEqual(topButton, { visible: true, border: '1px', shadow: 'none' },
+        `${mode}/${large}: the first scroll must show the outlined return button without a cold shadow paint`);
       assert.ok(controls.controls.includes(mode === 'preview' ? 'meo-preview-viewport-alignment' : 'selection-inline-menu'));
       if (mode === 'live') assert.ok(controls.controls.includes('meo-md-html-table-sticky-chrome'));
       if (large && mode === 'preview') {

@@ -267,11 +267,12 @@ body {
   justify-content: center;
   box-sizing: border-box;
   padding: 0;
+  /* This control first paints on the first wheel frame. Keep the edge
+     visible without starting a blurred shadow during native scrolling. */
   border: 1px solid color-mix(in srgb, var(--meo-scroll-top-foreground) 25%, var(--meo-scroll-top-background));
   border-radius: 50%;
   color: var(--meo-scroll-top-foreground);
   background: var(--meo-scroll-top-background);
-  box-shadow: 0 2px 6px rgb(0 0 0 / 16%);
   cursor: pointer;
 }
 
@@ -6018,9 +6019,10 @@ html[data-editor-appearance='light'] .meo-visual-surface {
   inset: 0 auto auto 0;
   width: max-content;
   flex-wrap: wrap;
+  /* Scrolling can carry successive images under a stationary pointer.
+     Show the active toolbar immediately, as in Preview. */
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.15s ease;
 }
 
 .cm-editor .meo-md-image-controls > button {
