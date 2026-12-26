@@ -69,6 +69,9 @@ try {
         }
         for (const control of controls) observer.observe(control,
           { attributes: true, attributeOldValue: true, attributeFilter: ['class', 'hidden', 'disabled'] });
+        const previewRoot = document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument?.documentElement;
+        if (previewRoot) observer.observe(previewRoot, { attributes: true, attributeOldValue: true,
+          attributeFilter: ['data-meo-tooltip-appearance', 'data-meo-tooltip-language'] });
         (window as any).__finishReadingControls = () => {
           observer.disconnect();
           for (const table of retained) Reflect.deleteProperty(table, 'rows');

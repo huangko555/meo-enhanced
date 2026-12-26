@@ -242,6 +242,23 @@ try {
       fields.map(field => field.textContent).join('\n')), 'Reveal both clipped fields in reading order');
     assert.equal(grouped.side, 'right', 'Wrap full text beside a tall menu when the default width cannot fit');
     assert.ok(grouped.inside && grouped.right - grouped.left <= 230);
+    if (nested) {
+      const next = { theme: theme === 'dark' ? 'light' : 'dark', language: language === 'en' ? 'zh-CN' : 'en' };
+      const observed = await page.evaluate(async next => {
+        const child = document.querySelector('iframe')!.contentDocument!.documentElement;
+        const records: string[] = [];
+        const observer = new MutationObserver(changes => records.push(...changes.map(change => change.attributeName!)));
+        observer.observe(child, { attributes: true, attributeFilter: ['data-meo-tooltip-appearance', 'data-meo-tooltip-language'] });
+        document.documentElement.dataset.editorAppearance = next.theme;
+        await new Promise(requestAnimationFrame);
+        document.documentElement.lang = next.language;
+        await new Promise(requestAnimationFrame);
+        observer.disconnect();
+        return { theme: child.dataset.meoTooltipAppearance, language: child.dataset.meoTooltipLanguage, records };
+      }, next);
+      assert.deepEqual(observed, { ...next, records: ['data-meo-tooltip-appearance', 'data-meo-tooltip-language'] },
+        'Forward each real theme and language change once, independently of document mutations');
+    }
     console.log(`Tooltip positioning: ${theme}, ${language}, iframe=${nested}: pointer, edges, keyboard, menus, component API and list full text passed`);
     await page.close();
   }

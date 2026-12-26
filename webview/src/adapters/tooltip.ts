@@ -689,6 +689,14 @@ export function bindTooltips(root: HTMLElement, options: {
     return [...source.styleSheets].flatMap(sheet => { try { return visit(sheet.cssRules); } catch { return []; } }).join('\n');
   }
 
+  function syncFrameAppearance(child: Document) {
+    const parent = doc.documentElement, target = child.documentElement.dataset;
+    const theme = parent.dataset.meoTooltipAppearance ?? parent.dataset.editorAppearance ?? 'light';
+    const language = parent.dataset.meoTooltipLanguage ?? parent.lang;
+    if (target.meoTooltipAppearance !== theme) target.meoTooltipAppearance = theme;
+    if (target.meoTooltipLanguage !== language) target.meoTooltipLanguage = language;
+  }
+
   function bindFrame(frame: HTMLIFrameElement) {
     let state = frames.get(frame);
     if (!state) {
@@ -704,8 +712,7 @@ export function bindTooltips(root: HTMLElement, options: {
     const styles = child.createElement('style'); styles.dataset.meoTooltipStyle = '';
     // Keep tooltip UI appearance separate from Preview's own document theme and fonts.
     styles.textContent = sharedStyles(doc).replaceAll('data-editor-appearance', 'data-meo-tooltip-appearance'); child.head.append(styles);
-    child.documentElement.dataset.meoTooltipAppearance = doc.documentElement.dataset.meoTooltipAppearance ?? doc.documentElement.dataset.editorAppearance ?? 'light';
-    child.documentElement.dataset.meoTooltipLanguage = doc.documentElement.dataset.meoTooltipLanguage ?? doc.documentElement.lang;
+    syncFrameAppearance(child);
     const binding = bindTooltips(child.body);
     state.dispose = () => { binding.dispose(); styles.remove(); };
   }
@@ -713,9 +720,12 @@ export function bindTooltips(root: HTMLElement, options: {
   function scan(node: Node) {
     if (!(node instanceof view.HTMLElement)) return;
     if (node.matches('[data-tooltip], [title]')) prepare(node);
-    for (const element of node.querySelectorAll<HTMLElement>('[data-tooltip], [title]')) prepare(element);
     if (node.tagName === 'IFRAME') bindFrame(node as HTMLIFrameElement);
-    for (const frame of node.querySelectorAll<HTMLIFrameElement>('iframe')) bindFrame(frame);
+    if (!node.childElementCount) return;
+    for (const element of node.querySelectorAll<HTMLElement>('[data-tooltip], [title], iframe')) {
+      prepare(element);
+      if (element.tagName === 'IFRAME') bindFrame(element as HTMLIFrameElement);
+    }
   }
 
   const observer = new view.MutationObserver(records => {
@@ -723,19 +733,17 @@ export function bindTooltips(root: HTMLElement, options: {
       if (record.type === 'childList') for (const node of record.addedNodes) scan(node);
       else if (record.target instanceof view.HTMLElement) prepare(record.target);
     }
+    // Mount and appearance changes own frame styling. Recycling a line or
+    // gutter during scrolling must not wake the child document's observer.
     for (const [frame, state] of frames) {
       if (!frame.isConnected) { state.dispose?.(); frames.delete(frame); }
-      else if (state.doc) state.doc.documentElement.dataset.meoTooltipAppearance = doc.documentElement.dataset.meoTooltipAppearance ?? doc.documentElement.dataset.editorAppearance ?? 'light';
     }
     refreshCurrent();
     activeTooltip?.reposition();
   });
   observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'data-tooltip', 'data-tooltip-zh', 'data-tooltip-link-href', 'data-tooltip-command', 'data-tooltip-shortcut', 'data-tooltip-kind', 'data-tooltip-placement', 'data-tooltip-positioning', 'data-tooltip-live-update', 'data-meo-link-href', 'data-meo-preview-href', 'href', 'hidden', 'open'] });
   const appearance = new view.MutationObserver(() => {
-    for (const state of frames.values()) if (state.doc) {
-      state.doc.documentElement.dataset.meoTooltipAppearance = doc.documentElement.dataset.meoTooltipAppearance ?? doc.documentElement.dataset.editorAppearance ?? 'light';
-      state.doc.documentElement.dataset.meoTooltipLanguage = doc.documentElement.dataset.meoTooltipLanguage ?? doc.documentElement.lang;
-    }
+    for (const state of frames.values()) if (state.doc) syncFrameAppearance(state.doc);
     if (current) {
       const content = contentFor(current.anchor, current.editableHref);
       if (content) current.hint.setContent(content);
