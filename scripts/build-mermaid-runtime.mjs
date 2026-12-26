@@ -94,6 +94,12 @@ export async function buildMermaidRuntime(root, dist) {
           resolve(module);
           return;
         }
+        // Loading a nearby diagram can finish several module imports in one
+        // scroll frame. Let the mounted Live editor handle new input first.
+        if (globalThis.scheduler?.postTask && document.querySelector('#app[data-mode="live"] .editor-host:not([inert]) .cm-editor')) {
+          resolve(globalThis.scheduler.postTask(() => module, { priority: 'background' }));
+          return;
+        }
         // Preserve an input/paint opportunity at dynamic-import completion.
         // Immediate cached resolution merged rendering stages into a measured
         // 90ms foreground task; a posted task keeps those stages separate.

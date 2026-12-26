@@ -150,6 +150,36 @@ try {
     await (window as any).__meoMermaidSystem.import(new URL('/module/core.js', location.href).href);
     return taskRan;
   }), 'Cached diagram imports must let queued interaction tasks run between rendering stages');
+  assert.deepEqual(await page.evaluate(async () => {
+    const scope = window as any, scheduler = scope.scheduler;
+    const app = document.createElement('div');
+    app.id = 'app';
+    app.dataset.mode = 'live';
+    app.innerHTML = '<div class="editor-host"><div class="cm-editor"></div></div>';
+    document.body.append(app);
+    const events: string[] = [];
+    const post = scheduler.postTask;
+    const url = new URL('/module/core.js', location.href).href;
+    scheduler.postTask = function(callback: () => void, options?: { priority?: string }) {
+      const result = post.call(this, callback, options);
+      if (options?.priority === 'background') {
+        void post.call(this, () => events.push('input'), { priority: 'user-blocking' });
+      }
+      return result;
+    };
+    try {
+      const first = await scope.__meoMermaidSystem.import(url);
+      events.push('live');
+      app.dataset.mode = 'source';
+      const second = await scope.__meoMermaidSystem.import(url);
+      events.push('source');
+      return { events, same: first === second };
+    } finally {
+      delete scheduler.postTask;
+      app.remove();
+    }
+  }), { events: ['input', 'live', 'source'], same: true },
+  'An interactive Live import lets newer input run first without changing the module or Source scheduling');
   for (const name of preloadNames) assert.equal(moduleRequests.get(`/module/${name}`), 1,
     `Prefetched ${name} must be reused without a second download`);
   assert.ok(await page.evaluate(() => (window as any).System.original), 'The private diagram loader must preserve an existing System global');
