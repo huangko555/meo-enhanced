@@ -1088,6 +1088,12 @@ export function createPreviewController({
   let previewMathObserver: ReadingViewportObserver | null = null;
   let previewMathWork: { run(): boolean; ready(): boolean } | null = null;
   let previewTableLayout: PreviewTableLayoutController | null = null;
+  const changedImageTables = new Set<HTMLTableElement>();
+  const refitImageTables = () => {
+    if (!changedImageTables.size) return;
+    try { previewTableLayout?.refreshFor(changedImageTables); }
+    finally { changedImageTables.clear(); }
+  };
   const tableColumnPreferences = createPreviewTableColumnPreferences();
   let previewViewportResources: ReturnType<typeof observePreviewViewportResources> = null;
   const activePreviewPointers = new Set<number>();
@@ -1139,7 +1145,15 @@ export function createPreviewController({
   const readingContentKey = {};
   type ReadingKind = keyof typeof readingKeys;
   const readingWork = createPreviewReadingWork({ now: () => performance.now(), batch(run) {
-    withViewportTransaction(() => { readingBatch = true; try { run(); } finally { readingBatch = false; } });
+    withViewportTransaction(() => {
+      readingBatch = true;
+      try { run(); } finally {
+        readingBatch = false;
+        // All decoded cells in this batch share the same width pass. Fit
+        // before the viewport transaction restores the reading position.
+        refitImageTables();
+      }
+    });
   } });
   let elementRevealFrame: number | null = null;
   let elementRevealGeneration = 0;
@@ -1492,15 +1506,9 @@ export function createPreviewController({
     const abortController = new AbortController();
     const pendingCommits: Array<() => void> = [];
     const pendingImages = new Map<HTMLImageElement, string>();
-    const changedImageTables = new Set<HTMLTableElement>();
     const recordTableImageChange = (image: HTMLImageElement) => {
       const table = image.closest('table');
       if (table) changedImageTables.add(table);
-    };
-    const refitImageTables = () => {
-      if (!changedImageTables.size) return;
-      previewTableLayout?.refreshFor(changedImageTables);
-      changedImageTables.clear();
     };
     let commitFrame: number | null = null;
     const flushCommits = () => {
@@ -1523,7 +1531,7 @@ export function createPreviewController({
         const publish = () => {
           if (abortController.signal.aborted) return;
           commit();
-          refitImageTables();
+          if (!readingBatch) refitImageTables();
         };
         void enqueueReadingCommit(frameDocument, publish, reason => {
           // Hiding retires reading work, but an accepted decoded image must
@@ -1874,6 +1882,7 @@ export function createPreviewController({
       for (const [image, source] of pendingImages) if (image.isConnected) image.dataset.meoDeferredImageSrc = source;
       pendingImages.clear();
       pendingCommits.length = 0;
+      changedImageTables.clear();
       if (commitFrame !== null) frameDocument.defaultView?.cancelAnimationFrame(commitFrame);
       commitFrame = null;
       disposePreviewResources = () => {};

@@ -31,6 +31,11 @@ function imageLinkHref(image: HTMLImageElement): string {
   return link?.dataset.meoPreviewHref ?? link?.getAttribute('href')?.trim() ?? '';
 }
 
+function setActionDisabled(button: HTMLElement, disabled: boolean): void {
+  const value = String(disabled);
+  if (button.getAttribute('aria-disabled') !== value) button.setAttribute('aria-disabled', value);
+}
+
 function previewImageMarkdown(image: HTMLImageElement, source: string): string {
   const block = image.closest<HTMLElement>('[data-source-line]');
   const text = block && previewMarkdown(block);
@@ -82,10 +87,10 @@ export function createPreviewImageActions(owner: Document, options: {
     && !image.hasAttribute('data-meo-deferred-image-src') && (image.dataset.meoPreviewImageReady === 'true'
       || image.hasAttribute('srcset') || (!!image.currentSrc && image.currentSrc !== image.src && !!image.closest('picture')));
   const position = (record: ImageActions) => {
-    record.controls.hidden = !placeImageToolbar(record.image, record.controls, null, 4);
+    record.controls.toggleAttribute('hidden', !placeImageToolbar(record.image, record.controls, null, 4));
   };
   const schedulePosition = () => {
-    if (frame !== null) return;
+    if (frame !== null || !hovered && !owner.activeElement?.closest('.meo-preview-image-actions')) return;
     frame = owner.defaultView!.requestAnimationFrame(() => {
       frame = null;
       for (const record of records.values()) if (record === hovered || record.controls.contains(owner.activeElement)) position(record);
@@ -138,12 +143,12 @@ export function createPreviewImageActions(owner: Document, options: {
     };
     const runRefresh = () => {
       controls.querySelector('[role="status"]')?.remove();
-      refresh.setAttribute('aria-disabled', 'true');
-      retry.setAttribute('aria-disabled', 'true');
+      setActionDisabled(refresh, true);
+      setActionDisabled(retry, true);
       void options.refresh(record.image).catch(() => {
         if (!signal.aborted) reportFailure(record);
       }).finally(() => {
-        if (!signal.aborted) { refresh.setAttribute('aria-disabled', 'false'); update(record); }
+        if (!signal.aborted) update(record);
       });
     };
     const linkHref = imageLinkHref(image);
@@ -240,18 +245,22 @@ export function createPreviewImageActions(owner: Document, options: {
       record.imageSource = current;
       record.address.setAttribute('aria-label', isLocalImageSource(current) ? strings().copyAbsolutePath : strings().copyImageAddress);
       record.external.setAttribute('aria-label', externalLabel(record.image));
-      record.external.setAttribute('aria-disabled', String(!canOpenExternally(record.image)));
+      setActionDisabled(record.external, !canOpenExternally(record.image));
     }
-    record.refreshAll.setAttribute('aria-disabled', String(refreshingAll));
-    record.refresh.setAttribute('aria-disabled', String(refreshingAll || record.image.dataset.meoPreviewImageRefreshing === 'true'));
+    // A window update retains most pictures. Writing the same ARIA and
+    // visibility state still wakes style calculation and mutation observers.
+    const refreshing = refreshingAll || record.image.dataset.meoPreviewImageRefreshing === 'true';
+    setActionDisabled(record.refreshAll, refreshingAll);
+    setActionDisabled(record.refresh, refreshing);
+    setActionDisabled(record.retry, refreshing);
     const enabled = ready(record.image);
-    record.fullscreen.setAttribute('aria-disabled', String(!enabled));
-    record.fullscreen.tabIndex = enabled ? 0 : -1;
-    record.fullscreen.hidden = !enabled;
-    record.retry.hidden = enabled;
-    record.retry.setAttribute('aria-disabled', record.refresh.getAttribute('aria-disabled')!);
-    record.refresh.hidden = !enabled;
-    record.copy.setAttribute('aria-disabled', String(!enabled));
+    setActionDisabled(record.fullscreen, !enabled);
+    const tabIndex = enabled ? 0 : -1;
+    if (record.fullscreen.tabIndex !== tabIndex) record.fullscreen.tabIndex = tabIndex;
+    record.fullscreen.toggleAttribute('hidden', !enabled);
+    record.retry.toggleAttribute('hidden', enabled);
+    record.refresh.toggleAttribute('hidden', !enabled);
+    setActionDisabled(record.copy, !enabled);
   };
   return {
     settled(image: HTMLImageElement) {
@@ -270,11 +279,11 @@ export function createPreviewImageActions(owner: Document, options: {
       for (const record of records.values()) {
         if (!record.image.isConnected || !record.controls.isConnected || record.controls.lang !== options.language()
           || record.linkHref !== imageLinkHref(record.image) || !source(record.image)) remove(record);
+        else update(record);
       }
       for (const image of owner.querySelectorAll<HTMLImageElement>('main.meo-export-doc img')) {
         if (source(image) && !records.has(image)) attach(image);
       }
-      for (const record of records.values()) update(record);
       schedulePosition();
     },
     replace(previous: HTMLImageElement, next: HTMLImageElement) {

@@ -40,14 +40,20 @@ export function createPreviewReadingWork(options: {
       if (draining || !pending.size) return false;
       const epoch = generation, seen = new Set<object>(), started = options.now();
       const nextReady = (visited?: Set<object>): [object, Work] | undefined => {
-        for (const entry of pending) if (!visited?.has(entry[0]) && entry[1].ready?.() !== false) return entry;
+        for (const entry of pending) {
+          if (visited?.has(entry[0])) continue;
+          if (entry[1].ready?.() !== false) return entry;
+          // A blocked image can require a layout read. Skip it for the rest
+          // of this turn, then check again after the complete batch below.
+          visited?.add(entry[0]);
+        }
         return undefined;
       };
       let ran = 0;
       draining = true;
       try {
         // Do not capture a reading anchor when no result can be admitted.
-        const first = nextReady();
+        const first = nextReady(seen);
         if (!first) return false;
         // Starting cheap async work need not consume a whole display frame.
         // Keep it outside anchor capture, within the same measured budget.

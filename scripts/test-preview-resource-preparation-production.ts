@@ -69,10 +69,20 @@ try {
     try {
       const point = await page.evaluate(() => {
         const frame = document.querySelector<HTMLIFrameElement>('.preview-frame')!, doc = frame.contentDocument!;
-        const probe = { active: true, scrolling: true, origin: performance.timeOrigin, samples: [] as Sample[], mounted: {} as Record<string, number> };
+        const probe = { active: true, scrolling: true, origin: performance.timeOrigin, samples: [] as Sample[],
+          mounted: {} as Record<string, number>, redundantImageActions: 0 };
         (window as any).__resourcePreparationProbe = probe;
+        const observer = new MutationObserver(records => {
+          for (const record of records) {
+            const target = record.target as Element;
+            if (target.matches('.meo-preview-image-actions [role="button"]')
+              && target.getAttribute(record.attributeName!) === record.oldValue) probe.redundantImageActions++;
+          }
+        });
+        observer.observe(doc.body, { subtree: true, attributes: true, attributeOldValue: true,
+          attributeFilter: ['aria-disabled', 'hidden', 'tabindex'] });
         const sample = () => {
-          if (!probe.active) return;
+          if (!probe.active) { observer.disconnect(); return; }
           const targets: Sample['targets'] = [];
           const collect = (node: Element, kind: string, id: string, ready: boolean, syntax?: { rows: number; colored: number }) => {
             probe.mounted[`${kind}:${id}`] ??= performance.now();
@@ -118,7 +128,9 @@ try {
       await new Promise(resolve => setTimeout(resolve, 700));
       const observation = await page.evaluate(() => {
         const probe = (window as any).__resourcePreparationProbe; probe.active = false; return probe;
-      }) as { origin: number; samples: Sample[]; mounted: Record<string, number> };
+      }) as { origin: number; samples: Sample[]; mounted: Record<string, number>; redundantImageActions: number };
+      assert.equal(observation.redundantImageActions, 0,
+        `Window reconciliation must not rewrite unchanged image controls (${large}/${coldWorker})`);
       const moving = observation.samples.filter(sample => sample.scrolling);
       const keys = new Set(moving.flatMap(sample => sample.targets.map(target => `${target.kind}:${target.id}`)));
       const entries = [...keys].map(key => {
@@ -172,6 +184,47 @@ try {
     assert.deepEqual(idleHost.errors, []);
     reports.push({ idle: 'initial nearby preparation without input' });
   } finally { idleHost.dispose(); await idlePage.close(); }
+  // Native picture candidates can settle together. Replay the load notices
+  // on real decoded images so the network cannot split this burst by chance.
+  const tablePage = await browser.newPage();
+  const tableText = ['| Item | Picture |', '| --- | --- |',
+    ...Array.from({ length: 6 }, (_, index) => `| ${index} | ![Row ${index}](${assets.url}row-${index}.svg) |`),
+    '', 'Distant text.\n\n'.repeat(20_000)].join('\n');
+  assert.ok(assessLargeDocument(tableText).windowedPreview);
+  const tableHost = await open(tablePage, tableText, false, 'preview', { productionResourceLoading: true,
+    resolveImageSrc: source => source });
+  try {
+    await tablePage.waitForFunction(() => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+      return [...doc.querySelectorAll<HTMLImageElement>('tbody img')].filter(image => image.naturalWidth === 640).length === 6;
+    });
+    const fits = await tablePage.evaluate(async () => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+      const table = doc.querySelector<HTMLTableElement>('.meo-table-scroll > table')!;
+      const frame = () => new Promise(resolve => doc.defaultView!.requestAnimationFrame(resolve));
+      for (let n = 0; n < 6; n++) await frame();
+      const counts: number[] = [];
+      let reads = 0;
+      // The reading anchor also reads table bounds. Count the column fitter's
+      // group lookup instead, once per actual width projection.
+      const query = table.querySelector;
+      Object.defineProperty(table, 'querySelector', { configurable: true, value(selector: string) {
+        if (selector === ':scope > colgroup[data-meo-preview-columns]') reads++;
+        return query.call(table, selector);
+      } });
+      try {
+        for (const image of table.querySelectorAll('tbody img')) image.dispatchEvent(new Event('load'));
+        for (let n = 0; n < 8; n++) { await frame(); counts.push(reads); reads = 0; }
+      } finally { Reflect.deleteProperty(table, 'querySelector'); }
+      return { counts, fitted: !!table.querySelector('colgroup[data-meo-preview-columns]'),
+        withinWidth: table.getBoundingClientRect().width <= table.parentElement!.clientWidth + 1 };
+    });
+    assert.ok(fits.fitted && fits.withinWidth);
+    assert.equal(Math.max(...fits.counts), 1, `Fit each image table once in a reading batch: ${fits.counts}`);
+    assert.equal(tableHost.readHost(), tableText);
+    assert.deepEqual(tableHost.errors, []);
+    reports.push({ imageTable: fits });
+  } finally { tableHost.dispose(); await tablePage.close(); }
   heldImage = new Promise<void>(resolve => { releaseHeldImage = resolve; });
   const page = await browser.newPage();
   const previous = `![Late control](${assets.url}held.svg)\n\n` + fixture(true);

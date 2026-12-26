@@ -46,6 +46,21 @@ assert.equal(dormantBatches, 0, 'a blocked queue must not capture a viewport tra
 assert.equal(dormantChecks, 32, 'one owner wake checks the blocked queue once');
 dormant.cancel(); await Promise.all(dormantResults);
 
+// A pending image in each visible row can precede several ready results in
+// the same turn. Recheck after the transaction, never once per admitted step.
+let rowChecks = 0, shifted = false, acceptedRows = 0;
+const rows = Array.from({ length: 32 }, () => dormant.commit(() => { acceptedRows++; }, undefined,
+  () => { rowChecks++; return shifted; }));
+for (let index = 0; index < 3; index++) dormant.prepare({}, () => {});
+for (let index = 0; index < 4; index++) dormant.request({}, () => {});
+dormant.request({}, () => { shifted = true; });
+assert.equal(dormant.drain(), true, 'A layout change must wake previously blocked rows');
+assert.equal(acceptedRows, 0);
+assert.ok(rowChecks <= 2 * rows.length, `A single turn probed 32 waiting images ${rowChecks} times`);
+while (dormant.drain()) {}
+await Promise.all(rows);
+assert.equal(acceptedRows, rows.length, 'Waiting images must still arrive after their geometry changes');
+
 let time = 0, batches = 0, inBatch = false;
 const work = createPreviewReadingWork({ now: () => time, budgetMs: 4,
   batch(run) { assert.equal(inBatch, false); inBatch = true; batches++; try { run(); } finally { inBatch = false; } } });
