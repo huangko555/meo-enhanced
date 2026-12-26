@@ -85,6 +85,15 @@ async function main(): Promise<void> {
           return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
         });
         await page.mouse.move(clickPoint.x, clickPoint.y);
+        for (const deltaY of [90, -90]) {
+          const start = await snapshot();
+          await page.mouse.wheel({ deltaY });
+          await frames(8);
+          const moved = await snapshot();
+          assert.equal(moved.scrollTop - start.scrollTop, deltaY, `${label}: wheel over the floating header scrolls the document`);
+          assert.ok(moved.floating && moved.editorFocused && moved.unchanged);
+          assert.deepEqual(moved.caret, before.caret);
+        }
         await page.mouse.down();
         await frames(2);
         assert.equal((await snapshot()).scrollTop, before.scrollTop, `${label}: no navigation while held`);
@@ -566,7 +575,7 @@ async function main(): Promise<void> {
       )));
       const chrome = document.querySelector<HTMLElement>('.meo-md-html-table-sticky-chrome')!;
       const stickyHeader = chrome.querySelector<HTMLElement>('.meo-md-html-table-sticky-header')!;
-      const shadow = chrome.parentElement!.querySelector<HTMLElement>('.meo-md-html-table-sticky-shadow')!;
+      const shadow = chrome.closest('.meo-md-html-table-shell')!.querySelector<HTMLElement>('.meo-md-html-table-sticky-shadow')!;
       const controls = [chrome.getBoundingClientRect().top, stickyHeader.getBoundingClientRect().top];
       input.blur();
 

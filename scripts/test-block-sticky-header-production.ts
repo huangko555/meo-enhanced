@@ -224,8 +224,28 @@ try {
     const view = (window as any).__editor.view; return view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to);
   }), code.split('\n').slice(1, -1).join('\n'));
   const scrollBefore = await page.evaluate(() => (window as any).__editor.view.scrollDOM.scrollTop);
-  await page.hover(header + ' .meo-block-sticky-language'); await page.mouse.wheel({ deltaY: 90 }); await frames();
-  assert.ok(await page.evaluate(() => (window as any).__editor.view.scrollDOM.scrollTop) > scrollBefore, 'wheel over header scrolls document');
+  await page.hover(header + ' .meo-block-sticky-language');
+  await page.$eval(header, element => {
+    const scope = window as any;
+    element.addEventListener('wheel', event => {
+      const wheel = event as WheelEvent;
+      scope.__headerWheel = { trusted: wheel.isTrusted, prevented: wheel.defaultPrevented, cancelable: wheel.cancelable };
+    }, { passive: true, once: true });
+    const observer = new MutationObserver(() => { scope.__headerChanges++; });
+    scope.__headerChanges = 0;
+    observer.observe(element, { attributes: true, subtree: true,
+      attributeFilter: ['class', 'aria-hidden', 'data-meo-block-from', 'data-meo-block-to'] });
+    scope.__stopHeaderProbe = () => observer.disconnect();
+  });
+  await page.mouse.wheel({ deltaY: 90 }); await frames();
+  const headerScroll = await page.evaluate(() => {
+    const scope = window as any;
+    scope.__stopHeaderProbe();
+    return { top: scope.__editor.view.scrollDOM.scrollTop, wheel: scope.__headerWheel, changes: scope.__headerChanges };
+  });
+  assert.equal(headerScroll.top - scrollBefore, 90, 'wheel over header scrolls document');
+  assert.deepEqual(headerScroll.wheel, { trusted: true, prevented: false, cancelable: false }, 'the native scroller owns the gesture');
+  assert.equal(headerScroll.changes, 0, 'scrolling inside the same block keeps the header state stable');
   await page.evaluate(() => {
     const editor = (window as any).__editor; editor.setText(editor.getText().replace('value0 = 0', 'value0 = 999'));
   });

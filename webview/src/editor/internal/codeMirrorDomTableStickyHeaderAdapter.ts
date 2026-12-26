@@ -311,7 +311,7 @@ export function createCodeMirrorDomTableStickyHeaderAdapter(
         subtree: true
       });
       cleanup.push(() => mutationObserver.disconnect());
-      const shell = elements.stickyChrome.parentElement;
+      const shell = elements.stickyChrome.closest<HTMLElement>('.meo-md-html-table-shell') ?? elements.stickyChrome.parentElement;
       const normalizeShellClass = (value: string | null): string => (value ?? '')
         .split(/\s+/)
         .filter((name) => name && name !== 'is-controls-sticky')
@@ -339,7 +339,7 @@ export function createCodeMirrorDomTableStickyHeaderAdapter(
         });
         if (externallyChanged) requestIfActive();
       });
-      let ancestor: HTMLElement | null = shell;
+      let ancestor = elements.stickyChrome.parentElement;
       while (ancestor) {
         ancestorObserver.observe(ancestor, {
           attributes: true,

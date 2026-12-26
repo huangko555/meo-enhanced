@@ -564,6 +564,8 @@ when neither side fits. It runs in the targeted appearance and release browser g
 The production tooltip check also reveals a clipped heading beside the real outline.
 Production split-view alignment and floating table header checks verify ordinary
 button-anchored alignment hints and pointer-positioned table hints respectively.
+The block and table sticky header tests drive trusted wheels directly over
+the floating controls, then verify that their existing actions still work.
 `scripts/test-source-position-marker.ts` retains the existing editing-position
 marker coverage and checks the fixed divider pair while synchronized scrolling is off:
 a shared 26×48px capsule with shortened arrows and touching circular hit targets,

@@ -110,6 +110,7 @@ function readBlockHeader(view: EditorView, position: number): BlockHeader | null
 }
 
 class BlockStickyHeader {
+  private readonly layer = document.createElement('div');
   readonly header = document.createElement('div');
   private toolbar: HTMLElement | null = null;
   private widget: WidgetType | null = null;
@@ -127,7 +128,9 @@ class BlockStickyHeader {
   constructor(readonly view: EditorView) {
     this.header.className = 'meo-block-sticky-header';
     this.header.hidden = true;
-    view.dom.append(this.header);
+    this.layer.className = 'meo-block-sticky-layer';
+    this.layer.append(this.header);
+    view.scrollDOM.append(this.layer);
     // The bar is passive document chrome. It must not move the caret below it.
     for (const type of ['pointerdown', 'click', 'dblclick', 'contextmenu']) {
       this.header.addEventListener(type, (event) => {
@@ -142,12 +145,6 @@ class BlockStickyHeader {
         event.stopPropagation();
       });
     }
-    this.header.addEventListener('wheel', (event) => {
-      if (event.ctrlKey) return;
-      event.preventDefault();
-      const scale = event.deltaMode === 1 ? view.defaultLineHeight : event.deltaMode === 2 ? view.scrollDOM.clientHeight : 1;
-      view.scrollDOM.scrollBy(event.deltaX * scale, event.deltaY * scale);
-    }, { passive: false });
     view.scrollDOM.addEventListener('scroll', this.requestMeasure, { passive: true });
     this.layoutObserver = new MutationObserver(this.requestMeasure);
     this.layoutObserver.observe(view.contentDOM, { childList: true, subtree: true });
@@ -278,7 +275,7 @@ class BlockStickyHeader {
       this.previewCleanup(); this.previewOwner = null;
       this.toolbar = block.widget.toDOM(this.view);
       const label = document.createElement('span');
-      label.className = 'meo-block-sticky-language';
+      label.setAttribute('aria-hidden', 'true');
       this.header.replaceChildren(label, this.toolbar);
       this.identity = identity;
     }
@@ -288,23 +285,23 @@ class BlockStickyHeader {
     if (value.sourceWidth !== undefined) {
       this.header.style.setProperty('--meo-mermaid-source-width', value.sourceWidth + 'px');
       if (!heading) this.header.insertBefore(createMermaidPreviewHeading(this.view, block.from), this.toolbar);
-      this.inlinePreview?.classList.add('has-sticky-header');
+      this.inlinePreview?.classList.toggle('has-sticky-header', true);
     } else heading?.remove();
     this.header.classList.toggle('meo-md-code-block-start',
       block.kind === 'math' || codeNodeAt(this.view, this.view.state.doc.lineAt(block.from).to)?.name === 'FencedCode');
     const label = this.header.firstElementChild!;
     if (label.textContent !== block.language) label.textContent = block.language;
-    label.className = `meo-code-block-pill meo-block-sticky-language ${block.languageClass}`;
-    label.setAttribute('aria-hidden', 'true');
+    const labelClass = `meo-code-block-pill meo-block-sticky-language ${block.languageClass}`;
+    if (label.className !== labelClass) label.className = labelClass;
     this.widget = block.widget;
     this.stale = false;
-    this.header.dataset.meoBlockFrom = String(block.from);
-    this.header.dataset.meoBlockTo = String(block.to);
+    if (this.header.dataset.meoBlockFrom !== String(block.from)) this.header.dataset.meoBlockFrom = String(block.from);
+    if (this.header.dataset.meoBlockTo !== String(block.to)) this.header.dataset.meoBlockTo = String(block.to);
     this.header.hidden = false;
     if (layoutHadFocus && value.sourceWidth !== undefined) {
       this.header.querySelector<HTMLButtonElement>('.meo-mermaid-layout-btn')?.focus({ preventScroll: true });
     }
-    this.view.scrollDOM.dataset.meoBlockHeaderInset = String(HEADER_HEIGHT);
+    if (!this.view.scrollDOM.dataset.meoBlockHeaderInset) this.view.scrollDOM.dataset.meoBlockHeaderInset = String(HEADER_HEIGHT);
     if (this.previewOwner !== value.previewOwner) {
       this.previewCleanup();
       this.previewOwner = value.previewOwner;
@@ -334,7 +331,7 @@ class BlockStickyHeader {
     this.destroyed = true;
     this.view.scrollDOM.removeEventListener('scroll', this.requestMeasure);
     this.layoutObserver.disconnect();
-    this.clear(); this.header.remove();
+    this.clear(); this.layer.remove();
   }
 }
 

@@ -7620,7 +7620,15 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     if (diffGutter instanceof HTMLElement) diffGutter.appendChild(diffMarkerLayer);
     this.cleanupFns.push(() => diffMarkerLayer.remove());
     wrap.append(table);
-    shell.append(wrap, stickyChrome, stickyShadow);
+    const stickyLayer = document.createElement('div');
+    stickyLayer.className = 'meo-md-html-table-sticky-layer';
+    stickyLayer.append(stickyChrome);
+    // Equal origins let the header and shadow share the measured projection.
+    // Separate stacking contexts keep the body resize guide above the shadow.
+    const shadowLayer = document.createElement('div');
+    shadowLayer.className = 'meo-md-html-table-shadow-layer';
+    shadowLayer.append(stickyShadow);
+    shell.append(wrap, stickyLayer, shadowLayer);
     this.domRefs = {
       shell,
       wrap,

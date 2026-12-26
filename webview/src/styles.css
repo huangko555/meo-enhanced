@@ -7469,9 +7469,37 @@ html[data-meo-ui-contrast='high'] .cm-editor .meo-md-html-table {
   cursor: col-resize !important;
 }
 
+/* Keep fixed controls in the document's native scroll chain. The sticky
+   containing block follows the scrollport without occupying layout space. */
+.cm-editor .meo-block-sticky-layer,
+.cm-editor .meo-md-html-table-sticky-layer,
+.cm-editor .meo-md-html-table-shadow-layer {
+  position: sticky;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  flex: none;
+  contain: layout;
+}
+
+.cm-editor .meo-block-sticky-layer {
+  order: -1;
+  z-index: var(--meo-layer-document-chrome);
+}
+
+.cm-editor .meo-md-html-table-sticky-layer,
+.cm-editor .meo-md-html-table-shadow-layer {
+  /* Follow the table in DOM order, but pin to the start of the scrollport. */
+  bottom: 100%;
+}
+
+.cm-editor .meo-md-html-table-sticky-layer { z-index: 210; }
+/* Above the cells, below the body's column resize handles. */
+.cm-editor .meo-md-html-table-shadow-layer { z-index: 4; }
+
 .cm-editor .meo-md-html-table-sticky-chrome {
   position: fixed;
-  z-index: 210;
   display: none;
   box-sizing: border-box;
   overflow: visible;
@@ -7713,8 +7741,6 @@ html[data-meo-ui-contrast='high'] .meo-preview-viewport-alignment {
 /* #region Sticky table projections and cell content */
 .cm-editor .meo-md-html-table-sticky-shadow {
   position: fixed;
-  /* Above the table cells and below their column resize handles. */
-  z-index: 4;
   height: 8px;
   pointer-events: none;
   background: linear-gradient(
