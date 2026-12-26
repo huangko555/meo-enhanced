@@ -54,6 +54,7 @@ function suppressStickyInteraction(event: Event): void {
 }
 
 function hide(elements: TableStickyHeaderElements): void {
+  if (elements.stickyShadow.hidden && !elements.stickyChrome.classList.contains('is-visible')) return;
   elements.stickyChrome.classList.remove('is-visible', 'has-sticky-controls');
   elements.stickyShadow.hidden = true;
   for (const property of ['top', 'left', 'width', 'height']) {
@@ -93,7 +94,7 @@ function applyLayout(
     return;
   }
   const { rect, vectors: [tableWidth, translate, headerHeight] } = projection.geometry;
-  elements.stickyChrome.classList.add('is-visible');
+  elements.stickyChrome.classList.toggle('is-visible', true);
   elements.stickyChrome.classList.toggle('has-sticky-controls', layout.controlsHeight > 0);
   elements.stickyChrome.style.top = `${rect.top}px`;
   elements.stickyChrome.style.left = `${rect.left}px`;

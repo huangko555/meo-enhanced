@@ -208,7 +208,18 @@ async function main(): Promise<void> {
       await waitForFrames(page, 4);
       const manualTop = await page.$eval('.outline-content', element => element.scrollTop);
       // A late scroll notification for the same section must not undo manual navigation.
-      await page.evaluate(() => (window as any).__outlineEditor.getScrollElement().dispatchEvent(new Event('scroll')));
+      const rewrites = await page.evaluate(async () => {
+        const content = document.querySelector('.outline-content')!;
+        let count = 0;
+        const observer = new MutationObserver(records => { count += records.length; });
+        observer.observe(content, { subtree: true, attributes: true, attributeFilter: ['class'] });
+        (window as any).__outlineEditor.getScrollElement().dispatchEvent(new Event('scroll'));
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        observer.disconnect();
+        return count;
+      });
+      if (rewrites) throw new Error(`Unchanged ${mode} outline highlighting rewrote ${rewrites} classes`);
       await waitForFrames(page, 4);
       if (await page.$eval('.outline-content', element => element.scrollTop) !== manualTop) {
         throw new Error(`A late ${mode} scroll took over the manually scrolled outline`);

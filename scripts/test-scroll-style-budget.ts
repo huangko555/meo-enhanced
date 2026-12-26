@@ -43,6 +43,40 @@ try {
         : document.querySelector('.editor-host .cm-scroller')!.scrollTop, mode === 'preview');
       const before = await readScroll();
       await page.mouse.move(point.x, point.y);
+      // Observe the real controls while Chromium delivers fine-grained scroll
+      // updates. Reapplying an absent class or an unchanged boolean attribute
+      // still invalidates style, even on a completely hidden control.
+      await page.evaluate(trackTables => {
+        const redundant: Record<string, number> = {};
+        const observer = new MutationObserver(records => {
+          for (const record of records) {
+            const target = record.target as HTMLElement;
+            if (target.getAttribute(record.attributeName!) !== record.oldValue) continue;
+            const name = target.classList[0] + '/' + record.attributeName;
+            redundant[name] = (redundant[name] ?? 0) + 1;
+          }
+        });
+        const selectors = ['.selection-inline-menu', '.meo-preview-viewport-alignment',
+          '.meo-preview-viewport-align-button', '.meo-md-html-table-sticky-chrome', '.meo-md-html-table-sticky-shadow'];
+        const controls = [...document.querySelectorAll(selectors.join(','))];
+        const doc = trackTables ? document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument : null;
+        const tables = () => [...(doc?.querySelectorAll<HTMLTableElement>('.meo-table-scroll > table') ?? [])];
+        const retained = new Set(tables());
+        let retainedRowReads = 0;
+        for (const table of retained) {
+          const rows = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(table), 'rows')!.get!;
+          Object.defineProperty(table, 'rows', { configurable: true, get() { retainedRowReads++; return rows.call(this); } });
+        }
+        for (const control of controls) observer.observe(control,
+          { attributes: true, attributeOldValue: true, attributeFilter: ['class', 'hidden', 'disabled'] });
+        (window as any).__finishReadingControls = () => {
+          observer.disconnect();
+          for (const table of retained) Reflect.deleteProperty(table, 'rows');
+          const attached = tables().filter(table => !retained.has(table));
+          return { redundant, controls: controls.map(control => control.classList[0]), retained: retained.size, retainedRowReads,
+            attached: attached.length, fitted: attached.filter(table => table.querySelector('colgroup[data-meo-preview-columns]')).length };
+        };
+      }, large && mode === 'preview');
       for (let step = 0; step < 12; step++) {
         await page.mouse.wheel({ deltaY: 90 });
         await frames(page, 2);
@@ -52,6 +86,15 @@ try {
       assert.ok(distance > 800, `${mode}: trusted wheels must move the reading surface`);
       assert.equal(host.readHost(), text, `${mode}: reading must not edit the document`);
       assert.deepEqual(host.errors, []);
+      const controls = await page.evaluate(() => (window as any).__finishReadingControls());
+      assert.ok(controls.controls.includes(mode === 'preview' ? 'meo-preview-viewport-alignment' : 'selection-inline-menu'));
+      if (mode === 'live') assert.ok(controls.controls.includes('meo-md-html-table-sticky-chrome'));
+      if (large && mode === 'preview') {
+        assert.ok(controls.retained > 0 && controls.attached > 0, 'Scroll across a table window boundary');
+        assert.equal(controls.fitted, controls.attached, 'Newly mounted tables must have column widths');
+        assert.equal(controls.retainedRowReads, 0, 'Mounting a new band must not refit the retained tables');
+      }
+      assert.deepEqual(controls.redundant, {}, `${mode}/${large}: stable reading controls must not repeatedly invalidate style`);
 
       if (mode === 'preview') {
         reports.push({ mode, large, distance });

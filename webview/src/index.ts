@@ -2268,8 +2268,12 @@ const { controller: previewController, adapter: previewAdapter } = createPreview
       editor?.markViewportInteraction();
     } else {
       editor?.markPreviewViewportInteraction?.();
-      sourcePreviewPosition = { ...sourcePreviewPosition, active: false };
-      presentSourcePreviewPosition();
+      // The first gesture releases Source attention. Further wheel packets
+      // keep owning the viewport without remeasuring the same inactive marker.
+      if (sourcePreviewPosition.active || documentViewPreviewPosition) {
+        sourcePreviewPosition = { ...sourcePreviewPosition, active: false };
+        presentSourcePreviewPosition();
+      }
     }
     readingPositionLifecycle?.userInteracted();
   },

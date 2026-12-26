@@ -6783,23 +6783,30 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   syncTableDiffMarkers() {
     if (this.destroyed || !this.domRefs?.shell.isConnected) return;
     const { diffMarkerLayer } = this.domRefs;
+    // Sticky headers share this layout pass. Do not flush gutter layout just
+    // to discover that the table has no markers in the mounted reading band.
+    const rows = this.tableRowsForGutter().flatMap(({ row }) => {
+      const lineNumber = Number.parseInt(row.dataset.sourceLineNumber ?? '', 10);
+      const flags = this.tableData.diffFlagsByLine?.[lineNumber];
+      return flags && (flags.added || flags.modified || flags.deleted) ? [{ lineNumber, flags, row }] : [];
+    });
+    if (!rows.length) {
+      if (diffMarkerLayer.childElementCount) diffMarkerLayer.replaceChildren();
+      return;
+    }
     const gutter = this.view?.dom.querySelector('.meo-git-gutter');
     if (!(gutter instanceof HTMLElement)) return;
     if (diffMarkerLayer.parentElement !== gutter) gutter.appendChild(diffMarkerLayer);
 
     const gutterRect = gutter.getBoundingClientRect();
-    const rows = this.tableRowsForGutter()
-      .flatMap(({ row }) => {
-        const lineNumber = Number.parseInt(row.dataset.sourceLineNumber ?? '', 10);
-        const flags = this.tableData.diffFlagsByLine?.[lineNumber];
-        if (!flags || (!flags.added && !flags.modified && !flags.deleted)) return [];
-        const rect = row.getBoundingClientRect();
-        return [{ lineNumber, flags, top: rect.top - gutterRect.top, height: rect.height }];
-      });
+    const markers = rows.map(({ lineNumber, flags, row }) => {
+      const rect = row.getBoundingClientRect();
+      return { lineNumber, flags, top: rect.top - gutterRect.top, height: rect.height };
+    });
     diffMarkerLayer.style.left = '0';
     diffMarkerLayer.style.width = `${gutterRect.width}px`;
     let itemIndex = 0;
-    for (const { lineNumber, flags, top, height } of rows) {
+    for (const { lineNumber, flags, top, height } of markers) {
       const existingItem = diffMarkerLayer.children.item(itemIndex);
       let item: HTMLElement;
       if (existingItem instanceof HTMLElement) {

@@ -224,8 +224,13 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
       const to = Math.min(band.to + 4, layout.at(offset + height * 2.5) + 1);
       for (const index of mounted.keys()) if (index >= from && index < to) indices.add(index);
     }
-    const selected = selection();
-    if (selected && !logicalAll) { indices.add(selected.from.block); indices.add(selected.to.block); }
+    // Pin just the owning blocks. Resolving text offsets clones a range and
+    // is only needed by consumers of the actual text (e.g. copy).
+    const selected = !logicalAll && window.getSelection();
+    if (selected && !selected.isCollapsed) {
+      const anchor = owner(selected.anchorNode), focus = owner(selected.focusNode);
+      if (anchor !== null && focus !== null) { indices.add(anchor); indices.add(focus); }
+    }
     return [...indices].filter(index => index >= 0 && index < manifest.blocks.length && !hidden?.[index]).sort((left, right) => left - right);
   };
   function visibleBand(band: { from: number; to: number }) {
@@ -313,7 +318,7 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
       || indices.some(index => !mounted.has(index) && cache.has(index));
     const nextLimit = scrollHeightLimit(window);
     const reproject = limit !== nextLimit || projectedLayout !== layout;
-    if (!structureChanged && !geometryDirty && !reproject) return;
+    if (!structureChanged && !geometryDirty && !reproject) return indices;
     limit = nextLimit;
     const atBottom = !dependencies.hasScrollEnd?.() && scroll.scrollHeight > scroll.clientHeight
       && scroll.scrollTop >= scroll.scrollHeight - scroll.clientHeight - 1;
@@ -342,10 +347,13 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
         root.insertBefore(fragment, before);
         mounted.set(index, { start, end }); before = start;
       }
-      if (structureChanged) rebuildGaps();
-      if (structureChanged) dependencies.prepare?.();
+      if (structureChanged) {
+        rebuildGaps();
+        dependencies.prepare?.();
+      }
       const measured = measure();
-      if (structureChanged || measured || reproject) { rebuildGaps(); dependencies.changed(); }
+      if (measured || (reproject && !structureChanged)) rebuildGaps();
+      if (structureChanged || measured || reproject) dependencies.changed();
     });
     // Replacing estimated gaps can change the native range. A bottom navigation
     // intent refers to the document boundary, not the old numerical scrollTop.
@@ -390,8 +398,10 @@ export function createPreviewViewport(root: HTMLElement, manifest: PreviewDocume
     frame = window.requestAnimationFrame(() => {
       frame = null;
       if (disposed || !active) return;
-      commit();
-      const requested = desired();
+      // An unchanged layout already computed demand. A changed projection
+      // can expose new blocks, so sample again only after those mutations.
+      const requested = (commit() ?? desired()).filter(index => !mounted.has(index));
+      if (!requested.length) return;
       void ensureChunks(requested).then(() => {
         if (disposed || !active) return;
         commit();

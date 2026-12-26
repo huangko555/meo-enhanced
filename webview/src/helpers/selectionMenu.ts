@@ -90,8 +90,7 @@ export const createSelectionMenuController = (
   isEnabled: () => boolean = () => true
 ) => {
   const hide = (): void => {
-    elements.menu.classList.remove('is-visible');
-    elements.menu.classList.remove('is-below');
+    if (elements.menu.classList.contains('is-visible')) elements.menu.classList.remove('is-visible', 'is-below');
   };
 
   const update = (selectionState: SelectionMenuState | null): void => {
@@ -130,7 +129,7 @@ export const createSelectionMenuController = (
     elements.menu.style.left = `${clampedLeft}px`;
     elements.menu.style.top = `${rawTop}px`;
     elements.menu.classList.toggle('is-below', shouldPlaceBelow);
-    elements.menu.classList.add('is-visible');
+    elements.menu.classList.toggle('is-visible', true);
   };
 
   const handleAction = (action: string): void => {

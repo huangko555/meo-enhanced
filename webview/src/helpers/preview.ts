@@ -2270,7 +2270,7 @@ export function createPreviewController({
           request: requestPreviewDocument,
           mutate: run => { if (constructing) run(); else withViewportTransaction(() => run()); },
           hasScrollEnd: () => scrollEndHeight > 0,
-          prepare: () => previewTableLayout?.refresh(),
+          prepare: () => previewTableLayout?.refreshWindow(),
           changed: () => {
             if (constructing || disposed || activeFrameDocument !== frameDocument) return;
             chapterView?.renderControls();
@@ -3479,10 +3479,11 @@ export function createPreviewController({
   viewportAlignment.append(alignPreviewButton, alignSourceButton);
   host.appendChild(viewportAlignment);
   const updateViewportAlignment = (): void => {
-    viewportAlignment.hidden = disposed || host.hidden || !sourcePreviewControls || synchronizedScrolling;
-    const ready = !viewportAlignment.hidden && frameRenderedText !== null && Boolean(getFrameDocument()?.scrollingElement)
-      && isCurrentText?.(frameRenderedText) !== false && getSourceMap().length > 0;
-    alignPreviewButton.disabled = alignSourceButton.disabled = !ready;
+    const hidden = disposed || host.hidden || !sourcePreviewControls || synchronizedScrolling;
+    if (viewportAlignment.hidden !== hidden) viewportAlignment.hidden = hidden;
+    const disabled = hidden || frameRenderedText === null || !getFrameDocument()?.scrollingElement
+      || isCurrentText?.(frameRenderedText) === false || getSourceMap().length === 0;
+    if (alignPreviewButton.disabled !== disabled) alignPreviewButton.disabled = alignSourceButton.disabled = disabled;
   };
 
   const refreshTheme = (): void => {
@@ -3498,7 +3499,7 @@ export function createPreviewController({
     // Editing continues while the Preview iframe is hidden. Keep the latest
     // source intent without touching that frame's document or forcing layout.
     if (disposed || host.hidden || !sourcePositionMarkerState.visible) {
-      if (sourcePositionMarker) sourcePositionMarker.hidden = true;
+      if (sourcePositionMarker && !sourcePositionMarker.hidden) sourcePositionMarker.hidden = true;
       return false;
     }
     const frameDocument = getFrameDocument();
@@ -3511,14 +3512,13 @@ export function createPreviewController({
     const currentRevision = frameRenderedText !== null && isCurrentText?.(frameRenderedText) !== false;
     const line = currentRevision ? sourcePositionMarkerState.line : Number(marker.dataset.meoSourcePositionLine);
     if (!Number.isSafeInteger(line) || line < 1) { marker.hidden = true; return false; }
-    const projection = sourcePositionMarkerState.visible
-      ? projectSourcePositionMarker(line)
-      : null;
-    marker.hidden = !projection;
+    const projection = projectSourcePositionMarker(line);
+    const hidden = projection === null;
+    if (marker.hidden !== hidden) marker.hidden = hidden;
     marker.classList.toggle('is-active', sourcePositionMarkerState.active);
-    marker.dataset.meoSourcePositionLine = String(line);
+    if (marker.dataset.meoSourcePositionLine !== String(line)) marker.dataset.meoSourcePositionLine = String(line);
     if (!projection) return false;
-    marker.dataset.meoSourcePositionKind = projection.kind;
+    if (marker.dataset.meoSourcePositionKind !== projection.kind) marker.dataset.meoSourcePositionKind = projection.kind;
 
     const viewportHeight = scrollElement.clientHeight || frame.contentWindow?.innerHeight || 0;
     let revealed = false;
@@ -3909,8 +3909,19 @@ export function createPreviewController({
 
   // Relocated footnotes keep their source positions for navigation, but cannot
   // describe which body chapters are visible in the reading viewport.
-  const getOutlineSourceMap = () => getVisualSourceMap().filter(entry =>
-    !entry.element.closest('section.footnotes:not(.meo-preview-source-footnote), [data-meo-preview-footnotes]'));
+  // Visible-range and anchor queries share the same measured array. A fresh
+  // layout or viewport band replaces it, invalidating the filtered view too.
+  const outlineMaps = new WeakMap<PreviewSourceMapEntry[], PreviewSourceMapEntry[]>();
+  const getOutlineSourceMap = () => {
+    const entries = getVisualSourceMap();
+    let body = outlineMaps.get(entries);
+    if (!body) {
+      body = entries.filter(entry =>
+        !entry.element.closest('section.footnotes:not(.meo-preview-source-footnote), [data-meo-preview-footnotes]'));
+      outlineMaps.set(entries, body);
+    }
+    return body;
+  };
   const getVisibleDocumentRange = () => {
     const viewportHeight = frame.contentWindow?.innerHeight ?? host.clientHeight;
     const viewportTop = getFrameDocument()?.scrollingElement?.scrollTop ?? 0;
@@ -4066,7 +4077,7 @@ export function createPreviewController({
       updateViewportAlignment();
       if (deferLayout) {
         if (!sourcePositionMarkerState.visible) {
-          if (sourcePositionMarker) sourcePositionMarker.hidden = true;
+          if (sourcePositionMarker && !sourcePositionMarker.hidden) sourcePositionMarker.hidden = true;
         }
         return false;
       }

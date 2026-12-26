@@ -544,9 +544,14 @@ and Ctrl+Home with `-CheckNavigation` on the varied rich fixture.
 
 `bun scripts/test-scroll-style-budget.ts` drives trusted continuous wheel input
 in Live, Source, Source + Preview and Preview with ordinary and actually optimized
-large documents. It then brackets virtual-padding style mutations in a Chromium
-trace and checks the number of restyled elements, excluding unrelated frames and
-background tasks. Inline virtual-scroll geometry must not invalidate the whole
+large documents. During the gesture it checks for redundant writes to hidden
+controls. In windowed Preview, new tables must receive column widths without
+reading the rows of retained tables. The companion check in
+`scripts/test-preview-table-source-identity.ts` verifies that editing an earlier
+paragraph leaves the width of a column containing an inline formula unchanged.
+The scroll test also brackets virtual-padding style mutations in a Chromium
+trace and checks how many elements are restyled, excluding unrelated frames
+and background tasks. Inline virtual-scroll geometry must not invalidate the whole
 reading subtree through authored HTML color selectors. A second synchronous
 probe replaces overview end markers and requires bounded style work without
 restyling the line-number gutter. Its visibility comes from the existing line

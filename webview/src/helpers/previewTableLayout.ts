@@ -11,6 +11,7 @@ export const planPreviewTableWidths = planAutomaticTableWidths;
 
 export type PreviewTableLayoutController = {
   refresh(): void;
+  refreshWindow(): void;
   refreshFor(elements: Iterable<Element>): void;
   dispose(): void;
 };
@@ -37,6 +38,7 @@ export function createPreviewTableLayoutController(
   ));
   const resolve = () => new Map(layouts?.output(text)?.map(entry => [entry.line, entry]));
   let widths = resolve();
+  const awaitingFonts = new Set<HTMLTableElement>();
   const lineFor = (table: HTMLTableElement) => Number(table.dataset.meoPreviewTableOrigin ?? table.dataset.sourceLine);
   const fit = (items: HTMLTableElement[]) => {
     const selected = items.filter(table => {
@@ -50,7 +52,21 @@ export function createPreviewTableLayoutController(
       else if (table.hasAttribute('data-meo-table-width')) delete table.dataset.meoTableWidth;
       return true;
     });
-    if (selected.length) layoutTables(selected, preferences.read);
+    if (!selected.length) return;
+    layoutTables(selected, preferences.read);
+    // A newly mounted cell can start loading a font (e.g. inline math).
+    // Finish its intrinsic sizing when the font arrives, independently of
+    // later window shifts or edits to an unrelated paragraph.
+    if (frameDocument.fonts?.status === 'loading') {
+      if (!awaitingFonts.size) void frameDocument.fonts.ready.then(() => {
+        if (disposed) return;
+        const active = deferOffscreen ? nearbyTables : trackedTables;
+        const pending = [...awaitingFonts].filter(table => active.has(table) && table.isConnected);
+        awaitingFonts.clear();
+        fit(pending);
+      });
+      for (const table of selected) awaitingFonts.add(table);
+    }
   };
   const frameWindow = frameDocument.defaultView;
   const deferOffscreen = root === frameDocument
@@ -109,6 +125,7 @@ export function createPreviewTableLayoutController(
   const trackedTables = new Set<HTMLTableElement>();
   const synchronizeTables = () => {
     const current = new Set(tables());
+    const added: HTMLTableElement[] = [];
     for (const table of trackedTables) if (!current.has(table)) {
       trackedTables.delete(table); nearbyTables.delete(table);
       visibilityObserver?.unobserve(table); observeWidth(table, false);
@@ -116,8 +133,12 @@ export function createPreviewTableLayoutController(
     for (const table of current) if (!trackedTables.has(table)) {
       trackedTables.add(table);
       if (visibilityObserver) visibilityObserver.observe(table);
-      else observeWidth(table, true);
+      else {
+        observeWidth(table, true);
+        added.push(table);
+      }
     }
+    return added;
   };
   const unbind = layouts && root === frameDocument ? bindTableDividers(frameDocument.body, {
     language, isCurrent,
@@ -147,7 +168,12 @@ export function createPreviewTableLayoutController(
   root.addEventListener('toggle', scheduleRefresh, true);
   refresh();
   return {
-    refresh() { synchronizeTables(); refresh(); },
+    refresh() { if (!disposed) { synchronizeTables(); refresh(); } },
+    refreshWindow() {
+      // A window shift only changes membership. Size, content and preference
+      // updates have their own invalidation paths for retained tables.
+      if (!disposed) fit(synchronizeTables());
+    },
     refreshFor(elements) {
       if (disposed) return;
       const active = deferOffscreen ? nearbyTables : trackedTables;
@@ -174,6 +200,7 @@ export function createPreviewTableLayoutController(
       visibilityObserver?.disconnect();
       nearbyTables.clear();
       trackedTables.clear();
+      awaitingFonts.clear();
       root.removeEventListener('toggle', scheduleRefresh, true);
       if (frame !== null) frameDocument.defaultView?.cancelAnimationFrame(frame);
       frame = null;

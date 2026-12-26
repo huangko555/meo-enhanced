@@ -412,7 +412,7 @@ try {
   });
   assert.deepEqual(copiedWindow, { first: true, last: true, paragraphs: 5000, formatting: true, errors: [] });
   stage = 'window partial selection with hydrated endpoint text';
-  await page.evaluate(async () => {
+  const selectionClones = await page.evaluate(async () => {
     const scope = window as any, doc = scope.__windowFrame.contentDocument;
     doc.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     const first = await scope.__windowViewport.ensure({ block: 1 });
@@ -423,14 +423,26 @@ try {
     last.querySelector('strong').textContent = 'hydrated-final-value';
     selected.extend(last.querySelector('strong').firstChild, 14);
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // Keeping both endpoints mounted only needs their owning blocks. Walking
+    // and cloning the selected content belongs to an actual copy request.
+    const prototype = doc.defaultView.Range.prototype, clone = prototype.cloneContents;
+    let clones = 0;
+    prototype.cloneContents = function() { clones++; return clone.call(this); };
+    try {
+      doc.scrollingElement.scrollTop += 16;
+      scope.__windowViewport.refresh();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    } finally { prototype.cloneContents = clone; }
     scope.__windowCopied = null;
     doc.body.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true }));
+    return clones;
   });
   await page.waitForFunction(() => Boolean((window as any).__windowCopied));
   const partial = await page.evaluate(() => (window as any).__windowCopied);
   assert.ok(partial.text.startsWith('ragraph 0 with needle-0'), 'partial selection must retain the first DOM endpoint');
   assert.ok(partial.text.endsWith('hydrated-final'), 'hydrated endpoint offsets must not be applied to parser source text');
   assert.ok(partial.html.includes('<strong>needle-1250</strong>'), 'unmounted interior formatting must be copied');
+  assert.equal(selectionClones, 0, 'Scrolling with a selection must not clone DOM ranges to pin endpoints');
   const cancelledLocation = await page.evaluate(async () => {
     const scope = window as any;
     const gate = scope.__windowDelay = { kind: 'locate' };
@@ -1027,23 +1039,30 @@ try {
     const rect = prototype.getBoundingClientRect;
     const rects = prototype.getClientRects;
     controller.captureLinkedGeometry();
-    let sourceReads = 0;
+    let sourceReads = 0, repeatedLookups = 0;
+    const closest = prototype.closest;
     prototype.getBoundingClientRect = function() { if (this.hasAttribute('data-source-line')) sourceReads++; return rect.call(this); };
     prototype.getClientRects = function() { if (this.hasAttribute('data-source-line')) sourceReads++; return rects.call(this); };
     try {
       for (let repeat = 0; repeat < 10; repeat++) {
         adapter.getVisibleDocumentRange();
         adapter.getViewportAnchorOffset();
+        if (repeat === 0) prototype.closest = function(selector: string) {
+          if (this.hasAttribute('data-source-line')) repeatedLookups++;
+          return closest.call(this, selector);
+        };
       }
     } finally {
+      prototype.closest = closest;
       prototype.getBoundingClientRect = rect;
       prototype.getClientRects = rects;
     }
-    return { sourceReads, sources: doc.querySelectorAll('[data-source-line]').length };
+    return { sourceReads, repeatedLookups, sources: doc.querySelectorAll('[data-source-line]').length };
   });
   assert.ok(reads.sources > 4_000);
   console.log('Preview repeated viewport reads:', reads);
   assert.ok(reads.sourceReads < 100, 'scroll/outline queries must reuse the measured source index instead of measuring the whole document');
+  assert.equal(reads.repeatedLookups, 0, 'Stable outline queries must reuse the body index without rescanning ancestors');
   const resizeReads = await page.evaluate(async () => {
     const frame = (window as any).__previewController.host.querySelector('iframe') as HTMLIFrameElement;
     const doc = frame.contentDocument!, prototype = (frame.contentWindow as any).Element.prototype;

@@ -294,29 +294,30 @@ export function createOutlineController({
       }
       renderWindow();
     }
-    for (const item of outlineContent.querySelectorAll('.outline-item.is-visible, .outline-item.is-visible-first')) {
-      item.classList.remove('is-visible', 'is-visible-first');
-    }
-    const visibleItems: HTMLElement[] = [];
+    const highlighted = new Set<HTMLElement>();
     for (const index of visibleHeadingIndexes) {
       const item = findVisibleItem(index);
-      if (!item) continue;
-      item.classList.add('is-visible');
-      if (!visibleItems.includes(item)) visibleItems.push(item);
+      if (item) highlighted.add(item);
     }
-    if (visibleItems.length === 0) {
+    if (!highlighted.size) {
       const fallbackItem = findVisibleItem(activeHeadingIndex);
-      if (fallbackItem) {
-        fallbackItem.classList.add('is-visible');
-        visibleItems.push(fallbackItem);
-      }
+      if (fallbackItem) highlighted.add(fallbackItem);
     }
-    visibleItems[0]?.classList.add('is-visible-first');
+    // Apply only differences before reading row bounds. Clearing the highlight
+    // on each scroll forces a style pass even within the same section.
+    for (const item of outlineContent.querySelectorAll<HTMLElement>('.outline-item.is-visible')) {
+      if (!highlighted.has(item)) item.classList.remove('is-visible', 'is-visible-first');
+    }
+    const visibleItems = [...highlighted];
+    for (const item of visibleItems) {
+      item.classList.toggle('is-visible', true);
+      item.classList.toggle('is-visible-first', item === visibleItems[0]);
+    }
     const visibleRows = visibleItems
       .map((item) => item.closest<HTMLElement>('.outline-row'))
       .filter((row): row is HTMLElement => row !== null);
     if (visibleRows.length === 0) {
-      visibleRangeHighlight.hidden = true;
+      if (!visibleRangeHighlight.hidden) visibleRangeHighlight.hidden = true;
     } else {
       const contentRect = outlineContent.getBoundingClientRect();
       const rowRects = visibleRows.map((row) => row.getBoundingClientRect());

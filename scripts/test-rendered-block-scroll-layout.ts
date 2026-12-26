@@ -126,15 +126,23 @@ try {
   assert.ok(mountLayouts <= 45,
     `Mounting a virtualized 60-row table must batch layout, observed ${mountLayouts} layouts`);
   const beforeScroll = await layoutCount();
-  await page.evaluate(() => {
+  const emptyGutterReads = await page.evaluate(() => {
     const harness = (window as any).RenderedBlockScrollLayoutHarness;
     const view = (window as any).scrollLayoutEditor.view;
     view.scrollDOM.scrollTop = 180;
     view.scrollDOM.dispatchEvent(new Event('scroll'));
     harness.refreshMountedTablePositions(view);
-    harness.flushMountedTableLayouts(view);
+    const gutter = view.dom.querySelector('.meo-git-gutter') as HTMLElement;
+    let reads = 0;
+    const bounds = gutter.getBoundingClientRect;
+    gutter.getBoundingClientRect = () => { reads++; return bounds.call(gutter); };
+    try {
+      if (!harness.flushMountedTableLayouts(view)) throw Error('Expected a pending table layout on scroll');
+    } finally { gutter.getBoundingClientRect = bounds; }
     view.dom.getBoundingClientRect();
+    return reads;
   });
+  assert.equal(emptyGutterReads, 0, 'A table without diff markers must not force gutter layout on scroll');
   const scrollLayouts = (await layoutCount()) - beforeScroll;
   assert.ok(scrollLayouts <= 8, `A table scroll must not relayout per row: ${scrollLayouts}`);
   console.log(`60-row table: ${mountLayouts} mount layouts, ${scrollLayouts} scroll layouts`);
