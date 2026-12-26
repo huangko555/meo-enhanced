@@ -130,6 +130,39 @@ async function main(): Promise<void> {
       'Mounting or removing unrelated text must not remeasure retained table columns');
     assert.ok(mutationReads.table > 0, 'Source table child changes must still reconcile column geometry');
 
+    const firstFit = await page.evaluate(async () => {
+      const host = document.createElement('div');
+      document.body.append(host);
+      const runtime = window.TableColumnWidthAdapterCandidate!.create(host, 'auto');
+      const root = host.querySelector<HTMLElement>('.table-column-width-candidate-root')!;
+      const table = document.createElement('table');
+      Object.assign(table.dataset, { tableColumnWidth: 'true', tablePreferredColumnWidth: '90', tableFrom: '0', tableTo: '4' });
+      table.innerHTML = '<colgroup><col><col></colgroup><thead><tr><th>Key</th><th>Value</th></tr></thead>'
+        + '<tbody><tr><td>1</td><td>' + 'wide column '.repeat(30) + '</td></tr></tbody>';
+      const cell = table.tHead!.rows[0]!.cells[1]!;
+      const widths: number[] = [];
+      const read = cell.getBoundingClientRect.bind(cell);
+      cell.getBoundingClientRect = () => {
+        const rect = read();
+        widths.push(Math.round(rect.width));
+        return rect;
+      };
+      try {
+        runtime.adapter.acquire();
+        root.append(table);
+        await new Promise<void>(resolve => table.addEventListener('meo-table-column-width-projected',
+          () => resolve(), { once: true }));
+        return { widths, fitted: table.getBoundingClientRect().width, available: root.clientWidth };
+      } finally {
+        runtime.destroy();
+        host.remove();
+      }
+    });
+    assert.ok(firstFit.widths.length > 0 && firstFit.widths[0]! > firstFit.available,
+      `A newly mounted automatic table must measure its natural width before any compressed layout: ${JSON.stringify(firstFit)}`);
+    assert.ok(firstFit.fitted > 0 && firstFit.fitted <= firstFit.available + 1,
+      'Automatic columns must still fit the viewport on their first projection');
+
     const startupWidthCap = await page.evaluate(async () => {
       const host = document.createElement('div');
       document.body.append(host);

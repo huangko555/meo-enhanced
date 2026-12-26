@@ -18,6 +18,7 @@ import { applyUiTheme } from '../webview/src/helpers/uiTheme';
 import { applyBuiltInVisualBaseline } from '../webview/src/helpers/theme';
 import { createWidgetRemountProbe } from './widget-remount-test-helpers';
 import { usesLargeDocumentDerivedWorkBudget } from '../webview/src/editor/liveInputDerivedWork';
+import { tableCellEditorValueToSource, tableCellSourceToEditorValue } from '../webview/src/helpers/tables';
 import { handleEditorShortcut } from '../webview/src/helpers/shortcuts';
 
 function clickTableAction(action: string) {
@@ -43,6 +44,8 @@ const getTableProvenanceSnapshot = () => {
 
 (globalThis as typeof globalThis & {
   TableStabilityHarness?: {
+    tableCellEditorValueToSource: typeof tableCellEditorValueToSource;
+    tableCellSourceToEditorValue: typeof tableCellSourceToEditorValue;
     usesLargeDocumentDerivedWorkBudget: typeof usesLargeDocumentDerivedWorkBudget;
     handleEditorShortcut: typeof handleEditorShortcut;
     clickTableAction: typeof clickTableAction;
@@ -63,6 +66,8 @@ const getTableProvenanceSnapshot = () => {
     createTableCommandTargetRegistry: typeof createTableCommandTargetRegistry;
   };
 }).TableStabilityHarness = {
+  tableCellEditorValueToSource,
+  tableCellSourceToEditorValue,
   usesLargeDocumentDerivedWorkBudget,
   handleEditorShortcut, clickTableAction,
   applyUiTheme,

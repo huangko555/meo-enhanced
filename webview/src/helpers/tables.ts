@@ -954,25 +954,25 @@ function appendTableCellSourceLine(
 function splitTableCellLogicalLines(text: string): TableCellLogicalLine[] {
   // The only source break is a <br> tag. Without a candidate, even a
   // link or image needs no protected-span parse to find logical lines.
-  if (!text.includes('<')) return [{ text, from: 0, breakText: '' }];
+  if (!/<br/i.test(text)) return [{ text, from: 0, breakText: '' }];
   const lines: TableCellLogicalLine[] = [];
   const syntax = text.includes('[') || text.includes('`') ? parseTableInlineSyntax(text, 0) : null;
   let lineStart = 0;
-  for (let index = 0; index < text.length;) {
-    const breakMatch = !isTableInlineEscaped(text, index) ? tableCellBreakAtRe.exec(text.slice(index)) : null;
+  // Only these delimiters can open a break or a span protecting one. Skip
+  // the plain runs between them instead of slicing every remaining suffix.
+  const candidates = /[<!\[`\\]/g;
+  for (let match; (match = candidates.exec(text));) {
+    const index = match.index;
+    const breakMatch = text[index] === '<' && !isTableInlineEscaped(text, index) ? tableCellBreakAtRe.exec(text.slice(index)) : null;
     if (breakMatch) {
       lines.push({ text: text.slice(lineStart, index), from: lineStart, breakText: breakMatch[0] });
-      index += breakMatch[0].length;
-      lineStart = index;
+      lineStart = index + breakMatch[0].length;
+      candidates.lastIndex = lineStart;
       continue;
     }
 
-    const protectedNext = consumeTableInlineProtectedSpan(text, index, text.length, syntax);
-    if (protectedNext && protectedNext > index) {
-      index = protectedNext;
-      continue;
-    }
-    index += 1;
+    const protectedNext = consumeTableInlineProtectedSpan(text, index, syntax);
+    if (protectedNext) candidates.lastIndex = protectedNext;
   }
   lines.push({ text: text.slice(lineStart), from: lineStart, breakText: '' });
   return lines;
@@ -983,7 +983,7 @@ export function tableCellEditorValueToSource(value: string): string {
   let source = '';
   const syntax = value.includes('[') || value.includes('`') ? parseTableInlineSyntax(value, 0) : null;
   for (let index = 0; index < value.length;) {
-    const breakMatch = !isTableInlineEscaped(value, index) ? tableCellBreakAtRe.exec(value.slice(index)) : null;
+    const breakMatch = value[index] === '<' && !isTableInlineEscaped(value, index) ? tableCellBreakAtRe.exec(value.slice(index)) : null;
     if (breakMatch) {
       source += breakMatch[0];
       index += breakMatch[0].length;
@@ -992,7 +992,7 @@ export function tableCellEditorValueToSource(value: string): string {
       continue;
     }
 
-    const protectedNext = consumeTableInlineProtectedSpan(value, index, value.length, syntax);
+    const protectedNext = consumeTableInlineProtectedSpan(value, index, syntax);
     if (protectedNext && protectedNext > index) {
       source += value.slice(index, protectedNext);
       index = protectedNext;
@@ -1013,9 +1013,12 @@ export function tableCellEditorValueToSource(value: string): string {
 
 export function tableCellSourceToEditorValue(value: string): string {
   if (!value.includes('<')) return value;
-  return splitTableCellLogicalLines(value)
-    .map((line) => line.text + (line.breakText ? `${line.breakText}\n` : ''))
-    .join('');
+  return tableCellLinesToEditorValue(splitTableCellLogicalLines(value));
+}
+
+function tableCellLinesToEditorValue(lines: readonly TableCellLogicalLine[]): string {
+  return lines.length === 1 ? lines[0]!.text
+    : lines.map(line => line.text + (line.breakText ? `${line.breakText}\n` : '')).join('');
 }
 
 export function tableCellEditorOffsetToSourceOffset(value: string, offset: number): number {
@@ -1691,7 +1694,7 @@ function parseTableInlineAutolink(text: string, index: number) {
 }
 
 function parseTableInlineRawUrl(text: string, index: number) {
-  if (isTableInlineEscaped(text, index)) return null;
+  if (!/[a-z]/i.test(text[index]) || isTableInlineEscaped(text, index)) return null;
   if (index > 0 && /[A-Za-z0-9]/.test(text[index - 1])) return null;
   const match = tableInlineRawUrlRe.exec(text.slice(index));
   if (!match) return null;
@@ -1908,13 +1911,15 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
   reusableImages?: ReusableTablePreviewImages;
 }) {
   const { baseOffset = 0, diagnostics = [], disableLinkParsers = false, searchState = null, sourceRange = null } = options;
-  // Lists, quotes and line breaks have already been split. Ordinary labels
-  // and numbers need only the mapped text, diagnostics and search marks.
-  if (/^[\p{L}\p{M}\p{N} \t-]+$/u.test(text)) {
+  // Lists, quotes and line breaks are already split. Prose (including CJK
+  // punctuation) without markup, tags, colors or URL prefixes needs only
+  // the mapped text, diagnostics and search marks.
+  if (!/[\\$<\[`#~^*_=:]|www\./i.test(text)) {
     appendTablePlainText(parent, text, baseOffset, diagnostics, searchState, sourceRange);
     return;
   }
-  const inlineSyntax = options.inlineSyntax ?? parseTableInlineSyntax(text, baseOffset, options.view.state.facet(latexDelimitersFacet));
+  const latexDelimiters = options.view.state.facet(latexDelimitersFacet);
+  const inlineSyntax = options.inlineSyntax ?? parseTableInlineSyntax(text, baseOffset, latexDelimiters);
   options = { ...options, inlineSyntax };
   const colorRangesByStart = new Map(collectHexColorRangesFromText(text).map((range) => [range.from, range]));
   let buffer = '';
@@ -1932,7 +1937,7 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
   };
 
   for (let i = 0; i < text.length;) {
-    const math = (text[i] === '$' || options.view.state.facet(latexDelimitersFacet) && text[i] === '\\') ? parseLatexMathAt(text, i, { latexDelimiters: options.view.state.facet(latexDelimitersFacet), excludedRanges: inlineSyntax.mathExcludedRanges
+    const math = (text[i] === '$' || latexDelimiters && text[i] === '\\') ? parseLatexMathAt(text, i, { latexDelimiters, excludedRanges: inlineSyntax.mathExcludedRanges
       .filter(range => range.from > baseOffset + i)
       .map(range => ({ from: range.from - baseOffset, to: range.to - baseOffset })) }) : null;
     if (math) {
@@ -1973,7 +1978,7 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
 
     // Protected link labels keep their inline HTML breaks without starting a
     // new logical list item. Code spans consume their whole payload below.
-    const inlineBreak = tableCellBreakAtRe.exec(text.slice(i));
+    const inlineBreak = text[i] === '<' ? tableCellBreakAtRe.exec(text.slice(i)) : null;
     if (inlineBreak) {
       flushBuffer();
       const br = document.createElement('br');
@@ -2102,7 +2107,7 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
       continue;
     }
 
-    const wikiImage = parseWikiReference(text, i);
+    const wikiImage = text[i] === '!' ? parseWikiReference(text, i) : null;
     if (wikiImage?.embed && isWikiImageTarget(wikiImage.target)) {
       flushBuffer();
       appendTableInlinePreviewImage(parent, wikiImage.label, wikiImageSrc(wikiImage.target),
@@ -2112,7 +2117,7 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
       continue;
     }
 
-    const image = parseTableInlineMarkdownLink(text, i, inlineSyntax, baseOffset, { image: true, links: options.links });
+    const image = text[i] === '!' ? parseTableInlineMarkdownLink(text, i, inlineSyntax, baseOffset, { image: true, links: options.links }) : null;
     if (image) {
       flushBuffer();
       appendTableInlinePreviewImage(
@@ -2133,7 +2138,7 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
       continue;
     }
 
-    if (!disableLinkParsers) {
+    if (!disableLinkParsers && text[i] === '[') {
       const wiki = parseTableInlineWikiLink(text, i);
       if (wiki) {
         flushBuffer();
@@ -2165,7 +2170,8 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
         i = link.nextIndex;
         continue;
       }
-
+    }
+    if (!disableLinkParsers && text[i] === '<') {
       const autolink = parseTableInlineAutolink(text, i);
       if (autolink) {
         flushBuffer();
@@ -2400,6 +2406,7 @@ function revealHiddenTableSearchMatch(preview: HTMLElement, text: string, hit: T
 function appendTableCellRenderedPreview(
   previewEl: HTMLElement,
   text: string,
+  lines: readonly TableCellLogicalLine[],
   diagnostics: TableCellDiagnostics[],
   searchState: TableSearchState | null,
   sourceRange: TableCellRange | null,
@@ -2551,7 +2558,7 @@ function appendTableCellRenderedPreview(
     return [entry, ...descendants];
   };
 
-  for (const logicalLine of splitTableCellLogicalLines(text)) {
+  for (const logicalLine of lines) {
     const activeLine = sourceLine?.from === logicalLine.from ? sourceLine : null;
     const hasContainingList = listStackFor(previewEl).length > 0
       || quoteStack.some(quote => listStackFor(quote).length > 0);
@@ -2672,6 +2679,7 @@ function appendTableCellRenderedPreview(
 function renderTableCellInlinePreview(
   previewEl: HTMLElement,
   value: string,
+  lines: readonly TableCellLogicalLine[],
   diagnostics: TableCellDiagnostics[] = [],
   searchState: TableSearchState | null = null,
   sourceRange: TableCellRange | null,
@@ -2714,6 +2722,7 @@ function renderTableCellInlinePreview(
   appendTableCellRenderedPreview(
     rendered,
     text,
+    lines,
     diagnostics,
     search,
     sourceRange,
@@ -2748,29 +2757,17 @@ function renderTableCellInlinePreview(
   }
 }
 
-function consumeTableInlineProtectedSpan(text: string, index: number, endIndex: number, syntax: ReturnType<typeof parseTableInlineSyntax> | null): number | null {
-  const code = syntax?.codes.get(index);
-  if (code && code.to <= endIndex) return code.to;
-  const reference = parseWikiReference(text, index);
-  if (reference && reference.to <= endIndex) return reference.to;
-
-  const kbd = text[index] === '<' && !isTableInlineEscaped(text, index) ? parseKbdTagAt(text, index) : null;
-  if (kbd && kbd.nextIndex <= endIndex) return kbd.nextIndex;
-
-  const wiki = parseTableInlineWikiLink(text, index);
-  if (wiki && wiki.nextIndex <= endIndex) return wiki.nextIndex;
-
-  const image = parseTableInlineMarkdownLink(text, index, syntax, 0, { image: true });
-  if (image && image.nextIndex <= endIndex) return image.nextIndex;
-
-  const link = parseTableInlineMarkdownLink(text, index, syntax, 0);
-  if (link && link.nextIndex <= endIndex) return link.nextIndex;
-
-  const angle = consumeTableInlineAngleSection(text, index);
-  if (angle && angle.nextIndex <= endIndex) return angle.nextIndex;
-
-  if (text[index] === '\\' && index + 1 < endIndex) return index + 2;
-  return null;
+function consumeTableInlineProtectedSpan(text: string, index: number, syntax: ReturnType<typeof parseTableInlineSyntax> | null): number | null {
+  switch (text[index]) {
+    case '`': return syntax?.codes.get(index)?.to ?? null;
+    case '[':
+    case '!': return parseWikiReference(text, index)?.to ?? syntax?.links.get(index)?.to ?? null;
+    case '<':
+      if (isTableInlineEscaped(text, index)) return null;
+      return parseKbdTagAt(text, index)?.nextIndex ?? consumeTableInlineAngleSection(text, index)?.nextIndex ?? null;
+    case '\\': return index + 1 < text.length ? index + 2 : null;
+    default: return null;
+  }
 }
 
 function parseTableRowCells(lineText: string, lineFrom = 0): ParsedTableRowCells {
@@ -6889,12 +6886,14 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     value: string,
     diagnostics: TableCellDiagnostics[] = [],
     sourceRange: TableCellRange | null = null,
-    sourceLine: TableCellLogicalLine | null = null
+    sourceLine: TableCellLogicalLine | null = null,
+    lines: readonly TableCellLogicalLine[] = splitTableCellLogicalLines(value)
   ) {
     if (!(preview instanceof HTMLElement)) return;
     renderTableCellInlinePreview(
       preview,
       value ?? '',
+      lines,
       diagnostics,
       this.searchState,
       sourceRange,
@@ -7234,7 +7233,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     if (!projectLine) {
       if (current) {
         this.clearCellLinePresentation(input);
-        this.renderCellPreview(preview, source, diagnostics, sourceRange);
+        this.renderCellPreview(preview, source, diagnostics, sourceRange, null, lines);
         resize();
       }
       return false;
@@ -7272,7 +7271,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
     if (this.linePresentation) this.clearCellLinePresentation(this.linePresentation.input);
     this.retainCellReadingPreview(content, preview);
-    this.renderCellPreview(preview, source, diagnostics, sourceRange, line);
+    this.renderCellPreview(preview, source, diagnostics, sourceRange, line, lines);
     const sourceElement = preview.querySelector<HTMLElement>('.meo-md-table-active-source-line');
     const textElement = sourceElement?.querySelector<HTMLElement>('.meo-md-table-source-text');
     const bodyElement = textElement?.querySelector<HTMLElement>('.meo-md-table-source-body');
@@ -7440,12 +7439,13 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   createCellPreview(
     value: string,
     diagnostics: TableCellDiagnostics[] = [],
-    sourceRange: TableCellRange | null = null
+    sourceRange: TableCellRange | null = null,
+    lines = splitTableCellLogicalLines(value)
   ) {
     const preview = document.createElement('div');
     preview.className = 'meo-md-html-table-cell-preview';
     preview.setAttribute('aria-hidden', 'true');
-    this.renderCellPreview(preview, value, diagnostics, sourceRange);
+    this.renderCellPreview(preview, value, diagnostics, sourceRange, null, lines);
     return preview;
   }
 
@@ -7453,11 +7453,11 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     return this.tableData.sourceRanges?.[rowIndex]?.[colIndex] ?? null;
   }
 
-  createCellInput(value: string, rowIndex: number, colIndex: number) {
+  createCellInput(lines: readonly TableCellLogicalLine[], rowIndex: number, colIndex: number) {
     const input = document.createElement('textarea');
     input.rows = 1;
     input.spellcheck = true;
-    input.value = tableCellSourceToEditorValue(value);
+    input.value = tableCellLinesToEditorValue(lines);
     input.dataset.tableRow = String(rowIndex);
     input.dataset.tableCol = String(colIndex);
     return input;
@@ -7466,8 +7466,10 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   createCellEditor(value: string, rowEl: HTMLTableRowElement, rowInputs: HTMLTextAreaElement[], container: HTMLElement, rowIndex: number, colIndex: number) {
     const content = document.createElement('div');
     content.className = 'meo-md-html-table-cell-content';
-    const preview = this.createCellPreview(value, this.cellDiagnostics(rowIndex, colIndex), this.cellSourceRange(rowIndex, colIndex));
-    const input = this.createCellInput(value, rowIndex, colIndex);
+    // The reading preview and native textarea share the same logical breaks.
+    const lines = splitTableCellLogicalLines(value);
+    const preview = this.createCellPreview(value, this.cellDiagnostics(rowIndex, colIndex), this.cellSourceRange(rowIndex, colIndex), lines);
+    const input = this.createCellInput(lines, rowIndex, colIndex);
     this.wireInput(input, rowEl, rowInputs, container, rowIndex, colIndex);
     content.append(preview, input);
     return { content, input };

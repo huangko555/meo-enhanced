@@ -2183,6 +2183,25 @@ async function main() {
       await checkCellEditingKeys(page, 'structure');
       return;
     }
+    const breaks = await page.evaluate(() => {
+      const { tableCellSourceToEditorValue, tableCellEditorValueToSource } = (window as any).TableStabilityHarness;
+      const text = '长段文字，带标点。'.repeat(500);
+      const protectedText = '`a<br>b` [c<br>d](dest) ![e<br>f](image) [[g<br>h]] <kbd>i<br>j</kbd> \\<br>';
+      const source = text + '<BR />' + protectedText + '<br>tail';
+      const original = String.prototype.slice;
+      let suffixes = 0;
+      String.prototype.slice = function (from, to) {
+        if (this.valueOf() === source && to === undefined) suffixes++;
+        return original.call(this, from, to);
+      };
+      try {
+        const editor = tableCellSourceToEditorValue(source);
+        return { suffixes, correct: editor === text + '<BR />\n' + protectedText + '<br>\ntail',
+          roundTrip: tableCellEditorValueToSource(editor) === source };
+      } finally { String.prototype.slice = original; }
+    });
+    assert.ok(breaks.correct && breaks.roundTrip, 'Code, links, wiki references, keys and escapes must protect literal breaks');
+    assert.ok(breaks.suffixes < 40, `Finding breaks must not slice at every character: ${breaks.suffixes}`);
     await checkCellEditingKeys(page, 'break-deletion');
     if (process.argv.includes('--break-deletion-only')) return;
     await checkCellEditingKeys(page, 'structure');

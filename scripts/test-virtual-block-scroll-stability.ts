@@ -319,6 +319,12 @@ async function main(): Promise<void> {
     const tableMeasurement = await page.evaluate(async () => {
       const prototype = CanvasRenderingContext2D.prototype;
       const original = prototype.measureText;
+      const font = Object.getOwnPropertyDescriptor(prototype, 'font')!;
+      let fontWrites = 0;
+      Object.defineProperty(prototype, 'font', { ...font, set(value: string) {
+        fontWrites++;
+        font.set!.call(this, value);
+      } });
       const calls: string[] = [];
       let scale = 10;
       prototype.measureText = function (text: string) {
@@ -343,14 +349,18 @@ async function main(): Promise<void> {
         const linkedHeight = estimate({ ...request, rows: [
           ['same', `[same](https://example.test/${'long-address'.repeat(80)})`], ['same<br>same', 'same']
         ] });
-        return { firstHeight, changedHeight, linkedHeight, firstCalls, repeatedCalls, secondCalls };
+        const beforeDistinct = fontWrites;
+        estimate({ ...request, rows: [['first', 'second'], ['third', 'fourth']] });
+        const repeatedFontWrites = fontWrites - beforeDistinct;
+        return { firstHeight, changedHeight, linkedHeight, firstCalls, repeatedCalls, secondCalls, repeatedFontWrites };
       } finally {
         prototype.measureText = original;
+        Object.defineProperty(prototype, 'font', font);
       }
     });
     if (tableMeasurement.firstCalls !== 1 || tableMeasurement.repeatedCalls !== 0 || tableMeasurement.secondCalls !== 1
       || tableMeasurement.firstHeight !== 123 || tableMeasurement.changedHeight !== 315
-      || tableMeasurement.linkedHeight !== tableMeasurement.changedHeight) {
+      || tableMeasurement.linkedHeight !== tableMeasurement.changedHeight || tableMeasurement.repeatedFontWrites !== 0) {
       throw new Error(`Table height must measure rendered lines once, ignore hidden URLs and remeasure fonts later: ${JSON.stringify(tableMeasurement)}`);
     }
     await page.evaluate((text) => {

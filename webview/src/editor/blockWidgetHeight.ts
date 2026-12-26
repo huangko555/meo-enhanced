@@ -123,11 +123,8 @@ function visualText(source: string): string {
     .replace(/(?:\*\*|__|~~|==|`)/g, '')).trim();
 }
 
-function visualLineWidths(source: string, measure: (text: string) => number): readonly number[] {
-  return visualText(source).split(/\r?\n/).map(measure);
-}
-
 let textMeasurementContext: CanvasRenderingContext2D | null | undefined;
+let appliedFont: string | undefined;
 const textWidths = new Map<string, number>();
 let clearTextWidthsQueued = false;
 
@@ -145,9 +142,14 @@ function textWidth(text: string, metrics: BlockWidgetLayoutMetrics): number {
         clearTextWidthsQueued = true;
         // Reuse measurements within CodeMirror's synchronous height-map walk.
         // Drop them before another task can load a font or alter its metrics.
-        queueMicrotask(() => { textWidths.clear(); clearTextWidthsQueued = false; });
+        queueMicrotask(() => { textWidths.clear(); appliedFont = undefined; clearTextWidthsQueued = false; });
       }
-      if (textMeasurementContext.font !== font) textMeasurementContext.font = font;
+      // Canvas serializes normal weights without "400". Comparing the
+      // serialized value would set the font again for every distinct line.
+      if (appliedFont !== font) {
+        textMeasurementContext.font = font;
+        appliedFont = font;
+      }
       const width = textMeasurementContext.measureText(text).width;
       if (textWidths.size < 4_096) textWidths.set(key, width);
       return width;
@@ -188,12 +190,18 @@ function projectTableLayout(
     widths.set(text, width);
     return width;
   };
-  const matrix = [request.headerCells, ...request.rows];
+  // Natural widths and wrapping need the same rendered lines. Keep ordinary
+  // cells as numbers, so large tables don't allocate an array per cell.
+  const matrix = [request.headerCells, ...request.rows].map(row => row.map(cell => {
+    const text = visualText(cell);
+    return text.includes('\n') ? text.split(/\r?\n/).map(measure) : measure(text);
+  }));
+  const widestLine = (cell: number | number[] = 0) => typeof cell === 'number' ? cell : Math.max(...cell);
   const columnCount = Math.max(1, request.headerCells.length, ...request.rows.map((row) => row.length));
   const widthsByColumn = Array.from({ length: columnCount }, (_, column) => {
-    const heading = Math.max(...visualLineWidths(request.headerCells[column] ?? '', measure));
+    const heading = widestLine(matrix[0]![column]);
     const samples = createTableColumnWidthSamples();
-    for (const row of request.rows) samples.add(Math.max(...visualLineWidths(row[column] ?? '', measure)));
+    for (let row = 1; row < matrix.length; row++) samples.add(widestLine(matrix[row]![column]));
     return { natural: Math.max(heading, samples.widest) + metrics.fontSize,
       typical: Math.max(heading, samples.typical) + metrics.fontSize };
   });
@@ -205,13 +213,13 @@ function projectTableLayout(
   const cellVerticalInset = metrics.fontSize * 0.5625;
 
   const rowHeights = matrix.map(row => {
-    const wrappedLines = row.reduce((maximum, cell, column) => {
+    const wrappedLines = row.reduce<number>((maximum, cell, column) => {
       // The source editor is hidden outside an active cell. Reserving height for
       // Markdown punctuation or image URLs makes virtual rows taller than their
       // rendered table and causes a correction when the table first mounts.
-      const renderedLines = visualLineWidths(cell, measure).reduce((sum, width) => (
-        sum + Math.max(1, Math.ceil(width / (contentWidths[column] ?? 32)))
-      ), 0);
+      const available = contentWidths[column] ?? 32;
+      const renderedLines = typeof cell === 'number' ? Math.max(1, Math.ceil(cell / available))
+        : cell.reduce((sum, width) => sum + Math.max(1, Math.ceil(width / available)), 0);
       return Math.max(maximum, renderedLines);
     }, 1);
     return metrics.lineHeight * wrappedLines + cellVerticalInset;

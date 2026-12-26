@@ -341,28 +341,32 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     renderStickyColumns(table, widths);
   };
 
-  const render = (table: HTMLTableElement, widths: readonly number[], totalWidth: number): void => preserveLayout(table, () => {
+  const render = (table: HTMLTableElement, widths: readonly number[], totalWidth: number,
+    overflow: 'measure' | 'fit' = 'measure'): void => preserveLayout(table, () => {
     table.classList.toggle(fixedWidthClassName, true);
     table.style.width = `${totalWidth}px`;
     table.style.maxWidth = 'none';
     table.style.minWidth = '0';
     table.style.tableLayout = 'fixed';
     writeColumns(table, widths);
-    setOverflowState(table, availableWidth(table));
+    if (overflow === 'fit') table.parentElement?.classList.remove('is-table-overflowing');
+    else setOverflowState(table, availableWidth(table));
   });
 
-  const reset = (table: HTMLTableElement): void => preserveLayout(table, () => {
+  const reset = (table: HTMLTableElement, natural = false): void => preserveLayout(table, () => {
     table.classList.toggle(fixedWidthClassName, false);
-    table.style.width = '';
-    table.style.maxWidth = '';
+    table.style.width = natural ? 'max-content' : '';
+    table.style.maxWidth = natural ? 'none' : '';
     table.style.minWidth = '';
-    table.style.tableLayout = '';
+    table.style.tableLayout = natural ? 'auto' : '';
     table.style.removeProperty('--meo-table-cell-inline-padding');
     table.parentElement?.classList.remove('is-table-overflowing');
     for (const column of table.querySelectorAll<HTMLTableColElement>('colgroup > col')) {
       column.style.width = '';
     }
-    renderStickyColumns(
+    // Natural sizing is an intermediate read. The fitted widths are the
+    // only ones the sticky header needs to display.
+    if (!natural) renderStickyColumns(
       table,
       Array.from(table.querySelectorAll<HTMLElement>('thead th'))
         .map((cell) => cell.getBoundingClientRect().width)
@@ -403,12 +407,9 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
         preferredWidths = windowed.widths;
         typicalWidths = windowed.typical;
       } else if (!preferredWidths || intent && (available > intent.snapshot.availableWidth + 0.5 || metricsChanged)) {
-        reset(table);
         // Sample natural content before fitting. Measuring an already compressed
         // table would bake the current viewport's proportions into future layouts.
-        table.style.width = 'max-content';
-        table.style.maxWidth = 'none';
-        table.style.tableLayout = 'auto';
+        if (table.style.width !== 'max-content') reset(table, true);
         const baseline = refreshUncommittedStartupBaseline(table);
         preferredWidths = baseline?.widths ?? layoutFacts(table).widths;
         typicalWidths = readTypicalTableColumnWidths(table, preferredWidths, preferredColumnWidth);
@@ -426,8 +427,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
         const compact = Math.max(1, (Math.min(...result.widths) - (Number.parseFloat(style.fontSize) || 0) - 2) / 2);
         if (compact < padding) table.style.setProperty('--meo-table-cell-inline-padding', `${compact}px`);
       }
-      render(table, result.widths, result.totalWidth);
-      table.parentElement?.classList.remove('is-table-overflowing');
+      render(table, result.widths, result.totalWidth, 'fit');
       storeIntent(table, {
         source: 'automatic', layout,
         snapshot: {
@@ -592,8 +592,12 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     let initialResizePending = true;
     let projectedContainerWidth: number | null = null;
     table.dataset.tableColumnWidthOwner = 'adapter';
-    acquireStartupBaseline(table);
     const committedIntent = findIntent(table, true);
+    // A fresh automatic table has no width to restore. Measure its contents
+    // directly instead of first laying out a viewport-compressed copy.
+    if (!committedIntent && preferredDefaultColumnWidth(table) > 0 && !windowedTableColumnWidths.has(table)) {
+      reset(table, true);
+    } else acquireStartupBaseline(table);
     if (committedIntent) {
       const currentFrom = numberFromDataset(table, 'tableFrom');
       const currentTo = numberFromDataset(table, 'tableTo');
@@ -912,6 +916,13 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
           projectedContainerWidth = nextContainerWidth;
           return 'drag-pending';
         }
+        // The first projection always notifies the owner. Comparing two
+        // extra sets of cell bounds would force layout before that handoff.
+        if (previousContainerWidth === null) {
+          project(table, epoch);
+          projectedContainerWidth = nextContainerWidth;
+          return 'changed';
+        }
         const beforeWidths = Array.from(table.querySelectorAll<HTMLElement>('thead th'))
           .map((cell) => cell.getBoundingClientRect().width);
         const beforeTotalWidth = table.getBoundingClientRect().width;
@@ -921,8 +932,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
         const afterWidths = Array.from(table.querySelectorAll<HTMLElement>('thead th'))
           .map((cell) => cell.getBoundingClientRect().width);
         const afterTotalWidth = table.getBoundingClientRect().width;
-        const changed = previousContainerWidth === null
-          || Math.round(previousContainerWidth) !== Math.round(projectedContainerWidth)
+        const changed = Math.round(previousContainerWidth) !== Math.round(projectedContainerWidth)
           || Math.abs(afterTotalWidth - beforeTotalWidth) >= 1
           || afterWidths.some((width, index) => Math.abs(width - (beforeWidths[index] ?? 0)) >= 1);
         return changed ? 'changed' : 'stable';
