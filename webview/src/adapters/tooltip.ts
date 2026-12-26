@@ -17,7 +17,7 @@ type Bounds = { left: number; top: number; right: number; bottom: number };
 type Point = { x: number; y: number };
 type Dismissal = 'leave' | 'dismiss';
 let nextTooltipId = 0;
-let activeTooltip: { hide(reason?: Dismissal): void; reposition(): void; pointerDown(event: PointerEvent): void } | undefined;
+let activeTooltip: { view: Window; hide(reason?: Dismissal): void; reposition(): void; pointerDown(event: PointerEvent): void } | undefined;
 // One module clock keeps parent and Preview frame time origins out of the sequence.
 let hoverReadyUntil = 0;
 const ownedAnchors = new WeakMap<HTMLElement, 'automatic' | 'manual'>();
@@ -181,7 +181,21 @@ export function createTooltip(anchor: HTMLElement, options: {
   let pointerFrame: number | undefined;
   let pointer: Point | undefined;
   let reportedConflict = '';
-  const handle = { hide, reposition: position, pointerDown };
+  const handle = { view, hide, reposition: position, pointerDown };
+  let lastFit: { key: string; fonts: Promise<FontFaceSet>; width: number } | undefined;
+
+  // Scroll and pointer movement change the placement, not the glyphs. Reuse
+  // the fitted height and baseline while the actual wrapping inputs match.
+  function fitLabel(minimumLineHeight: number): number {
+    const style = view.getComputedStyle(labelText);
+    const key = [minimumLineHeight, style.width, style.fontFamily, style.fontSize, style.fontStyle, style.fontWeight,
+      style.lineHeight, style.letterSpacing, style.wordSpacing, style.direction, view.devicePixelRatio].join('|');
+    const fonts = doc.fonts.ready;
+    if (lastFit?.key === key && lastFit.fonts === fonts) return lastFit.width;
+    const width = fitTooltipText(labelText, minimumLineHeight);
+    lastFit = doc.fonts.status === 'loaded' ? { key, fonts, width } : undefined;
+    return width;
+  }
 
   function pointerPositioning() {
     return (options.positioning ?? anchor.dataset.tooltipPositioning) === 'pointer';
@@ -270,13 +284,13 @@ export function createTooltip(anchor: HTMLElement, options: {
       const style = view.getComputedStyle(tooltip);
       const minimumLineHeight = Math.max(0, (Number.parseFloat(style.minHeight) || 0)
         - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom));
-      const contentWidth = fitTooltipText(labelText, minimumLineHeight);
+      const contentWidth = fitLabel(minimumLineHeight);
       hint = tooltip.getBoundingClientRect();
       if (!tooltip.classList.contains('meo-tooltip--details')) {
         const fittedWidth = Math.ceil(contentWidth + hint.width - label.getBoundingClientRect().width);
         if (fittedWidth < hint.width) {
           tooltip.style.width = fittedWidth + 'px';
-          fitTooltipText(labelText, minimumLineHeight);
+          fitLabel(minimumLineHeight);
           hint = tooltip.getBoundingClientRect();
         }
       }
@@ -329,7 +343,7 @@ export function createTooltip(anchor: HTMLElement, options: {
       const rect = { left: candidate.left, top: candidate.top, right: candidate.left + hint.width, bottom: candidate.top + hint.height };
       if (blocked.has(side) || rect.left < area.left || rect.right > area.right || rect.top < area.top || rect.bottom > area.bottom || obstacles.some(obstacle => intersects(rect, obstacle))) continue;
       tooltip.style.left = rect.left + 'px'; tooltip.style.top = rect.top + 'px';
-      tooltip.dataset.side = side;
+      if (tooltip.dataset.side !== side) tooltip.dataset.side = side;
       return;
     }
     hide();
@@ -436,6 +450,7 @@ export function createTooltip(anchor: HTMLElement, options: {
     content = next;
     // Preview document language can differ from the tooltip UI language.
     const language = doc.documentElement.dataset.meoTooltipLanguage ?? doc.documentElement.lang;
+    if (changed || tooltip.lang !== language) lastFit = undefined;
     if (tooltip.lang !== language) tooltip.lang = language;
     if (labelContent.data !== content.text) labelContent.data = content.text;
     if (shortcut.textContent !== (content.shortcut ?? '')) shortcut.textContent = content.shortcut ?? '';
@@ -744,8 +759,13 @@ export function bindTooltips(root: HTMLElement, options: {
   root.addEventListener('pointerdown', event => { hoverReadyUntil = 0; activeTooltip?.pointerDown(event); }, { capture: true, signal: events.signal });
   root.addEventListener('keydown', event => { if (event.key === 'Escape' || event.key === 'Tab') { hoverReadyUntil = 0; activeTooltip?.hide(); } }, { capture: true, signal: events.signal });
   view.addEventListener('blur', () => { pointer = undefined; linkModifier = false; hoverReadyUntil = 0; activeTooltip?.hide(); }, { signal: events.signal });
-  view.addEventListener('scroll', () => activeTooltip?.reposition(), { capture: true, passive: true, signal: events.signal });
-  view.addEventListener('resize', () => activeTooltip?.reposition(), { signal: events.signal });
+  // Each visible hint already watches its own window. Only forward changes
+  // across frames (for example, when the parent clips a Preview hint).
+  const repositionAcrossFrames = () => {
+    if (activeTooltip && activeTooltip.view !== view) activeTooltip.reposition();
+  };
+  view.addEventListener('scroll', repositionAcrossFrames, { capture: true, passive: true, signal: events.signal });
+  view.addEventListener('resize', repositionAcrossFrames, { signal: events.signal });
   scan(root);
   return {
     dismiss() {

@@ -134,6 +134,32 @@ try {
     assert.equal(direct.side, 'left'); assert.equal(direct.right, 368, 'explicit pointer positioning and direction override metadata');
     await move(390, 450);
     assert.equal((await hint()).right, 378, 'direct components also follow pointer movement');
+    const measurements = await surface.evaluate(async () => {
+      const control = (window as any).__direct;
+      const original = Range.prototype.getBoundingClientRect;
+      let reads = 0;
+      Range.prototype.getBoundingClientRect = function() {
+        if (this.startContainer.parentElement?.classList.contains('meo-tooltip-text')) reads++;
+        return original.call(this);
+      };
+      try {
+        control.setContent({ kind: 'link', text: 'https://example.test/path' });
+        const initial = reads;
+        for (let i = 1; i <= 5; i++) {
+          scrollTo(0, i * 2);
+          await new Promise(requestAnimationFrame);
+        }
+        const stable = reads - initial;
+        const label = document.querySelector<HTMLElement>('.meo-tooltip.is-visible .meo-tooltip-text')!;
+        label.style.fontSize = '15px';
+        window.dispatchEvent(new Event('scroll'));
+        const resized = reads - initial - stable;
+        control.setContent({ kind: 'link', text: 'https://example.test/next' });
+        return { initial, stable, resized, changed: reads - initial - stable - resized };
+      } finally { Range.prototype.getBoundingClientRect = original; scrollTo(0, 0); }
+    });
+    assert.ok(measurements.initial > 0 && measurements.resized > 0 && measurements.changed > 0, JSON.stringify(measurements));
+    assert.equal(measurements.stable, 0, 'Moving an unchanged link hint must not remeasure each glyph');
     await surface.evaluate(() => (window as any).__direct.dispose());
     assert.equal(await surface.$('.meo-tooltip.is-visible'), null, 'disposal removes the active hint');
 

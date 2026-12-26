@@ -558,8 +558,10 @@ while the renderer is busy.
 `scripts/test-tooltip-pointer-position.ts` checks the shared component and delegated
 binding in both languages and themes, including Preview iframe coordinates,
 continuous movement, boundary fitting, scroll dismissal, keyboard fallback and
-menu avoidance. It also verifies clipped outline and completion text outside the
-list on the right/left, row alignment, explicit direction precedence and fallback
+menu avoidance. A visible link hint must reuse its glyph measurements while
+scrolling and measure again after a font or content change. The test also checks
+clipped outline and completion text on either side of the list, row alignment,
+explicit direction precedence and fallback
 when neither side fits. It runs in the targeted appearance and release browser gates.
 The production tooltip check also reveals a clipped heading beside the real outline.
 Production split-view alignment and floating table header checks verify ordinary
