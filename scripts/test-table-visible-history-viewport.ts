@@ -71,6 +71,126 @@ async function checkEdgeHistory(page: import('puppeteer-core').Page, large: bool
   }
 }
 
+async function checkNativeCellHistory(page: import('puppeteer-core').Page, large: boolean) {
+  await page.setViewport({ width: 1000, height: 500, deviceScaleFactor: 1 });
+  const prefix = 'Reading paragraph.\n'.repeat(large ? 12_000 : 80) + '\n';
+  const first = prefix.split('\n').length + 2;
+  const body = Array.from({ length: 55 }, (_, i) => `Item ${i}`).join('<br>');
+  const text = prefix + `| Name | Notes |\n| --- | --- |\n| A | ${body} |\n| B | Other |\n\n` + 'After.\n'.repeat(40);
+  await page.evaluate(({ text, first }) => {
+    const w = window as any;
+    w.__tableHistoryEditor.destroy();
+    w.__tableHistoryEditor = w.EmbeddedInputViewportHarness.createEditor({
+      parent: document.getElementById('app')!, text, initialMode: 'live', onApplyChanges() {}
+    });
+    w.__tableHistoryEditor.scrollToLine(first, 'center');
+  }, { text, first });
+  const cell = (line: number) => `.meo-md-html-table:not(.meo-md-html-table-sticky-table) tr[data-source-line-number="${line}"] textarea[data-table-col="1"]`;
+  await page.waitForSelector(cell(first), { visible: true });
+  await waitForFrames(page);
+  await page.evaluate(() => (window as any).__tableHistoryEditor.whenVisiblePresentationReady(1200));
+  const offset = await page.$eval(cell(first), el => {
+    const input = el as HTMLTextAreaElement;
+    const offset = input.value.indexOf('Item 9') + 4;
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(offset, offset);
+    return offset;
+  });
+  await page.keyboard.type('X');
+  await page.evaluate(() => (window as any).__tableHistoryEditor.commitTransientEdits());
+  await waitForFrames(page);
+  const selectOther = async (label: string, held: boolean) => {
+    const other = `tr[data-source-line-number="${first + 1}"] td[data-table-col="1"]`;
+    const deltaY = await page.$eval(other, el => {
+      const scroller = (window as any).__tableHistoryEditor.view.scrollDOM;
+      return el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 350;
+    });
+    await page.mouse.move(740, 230);
+    await page.mouse.wheel({ deltaY });
+    await page.waitForSelector('.meo-md-html-table-sticky-chrome.is-visible', { visible: true });
+    await page.waitForFunction(selector => {
+      const rect = document.querySelector(selector)?.getBoundingClientRect();
+      return rect && rect.top > 100 && rect.bottom < window.innerHeight;
+    }, { timeout: 4000 }, other);
+    await waitForFrames(page);
+    if (held) {
+      const { x, y } = await page.$eval(other, el => el.getBoundingClientRect().toJSON());
+      await page.mouse.move(x + 18, y + 12);
+      await page.mouse.down();
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      assert.ok(await page.evaluate(() => document.activeElement instanceof HTMLTableElement), label + ': pending text hit');
+      return;
+    }
+    await page.click(other, { offset: { x: 18, y: 12 } });
+    await waitForFrames(page);
+    assert.deepEqual(await page.$eval(cell(first + 1), el => {
+      const { state } = (window as any).__tableHistoryEditor.view;
+      return { active: document.activeElement === el, head: state.doc.lineAt(state.selection.main.head).number,
+        sticky: !!document.querySelector('.meo-md-html-table-sticky-chrome.is-visible') };
+    }), { active: true, head: first + 1, sticky: true }, label + ' must start in another cell below a sticky header');
+  };
+  for (const route of ['native', 'browser', 'beforeinput', 'held']) for (const command of ['undo', 'redo'] as const) {
+    const label = `${large ? 'large' : 'ordinary'} ${route} ${command}`;
+    await selectOther(label, route === 'held');
+    const caretOffset = offset + (command === 'undo' ? 0 : 1);
+    await page.evaluate(({ first, caretOffset }) => {
+      const w = window as any, view = w.__tableHistoryEditor.view, before = view.state.doc;
+      const observation = w.__cellReplay = { frames: 0, invalid: [] as unknown[], frame: 0 };
+      const sample = () => {
+        observation.frame = requestAnimationFrame(sample);
+        if (view.state.doc === before) return;
+        const input = document.activeElement as HTMLTextAreaElement;
+        const caret = input.parentElement?.querySelector('.meo-md-table-source-caret')?.getBoundingClientRect();
+        const header = document.querySelector('.meo-md-html-table-sticky-chrome.is-visible')?.getBoundingClientRect();
+        const viewport = view.scrollDOM.getBoundingClientRect();
+        const line = view.state.doc.lineAt(view.state.selection.main.head).number;
+        const row = Number(input.closest('tr')?.dataset.sourceLineNumber);
+        observation.frames++;
+        if (line !== first || row !== first || input.dataset.tableCol !== '1' || input.selectionStart !== caretOffset
+          || input.selectionEnd !== caretOffset || !caret || caret.top < (header?.bottom ?? viewport.top) - 1
+          || caret.bottom > viewport.bottom + 1) {
+          observation.invalid.push({ line, row, offset: input.selectionStart, top: caret?.top, header: header?.bottom });
+        }
+      };
+      sample();
+    }, { first, caretOffset });
+    if (route === 'held') {
+      assert.ok(await page.evaluate(cmd => (window as any).__tableHistoryEditor[cmd](), command));
+      await waitForFrames(page, 3);
+      await page.mouse.up();
+    } else if (route === 'browser') {
+      // Dispatch the browser editing command itself, without the editor's Ctrl+Z/Y binding.
+      await page.keyboard.press(command === 'undo' ? 'z' : 'y', { commands: [command === 'undo' ? 'Undo' : 'Redo'] });
+    } else assert.ok(await page.evaluate(({ route, command }) => route === 'native' ? document.execCommand(command)
+      : !document.activeElement!.dispatchEvent(new InputEvent('beforeinput', {
+        bubbles: true, cancelable: true, inputType: command === 'undo' ? 'historyUndo' : 'historyRedo'
+      })), { route, command }), label + ' must be handled');
+    await waitForFrames(page);
+    const expected = command === 'undo' ? text : text.replace('Item 9', 'ItemX 9');
+    const info = await page.evaluate(expected => {
+      const observation = (window as any).__cellReplay;
+      cancelAnimationFrame(observation.frame);
+      const { state, scrollDOM } = (window as any).__tableHistoryEditor.view;
+      const active = document.activeElement as HTMLTextAreaElement;
+      const viewport = scrollDOM.getBoundingClientRect();
+      const header = document.querySelector('.meo-md-html-table-sticky-chrome.is-visible')?.getBoundingClientRect();
+      const caret = active.parentElement?.querySelector('.meo-md-table-source-caret')?.getBoundingClientRect();
+      return {
+        observed: observation.frames > 0, invalid: observation.invalid,
+        content: state.doc.toString() === expected, head: state.doc.lineAt(state.selection.main.head).number,
+        row: Number(active.closest('tr')?.dataset.sourceLineNumber), col: active.dataset.tableCol,
+        editing: document.querySelectorAll('.meo-md-html-table-cell-content.is-editing').length,
+        offset: active.selectionStart, visible: !!caret && caret.top >= (header?.bottom ?? viewport.top) - 1
+          && caret.bottom <= viewport.bottom + 1
+      };
+    }, expected);
+    assert.deepEqual(info, { observed: true, invalid: [], content: true, head: first, row: first, col: '1', editing: 1,
+      offset: caretOffset, visible: true }, label);
+  }
+  await page.keyboard.type('Y');
+  assert.ok(await page.evaluate(() => (window as any).__tableHistoryEditor.getTextForSave()) === text.replace('Item 9', 'ItemXY 9'));
+}
+
 async function main(): Promise<void> {
   const build = await Bun.build({
     entrypoints: [path.join(repoRoot, 'scripts', 'test-live-embedded-input-viewport-entry.ts')],
@@ -376,7 +496,10 @@ async function main(): Promise<void> {
       })}`);
     }
 
-    for (const large of [false, true]) for (const height of [600, 152]) await checkEdgeHistory(page, large, height);
+    for (const large of [false, true]) {
+      await checkNativeCellHistory(page, large);
+      for (const height of [600, 152]) await checkEdgeHistory(page, large, height);
+    }
     console.log('Visible and distant table history passed at both document edges in ordinary, large and short viewports');
   } catch (error) {
     primaryError = error;

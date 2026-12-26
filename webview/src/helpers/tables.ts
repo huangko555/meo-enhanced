@@ -59,7 +59,7 @@ import { nativeInputViewportReference } from '../editor/nativeInputViewport';
 import { commitObservedEditorSize, flushEditorLayout } from '../editor/layoutMeasurement';
 import { editorViewportBounds } from '../editor/editorViewportBounds';
 import { preserveTableColumnResizeLayout } from './tableColumnResizeViewport';
-import { changedDocumentRange } from './historyCommands';
+import { changedDocumentRange, consumeEditorHistoryCommand } from './historyCommands';
 import { createOpenLinkButton, createPendingLinkIcon } from './linkOpenButton';
 import { MARKDOWN_TAG_PATTERN, collectHexColorRangesFromText, isHexColorLikeLiteral } from '../../../src/shared/hexColorSwatches';
 import { createColorSwatchElement, createInteractiveColorSwatchElement } from './colorSwatches';
@@ -3277,6 +3277,14 @@ export function endTableCellEditing(view: EditorView): void {
   }
 }
 
+/** A newer navigation owns focus even if the host lost the matching pointerup. */
+export function cancelTablePointerSelection(view: EditorView): void {
+  for (const widget of mountedTableWidgets.get(view) ?? []) {
+    const { phase } = widget.cellSelection.snapshot();
+    if (phase === 'text-candidate' || phase === 'dragging') widget.cancelPointerSelection?.();
+  }
+}
+
 /** Retain only the old visual layer while focus moves to a deferred destination. */
 export function holdActiveTableCellPresentation(view: EditorView): (() => void) | undefined {
   const active = view.dom.ownerDocument.activeElement;
@@ -3526,6 +3534,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
   domRefs: DomRefs | null;
   cleanupFns: (() => void)[];
   cellSelection: TableCellSelection;
+  cancelPointerSelection: (() => void) | null = null;
   cellInteraction: TableCellInteraction;
   private heldCellPresentation: { input: HTMLTextAreaElement; pointerId: number | null } | null = null;
   private linePresentation: TableCellLinePresentation | null = null;
@@ -4923,6 +4932,13 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     };
 
     const feedback = tableSelectionDrag(table, 'cells', moveSelection);
+    this.cancelPointerSelection = () => {
+      feedback.stop();
+      cancelOutsidePointerExit();
+      pendingTableSwitchPointerId = null;
+      this.releaseCellPresentation();
+      this.clearSelection('external');
+    };
     const onPointerMove = (event: PointerEvent) => {
       if (!this.cellSelection.ownsPointer(event.pointerId)) return;
       moveSelection(event);
@@ -5202,6 +5218,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
     this.cleanupFns.push(() => {
       lifetime.abort();
       cancelOutsidePointerExit();
+      this.cancelPointerSelection = null;
       pendingTableSwitchPointerId = null;
       this.heldCellPresentation = null;
     });
@@ -6271,6 +6288,39 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
 
   cellDiagnostics(rowIndex: number, colIndex: number): TableCellDiagnostics[] {
     return this.tableData.diagnostics?.[rowIndex]?.[colIndex] ?? [];
+  }
+
+  wireTableHistory(table: HTMLTableElement) {
+    const onHistory = (event: Event) => {
+      if (!(event instanceof InputEvent) || (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo')) return;
+      const input = event.target, view = this.view;
+      if (!(input instanceof HTMLTextAreaElement) || !view || this.destroyed || event.isComposing || this.composition.active) return;
+      event.stopPropagation();
+      if (event.type === 'beforeinput') {
+        // A trusted browser command must advance its own undo cursor or the
+        // matching Redo will never be delivered. Consume it once, at input.
+        // A dispatched beforeinput has no browser default action to wait for.
+        if (event.isTrusted || !event.cancelable || event.defaultPrevented) return;
+        event.preventDefault();
+      } else {
+        // Chromium can send only input, rewriting a *previous* cell even when
+        // another row has focus. Discard that native mutation before the draft
+        // and symbol handlers can record it as a new edit. The document history
+        // owns the operation, including its selection and viewport.
+        const row = Number(input.dataset.tableRow), col = Number(input.dataset.tableCol);
+        const draft = this.cellInteraction.snapshot().pending.find(edit => edit.row === row && edit.col === col);
+        const range = tableCellSourceRangeForInput(view, input);
+        if (draft) input.value = draft.value;
+        else if (range) input.value = tableCellSourceToEditorValue(view.state.doc.sliceString(range.from, range.to));
+      }
+      consumeEditorHistoryCommand(view, event.inputType === 'historyUndo' ? 'undo' : 'redo');
+    };
+    table.addEventListener('beforeinput', onHistory, true);
+    table.addEventListener('input', onHistory, true);
+    this.cleanupFns.push(() => {
+      table.removeEventListener('beforeinput', onHistory, true);
+      table.removeEventListener('input', onHistory, true);
+    });
   }
 
   wireInput(input: HTMLTextAreaElement, rowEl: HTMLTableRowElement, rowInputs: HTMLTextAreaElement[], container: HTMLElement, rowIndex: number, colIndex: number) {
@@ -7818,6 +7868,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       table.removeEventListener('meo-table-column-width-projected', onColumnWidthProjected);
     });
     this.edgeMenus?.refresh();
+    this.wireTableHistory(table);
     this.wireTableSelection(table);
     this.pendingResizeRows = true;
     this.scheduleLayout({ resizeRows: true });

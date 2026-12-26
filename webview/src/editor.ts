@@ -142,6 +142,7 @@ import {
   mountedTableStatisticsSelection,
   commitPendingTableEdits,
   pendingTableDraftProjectionChanges,
+  cancelTablePointerSelection,
   endTableCellEditing,
   holdActiveTableCellPresentation,
   restoreTablePointerSelection,
@@ -1593,6 +1594,10 @@ function* createEditorSteps({
   };
 
   const requestEditorHistoryReplay = async (direction: EditorHistoryDirection): Promise<boolean> => {
+    // Retire the old press at request time, before queued history can run
+    // behind a newer gesture. A blur by itself still preserves that press.
+    tablePointerFocus = null;
+    cancelTablePointerSelection(view);
     const runtime = editorHistoryRuntime;
     const result = await runtime?.dispatch({ type: 'requestReplay', direction });
     if (result === true) await runtime?.whenSettled();
