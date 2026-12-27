@@ -6,6 +6,9 @@ Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ## 0.4.18
 
 - Reduced pauses when scrolling through images and tables. Fixed jumps during middle-click autoscroll on Windows and restored scrolling over image and table controls.
+- Live mode keeps empty links and other invisible markup editable in place. Links with no label show their destination when available. Otherwise, dimmed source text marks content that would disappear, including inside table cells.
+- Undo and redo return to the edited table cell and reveal the change below the sticky header. Navigation keys stay in row and column menus opened with the mouse.
+- The toolbar and Insert menu disable actions that cannot apply to the current selection, including inserting a table inside a cell.
 - In split view, Source and Preview stay in sync near the end of documents with long, wrapped lines. Jumping to a distant heading in Live mode now shows its formatting immediately.
 - Drag a table’s row or column handle to select a range in Live mode. Release to open the menu for that range, or press Esc to cancel.
 - See how many rows and columns you’ve selected as you drag. Tables scroll automatically near the edges, even when the starting cell or selection extends beyond the visible area.
