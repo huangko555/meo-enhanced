@@ -1872,9 +1872,9 @@ document.addEventListener('pointerdown', (event) => {
   }
 }, true);
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !event.defaultPrevented && !toolbarOverflowSection.hidden) {
+  if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && !toolbarOverflowSection.hidden) {
     setToolbarOverflowVisible(false);
-    toolbarOverflowIndicator.focus();
+    toolbarOverflowIndicator.focus({ preventScroll: true });
   }
 });
 
@@ -5566,6 +5566,18 @@ function receiveHostMessage(input: unknown): void {
 
 window.addEventListener('keydown', (event) => {
   if (versionHistory.isOpen()) return;
+  // Pointer-opened toolbar panels leave focus in the editor. Dismiss the
+  // panel before a cell or block handles Escape as a request to stop editing.
+  // Keys inside the toolbar still belong to its nested menus and inputs.
+  if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229
+    && (!moreToolsPanel.hidden || !toolbarOverflowSection.hidden) && previewOptionsPanel.hidden
+    && event.target instanceof Node && editorHost.contains(event.target)) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!moreToolsPanel.hidden) setMoreToolsVisible(false);
+    else setToolbarOverflowVisible(false);
+    return;
+  }
   // Preview has already offered these forwarded keys to global MEO commands.
   // Replaying them here could reach the Source editor behind a side Preview.
   if (event.target instanceof HTMLIFrameElement && event.target.classList.contains('preview-frame')) return;

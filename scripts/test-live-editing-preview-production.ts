@@ -90,6 +90,21 @@ async function checkFormatTargets(large: boolean, layout: 'compact' | 'full') {
     assert.equal(await page.$eval('.editor-host .cm-content', el => (el as any).cmTile.root.view.state.doc.toString()), text);
     await page.click(cell + ' .meo-md-html-table-cell-preview');
     await page.$eval(cell + ' textarea', el => el.setSelectionRange(1, 2));
+    const dismissFromCell = async (trigger: string, panel: string) => {
+      await page.waitForSelector(trigger, { visible: true });
+      await page.click(trigger);
+      await page.waitForSelector(panel, { visible: true });
+      assert.ok(await page.$(cell + ' textarea:focus'), 'Pointer-opened toolbar keeps the native edit target');
+      await page.keyboard.press('Escape');
+      await frames(page, 3);
+      assert.ok(await page.$(panel + '[hidden]'), 'Escape must dismiss ' + panel + ' in ' + layout);
+      assert.deepEqual(await page.$eval(cell + ' textarea', el => [el === document.activeElement, el.selectionStart, el.selectionEnd]),
+        [true, 1, 2], 'Closing a toolbar popup preserves the cell and its selection');
+    };
+    await dismissFromCell('.more-tools-wrapper > button', '.more-tools-panel');
+    if (layout === 'full') await page.setViewport({ width: 670, height: 750 });
+    await dismissFromCell('.toolbar-overflow-indicator', '.toolbar-overflow-panel');
+    if (layout === 'full') await page.setViewport({ width: 1500, height: 750 });
     await expect([...blocked, 'image'], 'native cell');
     await page.hover(button('table'));
     await page.click(button('table'));
