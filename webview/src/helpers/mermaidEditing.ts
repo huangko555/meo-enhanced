@@ -165,14 +165,39 @@ export const mermaidEditingStateField = StateField.define<MermaidEditingState>({
   }
 });
 
+function editingPreviewAt(view: EditorView, anchor: number) {
+  return view.dom.querySelector<PreviewElement>(`.meo-mermaid-editing-preview[data-meo-mermaid-anchor="${anchor}"]`);
+}
+
+function renderingPreview(root: PreviewElement) {
+  return root.dataset.meoMermaidRendering === 'true' || !!root.querySelector('[data-meo-mermaid-rendering="true"]');
+}
+
+/** Opening a split can finish painting without another editor update. Only
+ * subscribe when a reading pass actually encountered the rendering gate. */
+export function resumeAfterMermaidPresentation(view: EditorView, resume: () => void): void {
+  const anchor = view.state.field(mermaidEditingStateField, false)?.activeAnchor;
+  const root = anchor == null ? null : editingPreviewAt(view, anchor);
+  if (!root || root.readingObserver || !renderingPreview(root)) return;
+  const observer = new MutationObserver(() => {
+    if (renderingPreview(root)) return;
+    observer.disconnect();
+    delete root.readingObserver;
+    const current = view.state.field(mermaidEditingStateField, false)?.activeAnchor;
+    if (current != null && editingPreviewAt(view, current) === root) resume();
+  });
+  root.readingObserver = observer;
+  observer.observe(root, { subtree: true, attributeFilter: ['data-meo-mermaid-rendering'] });
+}
+
 /** A pending diagram delays source refresh only while that edit session owns
  * presentation. A completed navigation must not wait on the retired preview. */
 export const mermaidEditingReadiness = liveInputDerivedWorkReadiness.of((state, view) => {
   const editing = state.field(mermaidEditingStateField, false), anchor = editing?.activeAnchor;
   if (!view || anchor == null) return true;
-  const root = view.dom.querySelector<PreviewElement>(`.meo-mermaid-editing-preview[data-meo-mermaid-anchor="${anchor}"]`);
+  const root = editingPreviewAt(view, anchor);
   if (!root) return true;
-  if (root.dataset.meoMermaidRendering === 'true' || root.querySelector('[data-meo-mermaid-rendering="true"]')) return false;
+  if (renderingPreview(root)) return false;
   const preview = root.mermaidPreview;
   if (!preview || preview.sourceDoc === state.doc || editing?.activeTo == null || editing.activeTo - anchor > 32_768) return true;
   // Text changes before the local paint checkpoint installs DOM wait markers.
@@ -530,6 +555,7 @@ export function addMermaidToolbar(
 }
 
 type PreviewElement = HTMLElement & {
+  readingObserver?: MutationObserver;
   mermaidPreview?: { widget: GraphDiagramWidget; timer?: number; waiting?: object; lastUpdateAt?: number; sourceDoc?: EditorState['doc']; source: string; startLine: number; endLine: number; viewport: MermaidViewportState };
 };
 /** The same preview action is used in document flow and opaque floating chrome. */
@@ -723,6 +749,8 @@ export class MermaidSourcePreviewWidget extends UiLanguageSensitiveWidget {
     return true;
   }
   destroy(root: PreviewElement): void {
+    root.readingObserver?.disconnect();
+    delete root.readingObserver;
     clearTimeout(root.mermaidPreview?.timer);
     root.mermaidPreview?.widget.destroy();
     delete root.mermaidPreview;

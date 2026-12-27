@@ -201,10 +201,11 @@ try {
         return { svg: `<svg width="180" height="80" data-source="${encodeURIComponent(source)}"></svg>` };
       }
     };
-    const waitFor = async (predicate: () => boolean) => {
+    const waitFor = async (phase: string, predicate: () => boolean) => {
       const deadline = performance.now() + 3000;
       while (!predicate()) {
-        if (performance.now() > deadline) throw new Error('Mermaid foreground priority did not settle');
+        if (performance.now() > deadline) throw new Error('Mermaid foreground priority did not settle: '
+          + JSON.stringify({ phase, backgroundCalls, order }));
         await new Promise(resolve => setTimeout(resolve, 10));
       }
     };
@@ -214,17 +215,18 @@ try {
         + 'Ordinary paragraph\n\n'.repeat(100) + '```mermaid\nBACKGROUND\n```'
     });
     try {
-      await waitFor(() => Boolean(document.querySelector('.meo-mermaid-block svg')));
+      await waitFor('reading diagram', () => Boolean(document.querySelector('.meo-mermaid-block svg')));
       document.querySelector<HTMLButtonElement>('.meo-mermaid-mode-btn')!.click();
-      await waitFor(() => Boolean(document.querySelector('.meo-mermaid-editing-preview .meo-mermaid-svg-wrapper > svg')) && backgroundCalls > 0);
+      await waitFor('editing preview and initial background attempt', () =>
+        Boolean(document.querySelector('.meo-mermaid-editing-preview .meo-mermaid-svg-wrapper > svg')) && backgroundCalls > 0);
       const block = document.querySelector('.meo-mermaid-editing-preview') as any;
       const inner = editor.view;
       const from = inner.state.doc.toString().indexOf('Foreground') + 'Foreground'.length;
       editStart = performance.now();
       inner.dispatch({ changes: { from, insert: '1' } });
-      await waitFor(() => block.querySelector('.meo-mermaid-svg-wrapper > svg')?.getAttribute('data-source')?.includes('Foreground1') ?? false);
+      await waitFor('visible edit', () => block.querySelector('.meo-mermaid-svg-wrapper > svg')?.getAttribute('data-source')?.includes('Foreground1') ?? false);
       const readyMs = Math.round(performance.now() - editStart);
-      await waitFor(() => backgroundCalls >= 2);
+      await waitFor('background retry', () => backgroundCalls >= 2);
       return { order, readyMs };
     } finally { editor.destroy(); }
   });

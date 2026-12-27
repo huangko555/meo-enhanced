@@ -195,6 +195,42 @@ try {
           .querySelector('.meo-export-math-display.meo-reading-size-held');
       });
 
+      stage = 'a busy reading frame cannot finish a native gesture';
+      const delayed = approach.replace('x_{approach}', 'x_{delayed}');
+      await render(delayed, exportRuntime.renderPreviewDocument({ markdownText: delayed, sourceDocumentPath: 'C:/formula-delayed.md', uiLanguage: 'en' }));
+      await page.evaluate(() => {
+        const scope = window as any, controller = scope.__previewController;
+        const doc = controller.host.querySelector('iframe').contentDocument as Document;
+        const formula = doc.querySelector('.meo-export-math-display')!;
+        let trusted = false;
+        doc.addEventListener('wheel', event => { trusted = event.isTrusted; }, { passive: true, once: true });
+        scope.__busyWheel = null;
+        const observer = new MutationObserver(() => {
+          if (!formula.classList.contains('meo-reading-size-held')) return;
+          observer.disconnect();
+          const entered = controller.isViewportInteracting();
+          // Simulate a first paint that outlasts the entire quiet period.
+          const until = performance.now() + 280;
+          while (performance.now() < until) { /* controlled layout */ }
+          const held = controller.isViewportInteracting();
+          let frames = 0;
+          const sample = () => {
+            if (formula.classList.contains('meo-reading-size-held') && ++frames < 8) requestAnimationFrame(sample);
+            else scope.__busyWheel = { trusted, entered, held, frames };
+          };
+          requestAnimationFrame(sample);
+        });
+        observer.observe(formula, { attributeFilter: ['class'] });
+      });
+      await page.mouse.wheel({ deltaY: 720 });
+      await page.waitForFunction(() => !!(window as any).__busyWheel);
+      assert.deepEqual(await page.evaluate(() => (window as any).__busyWheel),
+        { trusted: true, entered: true, held: true, frames: 8 }, 'Allow native scrolling to resume after a busy paint');
+      await page.waitForFunction(() => {
+        const controller = (window as any).__previewController;
+        return !controller.isViewportInteracting() && !controller.host.querySelector('iframe').contentDocument.querySelector('.meo-reading-size-held');
+      });
+
       stage = 'bounded visible formula batches';
       const empty = 'A fresh formula surface.';
       await render(empty, exportRuntime.renderPreviewDocument({ markdownText: empty, sourceDocumentPath: 'C:/formula-batch.md', uiLanguage: 'en' }));

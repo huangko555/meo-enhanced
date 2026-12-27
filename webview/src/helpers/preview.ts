@@ -1101,8 +1101,53 @@ export function createPreviewController({
   const activePreviewScrollbarPointers = new Set<number>();
   let previewScrollRange: ReturnType<typeof createPreviewScrollRange> | null = null;
   let previewGestureUntil = 0;
+  let gestureTimer: number | null = null;
+  let gestureFrame: number | null = null;
   const middleClick = new MiddleClickScroll();
-  const isViewportInteracting = () => !host.hidden && (activePreviewPointers.size > 0 || performance.now() < previewGestureUntil);
+  const isViewportInteracting = () => !host.hidden && (activePreviewPointers.size > 0 || previewGestureUntil > 0);
+  const resetPreviewGesture = () => {
+    if (gestureTimer !== null) window.clearTimeout(gestureTimer);
+    if (gestureFrame !== null) window.cancelAnimationFrame(gestureFrame);
+    gestureTimer = gestureFrame = null;
+    previewGestureUntil = 0;
+  };
+  // A long diagram layout can outlast the quiet period in a single task.
+  // Confirm idle on a frame after native scroll delivery before releasing
+  // reading heights. Continuous input only moves the existing deadline.
+  const checkPreviewGesture = () => {
+    const remaining = previewGestureUntil - performance.now();
+    if (remaining > 0) {
+      gestureTimer = window.setTimeout(checkPreviewGesture, Math.ceil(remaining));
+      return;
+    }
+    gestureTimer = null;
+    gestureFrame = window.requestAnimationFrame(time => {
+      gestureFrame = null;
+      if (time < previewGestureUntil) { checkPreviewGesture(); return; }
+      previewGestureUntil = 0;
+      if (!disposed && !host.hidden && activeFrameDocument && readingWork.hasPending()) {
+        armViewportHighlight(activeFrameDocument);
+      }
+    });
+  };
+  const extendPreviewGesture = () => {
+    previewGestureUntil = performance.now() + 250;
+    if (gestureTimer === null && gestureFrame === null) checkPreviewGesture();
+  };
+  const preserveGestureThroughPaint = () => {
+    if (!previewGestureUntil || gestureFrame !== null) return;
+    // Painting a newly held SVG/formula may stall frame delivery. Exclude
+    // just this frame from the existing quiet period, once per batch. A new
+    // input or native scroll supersedes it with its own deadline.
+    const deadline = previewGestureUntil, start = performance.now();
+    if (gestureTimer !== null) window.clearTimeout(gestureTimer);
+    gestureTimer = null;
+    gestureFrame = window.requestAnimationFrame(() => {
+      gestureFrame = null;
+      if (previewGestureUntil === deadline) previewGestureUntil += performance.now() - start;
+      checkPreviewGesture();
+    });
+  };
   // Geometry ahead of the screen cannot move its reading witness. Updates to
   // visible/preceding content wait for native motion instead of cancelling it
   // through a compensating scrollTop write. Preparation can still finish early.
@@ -1116,7 +1161,7 @@ export function createPreviewController({
       isPointerActive: () => activePreviewPointers.size > 0,
       afterGesture(document, operation) {
         readingWork.prepare(readingKeys.mermaid, () => { operation(); }, () => !isViewportInteracting());
-        armViewportHighlight(document, true);
+        armViewportHighlight(document);
       },
       async readWarmupSources(document, isCurrent) {
         const chunks = await previewViewport?.prepareReadingCache(isCurrent) ?? [];
@@ -1140,7 +1185,6 @@ export function createPreviewController({
   let paintFrame: number | null = null;
   let paintGeneration = 0;
   let highlightFrame: number | null = null;
-  let highlightTimer: number | null = null;
   let readingBatch = false;
   const readingKeys = { math: {}, actions: {}, blocks: {}, code: {}, readable: {}, resources: {}, mermaid: {} };
   const readingCodeProjectionKey = {};
@@ -1194,9 +1238,7 @@ export function createPreviewController({
   };
   const cancelHighlightFrame = () => {
     if (highlightFrame !== null) window.cancelAnimationFrame(highlightFrame);
-    if (highlightTimer !== null) window.clearTimeout(highlightTimer);
     highlightFrame = null;
-    highlightTimer = null;
     readingWork.cancel();
   };
   const enqueueReadingCommit = (frameDocument: Document, mutate: () => void,
@@ -1206,7 +1248,7 @@ export function createPreviewController({
     const current = () => !disposed && generation === frameGeneration && activeFrameDocument === frameDocument;
     const ready = readingWork.commit(() => { if (current()) { mutate(); sourceMapDirty = true; } },
       reason => { if (current()) cancelled?.(reason); }, canCommit ?? (() => !isViewportInteracting()));
-    armViewportHighlight(frameDocument, true);
+    armViewportHighlight(frameDocument);
     return ready;
   };
   const withReadingHeights = (frameDocument: Document, elements: readonly HTMLElement[], mutate: () => void) => {
@@ -1226,7 +1268,10 @@ export function createPreviewController({
     } };
     try { mutate(); }
     catch (error) { release(); throw error; }
-    if (held.length) void enqueueReadingCommit(frameDocument, release, release, () => !isViewportInteracting());
+    if (held.length) {
+      preserveGestureThroughPaint();
+      void enqueueReadingCommit(frameDocument, release, release, () => !isViewportInteracting());
+    }
   };
   const commitMermaidReading = (frameDocument: Document, mutate: () => void, elements?: readonly HTMLElement[]) =>
     enqueueReadingCommit(frameDocument, () => {
@@ -1272,7 +1317,7 @@ export function createPreviewController({
         if (!more && chunks.length === 4) scheduleViewportHighlight(frameDocument, 'resources');
         return more;
       }, current);
-      armViewportHighlight(frameDocument, true);
+      armViewportHighlight(frameDocument);
     } catch (error) { if (current()) handleWindowError(error); }
     finally { if (preparingReadingDocument === frameDocument) preparingReadingDocument = null; }
   };
@@ -1311,11 +1356,10 @@ export function createPreviewController({
     if (hasBoundedPreviewResources(frameDocument)) {
       for (const step of kind ? [kind] : Object.keys(readingKeys) as ReadingKind[]) requestReadingWork(frameDocument, step, ready);
     } else if (!kind || kind === 'mermaid') requestReadingWork(frameDocument, 'mermaid', ready);
-    armViewportHighlight(frameDocument, true);
+    armViewportHighlight(frameDocument);
   };
-  const armViewportHighlight = (frameDocument: Document, wake = false) => {
-    if (wake && highlightTimer !== null) { window.clearTimeout(highlightTimer); highlightTimer = null; }
-    if (highlightFrame !== null || highlightTimer !== null || readingBatch) return;
+  const armViewportHighlight = (frameDocument: Document) => {
+    if (highlightFrame !== null || readingBatch) return;
     highlightFrame = window.requestAnimationFrame(() => {
       highlightFrame = null;
       if (!disposed && activeFrameDocument === frameDocument && !host.hidden) {
@@ -1327,14 +1371,6 @@ export function createPreviewController({
         }
         if (hasBoundedPreviewResources(frameDocument) || readingWork.hasPending()) {
           if (readingWork.drain()) armViewportHighlight(frameDocument);
-          else if (readingWork.hasPending()) {
-            // New scroll/resource events wake immediately. Otherwise use the
-            // existing gesture deadline once, rather than polling every frame.
-            const remaining = previewGestureUntil - performance.now();
-            if (remaining > 0) highlightTimer = window.setTimeout(() => {
-              highlightTimer = null; armViewportHighlight(frameDocument);
-            }, Math.ceil(remaining) + 1);
-          }
           if (hasBoundedPreviewResources(frameDocument)) return;
         }
         const moreMath = previewMathWork?.run() ?? false;
@@ -2247,7 +2283,7 @@ export function createPreviewController({
         middleClick.cancel();
         activePreviewPointers.clear();
         activePreviewScrollbarPointers.clear();
-        previewGestureUntil = 0;
+        resetPreviewGesture();
         previewScrollRange?.dispose();
         previewScrollRange = null;
       }
@@ -2389,7 +2425,7 @@ export function createPreviewController({
         // Native smooth motion continues after its last wheel packet. Keep
         // window compensation off scrollTop until that motion has settled.
         const middleMovement = event.isTrusted && middleClick.direction() !== 0;
-        if (middleMovement || performance.now() < previewGestureUntil) previewGestureUntil = performance.now() + 250;
+        if (middleMovement || previewGestureUntil > 0) extendPreviewGesture();
         if (!disposed && activeFrameDocument === frameDocument) scheduleViewportHighlight(frameDocument);
         if (!disposed && activeFrameDocument === frameDocument) {
           onViewportChange?.();
@@ -2416,7 +2452,7 @@ export function createPreviewController({
             && pointer.clientX < (frameDocument.defaultView?.innerWidth ?? 0)) activePreviewScrollbarPointers.add(pointer.pointerId);
           previewScrollRange?.start(event as PointerEvent);
         }
-        previewGestureUntil = performance.now() + 250;
+        extendPreviewGesture();
         notifyViewportInteraction();
       };
       const finishPointer = (event: Event) => {
@@ -2424,8 +2460,8 @@ export function createPreviewController({
         if (event.type === 'pointercancel') previewScrollRange?.cancel((event as PointerEvent).pointerId);
         else previewScrollRange?.release((event as PointerEvent).pointerId,
           event.currentTarget === frameDocument.defaultView ? (event as PointerEvent).clientY : undefined);
-        if (activePreviewPointers.delete((event as PointerEvent).pointerId)) previewGestureUntil = performance.now() + 250;
-        if (readingWork.hasPending()) armViewportHighlight(frameDocument, true);
+        if (activePreviewPointers.delete((event as PointerEvent).pointerId)) extendPreviewGesture();
+        if (readingWork.hasPending()) armViewportHighlight(frameDocument);
       };
       for (const target of [frameDocument.defaultView, window]) {
         target?.addEventListener('pointerup', finishPointer, { capture: true, signal });
@@ -2433,9 +2469,9 @@ export function createPreviewController({
       }
       frameDocument.defaultView?.addEventListener('blur', () => {
         previewScrollRange?.cancel();
-        activePreviewPointers.clear(); previewGestureUntil = 0;
+        activePreviewPointers.clear(); resetPreviewGesture();
         activePreviewScrollbarPointers.clear();
-        if (readingWork.hasPending()) armViewportHighlight(frameDocument, true);
+        if (readingWork.hasPending()) armViewportHighlight(frameDocument);
       }, { signal });
       // Ownership follows gestures that can actually move the reading surface.
       // Selection/focus events may be browser-generated by a DOM replacement and
@@ -2579,7 +2615,7 @@ export function createPreviewController({
     middleClick.cancel();
     activePreviewPointers.clear();
     activePreviewScrollbarPointers.clear();
-    previewGestureUntil = 0;
+    resetPreviewGesture();
     previewTableLayout?.dispose();
     previewTableLayout = null;
     loadingFrameText = renderedText;
@@ -4187,7 +4223,7 @@ export function createPreviewController({
         middleClick.cancel();
         activePreviewPointers.clear();
         activePreviewScrollbarPointers.clear();
-        previewGestureUntil = 0;
+        resetPreviewGesture();
         previewMathObserver?.disconnect();
         previewMathObserver = null;
         previewMathWork = null;
@@ -4390,7 +4426,7 @@ export function createPreviewController({
       middleClick.cancel();
       activePreviewPointers.clear();
       activePreviewScrollbarPointers.clear();
-      previewGestureUntil = 0;
+      resetPreviewGesture();
       codeTypographyDocument = null;
       checkedCodeTypography = new WeakMap();
       typographyFallbackLines.clear();

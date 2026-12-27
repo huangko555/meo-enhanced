@@ -171,7 +171,7 @@ import type { GitBaselinePayload } from '../../src/protocol/git';
 import type { SelectionMenuState } from './helpers/selectionMenu';
 import {
   focusMermaidEditingOffset, finishMermaidEditing, getMermaidBlockMode, mermaidEditingStateField,
-  setMermaidLayoutEffect, setMermaidSearchRevealEffect
+  resumeAfterMermaidPresentation, setMermaidLayoutEffect, setMermaidSearchRevealEffect
 } from './helpers/mermaidEditing';
 import { mermaidPasteText, insertMermaidNewline, indentMermaidSource } from './helpers/mermaidSource';
 import {
@@ -3535,8 +3535,14 @@ function* createEditorSteps({
       && !view.compositionStarted && !viewportController.isScrollbarDragging()
       && !isLivePointerSelectionActive(view.state) && !isLiveInputDerivedWorkPending(view.state);
   };
+  const readingSurfaceReady = () => {
+    if (!isReadingPreparationActive() || !view.dom.isConnected) return false;
+    if (isLiveInputDerivedWorkReady(view.state, view)) return true;
+    resumeAfterMermaidPresentation(view, () => documentReadingPreparation?.schedule(view.state));
+    return false;
+  };
   const readPreparationWindow = () => {
-    if (!isReadingPreparationActive() || !view.dom.isConnected || !isLiveInputDerivedWorkReady(view.state, view)) return null;
+    if (!readingSurfaceReady()) return null;
     const bounds = editorViewportBounds(view);
     const range = readingPreparationRange(bounds.top - view.documentTop, bounds.bottom - view.documentTop, 'idle-cache');
     const from = view.lineBlockAtHeight(Math.max(0, range.from)).from;
@@ -3559,9 +3565,8 @@ function* createEditorSteps({
       afterUserScroll: operation => viewportController.afterUserScroll(operation),
       readContentWindow: readPreparationWindow,
       readWindow() {
-        if (!isReadingPreparationActive() || !view.dom.isConnected || !isLiveInputDerivedWorkReady(view.state, view)) return null;
-        if (!boundedEditorWork) return undefined;
-        return readPreparationWindow();
+        if (boundedEditorWork) return readPreparationWindow();
+        return readingSurfaceReady() ? undefined : null;
       }
     },
     {
