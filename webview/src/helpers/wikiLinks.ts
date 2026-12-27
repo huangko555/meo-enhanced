@@ -1,6 +1,7 @@
 import { StateField, RangeSetBuilder, EditorState, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 import { currentSyntaxTree, syntaxTreeChanged } from './markdownSyntax';
+import { hasVisibleInlineText } from './inlineSourceEditing';
 import { createWikiLinkResolutionTransport, type WikiLinkResolutionTransport } from '../adapters/wikiLinkResolutionTransport';
 import type { ResolvedWikiLinksResponse } from '../../../src/protocol/wikiLinkResolution';
 import { collectWikiReferences, parseWikiReference } from '../../../src/foundation/wikiReference';
@@ -228,7 +229,7 @@ export function parseWikiLinkData(state: EditorState, node: any): WikiLinkData |
     const aliasFrom = bounds.contentFrom + pipeOffset + 1;
     const alias = trimRange(state, aliasFrom, bounds.contentTo);
     target = trimRange(state, bounds.contentFrom, bounds.contentFrom + pipeOffset);
-    if (alias.from < alias.to) {
+    if (hasVisibleInlineText(content.slice(pipeOffset + 1))) {
       text = alias;
       hideFrom = bounds.contentFrom;
       hideTo = alias.from;
@@ -239,8 +240,8 @@ export function parseWikiLinkData(state: EditorState, node: any): WikiLinkData |
     }
   }
 
-  const hasTarget = target.from < target.to;
-  const hasText = text.from < text.to;
+  const hasTarget = hasVisibleInlineText(content.slice(0, pipeOffset < 0 ? content.length : pipeOffset));
+  const hasText = hasTarget && text.from < text.to;
   const reference = parseWikiReference(state.doc.sliceString(bounds.openFrom, bounds.closeTo));
   const rawTarget = reference?.target ?? (hasTarget ? state.doc.sliceString(target.from, target.to).trim() : '');
   const localTarget = normalizeWikiTarget(rawTarget);

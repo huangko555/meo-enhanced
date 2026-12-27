@@ -3,6 +3,13 @@ export interface InlineEditRange {
   readonly to: number;
 }
 
+export const unrenderedSourceClass = 'meo-md-unrendered-source';
+
+/** Check for an edit target without stripping characters or changing source offsets. */
+export function hasVisibleInlineText(text: string): boolean {
+  return /[^\s\p{Default_Ignorable_Code_Point}]/u.test(text);
+}
+
 export function inlineSourceContains(candidate: InlineEditRange, selection: InlineEditRange): boolean {
   return candidate.from <= selection.from && selection.to <= candidate.to;
 }

@@ -3753,10 +3753,6 @@ html[data-editor-appearance='dark'] .meo-tooltip-shortcut { background: rgba(255
   color: var(--meo-muted-foreground) !important;
 }
 
-.cm-editor.meo-mode-live .meo-md-wiki-empty-marker {
-  display: inline !important;
-}
-
 /* CodeMirror cursor buffers are <img> nodes and must not inherit document image chrome. */
 .cm-editor img.cm-widgetBuffer {
   min-width: 0 !important;
@@ -5209,8 +5205,12 @@ html[data-editor-appearance='light'] .cm-tooltip.meo-hex-color-adjustment {
   background: transparent;
 }
 
-.cm-editor .meo-md-html-invisible-source-text,
-.cm-editor .meo-md-html-invisible-source-text * {
+.cm-editor .meo-md-unrendered-source {
+  --meo-unrendered-source-color: var(--meo-token-comment-color, #676f7d);
+}
+
+.cm-editor :is(.meo-md-html-invisible-source-text, .meo-md-unrendered-source),
+.cm-editor :is(.meo-md-html-invisible-source-text, .meo-md-unrendered-source) :where(:not(.meo-search-match)) {
   color: var(--meo-token-comment-color, #676f7d) !important;
   -webkit-text-fill-color: currentColor !important;
   font-style: normal !important;

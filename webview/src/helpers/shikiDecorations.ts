@@ -313,6 +313,8 @@ function addTokenDecorations(
     }
     if (lang === 'meo-math') {
       // Markdown/quote marks must not override the exposed TeX token palette.
+      // Inactive, unrendered expressions use one subdued ink until editing starts.
+      style = style.replace(/^color:([^;]+)/, 'color:var(--meo-unrendered-source-color,$1)');
       style = ('font-style:normal;font-weight:var(--meo-font-source-weight);text-decoration:none;' + style)
         .split(';').map(rule => rule + ' !important').join(';') + ';-webkit-text-fill-color:currentColor !important';
     }

@@ -15,7 +15,7 @@ import { IterMode, type SyntaxNodeRef, type Tree } from '@lezer/common';
 import { markdownStructureIdentity, isCompleteMarkdownStructure } from '../editor/markdownStructure';
 import { invertedEffects, isolateHistory } from '@codemirror/commands';
 import { parseDocument } from 'htmlparser2';
-import type { ChildNode } from 'domhandler';
+import type { ChildNode, Element as HtmlElement } from 'domhandler';
 import { createElement, AlertTriangle } from 'lucide';
 import {
   getHtmlRootTagName,
@@ -42,6 +42,7 @@ import { createOpenLinkButton } from './linkOpenButton';
 import { isPrimaryModifierPointerClick } from '../editor/linkGesture';
 import { currentSyntaxTree, resolvedSyntaxTree, resolvedSyntaxTreeAt, visitMarkdownBlocks } from './markdownSyntax';
 import { indexOrderedSourceRanges, indexSourceRanges } from './sourceRangeIndex';
+import { hasVisibleInlineText, unrenderedSourceClass } from './inlineSourceEditing';
 import { getViewportController } from './viewportController';
 import { ImageWidget, disposeImagePresentations, resolveConfiguredImageSrc } from './images';
 import { getImagePresentationFactory, imagePresentationFactoryFacet } from '../editor/imagePresentation';
@@ -192,6 +193,27 @@ function isSupportedHtmlWithComments(source: string): boolean {
   return masked !== null && isSupportedHtmlSource(masked.source);
 }
 
+// A container may reserve space without painting anything. Its cells,
+// graphics, usable resources or controls supply the actual edit target.
+function hasIntrinsicHtmlContent({ name, attribs, parent }: HtmlElement): boolean {
+  switch (name) {
+    case 'td': case 'th': return parent?.type === 'tag' && parent.name === 'tr';
+    case 'input': return attribs.type?.toLowerCase() !== 'hidden';
+    case 'img':
+      return hasVisibleInlineText(attribs.src ?? '') && isSafeHtmlUrl(attribs.src, 'src')
+        || hasVisibleInlineText(attribs.srcset ?? '') || hasVisibleInlineText(attribs.alt ?? '');
+    case 'audio': return 'controls' in attribs;
+    case 'video':
+      return 'controls' in attribs || hasVisibleInlineText(attribs.src ?? '') || hasVisibleInlineText(attribs.poster ?? '');
+    case 'source':
+      return parent?.type === 'tag' && (parent.name === 'video' && hasVisibleInlineText(attribs.src ?? '')
+        || parent.name === 'picture' && hasVisibleInlineText(attribs.srcset ?? ''));
+    default:
+      return ['hr', 'br', 'li', 'button', 'select', 'textarea', 'meter', 'progress',
+        'use', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'image'].includes(name);
+  }
+}
+
 function htmlHasVisibleContent(source: string, styled = false): boolean {
   const transparent = (color: string): boolean => color.toLowerCase() === 'transparent'
     || /^#[\da-f]{3}0$/i.test(color) || /^#[\da-f]{6}00$/i.test(color)
@@ -202,10 +224,10 @@ function htmlHasVisibleContent(source: string, styled = false): boolean {
   type Paint = { visible: boolean; layout: boolean };
   const paint = (node: ChildNode, ink = true, font = true, shown = true,
     inherited: Readonly<Record<string, string>> = {}, direction: 'ltr' | 'rtl' = 'ltr'): Paint => {
-    if ('name' in node && ['style', 'script'].includes(node.name)) return { visible: false, layout: false };
+    if ('name' in node && ['style', 'script', 'defs', 'title', 'desc', 'symbol', 'datalist'].includes(node.name)) return { visible: false, layout: false };
     if (node.type === 'comment') return { visible: shown && font, layout: font };
     if (node.type === 'text') {
-      const layout = Boolean(node.data.trim()) && font;
+      const layout = hasVisibleInlineText(node.data) && font;
       return { visible: layout && ink && shown, layout };
     }
     if (!('children' in node) || !('attribs' in node)) return { visible: false, layout: false };
@@ -231,8 +253,7 @@ function htmlHasVisibleContent(source: string, styled = false): boolean {
     const display = style.display?.toLowerCase() || (supportedHtmlBlockTags.has(node.name) ? 'block' : 'inline');
     style.display = display;
     const children = node.children.map(child => paint(child, color, textSize, visibility, style, direction));
-    const media = ['img', 'hr', 'br', 'table', 'li', 'svg', 'audio', 'video', 'input', 'button', 'select', 'textarea', 'meter', 'progress'].includes(node.name)
-      || styled && Boolean(node.attribs.class?.trim());
+    const media = hasIntrinsicHtmlContent(node) || styled && Boolean(node.attribs.class?.trim());
     const borders = ['top', 'right', 'bottom', 'left'].map(side => {
       const kind = style[`border-${side}-style`]?.toLowerCase() ?? 'none';
       const width = style[`border-${side}-width`] ?? 'medium';
@@ -261,6 +282,23 @@ function htmlHasVisibleContent(source: string, styled = false): boolean {
         || layout && (hasBackgroundImage || Boolean(background && hasInk(background, color)))) };
   };
   return parseDocument(source).children.some(node => paint(node).visible);
+}
+
+/** A scan has one style environment. Share repeated anchors and templates
+ * without retaining source across document changes. */
+function htmlVisibilityCheck(styled: boolean, inline: boolean) {
+  const cache = new Map<string, boolean>();
+  return (source: string) => {
+    const cached = cache.get(source);
+    if (cached !== undefined) return cached;
+    // Plain formatting needs no second parse. Attributes, entities and
+    // nested fragments still go through the full visibility check.
+    const simple = inline && /^<([\w-]+)>([^<&]+)<\//.exec(source);
+    const visible = !!simple && simple[1].toLowerCase() !== 'datalist' && hasVisibleInlineText(simple[2])
+      || htmlHasVisibleContent(inline ? source : renderHtmlMarkdown(source), styled);
+    if (cache.size < 512 && source.length <= 4096) cache.set(source, visible);
+    return visible;
+  };
 }
 
 function selectedHtmlBlock(state: EditorState): HtmlEditingRange | undefined {
@@ -455,7 +493,7 @@ export function collectRenderableHtmlBlocks(state: EditorState, tree: Tree = res
     }
     groups.push({ ...node });
   }
-  const visibility = new Map<string, boolean>();
+  const isVisible = htmlVisibilityCheck(Boolean(styles), false);
   for (const node of groups) {
     const parsedSource = state.doc.sliceString(node.from, node.to);
     const masked = maskHtmlComments(parsedSource);
@@ -492,13 +530,7 @@ export function collectRenderableHtmlBlocks(state: EditorState, tree: Tree = res
     for (const fragment of fragments) {
       const source = parsedSource.slice(fragment.from, fragment.to);
       if (!(node.standalone ? isSupportedHtmlSource : isSupportedHtmlBlockSource)(masked.source.slice(fragment.from, fragment.to))) continue;
-      // Visibility is a pure function of the fragment and this scan's style
-      // environment. Repeated anchors and templates share the expensive parse.
-      let visible = visibility.get(source);
-      if (visible === undefined) {
-        visible = htmlHasVisibleContent(renderHtmlMarkdown(source), Boolean(styles));
-        if (visibility.size < 512 && source.length <= 4096) visibility.set(source, visible);
-      }
+      const visible = isVisible(source);
       // Inline tags retain ordinary line editing, even when alone in a
       // paragraph. Only an invisible standalone fragment needs a source row.
       if (node.standalone && visible && !supportedHtmlBlockTags.has(getHtmlRootTagName(source) ?? '')) continue;
@@ -1405,18 +1437,21 @@ function addInlineHtmlDecorations(
 ): void {
   const tagStarts = new Set<number>();
   const tagEnds = new Set<number>();
-  resolvedSyntaxTree(state).iterate({ ...scope, enter(node) {
+  const tree = resolvedSyntaxTree(state);
+  tree.iterate({ ...scope, enter(node) {
     if (node.name === 'HTMLTag') {
       tagStarts.add(node.from);
       tagEnds.add(node.to);
     }
   } });
+  if (!tagStarts.size) return;
   const inlineTags = supportedInlineHtmlTags;
+  const isVisible = htmlVisibilityCheck(Boolean(readHtmlDocumentStyles(state.doc, tree)), true);
   const overlapsBlock = indexSourceRanges(blockRanges, 'overlaps');
   for (const line of documentLines(state.doc, scope ? state.doc.lineAt(scope.from).number : 1,
     scope ? state.doc.lineAt(scope.to).number : state.doc.lines)) {
     const lineNo = line.number;
-    if (overlapsBlock(line.from, line.to)) continue;
+    if (!line.text.includes('<') || overlapsBlock(line.from, line.to)) continue;
     const candidates: Array<{ from: number; to: number; source: string }> = [];
     for (const fragment of splitHtmlBlockFragments(line.text)) {
       const source = line.text.slice(fragment.from, fragment.to);
@@ -1434,11 +1469,15 @@ function addInlineHtmlDecorations(
       const hit = htmlTextHit(state, candidate, true);
       if (editing.has(candidate) && !hit) continue;
       const { from, to, source } = candidate;
+      inlineRanges.push({ from, to });
+      if (!isVisible(source)) {
+        ranges.push(Decoration.mark({ class: unrenderedSourceClass }).range(from, to));
+        continue;
+      }
       ranges.push(Decoration.replace({
         widget: new InlineHtmlWidget(source, from, lineNo, state.facet(latexDelimitersFacet), hit),
         inclusive: false
       }).range(from, to));
-      inlineRanges.push({ from, to });
     }
   }
 }

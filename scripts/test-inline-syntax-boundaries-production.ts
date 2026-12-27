@@ -56,6 +56,121 @@ async function snapshot(page: Page, selector: string, witnessTexts: readonly str
 
 const failures: string[] = [];
 
+async function checkUnrenderedSource(page: Page) {
+  const empty = [
+    '[]()', '![]( )', '![](<>)', '[](\u200b)', '[[\u200b]]',
+    '*\u200b*', '**\u2060**', '~~\u200b~~', '==\u200b==', '~\u200b~', '^\\ ^',
+    '` `', '``  ``', '<code></code>', '<kbd>\u200b</kbd>', '${}$', '$\\text{}$', '$\\vphantom{x}$'
+  ];
+  const html = [
+    '<u></u>', '<b><i></i></b>', '<a href="target"></a>', '<mark>&nbsp;</mark>',
+    '<span title="a > b"> </span>', '<kbd>&nbsp;</kbd>', '<img src="">', '<span hidden>hidden</span>'
+  ];
+  const links = '[ ](one.md) / [\u200b](two.md) / [[three|\u200b]] / [ ][ref]';
+  const row = [...empty, links, '**kept**', '<kbd>Tab</kbd>'].join(' / ');
+  const blocks = ['<img>', '<table></table>', '<svg></svg>', '<video></video>', '<span id="code"></span>'];
+  for (const large of [false, true]) {
+    const source = [
+      'Caret', '#', '###  ###', 'Prose ' + row, 'HTML ' + html.join(' / '), ...blocks,
+      'Visible <span style="display:inline-block;width:8px;height:8px;background:red"></span> and <input>',
+      'Math $\\frac{}{}$ and $x+\\phantom{y}$',
+      '| Header |\n| --- |\n| Cell ' + row.replaceAll('|', '\\|') + ' |', '[ref]: guide.md'
+    ].join('\n\n') + (large ? '\n\n' + 'padding text\n'.repeat(8100) : '');
+    assert.equal(assessLargeDocument(source).boundedEditorWork, large);
+    await page.evaluate(({ source, large }) => {
+      const w = window as any;
+      w.boundaryEditor?.destroy();
+      w.InlineCodeLayoutHarness.applyBuiltInVisualBaseline(large ? 'light' : 'dark');
+      w.boundaryEditor = w.InlineCodeLayoutHarness.createEditor({
+        parent: document.getElementById('app'), text: source, initialMode: 'live', onApplyChanges() {}
+      });
+    }, { source, large });
+    await page.waitForFunction(large => {
+      const w = window as any;
+      return w.InlineCodeLayoutHarness.usesLargeDocumentDerivedWorkBudget(w.boundaryEditor.view.state) === large
+        && document.querySelector('tbody .meo-md-html-table-cell-preview');
+    }, {}, large);
+    await settle(page);
+    const result = await page.evaluate(() => {
+      const root = document.querySelector('.cm-content')!;
+      const visible = (element: Element) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let text = '';
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.parentElement?.closest('button')) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          if (range.getBoundingClientRect().width > 0) text += node.textContent;
+        }
+        return text.replace(/[\u200b\u2060]/g, '');
+      };
+      const lines = [...root.querySelectorAll('.cm-line')];
+      const line = (prefix: string) => lines.find(el => el.textContent?.startsWith(prefix))!;
+      return {
+        prose: visible(line('Prose ')), cell: visible(root.querySelector('tbody .meo-md-html-table-cell-preview')!),
+        html: visible(line('HTML ')), headings: lines.filter(el => el.classList.contains('meo-md-h1') || el.classList.contains('meo-md-h3')).map(visible),
+        blocks: lines.filter(el => el.classList.contains('meo-md-html-invisible-source')).map(visible),
+        painted: [...line('Visible ').querySelectorAll('.meo-md-html-inline')].map(el => el.getBoundingClientRect().width),
+        math: line('Math ').querySelectorAll('.meo-md-math .katex').length,
+        source: (window as any).boundaryEditor.getTextForSave()
+      };
+    });
+    const expected = empty.join(' / ').replace(/[\u200b\u2060]/g, '');
+    for (const [surface, text] of [['Prose', result.prose], ['Cell', result.cell]]) {
+      assert.ok(text.startsWith(surface + ' ' + expected + ' / '), `${surface} lost editable syntax (large=${large}): ${text}`);
+      assert.ok(text.endsWith(' / one.md / two.md / three / [ref] / kept / Tab'), text);
+    }
+    assert.equal(result.html, 'HTML ' + html.join(' / '));
+    assert.deepEqual(result.headings, ['#', '###  ###']);
+    assert.deepEqual(result.blocks, blocks);
+    assert.ok(result.painted.length === 2 && result.painted.every(width => width > 0), 'Keep painted HTML and controls');
+    assert.equal(result.math, 2, 'Keep drawn fractions and partially visible expressions');
+    assert.equal(result.source, source);
+    await page.evaluate(() => (window as any).boundaryEditor.setSearchQuery('code'));
+    await settle(page);
+    const highlights = await page.$$eval('.cm-content .meo-search-match', matches =>
+      matches.map(el => getComputedStyle(el).backgroundColor));
+    assert.equal(highlights.length, 5, 'Both code tags in prose and the cell, plus the empty block anchor');
+    assert.ok(highlights.every(color => color !== 'rgba(0, 0, 0, 0)'), 'Subdued source must retain search highlights');
+    await page.evaluate(() => (window as any).boundaryEditor.setSearchQuery(''));
+    await settle(page);
+    for (const cell of [false, true]) {
+      const point = await page.evaluate(cell => {
+        const el = [...document.querySelectorAll(cell ? 'tbody .meo-md-html-table-cell-preview .meo-md-unrendered-source'
+          : '.cm-line .meo-md-unrendered-source')].find(el => el.textContent === '<code></code>')!;
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let offset = '<code>'.length;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const length = node.textContent!.length;
+          if (offset >= length) { offset -= length; continue; }
+          const range = document.createRange();
+          range.setStart(node, offset);
+          range.setEnd(node, offset + 1);
+          const rect = range.getBoundingClientRect();
+          return { x: rect.left + rect.width / 5, y: rect.top + rect.height / 2 };
+        }
+        throw new Error('Missing empty code source');
+      }, cell);
+      await page.mouse.click(point.x, point.y);
+      await page.keyboard.type('X');
+      await page.keyboard.press('Escape');
+      await settle(page);
+      const read = () => page.evaluate(() => (window as any).boundaryEditor.getTextForSave());
+      const at = (cell ? source.lastIndexOf('<code></code>') : source.indexOf('<code></code>')) + 6;
+      const edited = source.slice(0, at) + 'X' + source.slice(at);
+      assert.equal(await read(), edited);
+      await page.evaluate(() => (window as any).boundaryEditor.undo());
+      await settle(page);
+      assert.equal(await read(), source);
+      await page.evaluate(() => (window as any).boundaryEditor.redo());
+      await settle(page);
+      assert.equal(await read(), edited);
+      await page.evaluate(() => (window as any).boundaryEditor.undo());
+      await settle(page);
+    }
+  }
+}
+
 async function checkLocalSource(page: Page) {
   const paddedCode = '`` Padded \\| code ``';
   const fragments: ReadonlyArray<readonly [string, string, string?]> = [
@@ -420,6 +535,7 @@ async function main(): Promise<void> {
       html[data-editor-appearance="light"] body .cm-editor { --meo-foreground: #24292e; --meo-background: #fff; }
     ` });
     await live.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
+    await checkUnrenderedSource(live);
     await checkLocalSource(live);
     if (process.argv.includes('--local-source-only')) return;
     const documents = [

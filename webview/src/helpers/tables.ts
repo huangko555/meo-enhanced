@@ -78,7 +78,7 @@ import {
   type InlineDomCaret
 } from './inlinePresentation';
 import { TableTextSelectionPaint } from './tableTextSelectionPaint';
-import { inlineSourceContains, inlineSourceEndpoints, inlineSourceTarget, type InlineEditRange } from './inlineSourceEditing';
+import { hasVisibleInlineText, inlineSourceContains, inlineSourceEndpoints, inlineSourceTarget, unrenderedSourceClass, type InlineEditRange } from './inlineSourceEditing';
 import { updateGitDiffMarkerElement } from './gitDiffMarkerDom';
 import { gitDiffLineFlagsFacet } from './gitDiffPresentation';
 import { UiLanguageSensitiveWidget, uiLanguageFacet } from '../editor/uiLanguage';
@@ -1628,8 +1628,8 @@ function parseTableInlineMarkdownLink(text: string, index: number, syntax: Retur
   const label = text.slice(link.labelFrom - offset, link.labelTo - offset);
   // An empty label has no hit area. Use the source spelling of the destination
   // so clicking it maps to real characters even when the href was normalized.
-  const showDestination = !image && !label.trim();
-  const labelFrom = showDestination ? ('urlFrom' in link ? link.urlFrom - offset : index) : link.labelFrom - offset;
+  const showDestination = !image && !hasVisibleInlineText(label);
+  const labelFrom = (showDestination ? ('urlFrom' in link ? link.urlFrom : link.labelTo + 1) : link.labelFrom) - offset;
   return {
     label: showDestination ? text.slice(labelFrom, ('urlTo' in link ? link.urlTo : link.to) - offset) : label,
     labelFrom,
@@ -1648,10 +1648,10 @@ function parseTableInlineWikiLink(text: string, index: number) {
   const contentFrom = index + 2;
   const contentTo = reference.to - 2;
   const pipe = text.indexOf('|', contentFrom);
-  const hasAlias = pipe >= 0 && pipe < contentTo && text.slice(pipe + 1, contentTo).trim().length > 0;
+  const hasAlias = pipe >= 0 && pipe < contentTo && hasVisibleInlineText(text.slice(pipe + 1, contentTo));
   const visibleFrom = hasAlias ? pipe + 1 : contentFrom;
   const visibleRaw = text.slice(visibleFrom, hasAlias || pipe < 0 ? contentTo : pipe);
-  return { target: reference.target, visibleText: reference.label,
+  return { target: reference.target, visibleText: hasAlias ? reference.label : reference.target,
     visibleTextFrom: visibleFrom + visibleRaw.search(/\S|$/), nextIndex: reference.to };
 }
 
@@ -1858,10 +1858,6 @@ function appendTableInlinePreviewImage(
   pending = false,
   referenceToken?: string
 ) {
-  if (!url) {
-    appendInlineMappedText(parent, `![${altText}]()`, sourceRange);
-    return;
-  }
   // Table cells own pointer selection so image clicks enter the cell editor on
   // pointerup instead of being consumed by the standalone image interaction.
   const key = JSON.stringify([url, altText, linkUrl, dimensions.width, dimensions.height, uiLanguage, imageUrlOffset]);
@@ -1941,6 +1937,15 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
     }
     buffer += value;
   };
+  const appendUnrendered = (from: number, to: number) => {
+    flushBuffer();
+    const el = document.createElement('span');
+    el.className = unrenderedSourceClass;
+    markTableInlineSource(el, { from: baseOffset + from, to: baseOffset + to });
+    appendTablePlainText(el, text.slice(from, to), baseOffset + from, diagnostics, searchState, sourceRange);
+    parent.appendChild(el);
+    return to;
+  };
 
   for (let i = 0; i < text.length;) {
     const math = (text[i] === '$' || latexDelimiters && text[i] === '\\') ? parseLatexMathAt(text, i, { latexDelimiters, excludedRanges: inlineSyntax.mathExcludedRanges
@@ -1957,7 +1962,7 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
         );
         parent.appendChild(mathElement);
       } else {
-        appendToBuffer(text.slice(math.from, math.to), math.from);
+        appendUnrendered(math.from, math.to);
       }
       i = math.to;
       continue;
@@ -1996,12 +2001,17 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
 
     const htmlCode = text[i] === '<' ? matchInlineHtmlCode(text, i) : null;
     if (htmlCode) {
+      const content = text.slice(htmlCode.contentFrom, htmlCode.contentTo);
+      if (!hasVisibleInlineText(content)) {
+        i = appendUnrendered(i, htmlCode.to);
+        continue;
+      }
       flushBuffer();
       const el = document.createElement('code');
       el.className = 'meo-md-inline-code';
       markStyledTableInlineSource(el, { from: baseOffset + i, to: baseOffset + htmlCode.to },
         { from: baseOffset + htmlCode.contentFrom, to: baseOffset + htmlCode.contentTo });
-      appendTablePlainText(el, text.slice(htmlCode.contentFrom, htmlCode.contentTo), baseOffset + htmlCode.contentFrom, diagnostics, searchState, sourceRange);
+      appendTablePlainText(el, content, baseOffset + htmlCode.contentFrom, diagnostics, searchState, sourceRange);
       parent.appendChild(el);
       i = htmlCode.to;
       continue;
@@ -2009,12 +2019,16 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
 
     const code = inlineSyntax.codes.get(baseOffset + i);
     if (code) {
+      const raw = text.slice(code.contentFrom - baseOffset, code.contentTo - baseOffset);
+      if (!hasVisibleInlineText(raw)) {
+        i = appendUnrendered(i, code.to - baseOffset);
+        continue;
+      }
       flushBuffer();
       const el = document.createElement('code');
       el.className = 'meo-md-inline-code';
       markStyledTableInlineSource(el, { from: baseOffset + i, to: code.to },
         { from: code.contentFrom, to: code.contentTo, rawText: true, markersInside: true });
-      const raw = text.slice(code.contentFrom - baseOffset, code.contentTo - baseOffset);
       // CommonMark strips one bounding space unless the payload is all spaces.
       const padding = raw.startsWith(' ') && raw.endsWith(' ') && /[^ ]/.test(raw) ? 1 : 0;
       const contentFrom = code.contentFrom + padding;
@@ -2036,8 +2050,8 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
     const kbd = text[i] === '<' && !isTableInlineEscaped(text, i) ? parseKbdTagAt(text, i) : null;
     if (kbd) {
       const keyText = decodeTableInlineEscapes(kbd.content).trim();
-      if (!keyText) {
-        appendToBuffer(text.slice(i, kbd.nextIndex), i);
+      if (!hasVisibleInlineText(keyText)) {
+        appendUnrendered(i, kbd.nextIndex);
       } else {
         flushBuffer();
         const el = document.createElement('kbd');
@@ -2125,6 +2139,10 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
 
     const image = text[i] === '!' ? parseTableInlineMarkdownLink(text, i, inlineSyntax, baseOffset, { image: true, links: options.links }) : null;
     if (image) {
+      if (!hasVisibleInlineText(image.url)) {
+        i = appendUnrendered(i, image.nextIndex);
+        continue;
+      }
       flushBuffer();
       appendTableInlinePreviewImage(
         parent,
@@ -2147,6 +2165,10 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
     if (!disableLinkParsers && text[i] === '[') {
       const wiki = parseTableInlineWikiLink(text, i);
       if (wiki) {
+        if (!hasVisibleInlineText(wiki.target)) {
+          i = appendUnrendered(i, wiki.nextIndex);
+          continue;
+        }
         flushBuffer();
         appendTableInlinePreviewLink(parent, wiki.visibleText, tableInlineHrefFromWikiTarget(wiki.target), {
           ...options,
@@ -2160,7 +2182,7 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
       const link = parseTableInlineMarkdownLink(text, i, inlineSyntax, baseOffset, { links: options.links });
       if (link) {
         flushBuffer();
-        if (link.url) {
+        if (hasVisibleInlineText(link.url)) {
           appendTableInlinePreviewLink(parent, link.label, decodeTableInlineEscapes(link.url), {
             ...options,
             pendingLink: link.pending,
@@ -2169,8 +2191,7 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
             editRange: { from: baseOffset + i, to: baseOffset + link.nextIndex }
           });
         } else {
-          // Keep the whole editable token, including [](), just like Live prose.
-          appendTablePlainText(parent, text.slice(i, link.nextIndex), baseOffset + i, diagnostics, searchState, sourceRange);
+          appendUnrendered(i, link.nextIndex);
         }
         i = link.nextIndex;
         continue;
@@ -2193,6 +2214,10 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
 
     const script = inlineSyntax.scripts.has(baseOffset + i) ? matchInlineScript(text, i) : null;
     if (script) {
+      if (!hasVisibleInlineText(script.content)) {
+        i = appendUnrendered(i, script.to);
+        continue;
+      }
       flushBuffer();
       const el = document.createElement(script.kind === 'subscript' ? 'sub' : 'sup');
       el.className = `meo-md-${script.kind}`;
@@ -2214,11 +2239,16 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
 
     const span = inlineSyntax.spans.get(baseOffset + i);
     if (span) {
+      const content = text.slice(span.contentFrom - baseOffset, span.contentTo - baseOffset);
+      if (!hasVisibleInlineText(content)) {
+        i = appendUnrendered(i, span.to - baseOffset);
+        continue;
+      }
       flushBuffer();
       const el = document.createElement(({ em: 'em', strong: 'strong', strike: 'span', highlight: 'mark' } as const)[span.kind]);
       el.className = `meo-md-${span.kind}`;
       markStyledTableInlineSource(el, { from: baseOffset + i, to: span.to }, { from: span.contentFrom, to: span.contentTo });
-      appendTableInlinePreviewNodes(el, text.slice(span.contentFrom - baseOffset, span.contentTo - baseOffset), { ...options, baseOffset: span.contentFrom });
+      appendTableInlinePreviewNodes(el, content, { ...options, baseOffset: span.contentFrom });
       parent.appendChild(el);
       i = span.to - baseOffset;
       continue;

@@ -60,7 +60,7 @@ import { getImagePresentationFactory, imagePresentationFactoryFacet } from './ed
 import { isOpeningImageLine } from '../../src/foundation/openingMarkdown';
 import { liveHighlightStyle, sourceMarkdownHighlightProps } from './theme';
 import { getInlineMarkdownExtensions } from './helpers/inlineMarkdownParser';
-import { inlineSourceContains, inlineSourceEndpoints, inlineSourceTarget, type InlineEditRange } from './helpers/inlineSourceEditing';
+import { hasVisibleInlineText, inlineSourceContains, inlineSourceEndpoints, inlineSourceTarget, unrenderedSourceClass, type InlineEditRange } from './helpers/inlineSourceEditing';
 import { latexDelimitersFacet } from './editor/mathSyntaxPreference';
 import { mathDelimiterLength } from './helpers/math';
 import { collectKbdTagRangesFromText, hasKbdTagMarker } from './helpers/kbd';
@@ -121,6 +121,7 @@ import { estimateBlockWidgetHeight } from './editor/blockWidgetHeight';
 import { collectInlineFootnoteMarkerRanges } from './helpers/inlineFootnotes';
 import {
   renderLatexMathToHtml,
+  visibleLiveMathHtml,
   type LatexMathMode
 } from './helpers/math';
 import { boundedDisplayMathRange, collectDocumentMathRanges, readFencedDisplayMathRanges, getDisplayMathSource, type DocumentMathRange } from './helpers/displayMathBlocks';
@@ -236,10 +237,10 @@ const footnoteMarkerDeco = Decoration.mark({
 });
 const footnoteLiteralDeco = Decoration.mark({ class: 'meo-md-footnote-literal' });
 const literalLinkDeco = Decoration.mark({ class: 'meo-md-literal-link' });
+const unrenderedSourceDeco = Decoration.mark({ class: unrenderedSourceClass });
 const footnoteDefinitionContentDeco = Decoration.mark({ class: 'meo-md-footnote-definition-content' });
 const wikiLinkMarkerDeco = Decoration.mark({ class: 'meo-md-marker meo-md-link-marker meo-md-wiki-marker' });
 const activeWikiLinkMarkerDeco = Decoration.mark({ class: 'meo-md-marker-active meo-md-link-marker-active meo-md-wiki-marker' });
-const emptyWikiLinkMarkerDeco = Decoration.mark({ class: 'meo-md-marker meo-md-link-marker meo-md-wiki-marker meo-md-wiki-empty-marker' });
 const strikeMarkerDeco = Decoration.mark({
   class: 'meo-md-marker meo-md-strike-marker'
 });
@@ -945,38 +946,11 @@ const inlineStyleDecos = {
   highlight: Decoration.mark({ class: 'meo-md-highlight', inclusive: true }),
   inlineCode: Decoration.mark({ class: 'meo-md-inline-code' })
 };
-function addDelimitedInlineStyleDecoration(
-  builder: DecorationCollector,
-  state: EditorState,
-  node: SyntaxNodeRef,
-  decoration: Decoration,
-  markers: readonly string[]
-): void {
-  const text = state.doc.sliceString(node.from, node.to);
-  const marker = markers.find((candidate) => text.startsWith(candidate) && text.endsWith(candidate));
-  if (!marker) {
-    addRange(builder, node.from, node.to, decoration);
-    return;
-  }
-  if (node.to - node.from <= marker.length * 2) return;
-  addRange(builder, node.from + marker.length, node.to - marker.length, decoration);
-}
-
-function addEmphasisDecorations(builder: DecorationCollector, state: EditorState, node: SyntaxNodeRef): void {
-  addDelimitedInlineStyleDecoration(builder, state, node, inlineStyleDecos.em, ['*', '_']);
-}
-
-function addStrongEmphasisDecorations(builder: DecorationCollector, state: EditorState, node: SyntaxNodeRef): void {
-  addDelimitedInlineStyleDecoration(builder, state, node, inlineStyleDecos.strong, ['**', '__']);
-}
-
-function addStrikethroughDecorations(builder: DecorationCollector, state: EditorState, node: SyntaxNodeRef): void {
-  addDelimitedInlineStyleDecoration(builder, state, node, inlineStyleDecos.strike, ['~~']);
-}
-
-function addHighlightDecorations(builder: DecorationCollector, state: EditorState, node: SyntaxNodeRef): void {
-  addDelimitedInlineStyleDecoration(builder, state, node, inlineStyleDecos.highlight, ['==']);
-}
+const delimitedStyles = new Map([
+  ['Emphasis', inlineStyleDecos.em], ['StrongEmphasis', inlineStyleDecos.strong],
+  ['Strikethrough', inlineStyleDecos.strike], ['Highlight', inlineStyleDecos.highlight],
+  ['InlineCode', inlineStyleDecos.inlineCode]
+]);
 
 function addFrontmatterBoundaryDecorations(
   builder: DecorationCollector,
@@ -1586,13 +1560,16 @@ class FootnoteBacklinkWidget extends UiLanguageSensitiveWidget {
   }
 }
 
-function addMarkdownLinkDecorations(builder: DecorationCollector, state: EditorState, node: SyntaxNodeRef, editing: boolean): void {
+function addMarkdownLinkDecorations(builder: DecorationCollector, state: EditorState, node: SyntaxNodeRef, editing: boolean, href: string): void {
   const urlNode = findChildNode(node, 'URL');
   if (!urlNode) {
-    const href = hrefFromSourceLinkNode(state, node.node);
-    if (!href) return;
     const close = node.node.getChildren('LinkMark').find(mark => state.doc.sliceString(mark.from, mark.to) === ']');
-    if (!close || close.from <= node.from + 1) return;
+    if (!close) return;
+    if (!hasVisibleInlineText(state.sliceDoc(node.from + 1, close.from))) {
+      if (!editing) addRange(builder, node.from, close.to, hiddenLinkUrlDeco);
+      addLinkMark(builder, close.to, node.to, href, editing ? null : node.to, true);
+      return;
+    }
     addLinkMark(builder, node.from + 1, close.from, href, editing ? null : close.from, true);
     if (!editing) addRange(builder, close.to, node.to, hiddenLinkUrlDeco);
     return;
@@ -1604,30 +1581,35 @@ function addMarkdownLinkDecorations(builder: DecorationCollector, state: EditorS
     return;
   }
 
-  const textFrom = node.from + 1;
-  const textTo = node.from + closeTextAt;
-  if (textFrom >= textTo) {
-    return;
+  const showDestination = !hasVisibleInlineText(prefix.slice(1, closeTextAt));
+  if (showDestination && !editing) {
+    const url = state.sliceDoc(urlNode.from, urlNode.to).trim();
+    if (isImageUrl(url)) {
+      builder.push(Decoration.replace({
+        widget: new ImageWidget(url, '', '', node.from, getImagePresentationFactory(state),
+          { uiLanguage: state.facet(uiLanguageFacet) }),
+        inclusive: false
+      }).range(node.from, node.to));
+      return;
+    }
+    addRange(builder, node.from, urlNode.from, hiddenLinkUrlDeco);
   }
-  const href = hrefFromSourceLinkNode(state, node.node);
+  const textFrom = showDestination ? urlNode.from : node.from + 1;
+  const textTo = showDestination ? urlNode.to : node.from + closeTextAt;
   const containsImage = Boolean(findChildNode(node, 'Image'));
   addLinkMark(builder, textFrom, textTo, href, !editing && !containsImage ? textTo : null);
 
   if (isMissingLocalLinkTarget(href)) {
-    const iconPos = textFrom < textTo ? textFrom : node.from + 1;
     builder.push(
       Decoration.widget({
         widget: new MissingLocalLinkWidget(),
         side: -1
-      }).range(iconPos)
+      }).range(textFrom)
     );
   }
 
-  if (!href) {
-    return;
-  }
   if (!editing) {
-    addRange(builder, textTo + 1, node.to, hiddenLinkUrlDeco);
+    addRange(builder, showDestination ? textTo : textTo + 1, node.to, hiddenLinkUrlDeco);
     return;
   }
 
@@ -1674,28 +1656,6 @@ function addInlineFootnoteMarkerSyntaxDecorations(
   }
 }
 
-function getEmptyImageLinkUrl(state: EditorState, node: SyntaxNodeRef): string {
-  const urlNode = findChildNode(node, 'URL');
-  if (!urlNode) {
-    return '';
-  }
-
-  const prefix = state.doc.sliceString(node.from, urlNode.from);
-  const closeTextAt = prefix.lastIndexOf('](');
-  if (closeTextAt < 1) {
-    return '';
-  }
-
-  const textFrom = node.from + 1;
-  const textTo = node.from + closeTextAt;
-  if (state.doc.sliceString(textFrom, textTo).trim()) {
-    return '';
-  }
-
-  const url = state.doc.sliceString(urlNode.from, urlNode.to).trim();
-  return isImageUrl(url) ? url : '';
-}
-
 function addAutolinkDecorations(builder: DecorationCollector, state: EditorState, node: SyntaxNodeRef, editing: boolean): void {
   const urlNode = findChildNode(node, 'URL');
   if (!urlNode) {
@@ -1716,20 +1676,12 @@ function addWikiLinkDecorations(
   const editing = isEditing(wikiLink.openFrom, wikiLink.closeTo);
 
   const hasVisibleText = wikiLink.textFrom >= 0 && wikiLink.textTo > wikiLink.textFrom;
-  if (wikiLink.href && hasVisibleText) {
-    addLinkMark(
-      builder,
-      wikiLink.textFrom,
-      wikiLink.textTo,
-      wikiLink.href,
-      editing ? null : wikiLink.textTo
-    );
+  if (!hasVisibleText) {
+    if (!editing) addRange(builder, wikiLink.openFrom, wikiLink.closeTo, unrenderedSourceDeco);
+    return true;
   }
-  const marker = editing
-    ? activeWikiLinkMarkerDeco
-    : hasVisibleText
-      ? wikiLinkMarkerDeco
-      : emptyWikiLinkMarkerDeco;
+  addLinkMark(builder, wikiLink.textFrom, wikiLink.textTo, wikiLink.href, editing ? null : wikiLink.textTo);
+  const marker = editing ? activeWikiLinkMarkerDeco : wikiLinkMarkerDeco;
   addRange(builder, wikiLink.openFrom, wikiLink.openTo, marker);
   addRange(builder, wikiLink.closeFrom, wikiLink.closeTo, marker);
 
@@ -2444,14 +2396,21 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
       if (headingLevel !== null) {
         if (tableDepth === 0 && !isInsideFrontmatter(frontmatter, node.from)) {
           const content = headingContentRange(state, node.node);
-          if (node.name.startsWith('SetextHeading')) {
+          const setext = node.name.startsWith('SetextHeading');
+          const start = setext ? content.from : Math.max(content.from, node.node.firstChild?.to ?? node.from);
+          const empty = start >= content.to || !hasVisibleInlineText(state.sliceDoc(start, content.to));
+          if (empty) {
+            if (!rangeTouchesActiveLine(state, node.from, node.to, activeLines)) {
+              addRange(ranges, node.from, node.to, unrenderedSourceDeco);
+            }
+          } else if (setext) {
             const underline = node.node.lastChild!;
             const active = rangeTouchesActiveLine(state, node.from, node.to, activeLines);
             addRange(ranges, underline.from, underline.to, active ? activeLineMarkerDeco : markerDeco);
           } else {
             addAtxHeadingPrefixMarkers(ranges, state, node.from, activeLines);
           }
-          addHeadingContentColor(ranges, state, content.from, content.to);
+          if (!empty) addHeadingContentColor(ranges, state, content.from, content.to);
           const headingDecoration = [
             lineStyleDecos.h1,
             lineStyleDecos.h2,
@@ -2461,6 +2420,7 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
             lineStyleDecos.h6
           ][headingLevel - 1];
           addLineClass(ranges, state, node.from, content.to, headingDecoration);
+          if (empty) return false;
         }
       }
 
@@ -2550,15 +2510,21 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
         if (openingVisible) addCopyCodeButton(ranges, state, node);
       }
 
-      if (node.name === 'Emphasis') {
-        addEmphasisDecorations(ranges, state, node);
-      } else if (node.name === 'StrongEmphasis') {
-        addStrongEmphasisDecorations(ranges, state, node);
-      } else if (node.name === 'Strikethrough') {
-        addStrikethroughDecorations(ranges, state, node);
-      } else if (node.name === 'Highlight') {
-        addHighlightDecorations(ranges, state, node);
-      } else if (node.name === 'InlineCode' || node.name === 'CodeText') {
+      const style = delimitedStyles.get(node.name);
+      const script = node.name === 'Subscript' || node.name === 'Superscript';
+      if (style || script) {
+        const first = node.node.firstChild, last = node.node.lastChild;
+        if (first && last && first.to <= last.from) {
+          const body = state.sliceDoc(first.to, last.from);
+          // Keep both delimiters editable when hiding them would leave no hit area.
+          if (!hasVisibleInlineText(script ? body.replace(/\\([\s\S])/g, '$1') : body)) {
+            if (!inlineSource.editing(node.from, node.to)) addRange(ranges, node.from, node.to, unrenderedSourceDeco);
+            return false;
+          }
+          if (style && node.name !== 'InlineCode') addRange(ranges, first.to, last.from, style);
+        }
+        if (style && (node.name === 'InlineCode' || !first || !last)) addRange(ranges, node.from, node.to, style);
+      } else if (node.name === 'CodeText') {
         addRange(ranges, node.from, node.to, inlineStyleDecos.inlineCode);
       } else if (node.name === 'LinkLabel') {
         const parent = node.node.parent;
@@ -2573,7 +2539,8 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
           addRange(ranges, node.to - 1, node.to, markerDecoForLine);
         }
       } else if (node.name === 'Link') {
-        const markerRanges = collectInlineFootnoteMarkerRanges(state.doc.sliceString(node.from, node.to));
+        const linkSource = state.doc.sliceString(node.from, node.to);
+        const markerRanges = collectInlineFootnoteMarkerRanges(linkSource);
         if (markerRanges.length) {
           addInlineFootnoteMarkerSyntaxDecorations(ranges, node.from, markerRanges);
         }
@@ -2618,19 +2585,16 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
         const editingLink = inlineSource.editing(node.from, node.to);
         // Lezer also emits Link nodes for unresolved reference candidates such
         // as [~], [-] and [label]. They are prose until a target resolves.
-        if (!findChildNode(node, 'URL') && !hrefFromSourceLinkNode(state, node.node)) {
+        const href = hrefFromSourceLinkNode(state, node.node);
+        if (!hasVisibleInlineText(href)) {
+          if (linkSource.endsWith(')')) {
+            if (!inlineSource.intersects(node.from, node.to)) addRange(ranges, node.from, node.to, unrenderedSourceDeco);
+            return false;
+          }
           addRange(ranges, node.from, node.to, literalLinkDeco);
-        }
-        const emptyImageUrl = getEmptyImageLinkUrl(state, node);
-        if (emptyImageUrl && !editingLink) {
-          ranges.push(Decoration.replace({
-            widget: new ImageWidget(emptyImageUrl, '', '', node.from, getImagePresentationFactory(state),
-              { uiLanguage: state.facet(uiLanguageFacet) }),
-            inclusive: false
-          }).range(node.from, node.to));
           return;
         }
-        addMarkdownLinkDecorations(ranges, state, node, editingLink);
+        addMarkdownLinkDecorations(ranges, state, node, editingLink, href);
       } else if (node.name === 'Autolink') {
         addAutolinkDecorations(ranges, state, node, inlineSource.editing(node.from, node.to));
       } else if (node.name === 'URL') {
@@ -2652,12 +2616,13 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
         // The table owns its cell previews, including the active source line.
         if (tableDepth > 0) return;
         const line = state.doc.lineAt(node.from);
-        if (!findChildNode(node, 'URL') && !hrefFromSourceLinkNode(state, node.node)) {
-          addRange(ranges, node.from, node.to, literalLinkDeco);
-        }
-
         const parent = node.node.parent;
         const { url, altText, linkUrl, width, height, reference } = getImageData(state, node);
+        if (!hasVisibleInlineText(url.startsWith('<') ? normalizeExplicitSourceHref(url) : url)) {
+          const empty = state.sliceDoc(node.to - 1, node.to) === ')';
+          if (!inlineSource.intersects(node.from, node.to)) addRange(ranges, node.from, node.to, empty ? unrenderedSourceDeco : literalLinkDeco);
+          return false;
+        }
         if (inlineSource.editing(node.from, node.to) || (parent?.name === 'Link' && inlineSource.targeting(parent.from, parent.to))) {
           if (url) {
             const group = activeImageGroups.get(line.number) ?? { line, items: [] };
@@ -2686,7 +2651,7 @@ function buildDecorationRanges(state: EditorState, previous?: DecorationSet, cha
         addHtmlBreakDecoration(ranges, state, node, inlineSource.lineBreak, frontmatter);
       }
 
-      if (node.name === 'Subscript' || node.name === 'Superscript') {
+      if (script) {
         const footnoteContainer = node.node.parent?.name === 'Link' ? node.node.parent : null;
         const isFootnoteReference = Boolean(
           footnoteContainer && footnotes.referencesByContainerKey.has(
@@ -3237,8 +3202,7 @@ class LatexMathWidget extends UiLanguageSensitiveWidget {
     const invalid = !current || current.includes('class="katex-error"');
     const previous = invalid && range.content.trim() ? (this.html.includes('class="katex"') && !this.html.includes('class="katex-error"')
       ? this.html : getPreviousDisplayMathResult(state, range.from, range.to)) : undefined;
-    const html = previous ?? current;
-    if (!html) return this;
+    const html = visibleLiveMathHtml(previous ?? current) ?? emptyMathHtml(state);
     const next = new LatexMathWidget(html, this.mode, true, this.startLine, this.endLine,
       this.indentColumns, this.anchor, source.text, this.blockTo, true, !!previous);
     next[renderedBlockPreviewHeight].seed(this[renderedBlockPreviewHeight]);
@@ -3504,6 +3468,11 @@ function collectMathRanges(
   return ranges;
 }
 
+function emptyMathHtml(state: EditorState): string {
+  return `<span class="meo-math-empty">${state.facet(uiLanguageFacet) === 'zh-CN'
+    ? '输入 LaTeX 公式' : 'Enter a LaTeX formula'}</span>`;
+}
+
 function addMathDecorations(
   builder: DecorationCollector,
   state: EditorState,
@@ -3535,9 +3504,7 @@ function addMathDecorations(
       const invalid = !currentHtml || currentHtml.includes('class="katex-error"');
       const previousHtml = invalid && mathRange.content.trim()
         ? getPreviousDisplayMathResult(state, mathRange.from, mathRange.to) : undefined;
-      const html = previousHtml ?? currentHtml ?? `<span class="meo-math-empty">${state.facet(uiLanguageFacet) === 'zh-CN'
-        ? '输入 LaTeX 公式' : 'Enter a LaTeX formula'}</span>`;
-      if (!html) continue;
+      const html = visibleLiveMathHtml(previousHtml ?? currentHtml) ?? emptyMathHtml(state);
       const widget = getMathWidget(html, 'display', true, startLineNo, endLineNo,
         indentColumns, anchor, sourceText, mathRange.to, editing, !!previousHtml);
       if (editing) {
@@ -3578,8 +3545,9 @@ function addMathDecorations(
       continue;
     }
 
-    const html = renderLatexMathToHtml(mathRange.content, mathRange.mode);
+    const html = visibleLiveMathHtml(renderLatexMathToHtml(mathRange.content, mathRange.mode));
     if (!html) {
+      addRange(builder, mathRange.from, mathRange.to, unrenderedSourceDeco);
       continue;
     }
 

@@ -5,6 +5,9 @@ import {
   type LatexMathRange
 } from '../../../src/shared/latexMathScanner';
 import { renderMathToHtml } from '../../../src/shared/mathRenderer';
+import { parseDocument } from 'htmlparser2';
+import type { ChildNode } from 'domhandler';
+import { hasVisibleInlineText } from './inlineSourceEditing';
 
 export type { LatexMathMode, LatexMathRange } from '../../../src/shared/latexMathScanner';
 export { findFencedDisplayMathEnd, mathDelimiterLength, scanMathInInlineContext } from '../../../src/shared/latexMathScanner';
@@ -93,8 +96,25 @@ export function renderLatexMathToHtml(content: string, mode: LatexMathMode): str
   return renderMathToHtml(content, mode);
 }
 
+function hasMathInk(node: ChildNode): boolean {
+  if (node.type === 'text') return hasVisibleInlineText(node.data);
+  if (node.type !== 'tag') return false;
+  const style = node.attribs.style ?? '';
+  if (/(?:^|;)color:transparent(?:;|$)/.test(style)) return false;
+  return node.name === 'svg' || node.name === 'img' || /(?:border[\w-]*|background-color):/.test(style)
+    || node.children.some(hasMathInk);
+}
+
+/** KaTeX can produce only empty spans or transparent placeholders. Check
+ * ambiguous results off-DOM, preserving graphic-only math such as fractions. */
+export function visibleLiveMathHtml(html: string | null): string | null {
+  if (!html) return null;
+  if (!html.includes('transparent') && />[^<\s\p{Default_Ignorable_Code_Point}]/u.test(html)) return html;
+  return parseDocument(html).children.some(hasMathInk) ? html : null;
+}
+
 export function createLatexMathElement(content: string, mode: LatexMathMode): HTMLElement | null {
-  const html = renderLatexMathToHtml(content, mode);
+  const html = visibleLiveMathHtml(renderLatexMathToHtml(content, mode));
   if (!html) {
     return null;
   }
