@@ -146,6 +146,16 @@ async function checkOutlineThumb(page: Page, label: string) {
     assert.deepEqual(await geometry(), initial, label + ': visibility preserves layout and scroll position');
   };
   await visible('outside', false);
+  // Switching from floating to fixed or leaving the handle can still be
+  // fading the controls out. Start each crossing from fully hidden controls.
+  const waitForHiddenControls = async () => {
+    if (!label.endsWith('fixed')) return;
+    await page.waitForFunction(() => {
+      const sidebar = document.querySelector('.outline-sidebar')!;
+      return !sidebar.matches(':hover') && getComputedStyle(sidebar.querySelector('.outline-header-button')!).opacity === '0'
+        && sidebar.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished');
+    }, { timeout: 1500 });
+  };
   // Sample a brief pass at a fixed point in the animation, regardless of screenshot latency.
   const samplePass = () => page.$eval('.outline-sidebar', sidebar => {
     for (const animation of sidebar.getAnimations({ subtree: true })) {
@@ -165,6 +175,7 @@ async function checkOutlineThumb(page: Page, label: string) {
       }
     });
   };
+  await waitForHiddenControls();
   if (label.endsWith('left-fixed')) {
     await page.mouse.move(x + 12, y);
     assert.ok(await page.$eval('.outline-resizer', handle => handle.matches(':hover')));
@@ -174,6 +185,7 @@ async function checkOutlineThumb(page: Page, label: string) {
       'rgb(49, 109, 202)', 'pressing the handle bypasses the delay');
     await page.mouse.up();
     await leave();
+    await waitForHiddenControls();
   }
   await page.mouse.move(x, y);
   const crossing = await samplePass();
