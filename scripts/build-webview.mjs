@@ -14,10 +14,12 @@ const katexDist = path.join(dist, 'katex');
 rmSync(dist, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 mkdirSync(katexDist, { recursive: true });
 
+await buildMermaidRuntime(root, dist);
 const build = await Bun.build({
   entrypoints: ['index', 'editor', 'bootstrap'].map(name => path.join(root, `webview/src/${name}.ts`)),
   target: 'browser', format: 'esm', splitting: true, minify: true,
   outdir: dist, write: true, metafile: true,
+  define: { __MEO_FLOWCHART_SCRIPTS__: readFileSync(path.join(dist, 'mermaid/flowchart-preload.json'), 'utf8') },
   plugins: [sharedShikiWasmPlugin('browser')]
 });
 if (!build.success) throw new AggregateError(build.logs, 'Webview build failed');
@@ -45,7 +47,6 @@ const markdownWorkerBuild = spawnSync(process.execPath, [
   '--minify', '--outfile=webview/dist/markdown-parse-worker.js'
 ], { cwd: root, stdio: 'inherit' });
 if (markdownWorkerBuild.status !== 0) process.exit(markdownWorkerBuild.status ?? 1);
-await buildMermaidRuntime(root, dist);
 
 const buildMetadata = build.metafile;
 // Start fetching the dependencies shared with the shell before parsing the

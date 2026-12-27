@@ -7,6 +7,33 @@ import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
 import { openingMermaidHints } from '../src/extension/webviewResourceHints';
 import { leadingFlowchartFence } from '../src/foundation/mermaidFlowchart';
+import { measureMermaidNodes } from '../webview/src/adapters/mermaidRenderTask';
+
+{
+  const nodes = Array.from({ length: 17 }, (_, i) => i);
+  const committed: number[][] = [];
+  let active = 0, peak = 0;
+  await measureMermaidNodes(nodes, async node => {
+    peak = Math.max(peak, ++active);
+    if (node % 2 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+    active--;
+    return node * 2;
+  }, (node, value) => committed.push([node, value]));
+  assert.ok(peak > 1 && peak <= 4, 'Group adjacent measurements without starting the whole graph at once');
+  assert.deepEqual(committed, nodes.map(node => [node, node * 2]), 'Async labels must retain their node and graph insertion order');
+
+  const failed = new Error('failed label');
+  const started: number[] = [];
+  await assert.rejects(measureMermaidNodes(nodes, async node => {
+    started.push(node);
+    if (!node) throw failed;
+    active++;
+    await new Promise(resolve => setTimeout(resolve, 0));
+    active--;
+  }, () => assert.fail('Never commit a partially measured group')), error => error === failed);
+  assert.ok(started.length <= 4);
+  assert.equal(active, 0, 'No label work may escape the renderer after a rejected measurement');
+}
 
 const topFlowchart = '~~~mermaid\r\nflowchart LR; A-->B\r\n~~~\r\n';
 assert.equal(leadingFlowchartFence(topFlowchart + 'next paragraph'), topFlowchart.slice(0, -1));
@@ -31,7 +58,9 @@ for (const other of ['Mermaid in prose', '~~~mermaid\nflowchart LR; A-->B',
 
 const dist = path.resolve('webview/dist/mermaid');
 assert.ok(fs.existsSync(path.join(dist, 'mermaidRuntime.js')), 'Build the production Webview first');
-const build = await Bun.build({ entrypoints: ['scripts/test-preview-mermaid-runtime-entry.ts'], target: 'browser', format: 'iife' });
+const flowchartScripts = fs.readFileSync(path.join(dist, 'flowchart-preload.json'), 'utf8');
+const build = await Bun.build({ entrypoints: ['scripts/test-preview-mermaid-runtime-entry.ts'], target: 'browser', format: 'iife',
+  define: { __MEO_FLOWCHART_SCRIPTS__: flowchartScripts } });
 assert.ok(build.success, build.logs.map(String).join('\n'));
 const entry = await build.outputs[0]!.text();
 let failElkOnce = false;
@@ -193,6 +222,7 @@ try {
     'stateDiagram-v2\n  [*] --> Ready\n  Ready --> Done',
     'erDiagram\n  READER ||--o{ DOCUMENT : reads', 'pie title Shares\n  "One" : 30\n  "Two" : 70',
     'flowchart LR\n  A["$$x^2 + 1$$"] --> B[Result]',
+    'flowchart TD\n  A[Start] --> B["$$x^2$$"]\n  A --> C[Plain]\n  B --> D{Check}\n  C --> D\n  D --> E[Done]',
     'flowchart TB\n  subgraph Outer[Outer title]\n    subgraph Inner[Inner title]\n      A[Start] --> B[Next]\n    end\n    C[Outside] --> A\n  end\n  B --> D[Finish]',
     'flowchart LR\n  A[Start] -->|First label| B[Middle]\n  B -->|Second label| C[Finish]\n  C --> A',
     'stateDiagram-v2\n  state Outer {\n    [*] --> Ready\n    Ready --> Done\n  }\n  Outer --> Finished'];
@@ -308,7 +338,7 @@ try {
         diagram: new URL(entries.find(([, module]) => module.diagram)![0]).pathname };
     });
     flowchartModules = modules.paths.sort();
-    const openingNames: string[] = JSON.parse(fs.readFileSync(path.join(dist, 'flowchart-preload.json'), 'utf8'));
+    const openingNames: string[] = JSON.parse(flowchartScripts);
     assert.deepEqual([...openingNames, 'elk-worker-source.js'].sort(), flowchartModules.map(name => path.basename(name)).sort(),
       'The opening manifest and the separately preloaded worker must cover exactly the rendered flowchart');
     diagramModule = modules.diagram;
@@ -323,10 +353,15 @@ try {
     const nearby = await browser.newPage();
     let releaseCore: (() => void) | undefined;
     try {
+      const requested: string[] = [];
+      nearby.on('request', event => {
+        const pathname = new URL(event.url()).pathname;
+        if (pathname.startsWith('/module/')) requested.push(pathname.slice('/module/'.length));
+      });
       await nearby.setCacheEnabled(false);
       await nearby.goto(new URL('?no-preload', server.url).href);
       if (expected) coreGate = new Promise(resolve => { releaseCore = resolve; });
-      await nearby.evaluate(({ source, current }) => {
+      const early = await nearby.evaluate(({ source, current }) => {
         const scope = window as any, Native = Worker;
         let workers = 0, jobs = 0;
         window.Worker = class extends Native {
@@ -338,7 +373,14 @@ try {
         };
         scope.__layoutCounts = () => ({ workers, jobs });
         scope.__nearbyLoad = scope.__loadMermaidRuntime(undefined, { source: () => source, current: () => current });
+        return Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[as="script"]'),
+          link => [new URL(link.href).pathname.split('/').pop(), link.rel]).sort();
       }, { source, current });
+      const scripts = expected ? ['mermaidElkLayout.js', ...JSON.parse(flowchartScripts)] : [];
+      if (source.startsWith('flowchart')) scripts.push('elk-worker-source.js');
+      assert.deepEqual(early, [...scripts.map(name => [name, 'preload']),
+        ...(expected ? [['loader.js', 'modulepreload']] : [])].sort(),
+      'Only a current flowchart may request its static dependency graph alongside the engine entry');
       if (expected) {
         await nearby.waitForFunction(() => (window as any).__layoutCounts().workers === 1, { timeout: 5000 });
         releaseCore!();
@@ -353,6 +395,11 @@ try {
       });
       assert.deepEqual(result, { workers: expected, jobs: 0, loaded: source.startsWith('flowchart') },
         'Only current default flowcharts can start a shared worker before rendering');
+      if (expected) {
+        for (const name of [...scripts, 'loader.js']) {
+          assert.equal(requested.filter(url => url === name).length, 1, `Reuse the nearby diagram download for ${name}`);
+        }
+      }
     } finally { releaseCore?.(); coreGate = undefined; await nearby.close(); }
   }
   const opening = await browser.newPage();

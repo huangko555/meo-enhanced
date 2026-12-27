@@ -1,4 +1,5 @@
 const attemptKey = 'meoMermaidRuntimeLoadAttempt';
+declare const __MEO_FLOWCHART_SCRIPTS__: readonly string[];
 type OpeningModule = { default?: unknown; prepareOpeningFlowchart?: () => void };
 let opening: { url: string; promise: Promise<OpeningModule> } | undefined;
 
@@ -23,16 +24,38 @@ export function abandonMermaidRuntimeLoadAttempt(): void {
   document.documentElement.dataset[attemptKey] = String(loadAttempt() + 1);
 }
 
-export function preloadElkSource(moduleSrc: string): void {
-  if (document.head.querySelector('link[data-meo-elk-preload]')) return;
+function scriptHint(href: string, module: boolean): HTMLLinkElement {
   const link = document.createElement('link');
-  link.dataset.meoElkPreload = '';
-  link.rel = 'preload';
+  link.rel = module ? 'modulepreload' : 'preload';
   link.as = 'script';
   link.crossOrigin = 'anonymous';
-  link.href = new URL('elk-worker-source.js', new URL(moduleSrc, document.baseURI)).href;
+  link.href = href;
   link.addEventListener('error', () => link.remove(), { once: true });
+  return link;
+}
+
+export function preloadElkSource(moduleSrc: string): void {
+  if (document.head.querySelector('link[data-meo-elk-preload]')) return;
+  const link = scriptHint(new URL('elk-worker-source.js', new URL(moduleSrc, document.baseURI)).href, false);
+  link.dataset.meoElkPreload = '';
   document.head.appendChild(link);
+}
+
+/** A current, nearby flowchart needs the same scripts as a leading one.
+ * Fetch them alongside the entry without executing the engine or starting
+ * a worker. Leave other diagram types and standalone fixture bundles lazy. */
+export function preloadFlowchartScripts(moduleSrc: string): void {
+  if (typeof __MEO_FLOWCHART_SCRIPTS__ === 'undefined') return;
+  const base = new URL(moduleSrc, document.baseURI);
+  const requested = new Set(Array.from(document.head.querySelectorAll<HTMLLinkElement>(
+    'link[rel="modulepreload"], link[rel="preload"][as="script"]'
+  ), link => link.href));
+  const fragment = document.createDocumentFragment();
+  for (const name of ['loader.js', 'mermaidElkLayout.js', ...__MEO_FLOWCHART_SCRIPTS__]) {
+    const href = new URL(name, base).href;
+    if (!requested.has(href)) fragment.appendChild(scriptHint(href, name === 'loader.js'));
+  }
+  document.head.appendChild(fragment);
 }
 
 /** Load only packaged code while the Host transfers the document. Native

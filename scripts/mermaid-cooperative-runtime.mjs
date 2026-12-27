@@ -8,9 +8,25 @@ function cooperativeMermaidRenderer(source, taskModule) {
     source = source.replace(before, after);
   };
   replace('  await Promise.all(\n    data4Layout.nodes.map(async (node) => {',
-    '  await forEachMermaidRenderItem(data4Layout.nodes, async (node) => {');
-  replace('    })\n  );\n  for (const edge of edgesToProcess) {',
-    '    });\n  for (const edge of edgesToProcess) {\n    await checkpointMermaidRender();');
+    '  await measureMermaidNodes(data4Layout.nodes, async (node) => {');
+  // Group and leaf measurements can finish in either order. Update both
+  // lookup tables together after each bounded group has settled.
+  replace('        graph.setNode(node.id, { ...node });\n      } else {', '      } else {');
+  replace(`          nodeElements.set(node.id, childNodeEl);
+        }
+        graph.setNode(node.id, { ...node });
+      }
+    })
+  );
+  for (const edge of edgesToProcess) {`, `          return childNodeEl;
+        }
+      }
+    }, (node, childNodeEl) => {
+      if (childNodeEl) nodeElements.set(node.id, childNodeEl);
+      graph.setNode(node.id, { ...node });
+    });
+  for (const edge of edgesToProcess) {
+    await checkpointMermaidRender();`);
   replace('    const measure = false ?', '    await yieldMermaidRenderTask();\n    const measure = false ?');
   replace('    const coreResult = false ?', '    await yieldMermaidRenderTask();\n    const coreResult = false ?');
   replace('    const paintContext = {', '    await yieldMermaidRenderTask();\n    const paintContext = {');
@@ -18,7 +34,7 @@ function cooperativeMermaidRenderer(source, taskModule) {
     '    await checkpointMermaidRender();\n    await paintLayoutNode(groups, node, context, options);');
   replace('    await paintLayoutEdge(groups, edge, nodeById, data4Layout, options, context);',
     '    await checkpointMermaidRender();\n    await paintLayoutEdge(groups, edge, nodeById, data4Layout, options, context);');
-  return `import { forEachMermaidRenderItem, checkpointMermaidRender, yieldMermaidRenderTask } from ${JSON.stringify(taskModule)};\n${source}`;
+  return `import { measureMermaidNodes, checkpointMermaidRender, yieldMermaidRenderTask } from ${JSON.stringify(taskModule)};\n${source}`;
 }
 
 export function cooperativeMermaidPlugin(taskModule, elkModule) {

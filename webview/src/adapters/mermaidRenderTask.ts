@@ -36,10 +36,25 @@ export async function checkpointMermaidRender(): Promise<void> {
   if (performance.now() >= deadline) await yieldMermaidRenderTask();
 }
 
-export async function forEachMermaidRenderItem<T>(items: Iterable<T>, render: (item: T) => Promise<unknown>): Promise<void> {
-  for (const item of items) {
+/** Neighbouring nodes can share Mermaid's DOM measurement microtasks. Bound
+ * the group and keep graph insertion in source order, even for async labels.
+ * A failed measurement must not outlive the exclusive renderer lease. */
+export async function measureMermaidNodes<T, R>(
+  nodes: readonly T[], measure: (node: T) => Promise<R>, commit: (node: T, result: R) => void
+): Promise<void> {
+  const start = async (node: T) => measure(node);
+  for (let index = 0; index < nodes.length;) {
     await checkpointMermaidRender();
-    await render(item);
+    const pending = [];
+    do {
+      pending.push(start(nodes[index + pending.length]!));
+    } while (pending.length < 4 && index + pending.length < nodes.length && performance.now() < deadline);
+
+    const results = await Promise.allSettled(pending);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
+    for (const result of results) {
+      if (result.status === 'fulfilled') commit(nodes[index++]!, result.value);
+    }
   }
 }
 

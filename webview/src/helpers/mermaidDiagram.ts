@@ -1,6 +1,6 @@
 import { mountGraphCanvasPointer } from './graphCanvasPointer';
 import { hasOpeningFlowchart, leadingFlowchartFence, isDefaultFlowchart as canPrepareMermaidWhileScrolling } from '../../../src/foundation/mermaidFlowchart';
-import { abandonMermaidRuntimeLoadAttempt, importMermaidRuntime, nextMermaidRuntimeLoadUrl, preloadElkSource } from '../adapters/mermaidOpening';
+import { abandonMermaidRuntimeLoadAttempt, importMermaidRuntime, nextMermaidRuntimeLoadUrl, preloadElkSource, preloadFlowchartScripts } from '../adapters/mermaidOpening';
 import { createGraphBlockControls } from './graphBlockControls';
 import { WidgetType, type EditorView } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
@@ -452,6 +452,7 @@ export function loadMermaidRuntime(signal?: AbortSignal,
     const flowchart = nearby && canPrepareMermaidWhileScrolling(nearby.source());
     if (flowchart) {
       preloadElkSource(moduleSrc);
+      if (nearby.current()) preloadFlowchartScripts(moduleSrc);
       marker.dataset.meoPrepareFlowchart = '';
       marker.flowchartCurrent = nearby.current;
     }
