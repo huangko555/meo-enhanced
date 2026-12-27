@@ -30,10 +30,10 @@ const codeCases = [
   { cell: '`\\*\\_\\[\\]\\+\\.`', text: '\\*\\_\\[\\]\\+\\.', codes: ['\\*\\_\\[\\]\\+\\.'] },
   { cell: '`` foo ` bar ``', text: 'foo ` bar', codes: ['foo ` bar'] },
   { cell: '`  foo  `', text: ' foo ', codes: [' foo '] },
-  { cell: '`   `', text: '   ', codes: ['   '] },
-  { cell: '` `', text: ' ', codes: [' '] },
-  { cell: '`  `', text: '  ', codes: ['  '] },
-  { cell: '``   ``', text: '   ', codes: ['   '] },
+  { cell: '`   `', text: '   ', codes: ['   '], liveSource: true },
+  { cell: '` `', text: ' ', codes: [' '], liveSource: true },
+  { cell: '`  `', text: '  ', codes: ['  '], liveSource: true },
+  { cell: '``   ``', text: '   ', codes: ['   '], liveSource: true },
   { cell: '` foo`', text: ' foo', codes: [' foo'] },
   { cell: '`foo `', text: 'foo ', codes: ['foo '] },
   { cell: '`\tfoo\t`', text: '\tfoo\t', codes: ['\tfoo\t'] },
@@ -229,6 +229,8 @@ try {
       const signature = (cells: Element[]) => cells.map(cell => ({ text: cell.textContent, codes: [...cell.querySelectorAll('code')].map(code => code.textContent) }));
       const result = {
         live: signature([...host.querySelectorAll('tbody .meo-md-html-table-cell-preview')]),
+        markers: [...host.querySelectorAll('tbody .meo-md-html-table-cell-preview .meo-md-unrendered-source')]
+          .map(el => ({ text: el.textContent, editable: el.hasAttribute('data-meo-edit-inline'), visible: el.getBoundingClientRect().width > 0 })),
         preview: signature([...document.querySelectorAll('#preview tbody td')]),
         liveHeader: signature([...host.querySelectorAll('.meo-md-html-table:not(.meo-md-html-table-sticky-table) thead .meo-md-html-table-cell-preview')]),
         previewHeader: signature([...document.querySelectorAll('#preview thead th')]),
@@ -239,7 +241,11 @@ try {
     const expected = [{ text: fixture.text, codes: fixture.codes }, { text: fixture.other ?? 'witness', codes: [] }];
     if (fixture.third) expected.push({ text: fixture.third, codes: [] });
     assert.deepEqual(result.preview, expected, 'Preview code/cell boundaries: ' + fixture.cell);
-    assert.deepEqual(result.live, expected, 'Live code/cell boundaries: ' + fixture.cell);
+    // Live preserves an editable source marker when the code has no visible content.
+    const live = fixture.liveSource ? [{ text: fixture.cell, codes: [] }, ...expected.slice(1)] : expected;
+    assert.deepEqual(result.live, live, 'Live code/cell boundaries: ' + fixture.cell);
+    assert.deepEqual(result.markers, fixture.liveSource ? [{ text: fixture.cell, editable: true, visible: true }] : [],
+      'Live source marker: ' + fixture.cell);
     assert.ok(result.unchanged, 'code rendering must leave source unchanged: ' + fixture.cell);
     assert.deepEqual(result.liveHeader, result.previewHeader, 'header code/cell boundaries: ' + (fixture.header ?? 'Content'));
   }

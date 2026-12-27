@@ -399,7 +399,17 @@ try {
       await page.click('button[data-mode="live"]');
       await page.waitForSelector('.cm-editor.meo-mode-live');
       await page.waitForFunction(() => document.querySelector<HTMLElement>('.preview-host')?.hidden === true);
-      await page.hover('.table-wrapper > .format-button');
+      const tableButton = '.table-wrapper > .format-button';
+      assert.equal(await page.$eval(tableButton, button => button.matches(':disabled')), true,
+        profile.id + ': table insertion is disabled in document metadata');
+      const prose = await page.evaluate(() => {
+        const line = [...document.querySelectorAll<HTMLElement>('.cm-line')].find(node => node.textContent?.startsWith('正文 '))!;
+        const rect = line.getBoundingClientRect();
+        return { x: rect.left + 9, y: rect.top + rect.height / 2 };
+      });
+      await page.mouse.click(prose.x, prose.y);
+      await page.waitForSelector(tableButton + ':enabled');
+      await page.hover(tableButton);
       await page.waitForFunction(() => getComputedStyle(document.querySelector('.table-dropdown-wrapper')!).opacity === '1');
       await page.hover('.table-grid-cell[data-row="3"][data-col="3"]');
       await screenshot(profile.id + '-table-insert.png');
