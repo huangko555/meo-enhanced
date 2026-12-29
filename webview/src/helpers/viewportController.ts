@@ -158,6 +158,7 @@ interface ViewportControllerOptions {
   navigationLayout?: { beforeMount(position: number): void; afterScroll(): boolean };
   scrollPastEndEnabled?: () => boolean;
   hasAppendInputAnchor?: () => boolean;
+  isPointerSelectionActive?: () => boolean;
   previewSurface?: PreviewViewportSurface;
 }
 
@@ -501,6 +502,8 @@ export class ViewportController {
   private readonly navigationLayout?: ViewportControllerOptions['navigationLayout'];
   private readonly scrollPastEndEnabled: () => boolean;
   private readonly hasAppendInputAnchor: () => boolean;
+  private readonly isPointerSelectionActive: () => boolean;
+  private readonly heldLayouts: { region: ViewportLayoutRegion; mutate: () => void }[] = [];
   private readonly previewSurface: PreviewViewportSurface | null;
   private readonly anchorTokens = new WeakMap<ViewportAnchorToken, ViewportAnchorTokenRecord>();
   private pendingDocumentPresentation: {
@@ -632,6 +635,7 @@ export class ViewportController {
     this.navigationLayout = options.navigationLayout;
     this.scrollPastEndEnabled = options.scrollPastEndEnabled ?? (() => false);
     this.hasAppendInputAnchor = options.hasAppendInputAnchor ?? (() => false);
+    this.isPointerSelectionActive = options.isPointerSelectionActive ?? (() => false);
     this.previewSurface = options.previewSurface ?? null;
     controllerByDom.set(view.dom, this);
     if (options.attachInteractions !== false) {
@@ -745,9 +749,17 @@ export class ViewportController {
     this.lastTouchY = null;
   }
 
+  hasHeldLayout(): boolean { return this.heldLayouts.length > 0; }
+
   preserveLayoutChange(region: ViewportLayoutRegion, mutate: () => void): void {
     if (this.destroyed || !region.element.isConnected) {
       mutate();
+      return;
+    }
+    // Once the first batch is held, later results must not overtake it by
+    // reserving a measure just before the release transaction.
+    if (this.heldLayouts.length) {
+      this.heldLayouts.push({ region, mutate });
       return;
     }
     if (this.scrollbarDragActive) {
@@ -757,6 +769,7 @@ export class ViewportController {
     }
     this.view.requestMeasure({
       read: () => {
+        if (this.isPointerSelectionActive()) return null;
         const from = Math.min(region.from, region.to);
         const to = Math.max(region.from, region.to);
         const activeAnchor = this.activeLayoutAnchor;
@@ -777,7 +790,16 @@ export class ViewportController {
           to
         };
       },
-      write: ({ anchor, from, interactionGeneration, to }) => {
+      write: (measurement) => {
+        if (this.destroyed) return;
+        // Admit in write order: an earlier pending indicator may already
+        // be scheduled when a resource completes under a held pointer.
+        if (this.isPointerSelectionActive()) {
+          this.heldLayouts.push({ region, mutate });
+          return;
+        }
+        if (!measurement) return this.preserveLayoutChange(region, mutate);
+        const { anchor, from, interactionGeneration, to } = measurement;
         mutate();
         if (this.hasAppendInputAnchor()) {
           commitObservedEditorSize(this.view);
@@ -817,6 +839,11 @@ export class ViewportController {
     externalDocumentPresentation = false,
     localInput = false
   ): void {
+    // A cell may resolve after pointerup. Wait for the editor's release
+    // transaction and measure against the newly accepted focus and layout.
+    if (this.heldLayouts.length && !this.isPointerSelectionActive()) {
+      for (const { region, mutate } of this.heldLayouts.splice(0)) this.preserveLayoutChange(region, mutate);
+    }
     // Input, paste, history and external edits can all reveal/anchor the Source
     // caret. Those native scroll events are not a new cross-pane navigation.
     if (mapPosition) {
@@ -2534,6 +2561,7 @@ export class ViewportController {
 
   destroy(): void {
     this.destroyed = true;
+    this.heldLayouts.length = 0;
     this.middleClick.cancel();
     if (this.layoutMeasureFrame !== null) cancelAnimationFrame(this.layoutMeasureFrame);
     this.layoutMeasureFrame = null;

@@ -36,6 +36,83 @@ async function main() {
     });
     await page.addScriptTag({ path: path.join(tempDir, 'bundle.js') });
 
+    // Resolve an unknown-size image while a real prose click or drag is held.
+    for (const large of [false, true]) for (const gesture of ['click', 'drag', 'cancel', 'reentry']) {
+      const label = `late image/${large ? 'large' : 'ordinary'}/${gesture}`;
+      const src = `late-${large}-${gesture}.png`;
+      const source = 'Before\n'.repeat(60) + `\n![Late](${src})\n\nTarget below image\n\n`
+        + 'Tail\n'.repeat(large ? 12000 : 60);
+      assert.equal(assessLargeDocument(source).boundedEditorWork, large, label);
+      const start = await page.evaluate(async ({ source, gesture }) => {
+        const w = window as any, harness = w.TableStabilityHarness;
+        if (gesture === 'reentry') {
+          // Simulate a release outside the webview with no blur or pointerup.
+          w.missedRelease = false;
+          window.addEventListener('pointerup', event => {
+            event.stopImmediatePropagation();
+            w.missedRelease = true;
+          }, { capture: true, once: true });
+        }
+        harness.setImageSrcResolver(() => new Promise<string>(resolve => {
+          w.releaseImage = () => resolve('data:image/svg+xml,' + encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"/>'));
+        }));
+        const ed = w.lateEditor = harness.createEditor({ parent: document.getElementById('app'), text: source,
+          initialMode: 'live', onApplyChanges() {} });
+        const v = ed.view, pos = source.indexOf('Target below');
+        v.focus();
+        v.dispatch({ effects: v.constructor.scrollIntoView(pos, { y: 'center' }) });
+        for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+        w.targetRect = () => v.coordsAtPos(pos);
+        v.dom.addEventListener('pointerdown', (event: PointerEvent) => { w.heldPointer = event.pointerId; }, { once: true });
+        const r = w.targetRect();
+        return { x: r.left + 2, y: (r.top + r.bottom) / 2, top: r.top, scroll: v.scrollDOM.scrollTop,
+          large: harness.usesLargeDocumentDerivedWorkBudget(v.state) };
+      }, { source, gesture });
+      assert.equal(start.large, large, label);
+      assert.ok(start.scroll > 100 && start.y > 150 && start.y < 750, label + ': scrolled target');
+      await page.waitForSelector('.meo-md-image-fallback');
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      if (gesture === 'drag') await page.mouse.move(start.x + 52, start.y, { steps: 5 });
+      const held = await page.evaluate(async ({ gesture, src }) => {
+        const w = window as any, v = w.lateEditor.view, range = v.state.selection.main;
+        if (gesture === 'cancel') w.lateEditor.setImageIntrinsicSizes([{ src, width: 640, height: 360 }]);
+        else w.releaseImage();
+        const tops = [];
+        for (let i = 0; i < 12; i++) {
+          await new Promise(requestAnimationFrame);
+          tops.push(w.targetRect()?.top);
+        }
+        return { tops, from: range.from, to: range.to };
+      }, { gesture, src });
+      assert.equal(held.to > held.from, gesture === 'drag', label + ': actual selection');
+      assert.ok(held.from >= source.indexOf('Target below') && held.to <= source.indexOf('Target below') + 18, label);
+      assert.ok(held.tops.every(top => top === start.top), label + ': pointer moved ' + JSON.stringify(held.tops));
+      if (gesture === 'cancel') {
+        await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: (window as any).heldPointer })));
+        await page.waitForFunction(() => (document.querySelector('.meo-md-image')?.getBoundingClientRect().height ?? 0) > 200);
+        await page.evaluate(() => (window as any).releaseImage());
+      }
+      await page.mouse.up();
+      if (gesture === 'reentry') {
+        assert.ok(await page.evaluate(() => (window as any).missedRelease), label);
+        await page.mouse.move(start.x + 10, start.y);
+      }
+      await page.waitForSelector('.meo-md-image-img', { timeout: 5000 });
+      const after = await page.evaluate(async source => {
+        for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+        const w = window as any, v = w.lateEditor.view, range = v.state.selection.main;
+        const result = { top: w.targetRect()?.top, from: range.from, to: range.to, scroll: v.scrollDOM.scrollTop,
+          unchanged: w.lateEditor.getText() === source };
+        w.lateEditor.destroy();
+        return result;
+      }, source);
+      assert.deepEqual([after.from, after.to], [held.from, held.to], label + ': same selection after projection');
+      assert.ok(after.unchanged && after.scroll > start.scroll + 100 && Math.abs(after.top - start.top) <= 1,
+        label + ': retain target through actual growth ' + JSON.stringify({ start, after }));
+    }
+
     // Header dimensions must reserve the first presentation, even while URL
     // resolution itself is pending (no previously decoded image in the pool).
     await page.evaluate(() => {

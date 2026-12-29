@@ -196,6 +196,41 @@ if (concurrentScrollDOM.scrollTop !== 1240) {
   throw new Error(`Scroll preservation failed to absorb a layout change: ${concurrentScrollDOM.scrollTop}`);
 }
 concurrentController.destroy();
+
+// A resource may finish before the press, during it, or just as another
+// gesture starts. Both the admission check and the final write must agree.
+{
+  let held = false;
+  const applied: string[] = [];
+  const controller = createTestViewportController({ ...concurrentView } as any, {
+    attachInteractions: false, isPointerSelectionActive: () => held
+  });
+  controller.preserveLayoutChange(concurrentRegion, () => applied.push('before'));
+  held = true;
+  controller.preserveLayoutChange(concurrentRegion, () => applied.push('during'));
+  await flushConcurrentCycle();
+  controller.reconcileAfterEditorUpdate();
+  checkViewport(controller.hasHeldLayout() && !applied.length && !concurrentMeasures.length,
+    'A held pointer must not resize content or poll for release');
+  controller.preserveLayoutChange(concurrentRegion, () => applied.push('last'));
+  held = false;
+  controller.reconcileAfterEditorUpdate();
+  held = true;
+  await flushConcurrentWork();
+  checkViewport(!applied.length, 'A second press must supersede pending layout writes');
+  held = false;
+  controller.reconcileAfterEditorUpdate();
+  await flushConcurrentWork();
+  checkViewport(applied.join() === 'before,during,last' && !controller.hasHeldLayout(),
+    'Every deferred resource must resume once in order: ' + applied.join());
+  held = true;
+  controller.preserveLayoutChange(concurrentRegion, () => applied.push('disposed'));
+  await flushConcurrentCycle();
+  checkViewport(controller.hasHeldLayout(), 'The last layout must be pending at destruction');
+  controller.destroy();
+  await flushConcurrentWork();
+  checkViewport(applied.length === 3 && !controller.hasHeldLayout(), 'Destroyed gestures must discard deferred layout');
+}
 globalThis.requestAnimationFrame = originalConcurrentRequestAnimationFrame;
 
 const documentFrames: FrameRequestCallback[] = [];

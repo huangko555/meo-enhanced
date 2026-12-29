@@ -1192,7 +1192,9 @@ function* createEditorSteps({
         view.dispatch({ selection, effects: setLivePointerSelectionActiveEffect.of({ active: false, preservedLine: null }) });
       };
       const { head, empty } = view.state.selection.main;
-      const caret = view.hasFocus && empty ? view.coordsAtPos(head) : null;
+      // A drag also needs its moving end retained when a queued resource
+      // can resize the document as soon as the selection is accepted.
+      const caret = view.hasFocus && (empty || viewportController.hasHeldLayout()) ? view.coordsAtPos(head) : null;
       // Table focus is accepted after the viewport's capture-phase pointerup.
       // Adopt its native geometry before retiring the held block presentation.
       if (viewportController.hasNativeInputViewportOwner() ||
@@ -3455,6 +3457,11 @@ function* createEditorSteps({
   // CodeMirror deliberately suppresses editor handlers for some block widgets.
   // Native listeners keep hover behavior consistent across code, Mermaid, and math blocks.
   onBlockActionPointerMove = (event) => {
+    // A release outside the webview may deliver neither pointerup nor blur.
+    // Leave an accepted table release to its deferred native focus handoff.
+    if (event.pointerId === liveSelectionPointerId && !(event.buttons & 1) && !tablePointerFocus?.released) {
+      onWindowPointerCancel?.(event);
+    }
     if (marginDrag?.start.pointerId === event.pointerId) {
       const { start, edge, doc, initial } = marginDrag;
       if (!(event.buttons & 1) || doc !== view.state.doc || currentMode !== 'live') marginDrag = null;
@@ -3534,6 +3541,7 @@ function* createEditorSteps({
     },
     scrollPastEndEnabled: () => scrollBeyondLastLine,
     hasAppendInputAnchor: () => interactionContinuity?.hasAppendInputAnchor() === true,
+    isPointerSelectionActive: () => isLivePointerSelectionActive(view.state),
     previewSurface: previewViewportSurface
   });
   const detachHeadingFolds = folding.attach(view);

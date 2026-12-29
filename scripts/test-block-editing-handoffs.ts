@@ -318,6 +318,7 @@ async function checkNativeInputHandoffs(page: Page,
   frames: (count?: number) => Promise<unknown>): Promise<void> {
   const fixtures = [
     { name: 'mermaid-stacked', block: '```mermaid\nflowchart LR\nA --> B\n```', body: 'A --> B', side: false },
+    { name: 'mermaid-held', block: '```mermaid\nflowchart LR\nA --> Held\n```', body: 'A --> Held', side: false },
     { name: 'mermaid-side', block: '```mermaid\nflowchart LR\nA --> B\n```', body: 'A --> B', side: true },
     { name: 'math', block: '$$\nx^2 + y^2 = 1\n$$', body: 'x^2' },
     { name: 'html', block: '<div>\n<p>Alpha</p>\n</div>', body: 'Alpha' },
@@ -332,8 +333,23 @@ async function checkNativeInputHandoffs(page: Page,
     const label = `native/${large ? 'large' : 'ordinary'}/${fixture.name}`;
     if (selected && selected !== 'native' && selected !== label) continue;
     const suffix = Array.from({ length: large ? 12000 : 35 }, (_, i) => `Following paragraph ${i}\n`).join('\n');
-    const text = prefix + fixture.block + '\n\n' + table + '\n\n' + suffix;
+    const delayed = fixture.name === 'mermaid-held';
+    const block = delayed && large ? fixture.block.replace('Held', 'HeldLarge') : fixture.block;
+    const text = prefix + block + '\n\n' + table + '\n\n' + suffix;
     assert.equal(assessLargeDocument(text).boundedEditorWork, large, label + ': production size policy');
+    if (delayed) await page.evaluate(() => {
+      const w = window as any, render = w.mermaid.render;
+      let resume!: () => void;
+      const gate = new Promise<void>(resolve => { resume = resolve; });
+      w.renderHeld = false;
+      w.mermaid.render = async (...args: unknown[]) => {
+        const result = await render.apply(w.mermaid, args);
+        w.renderHeld = true;
+        await gate;
+        return result;
+      };
+      w.releaseHeldRender = () => { w.mermaid.render = render; resume(); };
+    });
     await mount(text, 1200);
     await select(prefix.length + fixture.block.indexOf(fixture.body));
     assert.equal(await page.evaluate(() => (window as any).MermaidEditingHarness.usesLargeDocumentDerivedWorkBudget(
@@ -363,12 +379,20 @@ async function checkNativeInputHandoffs(page: Page,
         head: view.state.selection.main.head,
         mode: view.dom.querySelector('.meo-mermaid-toolbar')?.getAttribute('data-meo-mermaid-mode') };
     });
+    if (delayed) await page.waitForFunction(() => (window as any).renderHeld);
     const before = await snapshot();
     assert.ok(before.top !== undefined && before.top > 150 && before.top < 650, label + ': visible table text target');
     if (fixture.name.startsWith('mermaid')) assert.equal(before.mode, 'edit', label + ': source is open');
     const paints = await observeHandoffPaints(page, frames, '.meo-md-html-table-cell-content');
     await page.mouse.move(Math.ceil(before.x), Math.floor(before.y));
     await page.mouse.down();
+    if (delayed) {
+      await page.evaluate(() => (window as any).releaseHeldRender());
+      for (let i = 0; i < 10; i++) {
+        await frames(1);
+        assert.equal((await snapshot()).top, before.top, label + ': late render moved the pressed cell');
+      }
+    }
     await frames(5);
     const held = await snapshot();
     assert.ok(held.top !== undefined && Math.abs(held.top - before.top!) <= 2,
@@ -383,6 +407,7 @@ async function checkNativeInputHandoffs(page: Page,
     assert.ok(after.top !== undefined && Math.abs(after.top - before.top!) <= 2,
       label + ': collapse retains the clicked cell ' + JSON.stringify({ before, held, after }));
     if (fixture.name.startsWith('mermaid')) assert.equal(after.mode, 'preview', label + ': source retires');
+    if (delayed) assert.ok(await page.$('.meo-mermaid-svg-wrapper > svg'), label + ': real diagram appears after release');
     assert.equal(await page.evaluate(() => (window as any).nativeEditor.getText()), text, label + ': no text mutation');
     await page.mouse.move(1100, 650);
     await page.mouse.wheel({ deltaY: 160 });
