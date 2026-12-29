@@ -5,6 +5,9 @@ Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
 ## 0.4.19
 
+- Show spaces and tabs in Source using the current VS Code whitespace setting or choose a different display mode. You can also enable these markers in Live.
+- Fixed a jump when typing the first character on a new line in an indented code block. Selected tabs no longer show a stray wavy underline for markdownlint MD010.
+- Reduced scrolling shifts during selection and while dragging the scrollbar. Small Mermaid flowcharts in lists can now load their layout script earlier.
 - After pasting Markdown, choose **Keep link targets** to update relative links and images between MEO documents. For text copied from another app, choose **Adjust relative links…**, select the original document’s folder and review the paths before applying. Ordinary paste keeps the original paths.
 - You can now double-click to select the entire contents of an inline code span without its backticks. Enable this in Input Assistance. Double-click still selects a word by default.
 - Fixed full-width spaces disappearing at the beginning or end of Markdown paragraphs in previews and exports.
