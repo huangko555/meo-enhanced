@@ -3,6 +3,12 @@
 This changelog retains the release history of the original Markdown Editor
 Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
+## 0.4.19
+
+- After pasting Markdown, choose **Keep link targets** to update relative links and images between MEO documents. For text copied from another app, choose **Adjust relative links…**, select the original document’s folder and review the paths before applying. Ordinary paste keeps the original paths.
+- You can now double-click to select the entire contents of an inline code span without its backticks. Enable this in Input Assistance. Double-click still selects a word by default.
+- Fixed full-width spaces disappearing at the beginning or end of Markdown paragraphs in previews and exports.
+
 ## 0.4.18
 
 - Reduced pauses when scrolling through images and tables. Fixed jumps during middle-click autoscroll on Windows and restored scrolling over image and table controls.
