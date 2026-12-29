@@ -1358,17 +1358,17 @@ export function createPreviewController({
     } else if (!kind || kind === 'mermaid') requestReadingWork(frameDocument, 'mermaid', ready);
     armViewportHighlight(frameDocument);
   };
+  // A held pointer blocks the whole queue. Scroll notifications and the wheel
+  // deadline can still arrive before pointerup, cancel or blur resumes it.
+  const readingBlockedByPointer = (frameDocument: Document) => activePreviewPointers.size > 0
+    && (hasBoundedPreviewResources(frameDocument) || readingWork.hasPending());
   const armViewportHighlight = (frameDocument: Document) => {
-    if (highlightFrame !== null || readingBatch) return;
+    if (highlightFrame !== null || readingBatch || readingBlockedByPointer(frameDocument)) return;
     highlightFrame = window.requestAnimationFrame(() => {
       highlightFrame = null;
       if (!disposed && activeFrameDocument === frameDocument && !host.hidden) {
-        if ((hasBoundedPreviewResources(frameDocument) || readingWork.hasPending()) && activePreviewPointers.size > 0) {
-          // Held pointers own selection and scrollbar geometry. Ordinary wheels
-          // retain native motion through the viewport transaction while nearby
-          // enrichment continues in the existing bounded reading budget.
-          return;
-        }
+        // The gesture may have begun after this frame was requested.
+        if (readingBlockedByPointer(frameDocument)) return;
         if (hasBoundedPreviewResources(frameDocument) || readingWork.hasPending()) {
           if (readingWork.drain()) armViewportHighlight(frameDocument);
           if (hasBoundedPreviewResources(frameDocument)) return;

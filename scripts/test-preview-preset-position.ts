@@ -391,8 +391,18 @@ try {
     }
     await page.evaluate(() => document.querySelector<HTMLButtonElement>('[data-editor-font-size-mode="auto"]')!.click());
     await settle(350);
-    await page.evaluate(() => { document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!.scrollingElement!.scrollTop = 0; });
+    // Direct scrollTop writes do not transfer ownership from the preceding
+    // font change. Navigate in the actual Preview before testing the top edge.
+    await page.evaluate(() => {
+      const doc = document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!;
+      doc.body.focus({ preventScroll: true });
+      if (!doc.hasFocus() || doc.activeElement !== doc.body || !doc.scrollingElement!.scrollTop)
+        throw Error('Home must start inside the scrolled Preview');
+    });
+    await page.keyboard.press('Home');
     await settle();
+    assert.equal(await page.$eval('.preview-frame', element =>
+      (element as HTMLIFrameElement).contentDocument!.scrollingElement!.scrollTop), 0, 'Home reached the document start');
     for (const preset of ['default', 'newsprint', 'github-readme', custom.id, 'default']) {
       await choose(preset);
       await waitPreset(preset);
