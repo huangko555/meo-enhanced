@@ -604,13 +604,14 @@ the candidate to another agent:
    thresholds, negative controls, real gestures and intermediate-frame assertions.
    A later green run alone does not explain an earlier failure. Give each
    investigation one hypothesis, a smallest discriminating action, an estimate
-   and an end condition. After two attempts yield no discriminating information,
-   stop that route, retain any blocker and continue independent required checks.
+   and an end condition. After two attempts on the same route yield no new
+   evidence, stop that route. Record what remains uncertain, reassess the
+   hypothesis and try a different supported approach that can distinguish
+   plausible causes. Count attempts per route. Keep independent checks moving.
    Use the [acceptance summary](release-acceptance-tools.md#resolve-failures-and-read-the-summary)
    to queue formal failures for repair. The executor owns routine repairs and
-   focused reruns. Record a formal blocker after attempted resolution fails or
-   a specific prerequisite prevents repair. State the next action and identify
-   any step that genuinely requires the user.
+   focused reruns. Apply the [completion criteria](#continue-until-acceptance-is-complete)
+   before declaring an issue blocked or handing back the task.
 5. **Check coverage readiness.** Every known failure has an evidenced disposition,
    necessary fixes and affected regressions are complete, and remaining required
    native checks have a proven execution path. Unresolved input/data-integrity
@@ -671,9 +672,9 @@ affected scenarios when they have different outcomes.
   candidate satisfies its fixed baseline and required behavior.
 - **未解决，建议作为已知缺陷保留** — State the proposed scope and the evidence
   still needed for registration and acceptance.
-- **无法解决** — State why further work within the investigation budget lacks a
-  verifiable short-term repair, or identify the unmet prerequisite. Explain what
-  was tried, why work should stop, and what would justify resuming it.
+- **无法解决** — Identify the unmet prerequisite, decision or exhausted options
+  under the [completion criteria](#continue-until-acceptance-is-complete).
+  Record the attempts, evidence, remaining risk and what would enable progress.
 
 For registered and proposed known defects, give the affected scenario, sample
 count, failure count, threshold, worst result and amount over the threshold
@@ -689,28 +690,36 @@ that require the user. Keep original results and apply the existing gates.
 
 ### Continue until acceptance is complete
 
-For unattended acceptance, authorization covers continuous execution to the final
-verified VSIX, complete coverage conclusion, release notes and stated limitations.
-Prove required application permissions and native capabilities early, before
-expensive work. A stage result or a failed controller is progress to interpret,
-not a final handoff: read its authoritative checkpoint, diagnose ordinary failures,
-repair within scope and continue the remaining requirements. Keep one responsible
-executor across continuations; do not wait for another stage approval or a reviewer
-when the executor can complete the authorized self-check. A fixed completion time
-is not a reason to waive evidence. If a genuine human dependency remains, finish
-unaffected work and hand back the exact blocker and executable resume point; do
-not imply background work is continuing after execution has stopped.
+One executor owns authorized release acceptance across stages and continuations,
+including unattended runs. Read the authoritative checkpoint after a failure.
+Diagnose and repair in-scope product, performance and test problems, verify
+affected behavior, then complete remaining coverage without asking the user to
+restart the task. When a run exceeds its estimate, report progress and continue.
+Preserve the original results, thresholds and runner prerequisites throughout.
 
-The executor owns progress through all required coverage, necessary repairs,
-affected validation and final evidence. Finishing a stage, encountering an
-ordinary failure, exhausting one input route or ending a chat turn does not
-complete acceptance. Diagnose and repair, choose a supported discriminating
-alternative or continue independent required work within existing authorization.
-If a real capability or human dependency blocks progress, state the exact error
-and smallest executable request promptly, retain the unfinished scope and resume
-point, and continue unaffected work. A handoff document alone does not close it.
-The two-attempt limit stops an uninformative route, not the overall objective;
-do not replace useful progress with repeated checks just to appear active.
+**Before a blocked handoff, check the proposed next action.** If the executor
+can safely take it within scope and it could resolve the issue or provide new
+evidence, do it now. For example, if a timing failure remains unexplained and
+a trace can separate loading from layout, collect and interpret that trace.
+An unknown cause, a failed stage or an elapsed estimate alone cannot end the task.
+
+Unless the user pauses or stops the work, continue until the local release
+criteria and [handoff](#release-acceptance-handoff) are complete, or every
+remaining requirement has a documented blocker from this list.
+
+- An external prerequisite or capability is unavailable and no supported
+  alternative can supply the required evidence.
+- Progress requires a user decision or additional authorization, such as a
+  major architectural change, a material scope expansion or a change to the
+  agreed quality standard. Keep the existing standard in force.
+- Reasonable in-scope options are exhausted. Explain which alternatives were
+  assessed and why further attempts would repeat evidence or be unsafe.
+
+Raise genuine dependencies promptly. Complete all unaffected work before a
+blocked handoff. Give the exact blocker, owner and executable resume point,
+and request only the action that requires the user. State when execution has
+stopped. Keep publication authorization separate from local acceptance.
+
 A coordinator may review in parallel and correct deviations. Its availability,
 reply or stage approval adds no dependency to the executor's authorized work or
 complete self-check and delivery. Keep the behavioral evidence requirements
