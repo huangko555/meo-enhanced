@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
 import { openingMermaidHints } from '../src/extension/webviewResourceHints';
-import { leadingFlowchartFence } from '../src/foundation/mermaidFlowchart';
+import { hasOpeningFlowchart, leadingFlowchartFence } from '../src/foundation/mermaidFlowchart';
 import { measureMermaidNodes } from '../webview/src/adapters/mermaidRenderTask';
 
 {
@@ -47,6 +47,17 @@ assert.equal(openingMermaidHints('x\n'.repeat(500_000) + topFlowchart, 'preview'
 assert.equal(openingMermaidHints('~~~mermaid\nsequenceDiagram\nA->>B: Hi\n~~~', 'live', false).preloadMermaid, true);
 assert.ok(shouldPrepareOpeningFlowchart(topFlowchart, 'live', false));
 assert.ok(shouldPrepareOpeningFlowchart(topFlowchart, 'preview', true));
+const listLead = 'Reading paragraph.\n\n'.repeat(175) + '- List:\n\n';
+const nestedChart = '  ~~~mermaid\n  flowchart LR\n  A-->B\n  ~~~\n';
+assert.ok(hasOpeningFlowchart(listLead + nestedChart), 'fetch the layout script before scrolling into a nearby list');
+assert.equal(shouldPrepareOpeningFlowchart(listLead + nestedChart, 'live', false), false, 'no early worker');
+assert.equal(leadingFlowchartFence(listLead + nestedChart), undefined, 'no speculative render');
+assert.equal(hasOpeningFlowchart('x\n'.repeat(512) + nestedChart), false);
+assert.equal(hasOpeningFlowchart('x'.repeat(8191) + '\n' + nestedChart), false);
+for (const other of ['  ~~~mermaid\n  flowchart LR\n', nestedChart.replace('flowchart LR', 'sequenceDiagram'),
+  nestedChart.replace('A-->B', '%%{init:{}}%%'), nestedChart.replace('A-->B', 'x'.repeat(2048))]) {
+  assert.equal(hasOpeningFlowchart(listLead + other), false);
+}
 assert.ok(shouldPrepareOpeningFlowchart('# Title\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n' + topFlowchart, 'live', false));
 assert.ok(!shouldPrepareOpeningFlowchart(topFlowchart, 'source', false));
 assert.ok(!shouldPrepareOpeningFlowchart(topFlowchart + 'x'.repeat(500_000), 'live', true));
