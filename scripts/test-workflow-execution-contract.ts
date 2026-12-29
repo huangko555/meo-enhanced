@@ -7,10 +7,27 @@ import { commandIdentity, digest, executeWorkflow, expandTestCommand, prepareWor
 import { hashPaths, workflowFingerprint } from './test-workflow-snapshot';
 import type { TestWorkflowPlan } from './test-workflow-policy';
 import { runCommand } from './test-workflow';
+import { mergeBrowserTimings, type BrowserTimings } from './browser-phase-timing';
+import { hostLoad, waitForColdStartCapacity } from './browser-host-load';
 
 mkdirSync(join(process.cwd(), '.local'), { recursive: true });
 const root = mkdtempSync(join(process.cwd(), '.local', 'workflow-contract-'));
 try {
+  const start = { total: 100, idle: 50, freeMiB: 3200 };
+  const busy = hostLoad(start, { total: 200, idle: 54, freeMiB: 3100 });
+  const quiet = hostLoad(start, { total: 200, idle: 130, freeMiB: 3000 });
+  assert.equal(busy.busyPercent, 96);
+  assert.equal(quiet.busyPercent, 20);
+  assert.equal(hostLoad(start, start).busyPercent, undefined, 'Missing CPU counters are not proof of idleness');
+  const transient = [busy, quiet];
+  await waitForColdStartCapacity(async () => transient.shift()!, () => {});
+  assert.equal(transient.length, 0, 'A transient spike should delay admission, never retry a measured test');
+  for (const pressure of [busy, { ...quiet, freeMiBAfter: 200 }]) {
+    let probes = 0;
+    await assert.rejects(waitForColdStartCapacity(async () => { probes++; return pressure; }, () => {}),
+      /not started.*host pressure/i);
+    assert.equal(probes, 15, 'Sustained pressure must block before the first cold sample');
+  }
   const scripts = { 'test:unit': 'bun scripts/test-first.ts && bun run test:nested',
     'test:nested': 'bun scripts/test-second.ts --sampled --limit=8' };
   assert.deepEqual(expandTestCommand({ args: ['run', 'test:unit'], env: { MEO_SAMPLE: '8' } }, scripts), [
@@ -285,7 +302,9 @@ try {
     startBrowserPhase('launch')(); startBrowserPhase('launch')();
     console.log("stdout witness"); console.error("stderr witness"); process.exitCode = 7;`);
   const result: TaskResult = { id: 'child', status: 'running', startedAt: new Date().toISOString() };
-  assert.equal(await runCommand(root, { id: 'child', command: { args: [childScript] }, reusable: false, resource: 'exclusive' }, result), 7);
+  const phases: BrowserTimings = {};
+  assert.equal(await runCommand(root, { id: 'child', command: { args: [childScript] }, reusable: false, resource: 'exclusive' },
+    result, undefined, phases), 7);
   assert.match(readFileSync(result.stdout!, 'utf8'), /stdout witness/);
   assert.match(readFileSync(result.stderr!, 'utf8'), /stderr witness/);
   assert.equal(result.stdoutHash, digest(readFileSync(result.stdout!)));
@@ -294,6 +313,20 @@ try {
   assert.ok(result.hostLoad && result.hostLoad.freeMiBBefore >= 0 && result.hostLoad.freeMiBAfter >= 0);
   const timing = readFileSync(result.stderr!, 'utf8').match(/\[meo-browser-timing\] (.+)/);
   assert.equal(JSON.parse(timing![1]!).launch.calls, 2, 'Failed commands must retain phase diagnostics');
+  assert.deepEqual(phases, JSON.parse(timing![1]!));
+  for (const fixture of ['scripts/test-test-workflow.ts', 'scripts/test-browser-launch.ts']) {
+    mergeBrowserTimings(phases, timing![0], fixture);
+    assert.deepEqual(phases, JSON.parse(timing![1]!), 'Do not count simulated browsers from harness self-tests');
+  }
+  const sample = { calls: 1, ms: 22, maxMs: 22 };
+  mergeBrowserTimings(phases, '[meo-browser-timing] {broken\n[meo-browser-timing] ' + JSON.stringify({
+    launch: sample, profileRemoval: sample, cleanup: { calls: 1, ms: -2, maxMs: 3 }, ignored: sample
+  }), childScript);
+  assert.equal(phases.launch?.calls, 3);
+  assert.equal(phases.launch?.ms, JSON.parse(timing![1]!).launch.ms + 22);
+  assert.equal(phases.launch?.maxMs, Math.max(22, JSON.parse(timing![1]!).launch.maxMs));
+  assert.deepEqual(phases.profileRemoval, sample);
+  assert.deepEqual(Object.keys(phases).sort(), ['launch', 'profileRemoval']);
   const nodeScript = join(root, 'node-child.cjs');
   writeFileSync(nodeScript, 'console.log(process.versions.bun ? "wrong runtime" : "node runtime witness");');
   const nodeResult: TaskResult = { id: 'node-child', status: 'running', startedAt: new Date().toISOString() };

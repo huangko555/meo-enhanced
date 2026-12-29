@@ -52,6 +52,18 @@ continuity is checked separately by the existing production scroll contracts.
 
 ## Mermaid cold start
 
+Before any of the three modes starts, the complete command samples host CPU
+and free memory over one second. At 90% CPU or higher, or below 512 MiB free,
+it waits for another sample, up to 15 samples total. Sustained pressure blocks
+the command before any browser launches. Preserve that non-passing result and
+check competing workloads. The preflight never runs between individual trials.
+
+Each trial records host load from just before opening the fixture through the
+wheel sequence. This includes the browser's own work. High load suggests a
+same-environment comparison with the prior build. A low average cannot exclude
+core scheduling or short stalls. Keep every measured failure, including under
+load. Do not change CPU affinity, drop samples or retry to obtain a pass.
+
 `test-mermaid-reading-generation-production.ts` starts trusted wheels immediately
 with the real cold engine, a wide 40-node nested flowchart and a tall 16-node flowchart,
 and ordinary/windowed Live, Preview and Source split. The natural cold-start wide

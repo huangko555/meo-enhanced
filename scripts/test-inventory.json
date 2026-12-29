@@ -167,6 +167,8 @@
       "bun scripts/test-list-toolbar-browser.ts"
     ],
     "test:browser": [
+      "bun scripts/test-source-side-preview.ts",
+      "bun scripts/test-mermaid-reading-generation-production.ts",
       "bun scripts/test-navigation-reveal-production.ts",
       "bun scripts/test-command-history-production.ts",
       "bun scripts/test-document-block-preview-idle.ts",
@@ -212,7 +214,6 @@
       "bun scripts/test-preview-image-layout.ts",
       "bun scripts/test-live-rendered-image-copy.ts",
       "bun scripts/test-rendered-block-action-state.ts",
-      "bun scripts/test-source-side-preview.ts",
       "bun scripts/test-source-preview-mode-transition.ts",
       "bun scripts/test-source-position-marker.ts",
       "bun scripts/test-source-preview-late-layout.ts",
@@ -282,7 +283,6 @@
       "bun scripts/test-rendered-block-mode-shell-production.ts",
       "bun scripts/test-mermaid-editing.ts",
       "bun scripts/test-mermaid-module-runtime.ts",
-      "bun scripts/test-mermaid-reading-generation-production.ts",
       "bun scripts/test-mode-selection-continuity.ts",
       "bun scripts/test-indented-mermaid.ts",
       "bun scripts/test-html-break-rendering.ts",

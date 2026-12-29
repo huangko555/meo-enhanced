@@ -136,6 +136,15 @@ and the distinct command count. Only explicitly reviewed test results leave
 the execution plan. Missing and undecided items run. A blocked item prevents
 launch. Build, type, architecture and package checks always run.
 
+Use `gapPlan.historicalWork` to prioritize evidence review. It lists the ten
+costliest remaining commands with timing evidence and each stage's sampled and
+unknown counts. Each sample is the median execution time for an exact command
+across verified passing executions in the supplied reports. Queue time, failed
+attempts, evidence references and missing timings do not contribute. Repeated
+reusable commands count once. Stage sums describe work, not elapsed time or a
+deadline. Review product behavior, shared fixtures, dependencies and environment
+even for slow commands. Timing cannot authorize reuse.
+
 For authorized release work, repeat with a new output file and both flags:
 
 ```shell

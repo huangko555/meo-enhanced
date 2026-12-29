@@ -11,6 +11,7 @@ import { findBrowserExecutable } from './browser-test-helpers';
 export type EvidenceSource = {
   report: string; reportHash: string; candidate?: string; task: string;
   status: TaskResult['status']; logsVerified: boolean; failureLogsVerified: boolean;
+  executionSeconds?: number;
 };
 type FileEvidence = { file: string; sha256: string };
 type FailureReview = {
@@ -72,8 +73,12 @@ export function createEvidenceItems(
       const item = items.get(commandIdentity(task.command));
       if (!item) continue;
       const logsVerified = ['passed', 'failed'].includes(report.status) && verifiedTaskLogs(task);
+      const verifiedPass = task.exitCode === 0 && !task.error && logsVerified;
+      const seconds = task.executionSeconds;
       item.sources.push({ report: file, reportHash: hash, candidate: report.candidate,
-        task: task.id, status: task.status, logsVerified: task.exitCode === 0 && !task.error && logsVerified,
+        ...(verifiedPass && task.status === 'passed' && !task.evidence && seconds !== undefined &&
+          Number.isFinite(seconds) && seconds > 0 ? { executionSeconds: seconds } : {}),
+        task: task.id, status: task.status, logsVerified: verifiedPass,
         failureLogsVerified: task.status === 'failed' && logsVerified });
     }
   }
@@ -225,6 +230,33 @@ export function planEvidenceGaps(stages: WorkflowStage[], items: EvidenceItem[])
   return { stages: gaps, reviewed: covered.size, pending: pending.size };
 }
 
+/** Historical work, not wall time. Only the reviewed gap plan decides what runs. */
+export function summarizeGapWork(stages: WorkflowStage[], items: EvidenceItem[]) {
+  const byCommand = new Map(items.map(item => [commandIdentity(item.command), item]));
+  const seen = new Set<string>();
+  const measured: Array<{ task: string; script: string; disposition: EvidenceItem['disposition']; seconds: number }> = [];
+  const totals = stages.map(stage => {
+    let sampled = 0, unknown = 0, executionSeconds = 0;
+    for (const task of stage.groups.flat()) {
+      const key = commandIdentity(task.command);
+      if (task.reusable && seen.has(key)) continue;
+      if (task.reusable) seen.add(key);
+      const item = byCommand.get(key)!;
+      const samples = item.sources.flatMap(source => source.executionSeconds === undefined ? [] : [source.executionSeconds])
+        .sort((a, b) => a - b);
+      if (!samples.length) { unknown++; continue; }
+      const middle = Math.floor(samples.length / 2);
+      const seconds = (samples[middle]! + samples[Math.floor((samples.length - 1) / 2)]!) / 2;
+      executionSeconds += seconds;
+      sampled++;
+      measured.push({ task: task.id, script: task.command.args[0] === 'run' ? task.command.args[1]! : task.command.args[0]!,
+        disposition: item.disposition, seconds });
+    }
+    return { title: stage.title, sampled, unknown, executionSeconds };
+  });
+  return { stages: totals, largest: measured.sort((a, b) => b.seconds - a.seconds).slice(0, 10) };
+}
+
 export function validateGapRun(reviewFile: string | undefined, confirmed: boolean, reviewed: number, blocked: number) {
   validateTestWorkflowAuthorization(createTestWorkflowPlan({ tier: 'release', confirmLongRun: confirmed, dryRun: false }), confirmed, false);
   if (!reviewFile || !reviewed) throw new Error('No reviewed test coverage. Use the complete test:release entry.');
@@ -300,6 +332,7 @@ async function main(): Promise<void> {
   const counts = Object.fromEntries(['missing', 'rerun', 'review', 'reuse', 'blocked'].map(value => [value, items.filter(item => item.disposition === value).length]));
   const summary = summarizeEvidence(items, environment, diagnostics);
   const gaps = planEvidenceGaps(stages, items);
+  const historicalWork = summarizeGapWork(gaps.stages, items);
   if (execute) validateGapRun(reviewFile, confirmed, gaps.reviewed, summary.blocked.length);
   const changes = new Map<string, string[]>([[baseline, changedAcceptancePaths(root, baseline)]]);
   const reviewSources = reports.map(({ file, hash, report }) => {
@@ -318,14 +351,15 @@ async function main(): Promise<void> {
     candidate: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), baseline,
     changedPaths: changes.get(baseline), changedPathsByCommit: Object.fromEntries(changes), reviewSources,
     snapshot, runtimes, document: document ?? null,
-    gapPlan: { reviewed: gaps.reviewed, pending: gaps.pending, occurrences: gaps.stages.flatMap(stage => stage.groups.flat().map(task => task.id)) },
+    gapPlan: { reviewed: gaps.reviewed, pending: gaps.pending, historicalWork,
+      occurrences: gaps.stages.flatMap(stage => stage.groups.flat().map(task => task.id)) },
     includesDocumentSupplements: !!document, nativeCoverage: 'Separate installed/native receipts are required',
     counts, summary, items, reviewTemplate, independentCoverageReviewRequired: true };
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const coverage = JSON.stringify(result, null, 2) + '\n';
   fs.writeFileSync(output, coverage, { flag: 'wx' });
   console.log(JSON.stringify({ output, snapshot, counts, environment, includesDocumentSupplements: !!document,
-    sourceReports: reports.length, reviewedTests: gaps.reviewed, pendingCommands: gaps.pending,
+    sourceReports: reports.length, reviewedTests: gaps.reviewed, pendingCommands: gaps.pending, historicalWork,
     repair: summary.repair.length, blocked: summary.blocked.length, knownDefects: summary.knownDefects.length,
     diagnostics: summary.diagnostics.length, pendingEvidence: summary.pendingEvidence }));
   if (!execute) return;

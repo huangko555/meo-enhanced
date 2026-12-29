@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
+import { hostLoad, sampleHost, waitForColdStartCapacity } from './browser-host-load';
 
 const viewModes = ['live', 'preview', 'source'] as const;
 const reportDirectory = process.env.MEO_MERMAID_READING_REPORT_DIR ?? '.local/test-artifacts/mermaid-reading-generation';
@@ -13,6 +14,7 @@ const requestedMode = process.argv.find(argument => argument.startsWith('--case-
 const selectedMode = viewModes.find(mode => mode === requestedMode);
 if (requestedMode !== undefined && !selectedMode) throw new Error('Unknown Mermaid reading mode');
 if (!selectedMode && !sourceOnly) {
+  await waitForColdStartCapacity();
   // Keep a previous view's test server and renderer allocations out of the
   // next view's cold admission measurement. Each child retains the full budget.
   const reports: unknown[] = [];
@@ -65,6 +67,7 @@ try {
     // A fast offscreen completion legitimately changes following geometry and
     // would otherwise miss the held-box transition this contract must exercise.
     const controlledEntry = shape === 'tall';
+    const loadStart = sampleHost();
     let engineReleased = !controlledEntry, heldRequests = 0;
     let releaseEngine!: () => void;
     const engineGate = new Promise<void>(resolve => { releaseEngine = resolve; });
@@ -165,6 +168,7 @@ try {
       const result = await page.evaluate(() => {
         const probe = (window as any).__mermaidReading; probe.scrolling = false; return probe;
       });
+      const load = hostLoad(loadStart, sampleHost());
       const capture = `${reportDirectory}/${shape}-${mode}-${large}-${trial}`;
       await page.screenshot({ path: `${capture}-motion.png` });
       await new Promise(resolve => setTimeout(resolve, 700));
@@ -185,11 +189,11 @@ try {
         / Math.min(...projections.map((sample: any) => sample[key]));
       const scaleChange = { x: scaleRatio('scaleX'), y: scaleRatio('scaleY') };
       const report = { shape, mode, large, trial, wheels: result.wheels, visible: visible.length, ready: ready.length, delay, scaleChange,
-        writes: result.writes, tasks: result.tasks, samples: settled.samples };
+        hostLoad: load, writes: result.writes, tasks: result.tasks, samples: settled.samples };
       reports.push(report);
       fs.writeFileSync(reportPath, JSON.stringify(reports, null, 2));
       console.log(JSON.stringify({ shape, mode, large, trial, wheels: result.wheels, visible: visible.length, ready: ready.length, delay, scaleChange, writes: result.writes.length,
-        maxLongTask: Math.max(0, ...result.tasks) }));
+        hostLoad: load, maxLongTask: Math.max(0, ...result.tasks) }));
       assert.deepEqual(host.errors, []); assert.equal(host.readHost(), text);
       if (controlledEntry) assert.ok(engineReleased && heldRequests > 0, 'Load the real cold engine only after entering the reading viewport');
       assert.ok(result.wheels >= 48 && visible.length >= 8, 'Exercise continuous trusted scrolling through the real graph');

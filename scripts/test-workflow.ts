@@ -1,6 +1,7 @@
 import { readTestScripts } from './test-workflow-commands';
+import { mergeBrowserTimings, type BrowserTimings } from './browser-phase-timing';
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { cpus, freemem } from 'node:os';
+import { hostLoad, sampleHost } from './browser-host-load';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -30,16 +31,7 @@ these external inputs cannot all be inferred from source hashes.
 Light UI requires separate visual and functional smoke evidence.
 Long-running workflows still require explicit authorization in the current task.`;
 
-function sampleHost() {
-  let idle = 0, total = 0;
-  for (const { times } of cpus()) {
-    idle += times.idle;
-    total += times.user + times.nice + times.sys + times.irq + times.idle;
-  }
-  return { idle, total, freeMiB: Math.round(freemem() / 1048576) };
-}
-
-export async function runCommand(directory: string, task: WorkflowTask, result: TaskResult, persist = () => {}): Promise<number> {
+export async function runCommand(directory: string, task: WorkflowTask, result: TaskResult, persist = () => {}, timings?: BrowserTimings): Promise<number> {
   result.stdout = join(directory, `${task.id}.stdout.log`);
   result.stderr = join(directory, `${task.id}.stderr.log`);
   const before = task.resource === 'exclusive' ? sampleHost() : undefined;
@@ -72,13 +64,12 @@ export async function runCommand(directory: string, task: WorkflowTask, result: 
     closeSync(output);
     if (error !== undefined) closeSync(error);
     result.stdoutHash = digest(readFileSync(result.stdout));
-    if (error !== undefined) result.stderrHash = digest(readFileSync(result.stderr));
-    if (before) {
-      const after = sampleHost();
-      const total = after.total - before.total, idle = after.idle - before.idle;
-      result.hostLoad = { freeMiBBefore: before.freeMiB, freeMiBAfter: after.freeMiB,
-        ...(total > 0 && idle >= 0 && idle <= total ? { busyPercent: Math.round(100 * (total - idle) / total) } : {}) };
+    if (error !== undefined) {
+      const stderr = readFileSync(result.stderr);
+      result.stderrHash = digest(stderr);
+      if (timings && before) mergeBrowserTimings(timings, stderr.toString(), task.command.args[0]!);
     }
+    if (before) result.hostLoad = hostLoad(before, sampleHost());
   }
 }
 
@@ -150,11 +141,14 @@ export async function runPreparedWorkflow({ root, stages, report, previous, inpu
   try {
     await executeWorkflow({ stages, report, previous, persist, inputs,
       collectFailures: release, deduplicate: release,
-      artifacts: () => artifactFingerprint(root), run: (task, result) => runCommand(directory, task, result, persist),
+      artifacts: () => artifactFingerprint(root), run: (task, result) => runCommand(directory, task, result, persist, report.browserTimings ??= {}),
       log: message => console.log(message) });
     console.log(`\n${report.title} passed in ${report.seconds!.toFixed(1)}s`);
   } finally {
     console.log(`Result: ${report.status}; report: ${join(directory, 'report.json')}`);
+    for (const [phase, timing] of Object.entries(report.browserTimings ?? {})) {
+      console.log(`Browser ${phase}: ${timing.calls} calls, ${(timing.ms / 1000).toFixed(1)}s cumulative, ${timing.maxMs.toFixed(0)}ms max`);
+    }
     console.log(`Preparation: ${report.preparationSeconds?.toFixed(1)}s; final verification: ${report.verificationSeconds?.toFixed(1) ?? 'incomplete'}s; total: ${report.seconds?.toFixed(1) ?? 'incomplete'}s`);
     console.log(`Coverage: ${report.tasks.filter(task => task.status === 'passed').length} executed passes, ${report.tasks.filter(task => task.status === 'reused').length} evidence references, ${report.tasks.filter(task => task.status === 'failed').length} failures`);
     const slowest = report.tasks.filter(task => !task.evidence && task.executionSeconds !== undefined)

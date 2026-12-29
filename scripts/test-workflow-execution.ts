@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { BrowserTimings } from './browser-phase-timing';
 import fs, { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestWorkflowCommand, TestWorkflowPlan } from './test-workflow-policy';
@@ -50,6 +51,7 @@ export type WorkflowReport = {
   startedAt: string;
   completedAt?: string;
   preparationSeconds?: number;
+  browserTimings?: BrowserTimings;
   verificationSeconds?: number;
   fingerprintTimings?: Array<{ phase: 'before' | 'after'; section: string; seconds: number; files?: number; bytes?: number; directories?: number; cacheHits?: number }>;
   seconds?: number;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyEvidenceReview, createEvidenceItems, developmentReports, planEvidenceGaps, prepareEvidenceStages,
-  summarizeEvidence, validateGapRun, type ReuseReview } from './release-acceptance-evidence';
+  summarizeEvidence, summarizeGapWork, validateGapRun, type ReuseReview } from './release-acceptance-evidence';
 import { readTestScripts } from './test-workflow-commands';
 import { createTestWorkflowPlan } from './test-workflow-policy';
 import { digest, prepareWorkflow, type WorkflowReport } from './test-workflow-execution';
@@ -82,6 +82,26 @@ try {
   assert.throws(() => focusedStage([{ ...fixtureStages[0]!, groups: [commands.map(task => ({ ...task, reusable: true }))] }],
     command.args), /exact registered base test/, 'Never choose between different environments implicitly');
   const partial = planEvidenceGaps(fixtureStages, items);
+  // Cost is advisory. Count actual executions once, including successes from a
+  // failed census, but never use queue time, failed attempts or unverified logs.
+  const timed = createEvidenceItems(commands, [{ ...sources[0]!, report: { ...report, tasks: [
+    { ...pass, executionSeconds: 10, seconds: 90, queueSeconds: 80 },
+    { ...pass, id: 'second-pass', executionSeconds: 20 },
+    { ...pass, id: 'alias', status: 'reused', executionSeconds: 0, evidence: 'current#old-pass' },
+    { ...pass, id: 'failed', status: 'failed', exitCode: 1, executionSeconds: 100 },
+    { ...pass, id: 'broken', stdoutHash: 'changed', executionSeconds: 200 },
+    { ...pass, command: commands[2]!.command, id: 'old-format', seconds: 80 },
+    { ...pass, command: commands[3]!.command, id: 'other-env', executionSeconds: 30 }
+  ] } }]);
+  const beforeTiming = JSON.stringify(timed);
+  const work = summarizeGapWork(fixtureStages, timed);
+  assert.deepEqual(work.stages, [
+    { title: 'paired', sampled: 1, unknown: 0, executionSeconds: 15 },
+    { title: 'supplement', sampled: 1, unknown: 1, executionSeconds: 30 }
+  ]);
+  assert.deepEqual(work.largest.map(row => [row.task, row.disposition]), [['different-environment', 'review'], ['first', 'rerun']]);
+  assert.equal(JSON.stringify(timed), beforeTiming, 'Timing must never decide reuse');
+  assert.deepEqual(summarizeGapWork(partial.stages, timed).stages, work.stages.slice(1));
   assert.deepEqual(partial, { stages: [fixtureStages[1]], reviewed: 1, pending: 2 },
     'Only reviewed duplicates leave the plan. Retain arguments, environment and supplement prerequisites.');
   assert.throws(() => validateGapRun('review', false, 1, 0), /confirm-long-run/);

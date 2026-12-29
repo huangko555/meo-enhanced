@@ -81,6 +81,14 @@ do not cover work outside the helpers. Missing measurements are unknown.
 Keep performance tests exclusive, cold launches fresh and real frame observations
 intact. Load readings never excuse a failure or trigger an automatic rerun.
 
+The workflow aggregates helper records in `browserTimings` for commands actually
+executed, including failed children. It excludes the workflow and browser lifecycle
+self-tests that simulate browsers. Compare call counts, cumulative milliseconds
+and maximum duration. Profile removal is part of cleanup. Do not add the two.
+Repeated inline fixtures can prepare one compressed bundle per script and inject
+the exact source into fresh pages or frames. Keep production resource loading,
+cold sessions, input delivery and frame observation unchanged.
+
 Mode classes and mounted editor DOM alone do not establish interactive readiness.
 For return-focus cases, admit the active editable host (non-inert, loading hidden)
 before opening the panel, and retain immediate return assertions. Deliberate
@@ -953,8 +961,10 @@ bun run test:release -- --confirm-long-run
 The production build runs first, so tests that consume generated assets cannot
 accidentally use an old checkout's output. Build failure blocks dependent tests.
 Independent static and domain suites retain bounded concurrency. High-risk
-browser contracts run before the complete serial production browser matrix;
-package validation finishes the base gate. Workflow contracts
+browser contracts run before the complete serial production browser matrix.
+The matrix starts with split preview and cold Mermaid reading so their failures
+surface early without adding extra invocations. Package validation finishes
+the base gate. Workflow contracts
 verify both that every sub-suite from `bun run test` appears exactly once in
 the release plan and that every non-UAT targeted contract is transitively
 included in the full suite, so scheduling changes cannot silently remove

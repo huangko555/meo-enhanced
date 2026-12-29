@@ -349,7 +349,16 @@ function collectTransitiveTestScripts(
 }
 
 const fullDirectScripts = collectTransitiveTestScripts('test', packageScripts);
-const executableScripts = new Set(prepareWorkflow(release, packageScripts)
+const releaseStages = prepareWorkflow(release, packageScripts);
+const matrix = releaseStages[3]!.groups.flat();
+const earlyChecks = ['scripts/test-source-side-preview.ts', 'scripts/test-mermaid-reading-generation-production.ts'];
+assert.deepEqual(matrix.slice(0, earlyChecks.length).map(task => task.command), earlyChecks.map(script => ({ args: [script] })),
+  'Recurring split-preview and cold-render failures must surface at the start of the browser matrix');
+for (const script of earlyChecks) {
+  assert.equal(releaseStages.flatMap(stage => stage.groups.flat()).filter(task => task.command.args[0] === script).length, 1,
+    `Keep one full invocation of ${script}, without a second preflight`);
+}
+const executableScripts = new Set(releaseStages
   .flatMap(stage => stage.groups.flat()).map(task => task.command.args[0]));
 const tablePlan = createTestWorkflowPlan(parseTestWorkflowRequest(['targeted', 'table']));
 const tableScripts = prepareWorkflow(tablePlan, packageScripts)

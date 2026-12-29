@@ -96,7 +96,11 @@ export async function launchTestBrowser(
       launch: ({ userDataDir }) => puppeteer.launch({ executablePath, headless: true, args, userDataDir,
         ...(showScrollbars ? { ignoreDefaultArgs: ['--hide-scrollbars'] } : {}),
         ...(deviceScaleFactor !== undefined && { defaultViewport: null }) }),
-      cleanupUserDataDir: (userDataDir) => fs.promises.rm(userDataDir, { recursive: true, force: false })
+      cleanupUserDataDir: async (userDataDir) => {
+        const done = startBrowserPhase('profileRemoval');
+        try { await fs.promises.rm(userDataDir, { recursive: true, force: false }); }
+        finally { done(); }
+      }
     });
   } catch (error) {
     const runtime = typeof Bun === 'undefined' ? `Node ${process.version}` : `Bun ${Bun.version}`;
