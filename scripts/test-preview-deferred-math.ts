@@ -263,6 +263,22 @@ try {
         return scope.__readingFrameCount - before;
       });
       assert.equal(dormantFrames, 0, 'held reading work must sleep until pointer release instead of polling');
+      // A new scroll and its quiet deadline must not wake a pointer-blocked queue.
+      const held = await page.evaluate(() => {
+        const scope = window as any, doc = scope.__previewController.host.querySelector('iframe').contentDocument;
+        return { frames: scope.__readingFrameCount, top: doc.scrollingElement.scrollTop };
+      });
+      await page.mouse.wheel({ deltaY: 12 });
+      await page.waitForFunction(top => (window as any).__previewController.host.querySelector('iframe')
+        .contentDocument.scrollingElement.scrollTop > top, {}, held.top);
+      const afterScroll = await page.evaluate(async () => {
+        const scope = window as any, start = performance.now();
+        do { await new Promise(requestAnimationFrame); } while (performance.now() - start < 350);
+        return { frames: scope.__readingFrameCount, batches: scope.__mathBatchSizes.length,
+          held: scope.__previewController.isViewportInteracting() };
+      });
+      assert.deepEqual(afterScroll, { frames: held.frames, batches: 0, held: true },
+        'scroll delivery and gesture expiry must leave held reading work asleep');
       await page.mouse.up();
       await page.waitForFunction(() => (window as any).__mathBatchSizes.reduce((sum: number, count: number) => sum + count, 0) === 6);
       const batches = await page.evaluate(() => (window as any).__mathBatchSizes as number[]);
