@@ -279,7 +279,14 @@ async function checkTableReload(browser: Browser, large: boolean) {
     const first = '.cm-content tbody td:first-child';
     const second = '.cm-content tbody td:nth-child(2)';
     const preview = ' .meo-md-html-table-cell-preview';
-    await page.waitForSelector(first + preview);
+    // The cell is mounted under the startup cover before Live accepts input.
+    // A click on that cover cannot exercise table focus or reload.
+    await page.waitForFunction(selector => {
+      const target = document.querySelector(selector);
+      if (!target || target.closest('[inert]')) return false;
+      const rect = target.getBoundingClientRect();
+      return target.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    }, {}, first + preview);
     await page.waitForFunction(expected => (window as any).__viewportTestLargeBudget() === expected, {}, large);
     await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
       data: { type: 'hostWindowFocusChanged', focused: true }

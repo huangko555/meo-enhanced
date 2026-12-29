@@ -1343,7 +1343,15 @@ async function assertVersionHistory(page: Page, text: string, large: boolean, mo
   }
   const originalScroll = () => page.$eval('#app .editor-host .cm-scroller', el => el.scrollTop);
   if (large) {
-    await page.$eval('#app .editor-host .cm-scroller', el => { el.scrollTop = 800; });
+    // A raw scrollTop write does not supersede pending split-view restoration.
+    // Establish a real reading position before testing the history round trip.
+    const point = await page.$eval('#app .editor-host .cm-scroller', el => {
+      const bounds = el.getBoundingClientRect();
+      return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+    });
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.wheel({ deltaY: 800 });
+    await page.waitForFunction(() => document.querySelector('#app .editor-host .cm-scroller')!.scrollTop > 0);
     await waitForFrames(page);
   }
   const beforeHistory = await originalScroll();

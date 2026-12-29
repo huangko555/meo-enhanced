@@ -478,15 +478,34 @@ export async function checkMermaidEditingControlStability(browser: Browser, load
           && !document.querySelector('[data-meo-mermaid-rendering="true"]'));
         // The inline toolbar may be outside the viewport while its floating
         // counterpart is clickable. Hover the presented toolbar without scrolling.
-        const hover = await page.evaluate(() => {
-          const button = document.querySelector('.meo-block-sticky-header:not([hidden]) .meo-mermaid-toolbar .meo-block-more')
-            ?? document.querySelector('.meo-mermaid-toolbar .meo-block-more');
-          const bounds = button?.getBoundingClientRect();
+        const more = layout === 'side-by-side'
+          ? '.meo-block-sticky-header:not([hidden]) .meo-mermaid-toolbar .meo-block-more'
+          : '.meo-mermaid-toolbar .meo-block-more';
+        const hover = await page.evaluate(selector => {
+          const bounds = document.querySelector(selector)?.getBoundingClientRect();
           return bounds && { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
-        });
+        }, more);
         assert.ok(hover, label + ': Mermaid actions must be mounted');
         await page.mouse.move(hover.x, hover.y);
-        await page.mouse.click(hover.x, hover.y);
+        // Rendering the SVG and positioning the toolbar are separate updates.
+        // Hit-test the intended owner after hover, before the only press.
+        const menuDeadline = performance.now() + 5000;
+        const target = await page.waitForFunction(selector => {
+          const button = document.querySelector(selector);
+          if (!button) return null;
+          const rect = button.getBoundingClientRect();
+          const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+          if (!button.contains(document.elementFromPoint(x, y))) return null;
+          button.addEventListener('click', event => { (window as any).moreClickTrusted = event.isTrusted; }, { once: true });
+          return { x, y };
+        }, { timeout: 5000 }, more);
+        const point = await target.jsonValue();
+        await target.dispose();
+        assert.ok(point);
+        await page.mouse.click(point.x, point.y);
+        assert.equal(await page.evaluate(() => (window as any).moreClickTrusted), true, label + ': trusted More click');
+        const remaining = menuDeadline - performance.now();
+        assert.ok(remaining > 0, label + ': More button did not accept input within the menu budget');
         const copyPoint = await page.waitForFunction(() => {
           for (const button of document.querySelectorAll('.meo-mermaid-toolbar .meo-block-menu:popover-open .meo-copy-code-btn')) {
             const bounds = button.getBoundingClientRect();
@@ -495,7 +514,7 @@ export async function checkMermaidEditingControlStability(browser: Browser, load
             if (bounds.width && bounds.height && button.contains(document.elementFromPoint(x, y))) return { x, y };
           }
           return null;
-        }, { timeout: 5000 });
+        }, { timeout: remaining });
         const hit = await copyPoint.jsonValue();
         await copyPoint.dispose();
         assert.ok(hit);
