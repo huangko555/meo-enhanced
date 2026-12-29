@@ -54,7 +54,8 @@ export function createToolbarDropdownTrigger(className: string) {
 /** Accessible toolbar listbox whose popup colors follow the surrounding editor toolbar. */
 export function createToolbarDropdown(
   controlClassName: string,
-  labelText: string
+  labelText: string,
+  optionDetail?: (value: string) => string | undefined
 ): ToolbarDropdown {
   const element = document.createElement('div');
   element.className = `preview-select-control ${controlClassName}`;
@@ -100,6 +101,16 @@ export function createToolbarDropdown(
     select.selectedOptions.item(0) ?? select.options.item(0)
   );
 
+  const showDetail = (parent: HTMLElement, text: string) => {
+    let detail = parent.querySelector('.preview-dropdown-detail');
+    if (!detail) {
+      detail = document.createElement('span');
+      detail.className = 'preview-dropdown-detail';
+      parent.append(detail);
+    }
+    detail.textContent = text;
+  };
+
   const syncFromSelect = (): void => {
     trigger.disabled = select.disabled;
     if (select.disabled) close();
@@ -109,7 +120,13 @@ export function createToolbarDropdown(
       const active = option.dataset.value === select.value;
       option.classList.toggle('is-selected', active);
       option.setAttribute('aria-selected', String(active));
+      const detail = optionDetail?.(option.dataset.value!);
+      if (detail) {
+        showDetail(option, detail);
+        if (active) showDetail(value, detail);
+      }
     }
+    if (optionDetail) trigger.setAttribute('aria-description', value.textContent);
   };
 
   const positionPanel = (): void => {

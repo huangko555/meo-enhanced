@@ -338,6 +338,7 @@ try {
   if (process.argv.includes('--whitespace-only') || process.argv.length === 2) {
     const first = ' a b  c\t d　e\u00a0f \t';
     const dropdown = '[data-setting="renderWhitespace"] [role="combobox"]';
+    const follow = '#settings-renderWhitespace-options [data-value="follow"]';
     const toggle = '[data-setting="liveWhitespace"] [role="switch"]';
     const choose = async (value: string) => {
       await page.locator(dropdown).click();
@@ -353,7 +354,7 @@ try {
         .map(node => view.posAtDOM(node, 0));
     });
     for (const large of [false, true]) {
-      const text = first + '\n\nA\tB\nAB\tC\nABC\tD\nABCD\tE\n\n- list item\n\n| A | B |\n| --- | --- |\n| x | y |\n\n'
+      const text = first + '\n\nA\tB\nAB\tC\nABC\tD\nABCD\tE\n\n咖啡  Coffee\t30 元\n红茶  Tea\t20 元\n\n- list item\n\n| A | B |\n| --- | --- |\n| x | y |\n\n'
         + 'Some more text.\n\n'.repeat(large ? 6000 : 5) + 'last line ';
       assert.equal(assessLargeDocument(text).boundedEditorWork, large);
       if (!large) await page.exposeFunction('__renderLatexPreview', (request: { text: string; uiLanguage: 'en' | 'zh-CN' }) =>
@@ -371,7 +372,7 @@ try {
       await page.evaluate(large => {
         document.documentElement.style.setProperty('--vscode-editor-font-family', large ? 'Arial, sans-serif' : 'Consolas, monospace');
         document.body.classList.add(large ? 'vscode-light' : 'vscode-dark');
-        document.documentElement.style.setProperty('--vscode-editorWhitespace-foreground', '#858585');
+        document.documentElement.style.setProperty('--vscode-editorWhitespace-foreground', large ? '#858585' : '#e3e4e229');
         (window as any).__whitespaceView.dispatch({ selection: { anchor: 8, head: 4 } });
       }, large);
       assert.deepEqual(await marked(), [4, 5, 7]);
@@ -410,7 +411,19 @@ try {
       await page.click('.more-tools-settings-button');
       await page.click('[data-tab="appearance"]');
       assert.equal(await page.$eval(toggle, el => el.getAttribute('aria-checked')), 'false');
-      assert.equal(await page.$eval(dropdown, el => el.textContent), '跟随 VS Code');
+      assert.equal(await page.$eval(dropdown, el => el.textContent), '跟随 VS Code（仅选中区域）');
+      await page.locator(dropdown).click();
+      await configure('trailing');
+      for (const selector of [dropdown, follow]) {
+        assert.equal(await page.$eval(selector, el => el.textContent), '跟随 VS Code（仅行尾）');
+        const hierarchy = await page.$eval(selector, el => {
+          const detail = el.querySelector('.preview-dropdown-detail')!;
+          return { detail: getComputedStyle(detail).color, primary: getComputedStyle(el).color, width: detail.getBoundingClientRect().width };
+        });
+        assert.ok(hierarchy.detail !== hierarchy.primary && hierarchy.width > 0, selector + JSON.stringify(hierarchy));
+      }
+      assert.ok(await page.$(dropdown + '[aria-expanded="true"]'));
+      await page.keyboard.press('Escape');
       await page.locator(toggle).click();
       await choose('all');
       assert.deepEqual(await marked(), all);
@@ -424,6 +437,8 @@ try {
         { type: 'setLiveWhitespace', enabled: true }, ...['all', 'none', 'all'].map(value => ({ type: 'setRenderWhitespace', value }))
       ]);
       await configure('none', 'all', true);
+      assert.equal(await page.$eval(dropdown, el => el.textContent), '全部显示');
+      assert.equal(await page.$eval(follow, el => el.textContent), '跟随 VS Code（不显示）');
       assert.deepEqual(await marked(), all);
       const capture = async (name: string) => {
         if (!process.env.MEO_SETTINGS_SCREENSHOTS) return;
@@ -446,9 +461,18 @@ try {
         assert.equal((await page.$$('.appearance-item')).length, 2);
         assert.equal(await page.$eval(dropdown, el => el.textContent), 'All');
       }
+      await configure('selection', 'follow', true);
+      const label = large ? 'Follow VS Code (Selection)' : '跟随 VS Code（仅选中区域）';
+      assert.equal(await page.$eval(dropdown, el => el.textContent), label);
+      assert.equal(await page.$eval(follow, el => el.textContent), label);
       await page.locator(dropdown).click();
       await capture(large ? 'whitespace-en' : 'whitespace-zh');
       await page.keyboard.press('Escape');
+      await page.setViewport({ width: 360, height: 740 });
+      assert.ok(await page.$eval(dropdown + ' .preview-toolbar-dropdown-value', el => el.scrollWidth <= el.clientWidth));
+      assert.ok(await page.$eval('.settings-content', el => el.scrollWidth <= el.clientWidth));
+      await page.setViewport({ width: 1100, height: 780 });
+      await configure('all', 'follow', true);
       await page.click('.settings-close');
       await page.evaluate(() => (window as any).__whitespaceView.dispatch({ selection: { anchor: 0 } }));
       await capture(large ? 'whitespace-live-large' : 'whitespace-live');
@@ -459,6 +483,26 @@ try {
         assert.equal(await page.$eval('.meo-whitespace-tab', node => getComputedStyle(node, '::before').backgroundColor), 'rgb(133, 133, 133)');
         assert.match(await page.$eval('.meo-whitespace-space', node => getComputedStyle(node).backgroundImage), /rgb\(133, 133, 133\)/);
       }
+      await page.evaluate(light => {
+        const style = document.documentElement.style;
+        style.setProperty('--vscode-editorWhitespace-foreground', light ? '#33333333' : '#e3e4e229');
+        style.setProperty('--vscode-editor-font-family', 'Consolas, monospace');
+        style.setProperty('--vscode-editor-font-size', '16px');
+        window.dispatchEvent(new MessageEvent('message', { data: { type: 'uiColorsChanged', colors: {
+          dark: { documentBackground: '#282828' }, light: { documentBackground: '#FFFFFF' }
+        } } }));
+      }, large);
+      const markerColors = await page.evaluate(() => {
+        const root = getComputedStyle(document.documentElement);
+        return {
+          paper: root.getPropertyValue('--meo-background'),
+          arrow: getComputedStyle(document.querySelector('.meo-whitespace-tab')!, '::before').backgroundColor,
+          dot: getComputedStyle(document.querySelector('.meo-whitespace-space')!).backgroundImage
+        };
+      });
+      console.log('Whitespace contrast', markerColors.paper, markerColors.arrow, contrast(markerColors.paper, markerColors.arrow));
+      assert.ok(contrast(markerColors.paper, markerColors.arrow) >= 3.5, JSON.stringify(markerColors));
+      assert.ok(markerColors.dot.includes(markerColors.arrow), 'dots and arrows share the same readable ink');
       await capture(large ? 'whitespace-source-large' : 'whitespace-source');
       assert.equal(await page.evaluate(() => (window as any).__whitespaceView.state.doc.toString()), text);
       await page.evaluate(() => {

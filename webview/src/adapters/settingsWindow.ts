@@ -184,9 +184,10 @@ export function createSettingsWindow(options: {
     valuePresenters.push(presentValue); presentValue();
     toggle.addEventListener('click', () => set(!get())); return toggle;
   }
-  function makeDropdown(id: string, title: string, choices: readonly { label: string; value: string }[],
+  function makeDropdown(id: string, title: string, choices: readonly { label: string; value: string; detail?: () => string }[],
     get: () => string, set: (value: string) => void, disabled = () => false) {
-    const dropdown = createToolbarDropdown('settings-select-control', title);
+    const dropdown = createToolbarDropdown('settings-select-control', title, choices.some(choice => choice.detail)
+      ? value => choices.find(choice => choice.value === value)?.detail?.() : undefined);
     dropdown.label.hidden = true;
     dropdown.panel.id = 'settings-' + id + '-options';
     dropdown.panel.setAttribute('aria-label', title);

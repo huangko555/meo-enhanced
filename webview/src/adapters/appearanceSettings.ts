@@ -40,7 +40,7 @@ const copy = (colors: UiColors): UiColors => ({ light: { ...colors.light }, dark
 
 /** Local color edits remain projected until the Host acknowledges their serialized save. */
 export function createAppearanceSettings(options: AppearanceSettingsOptions, controls: {
-  makeDropdown(id: string, title: string, choices: readonly { label: string; value: string }[], get: () => string, set: (value: string) => void): HTMLElement;
+  makeDropdown(id: string, title: string, choices: readonly { label: string; value: string; detail?: () => string }[], get: () => string, set: (value: string) => void): HTMLElement;
   makeSwitch(get: () => boolean, title: string, set: (value: boolean) => void, disabled: () => boolean): HTMLElement;
 }) {
   let language: UiLanguage = 'zh-CN';
@@ -247,8 +247,15 @@ export function createAppearanceSettings(options: AppearanceSettingsOptions, con
         restore.addEventListener('click', () => { if (isFont) options.setFontSize({ ...options.getFontSize(), mode: 'auto' }); else options.setLineHeight(DEFAULT_EDITOR_LINE_HEIGHT); present(); });
         controls.append(restore); row.append(controls);
       } else if (item.id === 'renderWhitespace') {
+        const currentMode = () => {
+          const mode = options.getWhitespace().vscode;
+          const [, zh, en] = whitespaceChoices.find(([value]) => value === mode)!;
+          return t('（' + zh + '）', ' (' + en + ')');
+        };
         row.append(controls.makeDropdown(item.id, title,
-          whitespaceChoices.map(([value, zh, en]) => ({ value, label: t(zh, en) })),
+          whitespaceChoices.map(([value, zh, en]) => ({
+            value, label: t(zh, en), detail: value === 'follow' ? currentMode : undefined
+          })),
           () => options.getWhitespace().preference,
           value => { if (isWhitespacePreference(value)) options.setRenderWhitespace(value); }));
       } else if (item.id === 'liveWhitespace') {

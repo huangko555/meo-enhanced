@@ -138,15 +138,28 @@ function createColorTools(appearance: 'light' | 'dark') {
     context.fillRect(0, 0, 1, 1);
     return context.getImageData(0, 0, 1, 1).data;
   };
-  const sample = (value: string, underlay: Rgb = appearance === 'light' ? white : black): Rgb => {
+  const resolve = (value: string) => {
     probe.style.color = value;
-    const computed = getComputedStyle(probe).color;
+    return getComputedStyle(probe).color;
+  };
+  const sampleComputed = (computed: string, underlay: Rgb): Rgb => {
     const opaque = opaqueRgbPattern.exec(computed);
     if (opaque) return [Number(opaque[1]), Number(opaque[2]), Number(opaque[3])];
     const pixel = paint(computed);
     const alpha = pixel[3]! / 255;
     const channel = (index: number): number => Math.round(pixel[index]! * alpha + underlay[index]! * (1 - alpha));
     return [channel(0), channel(1), channel(2)];
+  };
+  const sample = (value: string, underlay: Rgb = appearance === 'light' ? white : black): Rgb =>
+    sampleComputed(resolve(value), underlay);
+  // Markers are projected as opaque ink. Blend their sRGB theme input directly
+  // so changing the document background never needs a canvas readback.
+  const markerInk = (value: string, background: Rgb): Rgb => {
+    const computed = resolve(value);
+    const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(computed);
+    return rgba
+      ? mixSrgb(background, [Number(rgba[1]), Number(rgba[2]), Number(rgba[3])], Number(rgba[4]))
+      : sampleComputed(computed, background);
   };
   const mix = CSS.supports('color', 'color-mix(in oklab, black, white)') ? mixOklab : mixSrgb;
   const minimumContrast = (value: Rgb, surfaces: readonly Rgb[]): number => Math.min(...surfaces.map(surface => contrast(value, surface)));
@@ -163,7 +176,7 @@ function createColorTools(appearance: 'light' | 'dark') {
     }
     return mix(value, end, upper);
   };
-  return { sample, mix, minimumContrast, endpoint, fit, dispose: () => probe.remove() };
+  return { sample, markerInk, mix, minimumContrast, endpoint, fit, dispose: () => probe.remove() };
 }
 
 export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean, overrides: UiColorOverrides = {}): void {
@@ -178,7 +191,7 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
   document.documentElement.dataset.meoUiColorSource = matchesHost ? 'vscode' : 'default';
   const custom = highContrast ? {} : overrides;
   const caret = custom.caret ?? color('editorCursor.foreground', color('editor.foreground', defaults.caret));
-  const { sample, mix, minimumContrast, endpoint, fit, dispose } = createColorTools(appearance);
+  const { sample, markerInk, mix, minimumContrast, endpoint, fit, dispose } = createColorTools(appearance);
   const read = (id: string, legacy: string, underlay?: Rgb): Rgb => sample(color(id, legacy), underlay);
 
   try {
@@ -268,8 +281,10 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
     const nativeActiveBorder = highContrast ? read('contrastActiveBorder', color('focusBorder', rgb(accent)), raised) : undefined;
     const nativeSelection = highContrast ? read('list.activeSelectionBackground', rgb(raised), raised) : undefined;
     const nativeSelectionText = highContrast ? read('list.activeSelectionForeground', rgb(foreground), nativeSelection) : undefined;
+    const whitespace = markerInk(color('editorWhitespace.foreground',
+      appearance === 'dark' ? '#e3e4e229' : highContrast ? '#CCCCCC' : '#33333333'), contentSurface);
     const key = JSON.stringify([appearance, highContrast, surface, raised, foreground, accent, success, warning, danger, !!custom.success, !!custom.warning, !!custom.danger, textEmphasis, link, contentSurfaces, linkSurfaces, documentInk, blockSurface,
-      nativeFocus, nativeBorder, nativeActiveBorder, nativeSelection, nativeSelectionText]);
+      nativeFocus, nativeBorder, nativeActiveBorder, nativeSelection, nativeSelectionText, whitespace]);
 
     if (paletteCache?.key !== key) {
       const stateTint = highContrast || contrast(mix(raised, tint, pressAmount), tint) >= 4.55 ? tint : away;
@@ -387,6 +402,8 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
       const actionMuted = fit(mix(actionText, blockSurface, softenLightActions ? 0.50 : 0.22), softenLightActions ? [blockSurface] : actionSurfaces, softenLightActions ? 3.55 : 4.55);
       const actionHover = fit(mix(actionText, endpoint(actionSurfaces), 0.82), actionSurfaces, 4.55);
       const documentRoles = Object.fromEntries(Object.entries({
+        // Small dots and arrows need enough contrast after blending translucent theme colors.
+        whitespace: fit(whitespace, [contentSurface], 3.5),
         inline: inlineSurface, block: blockSurface, table: tableSurface, separator: documentLine,
         'inline-border': nativeBorder ?? mix(documentLine, inlineSurface, 0.65),
         'block-border': blockBorder,
@@ -443,8 +460,6 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
     'fixed-baseline-standby-foreground': 'text-muted'
   })) style.setProperty('--meo-' + property, `var(--meo-ui-${role})`);
   // Source chrome and document navigation retain their native content palette.
-  style.setProperty('--meo-editor-whitespace', color('editorWhitespace.foreground',
-    appearance === 'dark' ? '#e3e4e229' : highContrast ? '#CCCCCC' : '#33333333'));
   style.setProperty('--meo-outline-foreground', color('editor.foreground', fallback['--vscode-editor-foreground']));
   style.setProperty('--meo-high-contrast-selection', color('editor.selectionBackground', 'Highlight'));
   style.setProperty('--meo-high-contrast-selection-foreground', color('editor.selectionForeground', 'HighlightText'));

@@ -2810,7 +2810,8 @@ html[data-meo-ui-contrast='high'] :is(.format-button, .preview-toolbar-action, .
   box-shadow: inset 0 0 0 1px var(--meo-document-focus);
 }
 .cm-editor .meo-whitespace-space {
-  background-image: radial-gradient(circle closest-side, var(--meo-editor-whitespace) calc(28.57% - .5px), transparent calc(28.57% + .5px));
+  --dot-radius: max(1.2px, 28.57%);
+  background-image: radial-gradient(circle closest-side, var(--meo-document-whitespace) calc(var(--dot-radius) - .5px), transparent calc(var(--dot-radius) + .5px));
 }
 .cm-editor .meo-whitespace-tab { position: relative; }
 .cm-editor .meo-whitespace-tab::before {
@@ -2821,7 +2822,7 @@ html[data-meo-ui-contrast='high'] :is(.format-button, .preview-toolbar-action, .
   inset: 0 auto 0 0;
   width: max-content;
   pointer-events: none;
-  background-color: var(--meo-editor-whitespace);
+  background-color: var(--meo-document-whitespace);
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M0 7h13M9.5 3.5 13 7l-3.5 3.5' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 
@@ -8924,6 +8925,10 @@ html[data-meo-ui-contrast='high'] :is(.settings-paste-contexts, .image-location-
 .settings-radio input:focus-visible { outline: 1px solid var(--meo-ui-focus); outline-offset: 2px; }
 .settings-radio input:disabled { opacity: .5; cursor: default; }
 .settings-select-control .settings-select-dropdown { width: 180px; max-width: 100%; }
+.appearance-item .settings-select-dropdown { width: 240px; }
+.preview-dropdown-detail { color: var(--meo-ui-text-muted-on-raised); white-space: pre; font-size: 12px; }
+.preview-dropdown-option:has(.preview-dropdown-detail) { column-gap: 0; }
+html[data-meo-ui-contrast='high'] .preview-dropdown-option[aria-selected='true'] .preview-dropdown-detail { color: inherit; }
 .settings-choice { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 1 240px; width: 240px; max-width: 100%; }
 .settings-segmented { display: flex; align-items: stretch; flex: 1 1 0; width: 0; min-width: 0; height: 30px; }
 .settings-choice-button { flex: 1 1 0; height: 100%; font-size: 13px; font-weight: 400; padding-inline: 8px; }
