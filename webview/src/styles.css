@@ -6499,8 +6499,7 @@ html[data-editor-appearance='light'] .meo-visual-surface {
 }
 
 .outline-item.is-visible-first {
-  /* Thicken the strokes without moving the ellipsis as the current heading changes. */
-  -webkit-text-stroke: 0.5px currentColor;
+  font-weight: 600;
 }
 
 .outline-sidebar .outline-header-button:focus-visible,
