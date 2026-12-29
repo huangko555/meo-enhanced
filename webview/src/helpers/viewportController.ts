@@ -427,9 +427,9 @@ const POSITION_EPSILON = 1;
 // display scaling. Match Preview's scroll writer, keeping passive anchors stable.
 const LINKED_SCROLL_EPSILON = 0.1;
 const WHEEL_GESTURE_IDLE_MS = 250;
-// A jump of a screen per scroll event leaves no overlap to read. Allow a
-// short pause to present the destination even with the mouse still down.
-const FAST_THUMB_PAUSE_MS = 48;
+// A jump of a screen per scroll event leaves no overlap to read. Allow for
+// several busy frames between thumb updates. Release still resumes immediately.
+const FAST_THUMB_PAUSE_MS = 96;
 const controllerByDom = new WeakMap<HTMLElement, ViewportController>();
 
 export function getViewportController(view: Pick<EditorView, 'dom'>): ViewportController | null {
