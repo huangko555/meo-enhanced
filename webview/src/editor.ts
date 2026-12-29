@@ -32,7 +32,8 @@ import { htmlCommentEditing } from './editor/htmlCommentEditing';
 import { nativeSymbolInput, planNativeHtmlCommentToggle } from './editor/nativeTypingAssistance';
 import { canRunCustomEditorCommand, canToggleLines, formatMultipleSelections, toggleMarkdownComment, runEditorCommand, secondarySelections } from './editor/commands';
 import type { EditorCommandId } from '../../src/foundation/editingPreferences';
-import { pasteAssistance, insertPlainClipboardText } from './editor/pasteAssistance';
+import { pasteAssistance, insertPlainClipboardText, type RequestPasteLinks } from './editor/pasteAssistance';
+import { pasteOptionsMenu } from './editor/pasteOptionsMenu';
 import { createMarkdownContentParser } from '../../src/shared/markdownContentParser';
 import { ChangeSet, EditorState, Compartment, Prec, Transaction, StateEffect, type Annotation, type ChangeDesc, type ChangeSpec, type TransactionSpec, EditorSelection, type Extension, type SelectionRange, type Text } from '@codemirror/state';
 import { documentEdit, documentSnapshot } from './adapters/documentSnapshot';
@@ -289,6 +290,7 @@ type CreateEditorOptions = {
   openInputSuggestionSettings?: (setting: InputSuggestionSetting) => void;
   slashActions?: SlashActions;
   requestLinkCandidates?: (input: { kind: 'documents' | 'paths' | 'headings'; query: string; target: string; wiki?: boolean }) => Promise<readonly LinkCandidate[]>;
+  requestPasteLinks?: RequestPasteLinks;
   initialDiagnostics?: readonly EditorDiagnostic[];
   imageReload?: DocumentImageReload;
   initialImageIntrinsicSizes?: readonly import('../../src/foundation/imageDimensions').ImageIntrinsicSize[];
@@ -372,6 +374,7 @@ function* createEditorSteps({
   openInputSuggestionSettings,
   slashActions,
   requestLinkCandidates,
+  requestPasteLinks,
   initialDiagnostics = [],
   imageReload = new DocumentImageReload(),
   initialImageIntrinsicSizes = [],
@@ -2789,7 +2792,7 @@ function* createEditorSteps({
         (view, text) => mermaidPasteText(view, text) ?? displayMathPasteText(view, text),
         createMarkdownContentParser().set({ linkify: false }),
         () => viewportController.captureUserScrollCurrentness(),
-        hrefFromSourceLinkNode
+        hrefFromSourceLinkNode, requestPasteLinks
       )),
       Prec.highest(inputSuggestions),
       EditorState.allowMultipleSelections.of(true),
@@ -4146,7 +4149,9 @@ function* createEditorSteps({
   onWindowBlur = () => {
     // A quick return can fall inside CodeMirror's typing group, even after
     // VS Code saved on window change. End the group without adding an edit.
-    view.dispatch({ annotations: isolateHistory.of('after') });
+    // The original-folder picker borrows focus during a single paste. The
+    // paste menu closes that history group when the request finishes.
+    if (!view.plugin(pasteOptionsMenu)?.adjustingLinks) view.dispatch({ annotations: isolateHistory.of('after') });
     inlineCodeClick = null;
     pendingNativeCaretHit = null;
     widgetInteractions?.resetLinkHover();

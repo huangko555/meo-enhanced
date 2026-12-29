@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
 import { defaultInputAssistance } from '../src/foundation/editingPreferences';
+import { assessLargeDocument } from '../src/foundation/largeDocument';
 
 const build = await Bun.build({ entrypoints: ['scripts/test-editing-features-entry.ts'], target: 'browser', format: 'iife' });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
@@ -19,6 +20,7 @@ try {
       global.editor?.destroy();
       global.EditingFeaturesHarness.applyUiTheme(mode === 'live' ? 'light' : 'dark', true);
       global.editor = global.EditingFeaturesHarness.createEditor({ parent: document.querySelector('#app')!,
+        requestPasteLinks: (request: unknown) => global.pasteLinks?.(request),
         text, initialMode: mode, uiLanguage: mode === 'live' ? 'zh-CN' : 'en', initialInputAssistance: preferences, onApplyChanges() {} });
       global.editor.view.dispatch({ selection: { anchor: from, head: to } }); global.editor.view.focus();
     }, { mode, text, from, to, preferences: { ...defaultInputAssistance, ...preferences } });
@@ -65,6 +67,52 @@ try {
     return page.evaluate(() => (window as any).editor.getText());
   };
   const table = '<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>';
+  const relative = '[guide](./guide.md#topic)', adjusted = '[guide](../A/guide.md#topic)';
+  for (const mode of ['live', 'source']) for (const large of [false, true]) {
+    const original = 'old\n\n' + (large ? 'Long document padding.\n'.repeat(8200) : '');
+    assert.equal(assessLargeDocument(original).boundedEditorWork, large);
+    await prepare(mode, original, 0, 3);
+    assert.equal(await page.evaluate(() => (window as any).editor.boundedEditorWork), large);
+    await page.evaluate(({ relative, adjusted, mode }) => {
+      const w = window as any;
+      w.pasteLinks = async (request: { operation: string; text: string }) => {
+        if (request.text !== relative) throw Error('Only the pasted text should be inspected');
+        if (request.operation === 'inspect') return { pasteSource: mode === 'live' ? 'internal' : 'external' };
+        return new Promise(resolve => { w.finishPaste = () => resolve({ text: adjusted }); });
+      };
+    }, { relative, adjusted, mode });
+    assert.equal(await paste(relative, ''), relative + original.slice(3));
+    await page.waitForSelector(trigger, { visible: true });
+    await page.keyboard.press('Control');
+    await page.waitForSelector(option('links'), { visible: true });
+    assert.deepEqual(await page.$$eval('[data-paste-mode]', nodes => nodes.map(n => n.getAttribute('data-paste-mode'))), ['formatted', 'plain', 'links']);
+    assert.equal(await page.$eval(option('links'), node => node.textContent), mode === 'live' ? '保持原链接指向' : 'Adjust links from folder…');
+    if (!large && process.argv.includes('--capture')) {
+      mkdirSync('.local/input-presentation', { recursive: true });
+      await page.screenshot({ path: '.local/input-presentation/paste-links-' + mode + '.png' });
+    }
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    // Folder selection and confirmation each transfer focus out of the Webview.
+    await page.evaluate(() => {
+      for (let i = 0; i < 2; i++) {
+        window.dispatchEvent(new Event('blur'));
+        window.dispatchEvent(new Event('focus'));
+      }
+    });
+    await page.evaluate(() => (window as any).finishPaste());
+    assert.equal(await page.evaluate(() => (window as any).editor.getText()), adjusted + original.slice(3));
+    await undoRedo(original, adjusted + original.slice(3));
+  }
+  await prepare('source');
+  await paste(relative, '');
+  await page.waitForSelector(trigger, { visible: true });
+  await page.click(trigger);
+  await page.click(option('links'));
+  await page.keyboard.type('!');
+  await page.evaluate(() => (window as any).finishPaste());
+  assert.equal(await page.evaluate(() => (window as any).editor.getText()), relative + '!', 'discard delayed adjustment after editing');
+  await page.evaluate(() => { delete (window as any).pasteLinks; });
   const markdown = '| A | B |\n| --- | --- |\n| 1 | 2 |';
   const mixedHtml = '<p>前文标记：这段文字应保留。</p>' + table + '<p>后文标记：这段文字也应保留。</p>';
   const mixedPlain = '前文标记：这段文字应保留。\nA\tB\n1\t2\n后文标记：这段文字也应保留。';

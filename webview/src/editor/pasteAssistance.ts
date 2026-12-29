@@ -1,6 +1,7 @@
 import { sourceTablePaste, sourceTableAt } from './sourceTableCommands';
 import { EditorSelection, Transaction, type EditorState } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, ViewPlugin } from '@codemirror/view';
+import { maxPasteOptionsCharacters, type EditorServiceValue, type PasteLinkOperation } from '../../../src/protocol/editorServices';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import type MarkdownIt from 'markdown-it';
@@ -96,14 +97,57 @@ export function insertPlainClipboardText(view: EditorView, text: string, mathPas
   return true;
 }
 
-// Choosing another representation is optional. Keep its additional parsing
-// bounded independently of the limits on regular clipboard conversion.
-const maxPasteOptionsCharacters = 128 * 1024;
+export type RequestPasteLinks = (request: PasteLinkOperation) => Promise<EditorServiceValue | null>;
+const sourceMime = 'application/x-meo-markdown-source';
+const mayHaveLinks = (text: string) => text.includes('[') && /\](?:\(|:)/.test(text);
+
+function rememberPasteSource(request: RequestPasteLinks) {
+  return ViewPlugin.define(view => {
+    const listeners = new AbortController();
+    const eligible = new WeakSet<ClipboardEvent>();
+    const prepare = (event: ClipboardEvent) => {
+      const { selection } = view.state;
+      if (!event.isTrusted || !(event.target instanceof Element) || event.target.closest('.cm-content') !== view.contentDOM
+        || event.target.closest('input,textarea,[contenteditable=false]') || selection.ranges.length !== 1
+        || selection.main.empty || selection.main.to - selection.main.from > maxPasteOptionsCharacters
+        || isCodeInput(view, selection.main.from) || !event.clipboardData) return;
+      eligible.add(event);
+    };
+    // CodeMirror clears clipboard data during its own copy/cut handler. Append
+    // the ID afterwards, using exactly the text it wrote, even on a cut.
+    const remember = (event: ClipboardEvent) => {
+      if (!eligible.has(event) || !event.defaultPrevented || !event.clipboardData) return;
+      const text = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+      if (!mayHaveLinks(text) || text.length > maxPasteOptionsCharacters || !crypto.randomUUID) return;
+      const copyId = crypto.randomUUID();
+      event.clipboardData.setData(sourceMime, copyId);
+      void request({ action: 'pasteLinks', operation: 'remember', text, copyId });
+    };
+    for (const type of ['copy', 'cut'] as const) {
+      view.dom.addEventListener(type, prepare, { capture: true, signal: listeners.signal });
+      view.dom.addEventListener(type, remember, { signal: listeners.signal });
+    }
+    return { destroy: () => listeners.abort() };
+  });
+}
+
+function linkOption(request: RequestPasteLinks, text: string, copyId: string | undefined) {
+  return async () => {
+    const result = await request({ action: 'pasteLinks', operation: 'inspect', text, copyId });
+    if (!result || !('pasteSource' in result) || result.pasteSource === 'none') return null;
+    const internal = result.pasteSource === 'internal';
+    return { internal, async adjust() {
+      const adjusted = await request({ action: 'pasteLinks', operation: 'adjust', text, copyId: internal ? copyId : undefined });
+      return adjusted && 'text' in adjusted ? adjusted.text : null;
+    } };
+  };
+}
 type PasteDefaults = Pick<InputAssistance, 'convertTables' | 'pasteHtml' | 'pasteUrl'>;
 
 export const pasteAssistance = (
-  mathPasteText: MathPasteText, markdown: MarkdownIt, captureScrollCurrentness: () => () => boolean, linkTarget: LinkTarget
-) => [pasteOptionsMenu, EditorView.domEventHandlers({
+  mathPasteText: MathPasteText, markdown: MarkdownIt, captureScrollCurrentness: () => () => boolean, linkTarget: LinkTarget,
+  requestPasteLinks?: RequestPasteLinks
+) => [pasteOptionsMenu, requestPasteLinks ? rememberPasteSource(requestPasteLinks) : [], EditorView.domEventHandlers({
   paste(event, view) {
     // Multiple selections use CodeMirror's literal paste distribution.
     if (!event.clipboardData || event.target instanceof HTMLTextAreaElement || view.compositionStarted || view.state.selection.ranges.length !== 1) return false;
@@ -236,7 +280,9 @@ export const pasteAssistance = (
         : clipboardMarkdownText(markdown, literal);
       if (formatted !== literal || plain !== literal) {
         view.plugin(pasteOptionsMenu)?.offer(
-          { formatted: view.state.toText(formatted).toString(), plain },
+          { formatted: view.state.toText(formatted).toString(), plain,
+            links: requestPasteLinks && !matrix && !tables.length && !oversizedTable && mayHaveLinks(literal)
+              ? linkOption(requestPasteLinks, literal, clipboard.getData(sourceMime) || undefined) : undefined },
           captureScrollCurrentness()
         );
       }

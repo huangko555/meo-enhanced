@@ -4,6 +4,7 @@ import type { createVscodeSidebarOutline } from '../host/vscodeSidebarOutline';
 import { DEFAULT_EDITOR_LINE_HEIGHT } from '../foundation/editorLineHeight';
 import { createMarkdownlintSession } from '../host/markdownlint';
 import { createEditorServiceSession } from '../host/editorServices';
+import { pastedLinks } from '../host/pasteLinks';
 import { organizeDocumentAttachments } from '../host/organizeAttachments';
 import type { DocumentReference } from '../application/documentReferences';
 import type { DocumentScanner } from '../application/documentCheck';
@@ -978,7 +979,10 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       document: params.documentUri, language: getUiLanguage(), text, signal, review, readImageStorage,
       readReferences: params.readAttachments, imageRoots: () => resolveImageSearchRoots(params.documentUri)
     });
-  }, postToWebview, markdownlint);
+  }, postToWebview, markdownlint, request => pastedLinks(request, params.documentUri, {
+    readReferences: params.readAttachments ?? (async () => []),
+    imageRoots: resolveImageSearchRoots, resolveImage: resolveLocalImageTargetUri
+  }, getUiLanguage() === 'zh-CN'));
   const blockExportTransport = createBlockExportTransport(postToWebview);
 
   const postFocusEditor = async (): Promise<void> => {

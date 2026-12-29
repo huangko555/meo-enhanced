@@ -51,6 +51,46 @@ mock.module('vscode', () => ({ ConfigurationTarget: { Global: 1, Workspace: 2, W
 const { createEditorServiceSession, runEditorService } = await import('../src/host/editorServices');
 const doc = URI.file('D:/workspace/main.md') as any;
 const request = (change: object) => ({ type: 'editorService', requestId: 'request', ...change } as any);
+{
+  const { pastedLinks } = await import('../src/host/pasteLinks');
+  const { resolveLocalImageTargetUri } = await import('../src/shared/documentLinks');
+  const source = Utils.joinPath(root, 'A/note.md'), target = Utils.joinPath(root, 'B/note.md');
+  const copyId = crypto.randomUUID();
+  const text = '![pic](<./a b.png> "title") [guide](guide.md?q=1&amp;x=2#part) ![shared](shared.png) [lost](./missing.md) '
+    + '[web](https://example.org) [root](/guide.md) [anchor](#id) `[code](guide.md)` [[abc]]\n\n![use][id]\n\n[id]: ./a%20b.png';
+  const expected = text.replace('<./a b.png>', '<../A/a%20b.png>').replace('guide.md?', '../A/guide.md?').replace('[id]: ./', '[id]: ../A/');
+  const service = { readReferences: async (s: string) => documentReferences(s).references,
+    imageRoots: async () => [root.fsPath], resolveImage: resolveLocalImageTargetUri };
+  const call = (operation: string, uri: URI, key?: string, body = text) => {
+    const message = decodeEditorServiceRequest(request({ action: 'pasteLinks', operation, copyId: key, text: body }));
+    assert.ok(message?.action === 'pasteLinks');
+    return pastedLinks(message, uri as never, service, false);
+  };
+  const op = request({ action: 'pasteLinks', operation: 'remember', text, copyId });
+  for (const invalid of [{ copyId: undefined }, { copyId: 'bad' }, { operation: 'other' }, { text: 'x'.repeat(131073) }])
+    assert.equal(decodeEditorServiceRequest({ ...op, ...invalid }), null);
+  const response = (pasteSource: string) => decodeEditorServiceResponse({ type: 'editorServiceResult', requestId: 'x', result: { ok: true, value: { pasteSource } } });
+  assert.ok(response('internal')); assert.equal(response('invalid'), null);
+  await call('remember', source, copyId);
+  assert.deepEqual(await call('inspect', target, copyId), { pasteSource: 'internal' });
+  assert.deepEqual(await call('inspect', target, copyId, text + 'x'), { pasteSource: 'external' });
+  assert.deepEqual(await call('inspect', source, copyId), { pasteSource: 'none' });
+  assert.deepEqual(await call('inspect', target), { pasteSource: 'external' });
+  assert.deepEqual(await call('inspect', target, undefined, '[a](#x) [b](/abc) [c](https://example.org) `[d](a.md)`'), { pasteSource: 'none' });
+  assert.equal(stats.length, 0, 'showing options does not probe files');
+  uris = ['A/a b.png', 'A/guide.md', 'B/guide.md', 'B/a b.png', 'shared.png'].map(name => Utils.joinPath(root, name));
+  dialogs.showWarningMessage = () => {};
+  dialogs.showOpenDialog = async () => [Utils.joinPath(root, 'A')];
+  dialogs.showInformationMessage = async () => 'Adjust links';
+  assert.deepEqual(await call('adjust', target, copyId), { text: expected });
+  assert.deepEqual(await call('adjust', target), { text: expected });
+  dialogs.showInformationMessage = async () => undefined;
+  assert.deepEqual(await call('adjust', target), { pasteSource: 'none' });
+  dialogs.showOpenDialog = async () => undefined;
+  assert.deepEqual(await call('adjust', target), { pasteSource: 'none' });
+  for (const key of ['showWarningMessage', 'showOpenDialog', 'showInformationMessage']) delete dialogs[key];
+  uris = []; stats.length = 0;
+}
 const checkText = ['---', 'title: TODO', '---', '# Title', '', '### Sub', '', '[ok](#title) [broken](#gone) [^yes] [^missing]',
   '', '[^yes]: present', '', '![one](x.png) ![two](x.png) ![web](https://example.invalid/x.png)',
   '', 'TODO 中文A 甲,乙', '', '`TODO 中文A` $中文A$ https://example.invalid/中文A', '', '~~~', '![ignored](z.png)', 'TODO', '~~~'].join('\n');

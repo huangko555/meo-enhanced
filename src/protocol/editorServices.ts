@@ -5,6 +5,14 @@ import { decodeRequestResult, type RequestResult } from './requestResult';
 import { maxAttachmentEdits, maxAttachmentEditCharacters, maxAttachmentFiles, type AttachmentItem } from '../foundation/attachmentSelection';
 
 export const organizeAttachmentsTimeoutMs = 10 * 60_000;
+export const maxPasteOptionsCharacters = 128 * 1024;
+export type PasteLinkOperation = {
+  readonly action: 'pasteLinks';
+  readonly operation: 'remember' | 'inspect' | 'adjust';
+  readonly copyId?: string;
+  readonly text: string;
+};
+export type PasteLinkSource = 'internal' | 'external' | 'none';
 export type AttachmentReview = {
   readonly revision: number;
   readonly keepInput?: boolean;
@@ -31,6 +39,7 @@ export type MarkdownlintRequest = { readonly type: 'editorService'; readonly req
   | { readonly action: 'cancelMarkdownlint' }
 );
 export type EditorServiceRequest = { readonly type: 'editorService'; readonly requestId: string } & (
+  | PasteLinkOperation
   | { readonly action: 'organizeAttachments'; readonly text: string }
   | { readonly action: 'checkDocument'; readonly text: string; readonly writing: boolean }
   | { readonly action: 'readClipboard' }
@@ -42,7 +51,7 @@ export type EditorServiceMessage = EditorServiceRequest | MarkdownlintRequest |
   { readonly type: 'editorService'; readonly action: 'reviewAttachments'; readonly requestId: string; readonly decision: AttachmentDecision } |
   { readonly type: 'editorService'; readonly action: 'cancelDocumentCheck'; readonly requestId: string } |
   { readonly type: 'editorService'; readonly action: 'cancelOrganizeAttachments'; readonly requestId: string };
-export type EditorServiceValue = LintReport | { readonly attachmentReview: AttachmentReview } | AttachmentOrganization | { readonly issues: readonly DocumentIssue[] } | { readonly text: string } | { readonly candidates: readonly LinkCandidate[] } | { readonly environment: EditorEnvironment };
+export type EditorServiceValue = LintReport | { readonly pasteSource: PasteLinkSource } | { readonly attachmentReview: AttachmentReview } | AttachmentOrganization | { readonly issues: readonly DocumentIssue[] } | { readonly text: string } | { readonly candidates: readonly LinkCandidate[] } | { readonly environment: EditorEnvironment };
 export type EditorServiceResponse = { readonly type: 'editorServiceResult'; readonly requestId: string; readonly result: RequestResult<EditorServiceValue> };
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const natural = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -62,6 +71,14 @@ function isReview(value: unknown): value is AttachmentReview {
 }
 export function decodeEditorServiceRequest(value: unknown): EditorServiceMessage | null {
   if (!record(value) || value.type !== 'editorService' || typeof value.requestId !== 'string' || !value.requestId || value.requestId.length > 100) return null;
+  if (value.action === 'pasteLinks') {
+    const { copyId, operation, text } = value;
+    if (typeof text !== 'string' || !text || text.length > maxPasteOptionsCharacters
+      || (operation !== 'remember' && operation !== 'inspect' && operation !== 'adjust')
+      || (operation === 'remember' && copyId === undefined)
+      || (copyId !== undefined && (typeof copyId !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(copyId)))) return null;
+    return { type: value.type, action: value.action, requestId: value.requestId, operation, text, copyId };
+  }
   if (value.action === 'cancelMarkdownlint') return { type: value.type, requestId: value.requestId, action: value.action };
   if (value.action === 'inspectLintConfig' && typeof value.open === 'boolean')
     return { type: value.type, requestId: value.requestId, action: value.action, open: value.open };
@@ -104,6 +121,10 @@ export function decodeEditorServiceResponse(value: unknown): EditorServiceRespon
   if (!record(value) || value.type !== 'editorServiceResult' || typeof value.requestId !== 'string' || !value.requestId) return null;
   const result = decodeRequestResult<EditorServiceValue>(value.result, candidate => {
     if (!record(candidate)) return null;
+    if ('pasteSource' in candidate) {
+      const source = candidate.pasteSource;
+      return source === 'internal' || source === 'external' || source === 'none' ? { pasteSource: source } : null;
+    }
     if ('lint' in candidate) return decodeLintReport(candidate);
     if ('attachmentReview' in candidate) return isReview(candidate.attachmentReview) ? { attachmentReview: candidate.attachmentReview } : null;
     if ('attachmentEdits' in candidate) {

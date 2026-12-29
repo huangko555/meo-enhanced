@@ -210,6 +210,8 @@ export type UiStrings = Readonly<{
   pasteOptions: string;
   pasteKeepFormatting: string;
   pasteKeepText: string;
+  pasteKeepTargets: string;
+  pasteFromFolder: string;
   selectAllCode: string;
   all: string;
   codeLines: (count: number) => string;
@@ -602,6 +604,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     copyAbsolutePath: 'Copy absolute path',
     copyCode: 'Copy source', copyImage: 'Copy as image', copyingImage: 'Copying image…', copiedImage: 'Image copied', copyImageFailed: 'Could not copy image. Try again.', copied: 'copied', copy: 'copy', selectAllCode: 'Select all', all: 'all',
     pasteOptions: 'Paste options', pasteKeepFormatting: 'Keep supported formatting', pasteKeepText: 'Keep text only',
+    pasteKeepTargets: 'Keep original link targets', pasteFromFolder: 'Adjust links from folder…',
     codeLines: (count: number) => `${count} lines`,
     showMoreCode: (count: number) => `Show ${count} more lines of code`,
     blockReadingArea: 'Block reading area. Enter to edit, arrow keys to leave.',
@@ -920,6 +923,7 @@ const CATALOG: Readonly<Record<UiLanguage, UiStrings>> = Object.freeze({
     copyAbsolutePath: '复制绝对路径',
     copyCode: '复制源码', copyImage: '复制为图片', copyingImage: '正在复制图片…', copiedImage: '已复制图片', copyImageFailed: '无法复制图片，请重试。', copied: '已复制', copy: '复制', selectAllCode: '全选', all: '全选',
     pasteOptions: '粘贴选项', pasteKeepFormatting: '保留常用格式', pasteKeepText: '仅保留文字',
+    pasteKeepTargets: '保持原链接指向', pasteFromFolder: '按原目录调整链接…',
     codeLines: (count: number) => `${count} 行`,
     showMoreCode: (count: number) => `显示其余 ${count} 行代码`,
     blockReadingArea: '块阅读区域，按 Enter 编辑，方向键离开',

@@ -42,7 +42,8 @@ async function headingCandidates(target: string, query: string, document: vscode
 export function createEditorServiceSession(documentUri: vscode.Uri, scan?: DocumentScanner,
   organize?: (text: string, signal: AbortSignal, review: ReviewAttachments) => Promise<AttachmentOrganization>,
   postReview?: (message: EditorServiceResponse) => Promise<boolean>,
-  markdownlint?: { handle(request: MarkdownlintRequest): Promise<void>; cancel(): void }) {
+  markdownlint?: { handle(request: MarkdownlintRequest): Promise<void>; cancel(): void },
+  pasteLinks?: (request: Extract<EditorServiceRequest, { action: 'pasteLinks' }>) => Promise<EditorServiceValue>) {
   const checks = new Map<string, AbortController>();
   type Work = { id: string; controller: AbortController; answer?: (decision: AttachmentDecision) => void };
   let organization: Work | undefined;
@@ -104,7 +105,7 @@ export function createEditorServiceSession(documentUri: vscode.Uri, scan?: Docum
           if (organization?.controller === controller) organization = undefined;
         }
       }
-      if (request.action !== 'checkDocument') return runEditorService(request, documentUri);
+      if (request.action !== 'checkDocument') return runEditorService(request, documentUri, undefined, { pasteLinks });
       checks.get(id)?.abort();
       const check = new AbortController();
       checks.set(id, check);
@@ -129,10 +130,13 @@ export function createEditorServiceSession(documentUri: vscode.Uri, scan?: Docum
 
 export async function runEditorService(request: Exclude<EditorServiceRequest, { action: 'organizeAttachments' }>, documentUri: vscode.Uri,
   imageExists?: (target: string) => Promise<boolean>,
-  options?: { scan?: DocumentScanner; signal?: AbortSignal }): Promise<EditorServiceResponse> {
+  options?: { scan?: DocumentScanner; signal?: AbortSignal;
+    pasteLinks?: (request: Extract<EditorServiceRequest, { action: 'pasteLinks' }>) => Promise<EditorServiceValue> }): Promise<EditorServiceResponse> {
   try {
     let value: EditorServiceValue;
-    if (request.action === 'checkDocument') {
+    if (request.action === 'pasteLinks') {
+      value = await options?.pasteLinks?.(request) ?? { pasteSource: 'none' };
+    } else if (request.action === 'checkDocument') {
       value = { issues: await checkDocument(request.text, request.writing, async ref => {
         let decoded = ref.target;
         try { decoded = decodeURIComponent(decoded); } catch { /* Treat unescaped percent as literal. */ }

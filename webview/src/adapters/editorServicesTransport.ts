@@ -31,7 +31,8 @@ export function createEditorServicesTransport(post: (request: EditorServiceMessa
             catch { /* The Webview may already have been retired. */ }
           }
         };
-        const timer = setTimeout(cancel, organizing ? organizeAttachmentsTimeoutMs : checking ? documentCheckTimeoutMs : 5000);
+        const interactive = organizing || (operation.action === 'pasteLinks' && operation.operation === 'adjust');
+        const timer = setTimeout(cancel, interactive ? organizeAttachmentsTimeoutMs : checking ? documentCheckTimeoutMs : 5000);
         let revision = 0;
         pending.set(requestId, { finish, cancel, review(preview) {
           if (!organizing || !onReview || preview.revision <= revision) return;
