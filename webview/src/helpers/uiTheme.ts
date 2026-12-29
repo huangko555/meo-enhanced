@@ -443,6 +443,8 @@ export function applyUiTheme(appearance: 'light' | 'dark', matchesHost: boolean,
     'fixed-baseline-standby-foreground': 'text-muted'
   })) style.setProperty('--meo-' + property, `var(--meo-ui-${role})`);
   // Source chrome and document navigation retain their native content palette.
+  style.setProperty('--meo-editor-whitespace', color('editorWhitespace.foreground',
+    appearance === 'dark' ? '#e3e4e229' : highContrast ? '#CCCCCC' : '#33333333'));
   style.setProperty('--meo-outline-foreground', color('editor.foreground', fallback['--vscode-editor-foreground']));
   style.setProperty('--meo-high-contrast-selection', color('editor.selectionBackground', 'Highlight'));
   style.setProperty('--meo-high-contrast-selection-foreground', color('editor.selectionForeground', 'HighlightText'));

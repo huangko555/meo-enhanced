@@ -353,7 +353,7 @@ try {
         .map(node => view.posAtDOM(node, 0));
     });
     for (const large of [false, true]) {
-      const text = first + '\n\n- list item\n\n| A | B |\n| --- | --- |\n| x | y |\n\n'
+      const text = first + '\n\nA\tB\nAB\tC\nABC\tD\nABCD\tE\n\n- list item\n\n| A | B |\n| --- | --- |\n| x | y |\n\n'
         + 'Some more text.\n\n'.repeat(large ? 6000 : 5) + 'last line ';
       assert.equal(assessLargeDocument(text).boundedEditorWork, large);
       if (!large) await page.exposeFunction('__renderLatexPreview', (request: { text: string; uiLanguage: 'en' | 'zh-CN' }) =>
@@ -368,13 +368,33 @@ try {
         return h.usesLargeDocumentDerivedWorkBudget(view.state);
       }), large);
       assert.deepEqual(await marked(), []);
-      await page.evaluate(() => (window as any).__whitespaceView.dispatch({ selection: { anchor: 8, head: 4 } }));
+      await page.evaluate(large => {
+        document.documentElement.style.setProperty('--vscode-editor-font-family', large ? 'Arial, sans-serif' : 'Consolas, monospace');
+        document.body.classList.add(large ? 'vscode-light' : 'vscode-dark');
+        document.documentElement.style.setProperty('--vscode-editorWhitespace-foreground', '#858585');
+        (window as any).__whitespaceView.dispatch({ selection: { anchor: 8, head: 4 } });
+      }, large);
       assert.deepEqual(await marked(), [4, 5, 7]);
       await configure('all');
       const all = [0, 2, 4, 5, 7, 8, 14, 15];
       assert.deepEqual(await marked(), all);
       assert.ok(await page.$$eval('.meo-whitespace-space', nodes => nodes.length < 500));
       assert.ok(await page.$eval('.meo-whitespace-tab', node => getComputedStyle(node, '::before').maskImage !== 'none'));
+      const geometry = await page.evaluate(() => {
+        const space = document.querySelector('.meo-whitespace-space')!.getBoundingClientRect().width;
+        const tabs = [...document.querySelectorAll('.cm-line .meo-whitespace-tab')].slice(2, 6);
+        return { space, tabs: tabs.map(node => {
+          const marker = getComputedStyle(node, '::before');
+          return { width: node.getBoundingClientRect().width, arrow: parseFloat(marker.width), left: marker.left };
+        }) };
+      });
+      console.log('Whitespace marker geometry', JSON.stringify(geometry));
+      assert.equal(geometry.tabs.length, 4);
+      assert.ok(new Set(geometry.tabs.map(tab => Math.round(tab.width))).size >= 3, 'exercise distinct tab stops');
+      for (const { arrow, left } of geometry.tabs) {
+        assert.ok(Math.abs(arrow - geometry.space) < 0.1, 'arrows use one space at every tab stop: ' + JSON.stringify(geometry));
+        assert.equal(left, '0px');
+      }
       await configure('boundary');
       assert.deepEqual(await marked(), [0, 4, 5, 7, 14, 15]);
       await configure('trailing');
@@ -430,10 +450,15 @@ try {
       await capture(large ? 'whitespace-en' : 'whitespace-zh');
       await page.keyboard.press('Escape');
       await page.click('.settings-close');
+      await page.evaluate(() => (window as any).__whitespaceView.dispatch({ selection: { anchor: 0 } }));
       await capture(large ? 'whitespace-live-large' : 'whitespace-live');
       await page.click('button[data-mode="source"]');
       await page.waitForSelector('.meo-mode-source .meo-whitespace-tab');
       assert.deepEqual(await marked(), all);
+      if (large) {
+        assert.equal(await page.$eval('.meo-whitespace-tab', node => getComputedStyle(node, '::before').backgroundColor), 'rgb(133, 133, 133)');
+        assert.match(await page.$eval('.meo-whitespace-space', node => getComputedStyle(node).backgroundImage), /rgb\(133, 133, 133\)/);
+      }
       await capture(large ? 'whitespace-source-large' : 'whitespace-source');
       assert.equal(await page.evaluate(() => (window as any).__whitespaceView.state.doc.toString()), text);
       await page.evaluate(() => {
