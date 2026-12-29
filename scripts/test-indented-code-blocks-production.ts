@@ -1,3 +1,4 @@
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +22,7 @@ const build = await Bun.build({
   entrypoints: ['scripts/test-code-block-line-numbers-entry.ts'], target: 'browser', format: 'iife'
 });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
-const bundle = await build.outputs[0].text();
+const loadBundle = prepareInlineBundle(await build.outputs[0].text());
 const browser = await launchTestBrowser();
 let primary: unknown;
 
@@ -68,7 +69,7 @@ async function verifyCodePaletteAndHighlightBounds(): Promise<void> {
         --meo-font-source:monospace;--meo-font-source-weight:400;
         --vscode-editor-font-family:monospace;--vscode-editor-font-size:18px;--vscode-editor-line-height:26px;
       }` });
-      await page.addScriptTag({ content: bundle });
+      await loadBundle(page);
       for (const kind of ['multiline', 'single'] as const) {
         await page.evaluate(kind => {
           const scope = window as any;
@@ -171,7 +172,7 @@ async function verifyInputAndNavigationFrames(): Promise<void> {
     await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app" class="editor-host"></div>');
     await page.addStyleTag({ path: 'webview/src/styles.css' });
     await page.addStyleTag({ content: ':root{--meo-background:#23272e;--meo-foreground:#d5dce5;--meo-code-background:#1c2026;--meo-font-live:Arial;--meo-font-live-weight:400;--meo-font-live-size:20px;--meo-font-source:monospace;--meo-font-source-weight:400;--meo-font-source-size:20px;--vscode-editor-font-family:monospace;--vscode-editor-font-size:20px;--vscode-editor-line-height:28px}' });
-    await page.addScriptTag({ content: bundle });
+    await loadBundle(page);
     for (const size of [50, 4500]) for (const indent of ['    ', '\t']) {
       const actions = size === 50 ? ['split-last', 'enter-last', 'extend-blank', 'above', 'below', 'navigate'] as const
         : ['split-last', 'enter-last'] as const;
@@ -268,7 +269,7 @@ async function verifyIndentedCodeLifecycle(): Promise<void> {
     await page.setViewport({ width: 720, height: 540 });
     await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><div id="app" class="editor-host"></div>');
     await page.addStyleTag({ path: 'webview/src/styles.css' });
-    await page.addScriptTag({ content: bundle });
+    await loadBundle(page);
     for (const mode of ['live', 'source']) {
       for (const fixture of [
         { name: 'spaces', text: '    alpha', prefix: '    ', container: '' },
@@ -443,7 +444,7 @@ async function verifyNativeCodeCaret(): Promise<void> {
     await page.setContent('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><button id="outside">Outside</button><div id="app" class="editor-host"></div>');
     await page.addStyleTag({ path: 'webview/src/styles.css' });
     await page.addStyleTag({ content: ':root{--meo-background:#23272e;--meo-foreground:#d5dce5;--meo-font-source:monospace;--meo-font-source-size:16px}.cm-editor{--meo-caret-color:#ff00ff!important}.cm-content{caret-animation:manual}' });
-    await page.addScriptTag({ content: bundle });
+    await loadBundle(page);
     for (const prefix of ['    ', '\t', '>     ', '>\t  ', '> >     ']) {
       await page.evaluate(prefix => {
         const scope = window as any;
@@ -539,7 +540,7 @@ try {
           --meo-font-source:monospace;--meo-font-source-weight:400;--meo-font-text:system-ui;--meo-font-text-weight:400;
           --vscode-editor-font-family:monospace;--vscode-editor-font-size:18px;--vscode-editor-line-height:26px;
         }` });
-        await page.addScriptTag({ content: bundle });
+        await loadBundle(page);
         await page.evaluate(({ text, uiLanguage, needle }) => {
           const scope = window as any;
           scope.__copiedCode = null;

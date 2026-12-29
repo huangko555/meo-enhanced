@@ -1,3 +1,4 @@
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { mock } from 'bun:test';
@@ -15,7 +16,7 @@ const hostDocument = { uri, offsetAt: (position: number) => position };
 const nativeEditor = { document: hostDocument, selection: { start: 0, end: 0 } };
 const build = await Bun.build({ entrypoints: ['scripts/test-preview-reading-surface-production-entry.ts'], target: 'browser', format: 'iife' });
 assert.ok(build.success, build.logs.map(String).join('\n'));
-const bundle = await build.outputs[0]!.text();
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const css = await readFile('webview/src/styles.css', 'utf8');
 type ReadingView = 'live' | 'source' | 'preview' | 'linked' | 'independent';
 type NativeView = 'first-selection' | 'initial-selection' | 'other-document';
@@ -118,7 +119,7 @@ try {
         } : null);
         await frame.addScriptTag({ content: 'window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(message){window.parent.__renderTabPreview(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent("message",{data:response}));});}});' });
         await frame.addScriptTag({ content: `window.__captureTabSurfaces = ${captureSurfaces.toString()};` });
-        await frame.addScriptTag({ content: bundle });
+        await loadBundle(frame);
         if (view === 'source') assert.ok(await frame.evaluate(() =>
           parseFloat(document.getElementById('app')!.style.minHeight) > innerHeight));
         await frame.evaluate(({ text, outlineVisible, preset }) => window.dispatchEvent(new MessageEvent('message', {

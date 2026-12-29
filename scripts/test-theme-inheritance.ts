@@ -1,3 +1,4 @@
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -79,7 +80,7 @@ const build = await Bun.build({ entrypoints: [baseline ? 'scripts/test-preview-r
     });
   } }] : [] });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
-const bundle = await build.outputs[0]!.text();
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const browser = await launchTestBrowser();
 const referenceLanguage = nativeGrammar ? 'markdown-reference' : 'markdown';
 const reference = await createHighlighter({ themes: [], langs: [nativeGrammar ? { ...JSON.parse(fs.readFileSync(nativeGrammar, 'utf8')), name: referenceLanguage } : 'markdown', 'yaml', 'html', 'html-derivative', 'typescript', 'python'] });
@@ -146,7 +147,7 @@ try {
     }, variables);
     await page.addStyleTag({ content: baseline ? Bun.spawnSync(['git', 'show', 'HEAD:webview/src/styles.css']).stdout.toString() : fs.readFileSync('webview/src/styles.css', 'utf8') });
     await page.addScriptTag({ content: 'window.acquireVsCodeApi=()=>({getState(){return {}},setState(){},postMessage(message){window.__renderThemePreview(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent("message",{data:response}));});}});' });
-    await page.addScriptTag({ content: bundle });
+    await loadBundle(page);
     await page.evaluate(init => window.dispatchEvent(new MessageEvent('message', { data: init })), {
       type: 'init', documentId: 'file:///theme.md', text: markdown, version: 1, savedRevision: { version: 1, text: markdown }, diagnostics: [],
       editingPreferences: { input: defaultInputAssistance, shortcuts: {}, toolbarLayout: 'full' },

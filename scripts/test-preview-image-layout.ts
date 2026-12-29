@@ -1,3 +1,4 @@
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -9,7 +10,7 @@ import { createPreviewPresetLibrary, type StoredPreviewPreset } from '../src/hos
 
 const build = await Bun.build({ entrypoints: ['scripts/test-preview-code-update-entry.ts'], target: 'browser', format: 'iife' });
 assert.ok(build.success, build.logs.map(String).join('\n'));
-const bundle = await build.outputs[0]!.text();
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const directory = 'preview-presets/examples/github-readme';
 const storage = new Map<string, StoredPreviewPreset>();
 const library = createPreviewPresetLibrary({
@@ -49,7 +50,7 @@ try {
       await page.evaluate(({ src, wideSrc }) => {
         (window as any).__previewImageSizes = { [src]: { width: 640, height: 360 }, [wideSrc]: { width: 2400, height: 1200 } };
       }, { src, wideSrc });
-      await page.addScriptTag({ content: bundle });
+      await loadBundle(page);
       await page.evaluate(({ preset, example, appearance }) => {
         const scope = window as any;
         scope.__initializeImageHandling({ postMessage(message: any) {
@@ -172,7 +173,7 @@ async function checkTableImageWidths(hint: 'missing' | 'exact' | 'stale' | 'wind
       (window as any).__previewImageSizes = { [src]: exact
         ? { width: 2400, height: 1200 } : { width: 48, height: 96 } };
     }, { src, exact });
-    await page.addScriptTag({ content: bundle });
+    await loadBundle(page);
     await page.evaluate(text => {
       const scope = window as any, controller = scope.__previewController;
       scope.__initializeImageHandling({ postMessage(message: any) {

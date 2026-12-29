@@ -1,3 +1,4 @@
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import assert from 'node:assert/strict';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
@@ -26,6 +27,7 @@ const build = await Bun.build({
   target: 'browser', format: 'iife'
 });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const browser = await launchTestBrowser();
 let primaryError: unknown;
 try {
@@ -59,7 +61,7 @@ try {
         };
       });
       await page.addScriptTag({ content: `window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(message){window.__renderMatrixPreview(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent('message',{data:response}));});}});` });
-      await page.addScriptTag({ content: await build.outputs[0]!.text() });
+      await loadBundle(page);
       const text = `# Viewport ${scenario.name}\n\n${scenario.markdown}\n\n## Following section\n\nFollowing content.`;
       await page.evaluate(text => {
         window.dispatchEvent(new MessageEvent('message', { data: {

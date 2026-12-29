@@ -429,6 +429,14 @@ try {
     if (fallback) await page.evaluate(() => Object.defineProperty(Uint8Array, 'fromBase64', { value: undefined }));
     await load(page);
     assert.deepEqual(await page.evaluate(() => [document.scripts[0]?.text, (window as any).fixtureLoads]), [source, 1]);
+    // Tab switches load the same bundle into a child frame on every new page.
+    await page.evaluate(() => document.body.append(document.createElement('iframe')));
+    const [frame] = page.mainFrame().childFrames();
+    assert.ok(frame);
+    if (fallback) await frame.evaluate(() => Object.defineProperty(globalThis, 'DecompressionStream', { value: undefined }));
+    await load(frame);
+    assert.deepEqual(await frame.evaluate(() => [document.scripts[0]?.text, (window as any).fixtureLoads]), [source, 1]);
+    assert.equal(await page.evaluate(() => (window as any).fixtureLoads), 1, 'Frame execution must stay isolated');
     await page.close();
   }
   console.log(`browser launch checks passed (${await browser.version()})`);

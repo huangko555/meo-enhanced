@@ -1,3 +1,4 @@
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import assert from 'node:assert/strict';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import { createPreviewPresetLibrary, type StoredPreviewPreset } from '../src/host/customPreviewPresets';
@@ -31,7 +32,7 @@ const custom = await library.import(JSON.stringify({
 }), async () => '.meo-export-doc { max-width: 620px; padding: 48px; font-family: Georgia, serif; font-size: 20px; line-height: 1.85; }');
 const build = await Bun.build({ entrypoints: ['scripts/test-preview-reading-surface-production-entry.ts'], target: 'browser', format: 'iife' });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
-const bundle = await build.outputs[0]!.text();
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const settle = (milliseconds = 150) => new Promise(resolve => setTimeout(resolve, milliseconds));
 const browser = await launchTestBrowser();
 const screenshots = '.local/preview-hidden-settings';
@@ -79,7 +80,7 @@ try {
       } };
     });
     await page.addScriptTag({ content: `window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(message){window.__renderPresetPosition(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent('message',{data:response}));});}});` });
-    await page.addScriptTag({ content: bundle });
+    await loadBundle(page);
     await page.evaluate(init => window.dispatchEvent(new MessageEvent('message', { data: init })), {
       type: 'init', documentId: 'file:///preset-position.md', text: markdown, version: 1, savedRevision: { version: 1, text: markdown },
       diagnostics: [], mode: 'preview', uiLanguage: 'en', editorAppearance: appearance, sourceLineNumbers: 'on',

@@ -1,3 +1,4 @@
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import assert from 'node:assert/strict';
 import { closeTestBrowser, launchTestBrowser } from './browser-test-helpers';
 import { createPreviewDocument } from '../src/export/previewDocument';
@@ -15,7 +16,7 @@ const build = await Bun.build({
   target: 'browser', format: 'iife'
 });
 if (!build.success) throw new Error(build.logs.map(String).join('\n'));
-const bundle = await build.outputs[0]!.text();
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const waitForPreviewHeading = (page: import('puppeteer-core').Page, heading: string) =>
   page.waitForFunction(headingText => {
     // The Preview iframe is script-sandboxed. Poll from the outer Webview.
@@ -56,7 +57,7 @@ try {
           };
         });
         await page.addScriptTag({ content: `window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(message){window.__renderNavigationPreview(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent('message',{data:response}));});}});` });
-        await page.addScriptTag({ content: bundle });
+        await loadBundle(page);
         await page.evaluate(({ text, mode }) => {
           window.dispatchEvent(new MessageEvent('message', { data: {
             type: 'init', documentId: 'file:///preview-navigation.md', text, version: 1,

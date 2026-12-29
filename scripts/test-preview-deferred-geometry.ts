@@ -1,3 +1,4 @@
+import { prepareInlineBundle } from './browser-bundle-fixture';
 import assert from 'node:assert/strict';
 import { launchTestBrowser } from './browser-test-helpers';
 import exportRuntime from '../src/export/runtime';
@@ -8,6 +9,7 @@ const build = await Bun.build({
 });
 if (!build.success) throw Error(build.logs.map(String).join('\n'));
 process.env.MEO_TEST_NATIVE_SMOOTH_SCROLLING = '1';
+const loadBundle = prepareInlineBundle(await build.outputs[0]!.text());
 const browser = await launchTestBrowser();
 try {
   for (const scenario of ['ready', 'wheel-active', 'smooth-tail', 'margin', 'gap', 'multiple', 'authored-size', 'error', 'hidden', 'replaced', 'font-increase', 'font-decrease', 'font-user-scroll', 'font-superseded', 'font-hidden', 'font-replaced']) {
@@ -44,7 +46,7 @@ try {
         }) } };
     });
     await page.addScriptTag({ content: `window.acquireVsCodeApi=()=>({getState(){},setState(){},postMessage(message){window.__renderPreview(message).then(response=>{if(response)window.dispatchEvent(new MessageEvent('message',{data:response}));});}});` });
-    await page.addScriptTag({ content: await build.outputs[0]!.text() });
+    await loadBundle(page);
     const text = [
       '# Reading geometry', scenario === 'gap'
         ? '<img src="https://preview-image.test/tall.svg" width="16" height="16" alt="Pending image">'
