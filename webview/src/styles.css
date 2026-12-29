@@ -6498,6 +6498,11 @@ html[data-editor-appearance='light'] .meo-visual-surface {
   color: var(--meo-outline-emphasis, var(--meo-ui-text-emphasis-content, #79b8ff));
 }
 
+.outline-item.is-visible-first {
+  /* Thicken the strokes without moving the ellipsis as the current heading changes. */
+  -webkit-text-stroke: 0.5px currentColor;
+}
+
 .outline-sidebar .outline-header-button:focus-visible,
 .outline-sidebar .outline-fold-button:focus-visible,
 .outline-sidebar .outline-item:focus-visible {
