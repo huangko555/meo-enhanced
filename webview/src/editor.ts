@@ -1191,12 +1191,17 @@ function* createEditorSteps({
           : undefined;
         view.dispatch({ selection, effects: setLivePointerSelectionActiveEffect.of({ active: false, preservedLine: null }) });
       };
-      const top = view.hasFocus && view.state.selection.main.empty ? view.coordsAtPos(view.state.selection.main.head)?.top : undefined;
+      const { head, empty } = view.state.selection.main;
+      const caret = view.hasFocus && empty ? view.coordsAtPos(head) : null;
       // Table focus is accepted after the viewport's capture-phase pointerup.
       // Adopt its native geometry before retiring the held block presentation.
       if (viewportController.hasNativeInputViewportOwner() ||
         viewportController.captureNativeInputViewport(getActiveTableInput())) mutate();
-      else if (top !== undefined) retainBlockCaret(view, top, mutate);
+      // At an inline boundary the same position can measure a button before
+      // release and a glyph afterwards. Only the containing line is stable.
+      else if (caret) retainBlockCaret(view, caret.top, mutate, {
+        position: head, geometry: 'pointer-line', top: view.documentTop + view.lineBlockAt(head).top, caretBottom: caret.bottom
+      });
       else mutate();
     }
   };

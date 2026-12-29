@@ -3244,7 +3244,11 @@ export class ViewportController {
   ): void {
     if (this.destroyed || !isCurrent()) return;
     const targetPosition = Math.max(0, Math.min(position, this.view.state.doc.length));
-    if (options.keepVisible) {
+    const reference = options.reference;
+    const pointerLine = reference?.geometry === 'pointer-line';
+    // A mounted pointer target needs no preliminary scroll. A native 'start'
+    // request would pin the old widget's inset before we can measure the line.
+    if (options.keepVisible && (!pointerLine || targetPosition < this.view.viewport.from || targetPosition > this.view.viewport.to)) {
       const bounds = editorViewportBounds(this.view);
       const top = Math.max(bounds.top + 8, Math.min(bounds.bottom - this.view.defaultLineHeight - 8, viewportTop));
       // Include the destination in CodeMirror's rendered viewport before the
@@ -3261,14 +3265,17 @@ export class ViewportController {
         const height = coords ? coords.bottom - coords.top : this.view.defaultLineHeight;
         const margin = Math.min(8, Math.max(0, (bounds.height - height) / 2));
         top = Math.max(bounds.top + margin, Math.min(bounds.bottom - height - margin, top));
-        const reference = options.reference;
-        const referenceTop = reference && (reference.geometry === 'line-block'
+        const referenceTop = reference && (reference.geometry === 'line-block' || pointerLine
           ? this.view.documentTop + this.view.lineBlockAt(reference.position).top : this.view.coordsAtPos(reference.position)?.top);
         if (coords && reference && referenceTop !== undefined) {
           const retainedTop = coords.top - (referenceTop - reference.top);
           // Prefer the unchanged document boundary when it and the caret can
           // remain visible together. A stacked preview can separate them.
-          if (retainedTop >= bounds.top + margin && retainedTop + height <= bounds.bottom - margin)
+          // Ignore a different inline inset only while the two caret boxes
+          // overlap within the line. Rewrapping can move the hit to another row.
+          const sameRow = !pointerLine || (retainedTop < reference.caretBottom && retainedTop + height > viewportTop);
+          const inset = pointerLine ? 0 : margin;
+          if (sameRow && retainedTop >= bounds.top + inset && retainedTop + height <= bounds.bottom - inset)
             top = retainedTop;
         }
       }

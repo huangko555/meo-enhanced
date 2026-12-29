@@ -15,7 +15,10 @@ export type BlockReadingFocus = {
   summaryFrom?: number;
 };
 
-export type CaretRetentionReference = { position: number; top: number; geometry?: 'line-block' };
+export type CaretRetentionReference = { position: number; top: number } & (
+  | { geometry?: 'line-block' }
+  | { geometry: 'pointer-line'; caretBottom: number }
+);
 
 /** The editor supplies its existing viewport owner; blocks do not create one. */
 interface BlockViewport {
@@ -112,7 +115,8 @@ export function retainBlockCaret(view: EditorView, top: number | null, mutate: (
   mutate(isCurrent);
   const position = view.state.selection.main.head;
   const retention = pendingPresentation ? controller?.retainElementTop(null, () => null, isCurrent,
-    { position, top: top!, geometry: 'caret' }) : null;
+    reference?.geometry === 'pointer-line' ? { position: reference.position, top: reference.top }
+      : { position, top: top!, geometry: 'caret' }) : null;
   const retain = () => {
     if (!isCurrent()) return;
     if (top === null) controller?.revealPositionUntilStable(position, { y: 'nearest', yMargin: 8 }, isCurrent);

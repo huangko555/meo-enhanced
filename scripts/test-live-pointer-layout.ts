@@ -502,6 +502,119 @@ try {
     await page.evaluate(() => { (window as any).ed.destroy(); delete (window as any).ed; });
     cases++;
   }
+  if (!only || only === 'inline') for (const large of [false, true]) {
+    const prefix = 'Before\n'.repeat(60);
+    const suffix = '\n\nAfter\n\n[ref]: file.md\n\n[^1]: Note\n\n' + 'Following\n'.repeat(large ? 12000 : 60);
+    for (const [source, size, selector, count = 1] of [
+      ['[↑ 返回核心判断](#sec-1) | [↑ 返回方案总览](#sec-2)', 15, '.meo-md-link-open-btn', 2],
+      ['[external](https://example.com)', 16, '.meo-md-link-open-btn'],
+      ['[relative](./file.md)', 20, '.meo-md-link-open-btn'],
+      ['[reference][ref]', 16, '.meo-md-link-open-btn'],
+      ['https://example.com', 16, '.meo-md-link-open-btn'],
+      ['<https://example.com>', 16, '.meo-md-link-open-btn'],
+      ['[[Example|Alias]]', 16, '.meo-md-link-open-btn'],
+      ['x[^1]', 18, '.meo-md-footnote-ref'],
+      ['x $x^2$', 13, '.meo-md-math-inline']
+    ] as const) {
+      const text = prefix + '\n' + source + suffix, blank = prefix.length;
+      const label = `${large ? 'large' : 'ordinary'}/${source}/${size}px`;
+      assert.equal(assessLargeDocument(text).boundedEditorWork, large, label);
+      await page.evaluate(({ text, blank, size }) => {
+        const w = window as any;
+        w.ed?.destroy();
+        document.documentElement.style.setProperty('--meo-font-live-size', size + 'px');
+        w.ed = w.MermaidEditingHarness.createEditor({ parent: document.getElementById('app'), text,
+          initialMode: 'live', sourceLineNumbers: 'on', onApplyChanges() {} });
+        const v = w.ed.view;
+        v.focus();
+        v.dispatch({ selection: { anchor: blank }, effects: v.constructor.scrollIntoView(blank, { y: 'center' }) });
+      }, { text, blank, size });
+      await frames();
+      await page.evaluate(() => document.fonts.ready.then(() => {}));
+      const start = await page.evaluate(blank => {
+        const w = window as any, v = w.ed.view, r = v.coordsAtPos(blank);
+        return { x: r.left + 400, y: (r.top + r.bottom) / 2, height: v.defaultLineHeight,
+          scroll: v.scrollDOM.scrollTop, top: r.top, large: w.MermaidEditingHarness.usesLargeDocumentDerivedWorkBudget(v.state) };
+      }, blank);
+      assert.equal(start.large, large, label);
+      assert.ok(start.scroll > 100 && start.y > 100 && start.y < 650, label + ': scrolled into view');
+      for (let cycle = 0; cycle < 3; cycle++) for (const enter of [true, false]) {
+        // Clicking to the right lands at the boundary between text and its inline control.
+        await page.mouse.click(start.x, start.y + (enter ? start.height : 0));
+        const result = await page.evaluate(async ({ blank, selector }) => {
+          const v = (window as any).ed.view, samples = [];
+          for (let i = 0; i < 5; i++) {
+            await new Promise(requestAnimationFrame);
+            samples.push([v.scrollDOM.scrollTop, v.coordsAtPos(blank)?.top]);
+          }
+          const node = v.domAtPos(blank + 2).node;
+          const line = (node.nodeType === 1 ? node : node.parentElement).closest('.cm-line');
+          return { samples, head: v.state.selection.main.head, rendered: line.querySelectorAll(selector).length };
+        }, { blank, selector });
+        assert.ok(enter ? result.head > blank && result.head <= blank + 1 + source.length : result.head === blank, label);
+        assert.equal(result.rendered, count - Number(enter), label + ': presentation');
+        if (result.samples.some(([scroll, top]) => scroll !== start.scroll || top !== start.top))
+          failures.push(`${label} cycle ${cycle} enter=${enter}: ${start.scroll}/${start.top} -> ${JSON.stringify(result.samples)}`);
+      }
+      assert.equal(await page.evaluate(() => (window as any).ed.getText()), text, label);
+      cases++;
+    }
+    // A real height change above the click still requires compensation.
+    const longLink = '[wrap](https://example.com/' + 'section/'.repeat(40) + ')';
+    const text = prefix + '\n' + longLink + ' adjacent' + suffix, after = text.indexOf('After');
+    assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+    await page.evaluate(({ text, after }) => {
+      const w = window as any;
+      w.ed.destroy();
+      document.documentElement.style.removeProperty('--meo-font-live-size');
+      w.ed = w.MermaidEditingHarness.createEditor({ parent: document.getElementById('app'), text,
+        initialMode: 'live', sourceLineNumbers: 'on', onApplyChanges() {} });
+      const v = w.ed.view;
+      v.focus();
+      v.dispatch({ selection: { anchor: after }, effects: v.constructor.scrollIntoView(after, { y: 'center' }) });
+    }, { text, after });
+    await frames();
+    const point = (pos: number) => page.evaluate(pos => {
+      const v = (window as any).ed.view, r = v.coordsAtPos(pos);
+      return { x: r.left, y: (r.top + r.bottom) / 2, top: r.top, scroll: v.scrollDOM.scrollTop };
+    }, pos);
+    const before = await point(after), link = await point(prefix.length + 2);
+    await page.mouse.click(link.x + 5, link.y);
+    await frames();
+    const expanded = await point(after);
+    assert.ok(expanded.top > before.top + 24 && expanded.scroll === before.scroll, 'link source wraps below the click');
+    await page.mouse.click(expanded.x + 2, expanded.y);
+    await frames();
+    const collapsed = await point(after);
+    assert.ok(collapsed.scroll < expanded.scroll - 24 && Math.abs(collapsed.top - expanded.top) <= 1,
+      'collapsing wrapped source keeps the clicked line in place ' + JSON.stringify({ expanded, collapsed }));
+    const adjacent = text.indexOf('adjacent'), reopen = await point(prefix.length + 2);
+    await page.mouse.click(reopen.x + 5, reopen.y);
+    await frames();
+    const wrapped = await point(adjacent);
+    assert.ok(wrapped.top > reopen.top + 24, 'neighboring text wraps in the same paragraph');
+    await page.mouse.click(wrapped.x + 8, wrapped.y);
+    await frames();
+    const unwrapped = await point(adjacent);
+    assert.ok(unwrapped.scroll < wrapped.scroll - 24 && Math.abs(unwrapped.top - wrapped.top) <= 1,
+      'collapsing source retains the clicked visual row ' + JSON.stringify({ wrapped, unwrapped }));
+    for (const edge of ['top', 'bottom']) {
+      await page.evaluate(({ after, edge }) => {
+        const v = (window as any).ed.view, r = v.coordsAtPos(after), bounds = v.scrollDOM.getBoundingClientRect();
+        v.scrollDOM.scrollTop += edge === 'top' ? r.top - bounds.top - 3 : r.bottom - bounds.bottom + 3;
+      }, { after, edge });
+      await frames();
+      const visible = await point(after);
+      await page.mouse.click(visible.x + 15, visible.y);
+      await frames();
+      assert.equal((await point(after)).scroll, visible.scroll, 'fully visible caret near ' + edge);
+    }
+    cases++;
+    await page.evaluate(() => {
+      (window as any).ed.destroy(); delete (window as any).ed;
+      document.documentElement.style.removeProperty('--meo-font-live-size');
+    });
+  }
   for (const [fontSize, lineHeight] of [[14, 1.5], [12, 1.25]] as const) {
     if (only && only !== 'alert') continue;
     // A scrolled document exposes drift that the top scroll limit can mask.
