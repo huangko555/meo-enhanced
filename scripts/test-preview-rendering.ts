@@ -19,6 +19,50 @@ import { syntaxTree } from '@codemirror/language';
 import { detectAlertInBlockquote } from '../webview/src/helpers/alerts';
 
 {
+  const indent = '\u3000\u3000';
+  const source = [
+    indent + '首段' + indent, '  ' + indent + '**粗体**与' + indent + '正文  ',
+    '> ' + indent + '引用', '  普通   空格  ', '    缩进代码',
+    '第一行\n' + indent + '第二行', indent + '# 普通文字', '\u00a0' + indent + '混合空白' + indent + '\u00a0',
+    '> ' + indent + '[!NOTE]\n> 正文', '- ' + indent + '列表\n- ' + indent + '[x] 已完成'
+  ].join('\n\n');
+  const options = { markdownText: source, sourceDocumentPath: '/fixture/indent.md', uiLanguage: 'zh-CN' as const };
+  const padding = 'Another paragraph.\n\n'.repeat(5000);
+  const large = padding + source;
+  assert.equal(assessLargeDocument(source).windowedPreview, false);
+  assert.equal(assessLargeDocument(large).windowedPreview, true);
+  const preview = createPreviewDocument('indent', { ...options, markdownText: large });
+  const firstLine = padding.split('\n').length;
+  const indices = preview.open(1).document.blocks.filter(block => block.sourceLine >= firstLine).map(block => block.index);
+  const windowed = await preview.run({ kind: 'blocks', indices });
+  preview.dispose();
+  if (windowed.kind !== 'blocks') throw new Error('Missing deferred paragraphs');
+  for (const [label, html] of [
+    ['Preview', exportRuntime.renderPreviewDocument(options).html],
+    ['Windowed Preview', windowed.chunks.map(chunk => chunk.html).join('')],
+    ...(['html', 'pdf', 'docx'] as const).map(target => [target, renderMarkdownToHtml({
+      markdownText: source, markdownFilePath: options.sourceDocumentPath, target
+    }).html] as const)
+  ] as const) {
+    const doc = parseDocument(html);
+    const texts = (tag: string) => DomUtils.findAll(node => node.name === tag, doc.children).map(node => DomUtils.textContent(node));
+    const paragraphs = texts('p');
+    assert.equal(paragraphs[0], indent + '首段' + indent, label + ' preserves ideographic spaces at both edges');
+    assert.equal(paragraphs[1], indent + '粗体与' + indent + '正文', label);
+    assert.ok(texts('strong').includes('粗体'), label);
+    assert.ok(paragraphs.includes(indent + '引用'), label);
+    assert.ok(texts('li').includes(indent + '列表'), label);
+    assert.ok(paragraphs.includes('普通   空格'), label);
+    assert.ok(texts('pre').some(text => text.includes('缩进代码')), label);
+    assert.ok(paragraphs.some(text => text.endsWith(indent + '第二行')), label);
+    assert.ok(paragraphs.includes(indent + '# 普通文字'), label);
+    assert.ok(paragraphs.includes(indent + '混合空白' + indent), label + ' trims only surrounding padding');
+    assert.ok(html.includes('meo-export-alert-header') && !html.includes('[!NOTE]'), label + ' recognizes alert markers');
+    assert.ok(html.includes('meo-export-task-item is-done') && !html.includes('[x]'), label + ' recognizes task markers');
+  }
+}
+
+{
   const source = '| Rules |\n| --- |\n'
     + '| <1> **First**<br>- item<br><2> **Second**<br>- next |\n'
     + '| 3. numbered<br/> continuation<br />outside |\n'

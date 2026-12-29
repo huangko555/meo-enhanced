@@ -1,4 +1,5 @@
 import type MarkdownIt from 'markdown-it';
+import { trimMarkdownParagraph } from '../shared/markdownContentRules';
 import { tableRowRanges } from './markdownTableBands';
 
 type CoreState = Parameters<MarkdownIt['core']['process']>[0];
@@ -15,7 +16,7 @@ function deferIsolatedBlocks(md: MarkdownIt, root: CoreState, blockRules: CoreRu
     if (line.includes('<') || line.includes('![')) return false;
     const node = state.push('meo_deferred_paragraph', 'p', 0);
     node.map = [first, first + 1];
-    node.content = line.trim();
+    node.content = trimMarkdownParagraph(line);
     state.line = first + 1;
     return true;
   });

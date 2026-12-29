@@ -55,6 +55,9 @@ const markdown = [
   '### Details',
   '',
   '中文正文与 English text.',
+  '',
+  '\u3000\u3000首行缩进与\u3000\u3000段内空格',
+  '',
   '<p style="font-family:Arial,serif">Explicit installed font</p>',
   '',
   '```ts',
@@ -168,6 +171,7 @@ try {
   });
   assert.deepEqual(fs.readFileSync(coloredPath).subarray(0, 2).toString('ascii'), 'PK');
   const coloredXml = await readArchiveXml(coloredPath, 'word/document.xml');
+  assert.equal(paragraphText(coloredXml, '首行缩进'), '\u3000\u3000首行缩进与\u3000\u3000段内空格');
   const fontTable = await readArchiveXml(coloredPath,'word/fontTable.xml');
   assert.match(fontTable,/w:name="Arial"/,'Word retains the installed font after browser-private aliases');
   assert.doesNotMatch(fontTable,/meo-html-font-/);

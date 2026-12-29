@@ -1,4 +1,12 @@
 /** Project Markdown semantics, independent of parser tokens and presentation. */
+
+/** Preserve U+3000 as text while retaining the parser's other trim rules. */
+export function trimMarkdownParagraph(text: string, from = 0, to = text.length): string {
+  while (from < to && /[^\S\u3000]/.test(text[from]!)) from++;
+  while (to > from && /[^\S\u3000]/.test(text[to - 1]!)) to--;
+  return text.slice(from, to);
+}
+
 export function markdownOrderedListMarker(text: string) {
   const match = /^(\d{1,9})[.)](?:[ \t]+(.*)|$)/.exec(text);
   return match ? { number: Number(match[1]), hasContent: /[^ \t]/.test(match[2] ?? '') } : null;
