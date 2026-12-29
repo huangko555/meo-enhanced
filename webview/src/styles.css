@@ -6498,10 +6498,6 @@ html[data-editor-appearance='light'] .meo-visual-surface {
   color: var(--meo-outline-emphasis, var(--meo-ui-text-emphasis-content, #79b8ff));
 }
 
-.outline-item.is-visible-first {
-  font-weight: 600;
-}
-
 .outline-sidebar .outline-header-button:focus-visible,
 .outline-sidebar .outline-fold-button:focus-visible,
 .outline-sidebar .outline-item:focus-visible {
