@@ -353,6 +353,36 @@ try {
       return [...view.contentDOM.querySelector('.cm-line').querySelectorAll('.meo-whitespace-space, .meo-whitespace-tab')]
         .map(node => view.posAtDOM(node, 0));
     });
+    const checkTabDiagnostics = async () => {
+      const result = await page.evaluate(() => {
+        const view = (window as any).__whitespaceView;
+        const lines = [3, 4, 5, 6].map(n => view.state.doc.line(n));
+        const tabs = lines.map((line, i) => ({
+          from: line.to - 2, to: line.to - 1, source: 'markdownlint', severity: 1,
+          code: i % 2 ? 'MD010/no-hard-tabs' : 'MD010', message: 'Hard tabs'
+        }));
+        const other = { ...tabs[2], source: 'other', code: 'warning', message: 'Another warning' };
+        const publish = (diagnostics: typeof tabs) => window.dispatchEvent(new MessageEvent('message', {
+          data: { type: 'diagnosticsChanged', diagnostics }
+        }));
+        publish([...tabs, other, { ...other, from: lines[3].from, to: lines[3].from + 2 }]);
+        view.dispatch({ selection: { anchor: lines[0].from, head: lines[3].to } });
+        view.focus();
+        const marks = [...document.querySelectorAll<HTMLElement>('.cm-content .meo-diagnostic')].map(el => ({
+          text: el.textContent, title: el.dataset.tooltip, line: getComputedStyle(el).textDecorationLine,
+          arrow: !!el.querySelector('.meo-whitespace-tab') || !!el.closest('.meo-whitespace-tab')
+        }));
+        publish([]);
+        view.dispatch({ selection: { anchor: 0 } });
+        return marks;
+      });
+      const tabs = result.filter(mark => mark.text === '\t');
+      assert.equal(tabs.length, 4);
+      assert.ok(tabs.every(mark => mark.arrow && mark.title?.includes('MD010')), 'keep arrows and diagnostic tooltips');
+      assert.deepEqual(tabs.map(mark => mark.line), ['none', 'none', 'underline', 'none'],
+        'selected hard tabs have no stray underline, but a coincident warning still does');
+      assert.equal(result.find(mark => mark.text === 'AB')?.line, 'underline');
+    };
     for (const large of [false, true]) {
       const text = first + '\n\nA\tB\nAB\tC\nABC\tD\nABCD\tE\n\n咖啡  Coffee\t30 元\n红茶  Tea\t20 元\n\n- list item\n\n| A | B |\n| --- | --- |\n| x | y |\n\n'
         + 'Some more text.\n\n'.repeat(large ? 6000 : 5) + 'last line ';
@@ -476,6 +506,7 @@ try {
       await page.click('.settings-close');
       await page.evaluate(() => (window as any).__whitespaceView.dispatch({ selection: { anchor: 0 } }));
       await capture(large ? 'whitespace-live-large' : 'whitespace-live');
+      await checkTabDiagnostics();
       await page.click('button[data-mode="source"]');
       await page.waitForSelector('.meo-mode-source .meo-whitespace-tab');
       assert.deepEqual(await marked(), all);
@@ -504,6 +535,7 @@ try {
       assert.ok(contrast(markerColors.paper, markerColors.arrow) >= 3.5, JSON.stringify(markerColors));
       assert.ok(markerColors.dot.includes(markerColors.arrow), 'dots and arrows share the same readable ink');
       await capture(large ? 'whitespace-source-large' : 'whitespace-source');
+      await checkTabDiagnostics();
       assert.equal(await page.evaluate(() => (window as any).__whitespaceView.state.doc.toString()), text);
       await page.evaluate(() => {
         const view = (window as any).__whitespaceView;

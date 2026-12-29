@@ -3253,7 +3253,9 @@ html[data-editor-appearance='dark'] dialog.meo-table-layout .meo-layout-list {
   -webkit-text-fill-color: inherit !important;
 }
 
-.cm-editor .meo-diagnostic {
+/* Chromium paints a stray foreground wave across selected tabs. Keep their
+   diagnostic hover target and underline any other finding at the same range. */
+.cm-editor .meo-diagnostic:not([data-hard-tabs-only]) {
   text-decoration-line: underline;
   text-decoration-style: wavy;
   text-decoration-thickness: 1px;

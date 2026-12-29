@@ -43,7 +43,7 @@ import { isPrimaryModifierPointerClick } from '../editor/linkGesture';
 import { wikiLinkScheme } from './wikiLinks';
 import { isWikiImageTarget, parseWikiReference, wikiImageSrc } from '../../../src/foundation/wikiReference';
 import { normalizeExplicitSourceHref, normalizeSourceHref } from './rawUrls';
-import { diagnosticMarks, diagnosticTooltipAttributes, type DiagnosticMark, type EditorDiagnostic } from './diagnostics';
+import { diagnosticMarks, diagnosticMarkAttributes, type DiagnosticMark, type EditorDiagnostic } from './diagnostics';
 import {
   handleBackspaceAtListContentStart,
   handleEnterInList,
@@ -259,8 +259,8 @@ interface PendingTableTransactionBuilder {
 
 type TableCellDiagnostics = DiagnosticMark;
 
-function setCellDiagnosticTooltip(element: HTMLElement, diagnostic: TableCellDiagnostics) {
-  const attributes = diagnosticTooltipAttributes(diagnostic);
+function setCellDiagnosticAttributes(element: HTMLElement, diagnostic: TableCellDiagnostics) {
+  const attributes = diagnosticMarkAttributes(diagnostic);
   for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
   if (attributes['data-tooltip-zh']) element.dataset.tooltipKind = 'description';
 }
@@ -1571,7 +1571,7 @@ function appendDiagnosticText(
     const span = document.createElement('span');
     const severityClass = tableDiagnosticSeverityClasses[diagnostic.severity] ?? tableDiagnosticSeverityClasses[0];
     span.className = `meo-diagnostic ${severityClass}`;
-    setCellDiagnosticTooltip(span, diagnostic);
+    setCellDiagnosticAttributes(span, diagnostic);
     appendSearchHighlightedText(
       span,
       text.slice(diagnosticFrom - from, diagnosticTo - from),
@@ -1980,7 +1980,7 @@ function appendTableInlinePreviewNodes(parent: HTMLElement, text: string, option
         if (diagnostic) {
           const severityClass = tableDiagnosticSeverityClasses[diagnostic.severity] ?? tableDiagnosticSeverityClasses[0];
           mapped.classList.add('meo-diagnostic', severityClass);
-          setCellDiagnosticTooltip(mapped, diagnostic);
+          setCellDiagnosticAttributes(mapped, diagnostic);
         }
       }
       i += 2;

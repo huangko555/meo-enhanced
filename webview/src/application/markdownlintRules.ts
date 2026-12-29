@@ -124,9 +124,13 @@ function ruleGuidance(code: string, detail: string): string {
   return chinese[code][1];
 }
 
-export function chineseLintTooltip(item: { source?: string; code?: string; message: string; fixSide?: LintTarget['fixSide'] }) {
+export function markdownlintRuleCode(item: { source?: string; code?: string; message: string }) {
   if (item.source !== 'markdownlint') return;
-  const code = /^(MD\d{3})(?=\/|:|$)/.exec(item.code || item.message)?.[1];
+  return /^(MD\d{3})(?=\/|:|$)/.exec(item.code || item.message)?.[1];
+}
+
+export function chineseLintTooltip(item: { source?: string; code?: string; message: string; fixSide?: LintTarget['fixSide'] }) {
+  const code = markdownlintRuleCode(item);
   if (!code || !chinese[code]) return;
   const separator = item.message.indexOf(' · ');
   const detail = separator < 0 ? / \[(.+)\]$/.exec(item.message)?.[1] ?? '' : item.message.slice(separator + 3);
