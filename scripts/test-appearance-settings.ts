@@ -349,6 +349,15 @@ console.log('appearance settings migration checks passed');
 {
   const { store, configuration } = createStore();
   const owner = await createAppearanceSettingsOwner(store);
+  assert.deepEqual(owner.getEditorWhitespace(undefined), { preference: 'follow', vscode: 'selection', live: false });
+  assert.equal(owner.getEditorWhitespace('all').vscode, 'all');
+  await owner.setRenderWhitespace('trailing');
+  await owner.setLiveWhitespace(true);
+  const reopened = await createAppearanceSettingsOwner(store);
+  assert.deepEqual(reopened.getEditorWhitespace('none'), { preference: 'trailing', vscode: 'none', live: true });
+  await reopened.setRenderWhitespace('follow');
+  assert.deepEqual(owner.getEditorWhitespace('boundary'), { preference: 'follow', vscode: 'boundary', live: true });
+  assert.equal(configuration.has('editor.renderWhitespace'), false);
   assert.equal(owner.getEditorLineHeight(), DEFAULT_EDITOR_LINE_HEIGHT);
   await owner.setEditorLineHeight(1.8);
   assert.equal(configuration.get('appearance.lineHeight'), 1.8);

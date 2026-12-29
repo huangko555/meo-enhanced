@@ -28,10 +28,21 @@ export const aboutCatalog = [
     href: 'https://ko-fi.com/meoenhanced', keywords: ['赞助 支持持续开发 打赏 捐赠 国际', 'sponsor support development donate donation tip international Ko-fi'] }
 ] as const;
 
+export const whitespaceChoices = [
+  ['follow', '跟随 VS Code', 'Follow VS Code'],
+  ['none', '不显示', 'None'],
+  ['selection', '仅选中区域', 'Selection'],
+  ['trailing', '仅行尾', 'Trailing'],
+  ['boundary', '边界空白', 'Boundary'],
+  ['all', '全部显示', 'All']
+] as const;
+
 export const appearanceCatalog = [
   { id: 'fontSize', title: ['字号', 'Font size'], description: ['用于编辑、预览和导出。选择“自动”时跟随 VS Code 编辑器字号。', 'Applies to editing, preview and export. Auto uses the VS Code font size.'], keywords: ['字号大小 字体大小 文字大小 放大 缩小 缩放 自动字号 自定义字号 排版', 'font size text size zoom scale larger smaller auto custom typography'], advanced: false },
   { id: 'mouseWheelZoom', title: ['滚轮调整字号', 'Mouse wheel font size'], description: ['调整后切换为自定义字号。', 'Adjusting the font size switches Auto to Custom.'], keywords: ['Ctrl + 滚轮调整字号 Cmd + 滚轮调整字号 鼠标 滚轮 滚动 缩放 放大 缩小 字号 字体大小 启用 禁用 开启 关闭', 'Ctrl + wheel font size Cmd + wheel font size mouse wheel scroll zoom enable disable on off'], advanced: false },
   { id: 'lineHeight', title: ['行间距', 'Line spacing'], description: ['适用于实时模式、源码模式和默认预览预设。', 'Applies to Live, Source and the Default preview preset.'], keywords: ['行距 行间距 行高 Live Source 1.5 倍 疏密 紧凑 宽松 排版 倍数', 'line height line-height spacing leading density compact loose typography multiplier'], advanced: false, beta: true },
+  { id: 'renderWhitespace', title: ['显示空白字符', 'Render whitespace'], description: ['在源码模式下，将空格显示为 ·，将制表符显示为 →。', 'In Source, show spaces as · and tabs as →.'], keywords: ['呈现空白字符 空格点 缩进 连续空格 行首 行尾 半角空格 ' + whitespaceChoices.map(choice => choice[1]).join(' '), 'editor.renderWhitespace whitespace spaces tabs indentation leading consecutive trailing ' + whitespaceChoices.map(choice => choice[2]).join(' ')], advanced: false },
+  { id: 'liveWhitespace', title: ['在实时模式中也显示空白字符', 'Show whitespace in Live'], description: ['使用与源码模式相同的显示方式。', 'Use the same whitespace setting as Source.'], keywords: ['呈现空白字符 空格 制表符 缩进 实时预览', 'render whitespace spaces tabs indentation live preview'], advanced: false },
   { id: 'mode', title: ['界面主题', 'UI theme'], description: ['自动模式跟随 VS Code 主题。', 'Auto follows the VS Code theme.'], keywords: ['模式 主题 深色 暗色 夜间 浅色 亮色 自动 跟随 外观', 'mode theme dark night light auto appearance'], advanced: false },
   { id: 'surface', title: ['界面背景', 'UI background'], description: ['工具栏、面板和弹出菜单。', 'Toolbars, panels and pop-up menus.'], keywords: ['背景 底色 面板 菜单', 'background surface panel menu'], advanced: false },
   { id: 'documentBackground', title: ['文档背景', 'Document background'], description: ['用于实时模式、源码模式、文档目录和默认预览预设。', 'Background for Live, Source, outline and default preview.'], keywords: ['正文 文档 背景 底色 画布', 'document content background canvas live source'], advanced: false },

@@ -335,6 +335,133 @@ try {
       window.dispatchEvent(new MessageEvent('message', { data: global.__initMessage }));
     }, { text, mode, outline, legacyStrongColoring, documentCheckGroup, documentId });
   };
+  if (process.argv.includes('--whitespace-only') || process.argv.length === 2) {
+    const first = ' a b  c\t d　e\u00a0f \t';
+    const dropdown = '[data-setting="renderWhitespace"] [role="combobox"]';
+    const toggle = '[data-setting="liveWhitespace"] [role="switch"]';
+    const choose = async (value: string) => {
+      await page.locator(dropdown).click();
+      await page.locator('#settings-renderWhitespace-options [data-value="' + value + '"]').click();
+    };
+    const configure = (vscode: string, preference = 'follow', live = false) => page.evaluate(value => {
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'editorWhitespaceChanged', value } }));
+    }, { preference, vscode, live });
+    const marked = () => page.evaluate(() => {
+      const h = (window as any).EditingSettingsHarness;
+      const view = h.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor'));
+      return [...view.contentDOM.querySelector('.cm-line').querySelectorAll('.meo-whitespace-space, .meo-whitespace-tab')]
+        .map(node => view.posAtDOM(node, 0));
+    });
+    for (const large of [false, true]) {
+      const text = first + '\n\n- list item\n\n| A | B |\n| --- | --- |\n| x | y |\n\n'
+        + 'Some more text.\n\n'.repeat(large ? 6000 : 5) + 'last line ';
+      assert.equal(assessLargeDocument(text).boundedEditorWork, large);
+      if (!large) await page.exposeFunction('__renderLatexPreview', (request: { text: string; uiLanguage: 'en' | 'zh-CN' }) =>
+        renderPreviewDocument({ markdownText: request.text, uiLanguage: request.uiLanguage, sourceDocumentPath: '' }));
+      await openFixture(text);
+      await page.waitForSelector('.meo-mode-source .cm-line');
+      await page.waitForFunction(() => !document.querySelector('.editor-host')?.hasAttribute('inert'));
+      assert.equal(await page.evaluate(() => {
+        const h = (window as any).EditingSettingsHarness;
+        const view = h.EditorView.findFromDOM(document.querySelector('.cm-editor'));
+        (window as any).__whitespaceView = view;
+        return h.usesLargeDocumentDerivedWorkBudget(view.state);
+      }), large);
+      assert.deepEqual(await marked(), []);
+      await page.evaluate(() => (window as any).__whitespaceView.dispatch({ selection: { anchor: 8, head: 4 } }));
+      assert.deepEqual(await marked(), [4, 5, 7]);
+      await configure('all');
+      const all = [0, 2, 4, 5, 7, 8, 14, 15];
+      assert.deepEqual(await marked(), all);
+      assert.ok(await page.$$eval('.meo-whitespace-space', nodes => nodes.length < 500));
+      assert.ok(await page.$eval('.meo-whitespace-tab', node => getComputedStyle(node, '::before').maskImage !== 'none'));
+      await configure('boundary');
+      assert.deepEqual(await marked(), [0, 4, 5, 7, 14, 15]);
+      await configure('trailing');
+      assert.deepEqual(await marked(), [14, 15]);
+      await configure('none');
+      assert.deepEqual(await marked(), []);
+      await configure('selection');
+      await page.click('button[data-mode="live"]');
+      await page.waitForSelector('.meo-mode-live .cm-line');
+      assert.deepEqual(await marked(), []);
+      await page.click('.more-tools-wrapper > .format-button');
+      if (large) await page.click('button.editor-appearance-button[data-editor-appearance="light"]');
+      await page.click('.more-tools-settings-button');
+      await page.click('[data-tab="appearance"]');
+      assert.equal(await page.$eval(toggle, el => el.getAttribute('aria-checked')), 'false');
+      assert.equal(await page.$eval(dropdown, el => el.textContent), '跟随 VS Code');
+      await page.locator(toggle).click();
+      await choose('all');
+      assert.deepEqual(await marked(), all);
+      await choose('none');
+      assert.ok(await page.$(toggle + '[disabled][aria-checked="true"]'));
+      assert.deepEqual(await marked(), []);
+      await choose('all');
+      assert.ok(await page.$(toggle + ':enabled[aria-checked="true"]'));
+      assert.deepEqual(await page.evaluate(() => (window as any).__messages.filter((m: any) =>
+        ['setLiveWhitespace', 'setRenderWhitespace'].includes(m.type))), [
+        { type: 'setLiveWhitespace', enabled: true }, ...['all', 'none', 'all'].map(value => ({ type: 'setRenderWhitespace', value }))
+      ]);
+      await configure('none', 'all', true);
+      assert.deepEqual(await marked(), all);
+      const capture = async (name: string) => {
+        if (!process.env.MEO_SETTINGS_SCREENSHOTS) return;
+        await fs.mkdir(process.env.MEO_SETTINGS_SCREENSHOTS, { recursive: true });
+        await page.screenshot({ path: path.join(process.env.MEO_SETTINGS_SCREENSHOTS, name + '.png') });
+      };
+      assert.equal((await page.$$('.appearance-item')).length, 16);
+      for (const [query, id] of [['边界空白', 'renderWhitespace'], ['editor.renderWhitespace', 'renderWhitespace'],
+        ['实时 空格', 'liveWhitespace'], ['live tabs', 'liveWhitespace']]) {
+        await page.locator('.settings-search').fill(query);
+        assert.ok(await page.$('[data-setting="' + id + '"]'), query);
+      }
+      await page.locator('.settings-search').fill('whitespace');
+      assert.equal((await page.$$('.appearance-item')).length, 2);
+      if (large) {
+        await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
+          type: 'uiLanguageChanged', uiLanguagePreference: 'en', uiLanguage: 'en', automaticUiLanguage: 'en'
+        } })));
+        await page.locator('.settings-search').fill('空白字符');
+        assert.equal((await page.$$('.appearance-item')).length, 2);
+        assert.equal(await page.$eval(dropdown, el => el.textContent), 'All');
+      }
+      await page.locator(dropdown).click();
+      await capture(large ? 'whitespace-en' : 'whitespace-zh');
+      await page.keyboard.press('Escape');
+      await page.click('.settings-close');
+      await capture(large ? 'whitespace-live-large' : 'whitespace-live');
+      await page.click('button[data-mode="source"]');
+      await page.waitForSelector('.meo-mode-source .meo-whitespace-tab');
+      assert.deepEqual(await marked(), all);
+      await capture(large ? 'whitespace-source-large' : 'whitespace-source');
+      assert.equal(await page.evaluate(() => (window as any).__whitespaceView.state.doc.toString()), text);
+      await page.evaluate(() => {
+        const view = (window as any).__whitespaceView;
+        view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
+        view.focus();
+      });
+      await page.waitForFunction(() => [...document.querySelectorAll('.cm-line')].some(line =>
+        line.textContent === 'last line ' && line.querySelectorAll('.meo-whitespace-space').length === 2));
+      await page.keyboard.type('x');
+      await page.waitForFunction(expected => (window as any).__whitespaceView.state.doc.toString() === expected, {}, text + 'x');
+      await chord('z');
+      await page.waitForFunction(expected => (window as any).__whitespaceView.state.doc.toString() === expected, {}, text);
+      await chord('y');
+      await page.waitForFunction(expected => (window as any).__whitespaceView.state.doc.toString() === expected, {}, text + 'x');
+      if (!large) {
+        await page.click('button[data-mode="preview"]');
+        await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument
+          ?.querySelector('.meo-export-doc')?.textContent?.includes('last line x'));
+        assert.equal(await page.evaluate(() => document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!
+          .querySelector('.meo-whitespace-space, .meo-whitespace-tab')), null);
+      }
+      assert.deepEqual(errors, []);
+      await page.close(); page = await browser.newPage(); page.on('pageerror', error => errors.push(String(error)));
+    }
+    console.log('Whitespace settings, rendering, selection, mode switching and deep editing passed');
+    if (process.argv.includes('--whitespace-only')) { await closeTestBrowser(browser); process.exit(0); }
+  }
   if (process.argv.includes('--reopen-only') || process.argv.length === 2) {
     const tools = '.more-tools-wrapper > .format-button';
     const openSettings = async () => { await page.click(tools); await page.click('.more-tools-settings-button'); };
@@ -5551,7 +5678,7 @@ try {
         query: element.querySelector('.settings-item-title, .settings-section-title')!.textContent!,
         values: [...element.querySelectorAll('.settings-key, .image-location-mode-title, .image-naming-title, #meo-image-naming-title, .image-location-field-label, .image-location-picker, .image-location-token')].map(control => control.getAttribute('aria-label') ?? control.textContent!)
       })));
-      assert.equal(items.length, tab === 'general' ? generalSettingIds.length : tab === 'appearance' ? 14 : tab === 'typing' ? typingSettingCount : tab === 'images' ? 1 : editorCommandIds.length, 'search inventory includes every setting and command');
+      assert.equal(items.length, tab === 'general' ? generalSettingIds.length : tab === 'appearance' ? 16 : tab === 'typing' ? typingSettingCount : tab === 'images' ? 1 : editorCommandIds.length, 'search inventory includes every setting and command');
       searchCases.push(...items.flatMap(item => [item.query, ...item.values].map(query => ({tab, id: item.id, query}))));
     }
     await page.click('.settings-close');
@@ -5563,6 +5690,8 @@ try {
     ['general', 'defaultComparison', '对比模式', 'diff baseline'],
     ['general', 'restorePosition', '上次位置', 'remember position'],
     ['appearance', 'caret', '插入点', 'insertion point'],
+    ['appearance', 'renderWhitespace', '边界空白', 'editor.renderWhitespace'],
+    ['appearance', 'liveWhitespace', '实时 空格', 'live tabs'],
     ['appearance', 'mode', '夜间', 'night'], ['appearance', 'surface', '底色', 'surface'], ['appearance', 'documentBackground', '画布', 'canvas'], ['appearance', 'textEmphasis', '圆点', 'bullet'], ['appearance', 'link', '脚注', 'footnote'], ['general', 'language', '本地化', 'locale'], ['appearance', 'fontSize', '文字大小', 'zoom'], ['appearance', 'lineHeight', '行高', 'leading'], ['appearance', 'lineHeight', '未完善', 'Beta'], ['appearance', 'mouseWheelZoom', '鼠标 滚轮', 'mouse wheel'],
     ['typing', 'selectionToolbar', '浮动工具栏', 'floating toolbar'], ['typing', 'wrapSelection', '环绕选区', 'surround selection'],
     ['typing', 'selectInlineCodeOnDoubleClick', '内联代码', 'double click'],

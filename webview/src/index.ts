@@ -36,6 +36,7 @@ import { createEditorFontWheel } from './adapters/editorFontWheel';
 import { createImageLocationSettings } from './adapters/imageLocationSettings';
 import { createImageStorageTransport } from './adapters/imageStorageTransport';
 import { createSettingsWindow, type GeneralSetting } from './adapters/settingsWindow';
+import { defaultEditorWhitespace, type EditorWhitespace } from '../../src/foundation/editorWhitespace';
 import { DEFAULT_EDITOR_LINE_HEIGHT, normalizeEditorLineHeight } from '../../src/foundation/editorLineHeight';
 import { createUiColorsTransport } from './adapters/uiColorsTransport';
 import type { UiColors } from '../../src/foundation/uiColors';
@@ -2687,6 +2688,12 @@ let pendingRevealDocumentFragment: string | null = null;
 let pendingEditorSurfaceRecoveryRaf: number | null = null;
 let editorModulePromise: Promise<EditorModule> | null = null;
 let editorFontSizePreference: EditorFontSizePreference = { mode: 'auto', value: 14 };
+let editorWhitespace = defaultEditorWhitespace;
+function applyWhitespace(value: EditorWhitespace) {
+  editorWhitespace = value;
+  editor?.setWhitespace(value);
+  settingsWindow?.present();
+}
 let editorMouseWheelZoom = true;
 let editorLineHeight = DEFAULT_EDITOR_LINE_HEIGHT;
 const INITIAL_EDITOR_MOUNT_FALLBACK_MS = 120;
@@ -4208,6 +4215,7 @@ const mountEditorForMode = async (mode: 'live' | 'source', signal: AbortSignal):
     mermaidDiagramPresentationFactory,
     uiLanguage: activeUiLanguage,
     sourceLineNumbers: pendingSourceLineNumbers,
+    initialWhitespace: editorWhitespace,
     initialScrollBeyondLastLine: scrollBeyondLastLine,
     onGitDiffSummaryChange: (summary, comparison) => {
       gitDiffSummary = summary;
@@ -4644,6 +4652,7 @@ const handleInit = (message: InitMessage) => {
   currentDocumentUri = message.documentId;
   acceptImageIntrinsicSizes(message.imageIntrinsicSizes ?? []);
   editorFontWheel.flush();
+  editorWhitespace = message.editorWhitespace ?? defaultEditorWhitespace;
   editorMouseWheelZoom = message.editorMouseWheelZoom ?? true;
   editorFontWheel.refresh();
   applyEditorLineHeight(message.editorLineHeight ?? DEFAULT_EDITOR_LINE_HEIGHT, { refreshPreview: false });
@@ -4961,6 +4970,15 @@ function getSettingsWindow(): ReturnType<typeof createSettingsWindow> {
       getColors: () => uiColors, getMode: () => themeAdapter.getPreference(), getScheme: () => themeAdapter.getAppearance(),
       getFontSize: () => editorFontSizePreference,
       mac: /Mac|iPhone|iPad|iPod/.test(navigator.platform),
+      getWhitespace: () => editorWhitespace,
+      setRenderWhitespace: value => {
+        applyWhitespace({ ...editorWhitespace, preference: value });
+        vscode.postMessage({ type: 'setRenderWhitespace', value });
+      },
+      setLiveWhitespace: enabled => {
+        applyWhitespace({ ...editorWhitespace, live: enabled });
+        vscode.postMessage({ type: 'setLiveWhitespace', enabled });
+      },
       getMouseWheelZoom: () => editorMouseWheelZoom,
       setMouseWheelZoom: enabled => {
         editorFontWheel.flush();
@@ -5114,6 +5132,7 @@ function receiveHostMessage(input: unknown): void {
     readingLayout.refresh();
     return;
   }
+  if (message.type === 'editorWhitespaceChanged') { applyWhitespace(message.value); return; }
   if (message.type === 'editorLineHeightChanged') { applyEditorLineHeight(message.value); return; }
   if (message.type === 'uiLanguageChanged') { acceptUiLanguageSettings(message); return; }
   if (message.type === 'editorMouseWheelZoomChanged') { editorFontWheel.flush(); editorMouseWheelZoom = message.enabled; editorFontWheel.refresh(); return; }

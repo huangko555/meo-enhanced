@@ -4,8 +4,9 @@ import type { EditorAppearance } from '../../../src/protocol/editorCommands';
 import type { UiColorsResult } from '../../../src/protocol/uiColors';
 import { EDITOR_FONT_SIZE_MIN, EDITOR_FONT_SIZE_MAX, type EditorFontSizePreference } from '../../../src/foundation/editorFontSize';
 import { DEFAULT_EDITOR_LINE_HEIGHT, EDITOR_LINE_HEIGHT_MIN, EDITOR_LINE_HEIGHT_MAX, normalizeEditorLineHeight } from '../../../src/foundation/editorLineHeight';
+import { isWhitespacePreference, type EditorWhitespace, type WhitespacePreference } from '../../../src/foundation/editorWhitespace';
 import type { UiLanguage } from '../../../src/foundation/uiLanguage';
-import { appearanceCatalog, sectionTitles, settingsSearchMatches, settingsText } from '../application/settingsCatalog';
+import { appearanceCatalog, whitespaceChoices, sectionTitles, settingsSearchMatches, settingsText } from '../application/settingsCatalog';
 import { createSegmentedControl } from './segmentedControl';
 import { createMenuSwitch } from './menuSwitch';
 import { createBetaBadge } from './betaBadge';
@@ -15,6 +16,9 @@ export type AppearanceSettingsOptions = {
   getFontSize(): EditorFontSizePreference;
   setFontSize(value: EditorFontSizePreference): void;
   readonly mac?: boolean;
+  getWhitespace(): EditorWhitespace;
+  setRenderWhitespace(value: WhitespacePreference): void;
+  setLiveWhitespace(enabled: boolean): void;
   getMouseWheelZoom(): boolean;
   setMouseWheelZoom(enabled: boolean): void;
   getLineHeight(): number;
@@ -35,7 +39,10 @@ const button = (text: string, className = 'settings-button') => { const element 
 const copy = (colors: UiColors): UiColors => ({ light: { ...colors.light }, dark: { ...colors.dark } });
 
 /** Local color edits remain projected until the Host acknowledges their serialized save. */
-export function createAppearanceSettings(options: AppearanceSettingsOptions) {
+export function createAppearanceSettings(options: AppearanceSettingsOptions, controls: {
+  makeDropdown(id: string, title: string, choices: readonly { label: string; value: string }[], get: () => string, set: (value: string) => void): HTMLElement;
+  makeSwitch(get: () => boolean, title: string, set: (value: boolean) => void, disabled: () => boolean): HTMLElement;
+}) {
   let language: UiLanguage = 'zh-CN';
   let draft = copy(options.getColors());
   let saving = false;
@@ -141,7 +148,7 @@ export function createAppearanceSettings(options: AppearanceSettingsOptions) {
   });
   retry.addEventListener('click', () => { void save(); });
 
-  const typography = ['fontSize', 'mouseWheelZoom', 'lineHeight'];
+  const typography = ['fontSize', 'mouseWheelZoom', 'lineHeight', 'renderWhitespace', 'liveWhitespace'];
   const sectionFor = (item: typeof appearanceCatalog[number]) => item.id === 'mode' ? 'appearanceMode' : typography.includes(item.id) ? 'appearanceTypography' : item.advanced ? 'appearanceAdvanced' : 'appearanceColors';
   const items = (query: string) => appearanceCatalog.filter(item => settingsSearchMatches(query, '外观 Appearance', ...sectionTitles[sectionFor(item)], ...item.title, ...item.description, ...item.keywords, 'beta' in item && item.beta ? 'Beta 测试 试用 未完善 experimental' : '', '跟随 VS Code 主题 Follow VS Code theme', item.id === 'mode' || typography.includes(item.id) ? '' : '默认配色 默认浅色配色 默认深色配色 内置预设 Default light palette Default dark palette built-in preset', item.id));
   function render(nextLanguage: UiLanguage, query: string) {
@@ -239,6 +246,17 @@ export function createAppearanceSettings(options: AppearanceSettingsOptions) {
         restore.setAttribute('aria-label', t(isFont ? '恢复自动字号' : '恢复默认行间距（1.5 倍）', isFont ? 'Restore automatic font size' : 'Reset line spacing (1.5×)'));
         restore.addEventListener('click', () => { if (isFont) options.setFontSize({ ...options.getFontSize(), mode: 'auto' }); else options.setLineHeight(DEFAULT_EDITOR_LINE_HEIGHT); present(); });
         controls.append(restore); row.append(controls);
+      } else if (item.id === 'renderWhitespace') {
+        row.append(controls.makeDropdown(item.id, title,
+          whitespaceChoices.map(([value, zh, en]) => ({ value, label: t(zh, en) })),
+          () => options.getWhitespace().preference,
+          value => { if (isWhitespacePreference(value)) options.setRenderWhitespace(value); }));
+      } else if (item.id === 'liveWhitespace') {
+        row.classList.add('settings-item-dependent');
+        row.dataset.parentSetting = 'renderWhitespace';
+        const disabled = () => options.getWhitespace().preference === 'none';
+        presenters.push(() => row.classList.toggle('is-disabled', disabled()));
+        row.append(controls.makeSwitch(() => options.getWhitespace().live, title, options.setLiveWhitespace, disabled));
       } else if (item.id === 'mouseWheelZoom') {
         const toggle = button('', 'settings-switch');
         toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-label', title); toggle.append(createMenuSwitch());

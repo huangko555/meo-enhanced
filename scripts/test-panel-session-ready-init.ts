@@ -8,6 +8,7 @@ import { decodeDocumentVersionsResult, decodeSnapshotResponse } from '../src/pro
 import { createDocumentSnapshots } from '../src/host/documentSnapshots';
 import { createOpeningTextReceiver, decodeInitMessage } from '../src/protocol/readyInit';
 import { decodePreviewRenderRequest } from '../src/protocol/previewRender';
+import type { EditorWhitespace, WhitespacePreference } from '../src/foundation/editorWhitespace';
 import type { UiColors } from '../src/foundation/uiColors';
 import {
   createPanelSessionControllerParams,
@@ -89,6 +90,7 @@ const globalState = {
 let receiveMessage: ((value: unknown) => void) | undefined;
 let colors: UiColors = { light: {}, dark: { accent: '#2277CC' } };
 let failColors = false;
+let whitespace: EditorWhitespace = { preference: 'follow', vscode: 'boundary', live: false };
 let lineHeight = 1.8;
 let concurrentColors: UiColors | undefined;
 let releaseDiskRead: (() => void) | undefined;
@@ -129,6 +131,9 @@ const controller = createPanelSessionController(createPanelSessionControllerPara
       dispose() {}
     },
     imageDimensions: { snapshot: () => dimensions, ready: imageHeaders, dispose: () => { imageHeadersDisposed = true; } },
+    getEditorWhitespace: () => whitespace,
+    setRenderWhitespace: async (preference: WhitespacePreference) => { whitespace = { ...whitespace, preference }; },
+    setLiveWhitespace: async (live: boolean) => { whitespace = { ...whitespace, live }; },
     getEditorLineHeight: () => lineHeight,
     setEditorLineHeight: async (value: number) => { lineHeight = value; },
     getUiColors: () => colors,
@@ -203,6 +208,10 @@ releaseImageHeaders();
 await Bun.sleep(0);
 assert.ok(messages.some(message => message.type === 'imageIntrinsicSizes' && message.documentId === document.uri.toString()),
   'completed headers must publish after Init with document correlation');
+assert.deepEqual(initMessages[0]?.editorWhitespace, whitespace);
+await controller.handleMessage({ type: 'setRenderWhitespace', value: 'trailing' });
+await controller.handleMessage({ type: 'setLiveWhitespace', enabled: true });
+assert.deepEqual(whitespace, { preference: 'trailing', vscode: 'boundary', live: true });
 assert.equal(initMessages[0]?.editorLineHeight, 1.8);
 assert.equal(decodeInitMessage({...initMessages[0], editorLineHeight: 0.8}), null);
 await controller.handleMessage({type: 'setEditorLineHeight', value: 1.9});

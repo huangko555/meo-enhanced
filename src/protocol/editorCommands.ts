@@ -3,6 +3,7 @@ import { normalizePreviewFontFamily } from './editorStyleEnvironment';
 import { isDefaultComparison, isDiffBaselineMode, type DefaultComparison, type DiffBaselineMode } from '../foundation/diffBaselineMode';
 import { isEditorContentWidth } from '../foundation/editorContentWidth';
 import { isDocumentCheckGroup, type DocumentCheckGroup } from '../foundation/documentIssues';
+import { isWhitespacePreference, type WhitespacePreference } from '../foundation/editorWhitespace';
 import { normalizeEditorLineHeight } from '../foundation/editorLineHeight';
 import { decodePreviewPresetPreference, decodePreviewPresetPreferencePatch, isPreviewPresetId, type PreviewPresetId, type PreviewPresetPreference, type PreviewPresetPreferencePatch } from '../foundation/previewPresets';
 import { isUiLanguagePreference, type UiLanguagePreference } from '../foundation/uiLanguage';
@@ -64,6 +65,8 @@ export type EditorCommand =
   | { readonly type: 'setEditorAppearance'; readonly appearance: EditorAppearance }
   | { readonly type: 'setEditorFontSize'; readonly mode: EditorFontSizeMode; readonly value: number }
   | { readonly type: 'setEditorLineHeight'; readonly value: number }
+  | { readonly type: 'setRenderWhitespace'; readonly value: WhitespacePreference }
+  | { readonly type: 'setLiveWhitespace'; readonly enabled: boolean }
   | { readonly type: 'setEditorMouseWheelZoom'; readonly enabled: boolean }
   | { readonly type: 'setUiLanguagePreference'; readonly language: UiLanguagePreference }
   | { readonly type: 'setSourceLineNumbers'; readonly mode: SourceLineNumberMode };
@@ -153,6 +156,8 @@ export function decodeEditorCommand(value: unknown): EditorCommand | null {
     case 'setEditorAppearance':
       return value.appearance === 'auto' || value.appearance === 'dark' || value.appearance === 'light'
         ? value as EditorCommand : null;
+    case 'setRenderWhitespace':
+      return isWhitespacePreference(value.value) ? value as EditorCommand : null;
     case 'setEditorLineHeight':
       return isFiniteNumber(value.value) && normalizeEditorLineHeight(value.value) === value.value ? value as EditorCommand : null;
     case 'setEditorFontSize':
@@ -164,6 +169,7 @@ export function decodeEditorCommand(value: unknown): EditorCommand | null {
     case 'setPreviewSourceColoring':
     case 'setPreviewShowComments':
     case 'setLiveStrongColoring':
+    case 'setLiveWhitespace':
     case 'setEditorMouseWheelZoom':
       return typeof value.enabled === 'boolean' ? value as EditorCommand : null;
     case 'setPreviewFontFamily':

@@ -84,6 +84,7 @@ import { cleanupRetiredWorkspaceState } from './host/vscodeRetiredWorkspaceState
 import { PREVIEW_PRESET_STATE_KEY, type PreviewRenderResult } from './shared/preview';
 import {
   createAppearanceSettingsOwner,
+  RENDER_WHITESPACE_SETTING_KEY, LIVE_WHITESPACE_SETTING_KEY,
   UI_COLORS_SETTING_KEY,
   type AppearanceSettingsOwner,
   type AppearanceSettingsStore
@@ -598,6 +599,13 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
 
   async handleConfigurationChanged(event: vscode.ConfigurationChangeEvent): Promise<void> {
     for (const session of this.panelSessions.values()) {
+      if (event.affectsConfiguration('editor.renderWhitespace', session.document)
+        || event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${RENDER_WHITESPACE_SETTING_KEY}`)
+        || event.affectsConfiguration(`${EXTENSION_CONFIG_SECTION}.${LIVE_WHITESPACE_SETTING_KEY}`)) {
+        void session.panel.webview.postMessage({
+          type: 'editorWhitespaceChanged', value: this.getEditorWhitespace(session.document)
+        } satisfies HostConfigurationEvent);
+      }
       if (event.affectsConfiguration('editor.scrollBeyondLastLine', session.document)) {
         void session.panel.webview.postMessage({
           type: 'scrollBeyondLastLineChanged',
@@ -831,6 +839,9 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
           .get<string>('lineNumbers', 'on');
         return value === 'off' || value === 'relative' || value === 'interval' ? value : 'on';
       },
+      getEditorWhitespace: () => this.getEditorWhitespace(document),
+      setRenderWhitespace: this.appearanceSettings.setRenderWhitespace,
+      setLiveWhitespace: this.appearanceSettings.setLiveWhitespace,
       getScrollBeyondLastLine: () => this.getScrollBeyondLastLine(document),
       setFindOptions: (options) => this.setFindOptions(options),
       getPreviewAppearance: this.appearanceSettings.getPreviewAppearance,
@@ -891,6 +902,10 @@ class MarkdownWebviewProvider implements vscode.CustomTextEditorProvider {
       this.lastActivePanel = panel;
     }
     this.updateActiveEditorContext();
+  }
+
+  private getEditorWhitespace(document: vscode.TextDocument) {
+    return this.appearanceSettings.getEditorWhitespace(vscode.workspace.getConfiguration('editor', document).get('renderWhitespace'));
   }
 
   private getScrollBeyondLastLine(document: vscode.TextDocument): boolean {

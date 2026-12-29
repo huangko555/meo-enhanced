@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { createVscodeDocumentStatistics } from '../host/vscodeDocumentStatistics';
 import type { createVscodeSidebarOutline } from '../host/vscodeSidebarOutline';
+import type { EditorWhitespace, WhitespacePreference } from '../foundation/editorWhitespace';
 import { DEFAULT_EDITOR_LINE_HEIGHT } from '../foundation/editorLineHeight';
 import { createMarkdownlintSession } from '../host/markdownlint';
 import { createEditorServiceSession } from '../host/editorServices';
@@ -212,6 +213,9 @@ type PanelSessionControllerParams = {
   getFindOptions: () => FindOptions;
   getUiLanguage: () => InitMessage['uiLanguage'];
   getSourceLineNumbers: () => SourceLineNumberMode;
+  getEditorWhitespace?: () => EditorWhitespace;
+  setRenderWhitespace?: (value: WhitespacePreference) => Promise<void>;
+  setLiveWhitespace?: (enabled: boolean) => Promise<void>;
   getScrollBeyondLastLine?: () => boolean;
   setFindOptions: (options: FindOptions) => Promise<void>;
   getPreviewAppearance: () => PreviewAppearance;
@@ -725,6 +729,7 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       ),
       automaticUiLanguage: resolveUiLanguage('auto', vscode.env.language),
       sourceLineNumbers: getSourceLineNumbers(),
+      editorWhitespace: params.getEditorWhitespace?.(),
       scrollBeyondLastLine: params.getScrollBeyondLastLine?.(),
       editingPreferencesRevision: params.editingPreferences?.snapshot().revision ?? 0,
       editingPreferences: params.editingPreferences?.read() ?? { input: { ...defaultInputAssistance }, shortcuts: {} },
@@ -1369,6 +1374,17 @@ export function createPanelSessionController(params: PanelSessionControllerParam
         return;
       case 'setEditorAppearance':
         await setEditorAppearance(raw.appearance);
+        return;
+      case 'setRenderWhitespace':
+      case 'setLiveWhitespace':
+        try {
+          if (raw.type === 'setRenderWhitespace') await params.setRenderWhitespace?.(raw.value);
+          else await params.setLiveWhitespace?.(raw.enabled);
+        } catch (error) {
+          const value = params.getEditorWhitespace?.();
+          if (value) await postToWebview({ type: 'editorWhitespaceChanged', value });
+          void vscode.window.showErrorMessage((getUiLanguage() === 'zh-CN' ? '空白字符设置保存失败：' : 'Unable to save whitespace settings: ') + (error instanceof Error ? error.message : String(error)));
+        }
         return;
       case 'setEditorLineHeight':
         try {

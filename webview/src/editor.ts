@@ -60,6 +60,8 @@ import { codeEditingBlockAt, longCodeBlockEnabledFacet, revealFoldedCodeLine } f
 import { paragraphBoundaryInput } from './editor/paragraphBoundaryInput';
 import type { ReplaceReview } from './application/replaceReview';
 import { blockInteractionExtensions, blockReadingFocusAt, clearBlockReadingFocus, focusBlockReading, initialBlockReading, moveAcrossBlockBoundary, openingBlockReadingEffect, retainBlockCaret, type BlockReadingFocus } from './editor/blockInteraction';
+import { defaultEditorWhitespace, type EditorWhitespace } from '../../src/foundation/editorWhitespace';
+import { whitespaceExtension } from './editor/whitespace';
 import type { SourceLineNumberMode } from '../../src/protocol/readyInit';
 import { formatSourceLineNumber, sourceLineNumberModeFacet } from './editor/sourceLineNumbers';
 import { commitObservedEditorSize, flushEditorLayout } from './editor/layoutMeasurement';
@@ -261,6 +263,7 @@ type SourcePositionChange = {
 type CreateEditorOptions = {
   headingFolds?: HeadingFolds;
   tableLayouts?: import('./application/tableLayouts').TableLayouts;
+  initialWhitespace?: EditorWhitespace;
   initialScrollBeyondLastLine?: boolean;
   parent: HTMLElement;
   text: string | Text;
@@ -368,6 +371,7 @@ function* createEditorSteps({
   initialGitBaseline,
   initialLongCodeBlockFolding = true,
   initialTableStickyHeaderEnabled = true,
+  initialWhitespace = defaultEditorWhitespace,
   initialScrollBeyondLastLine = false,
   initialLatexDelimiters = false,
   initialInputAssistance = defaultInputAssistance,
@@ -400,6 +404,8 @@ function* createEditorSteps({
   const mathBackgroundCompartment = new Compartment();
   const modeLanguage = () => mathLanguageCompartment.of(getEditorMarkdownLanguage(latexDelimiters));
   const modeCompartment = new Compartment();
+  const whitespaceCompartment = new Compartment();
+  let whitespace = initialWhitespace;
   const scrollPastEndCompartment = new Compartment();
   let scrollBeyondLastLine = initialScrollBeyondLastLine;
   const sourcePreparationCompartment = new Compartment();
@@ -2907,6 +2913,7 @@ function* createEditorSteps({
       folding.extension,
       highlightActiveLine(),
       EditorView.lineWrapping,
+      whitespaceCompartment.of(whitespaceExtension(whitespace, startMode)),
       scrollPastEndCompartment.of(scrollBeyondLastLine ? scrollPastEnd() : []),
       bodyCaret,
       EditorView.domEventHandlers({
@@ -4991,6 +4998,7 @@ function* createEditorSteps({
                   largeDocument: boundedEditorWork, language: modeLanguage(), initialViewport: view.inView ? view.viewport : undefined
                 })] : sourceMode(boundedEditorWork, lightweightSourceSyntax, modeLanguage())
               ),
+              whitespaceCompartment.reconfigure(whitespaceExtension(whitespace, nextMode)),
               gitGutterCompartment.reconfigure(
                 nextMode === 'live' ? gitDiffGutterLiveRenderExtensions() : gitDiffGutterRenderExtensions()
               )
@@ -5082,6 +5090,11 @@ function* createEditorSteps({
       view.dispatch({
         effects: longCodeBlockPreferenceCompartment.reconfigure(longCodeBlockEnabledFacet.of(enabled))
       });
+    },
+    setWhitespace(value: EditorWhitespace) {
+      if (value.preference === whitespace.preference && value.live === whitespace.live && value.vscode === whitespace.vscode) return;
+      whitespace = value;
+      view.dispatch({ effects: whitespaceCompartment.reconfigure(whitespaceExtension(value, currentMode)) });
     },
     setScrollBeyondLastLine(enabled: boolean) {
       if (enabled === scrollBeyondLastLine) return;

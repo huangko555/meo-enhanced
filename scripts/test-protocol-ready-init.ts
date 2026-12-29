@@ -221,6 +221,21 @@ assert.equal(decodeInitMessage({ ...completeInit, previewShowComments: 'yes' }),
 assert.equal(decodeInitMessage({ ...completeInit, editorFontSizeMode: 'invalid' }), null);
 assert.equal(decodeInitMessage({ ...completeInit, editorMouseWheelZoom: 'yes' }), null);
 assert.equal(decodeInitMessage({ ...completeInit, editorMouseWheelZoom: false })?.editorMouseWheelZoom, false);
+const whitespace = { preference: 'follow', vscode: 'selection', live: false } as const;
+const whitespaceEvent = { type: 'editorWhitespaceChanged', value: whitespace };
+assert.deepEqual(decodeHostConfigurationEvent(whitespaceEvent), whitespaceEvent);
+assert.deepEqual(decodeInitMessage({ ...completeInit, editorWhitespace: whitespace })?.editorWhitespace, whitespace);
+for (const invalid of [{ ...whitespace, preference: 'invalid' }, { ...whitespace, vscode: 'follow' }, { ...whitespace, live: 1 }, null]) {
+  assert.equal(decodeInitMessage({ ...completeInit, editorWhitespace: invalid }), null);
+  assert.equal(decodeHostConfigurationEvent({ ...whitespaceEvent, value: invalid }), null);
+}
+for (const value of ['follow', 'none', 'selection', 'trailing', 'boundary', 'all']) {
+  const command = { type: 'setRenderWhitespace', value };
+  assert.deepEqual(decodeEditorCommand(command), command);
+}
+assert.equal(decodeEditorCommand({ type: 'setRenderWhitespace', value: 'everything' }), null);
+assert.equal(decodeEditorCommand({ type: 'setLiveWhitespace', enabled: 1 }), null);
+assert.equal(decodeEditorCommand({ type: 'setLiveWhitespace', enabled: true })?.type, 'setLiveWhitespace');
 assert.equal(decodeInitMessage({ ...completeInit, scrollBeyondLastLine: 'yes' }), null);
 assert.equal(decodeInitMessage({ ...completeInit, scrollBeyondLastLine: false })?.scrollBeyondLastLine, false);
 assert.deepEqual(decodeEditorCommand({ type: 'setEditorMouseWheelZoom', enabled: false }), { type: 'setEditorMouseWheelZoom', enabled: false });

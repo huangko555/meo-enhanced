@@ -1,4 +1,6 @@
 {
+  "config.appearance.renderWhitespace": "Show spaces (·) and tabs (→) in Source. Follow uses VS Code’s editor.renderWhitespace setting.",
+  "config.appearance.liveWhitespace": "Use the Source whitespace setting in Live as well.",
   "config.appearance.lineHeight": "Line spacing as a font-size multiplier (default: 1.5). Applies to Live, Source and the Default preview; independent preview presets retain their typography.",
   "extension.displayName": "MEO Enhanced - Markdown Editor",
   "extension.description": "An enhanced Markdown editor with live editing mode for VS Code.",

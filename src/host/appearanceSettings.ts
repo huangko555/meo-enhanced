@@ -1,4 +1,5 @@
 import type { EditorAppearance } from '../protocol/editorCommands';
+import { isWhitespaceMode, isWhitespacePreference, defaultEditorWhitespace, type EditorWhitespace, type WhitespacePreference } from '../foundation/editorWhitespace';
 import { normalizeEditorLineHeight } from '../foundation/editorLineHeight';
 import { decodeUiColors, type UiColors } from '../foundation/uiColors';
 import { normalizePreviewFontFamily } from '../protocol/editorStyleEnvironment';
@@ -38,6 +39,8 @@ export const LIVE_STRONG_COLORING_SETTING_KEY = 'appearance.strongColoring';
 export const EDITOR_FONT_SIZE_MODE_SETTING_KEY = 'appearance.fontSizeMode';
 export const EDITOR_FONT_SIZE_SETTING_KEY = 'appearance.fontSize';
 export const EDITOR_LINE_HEIGHT_SETTING_KEY = 'appearance.lineHeight';
+export const RENDER_WHITESPACE_SETTING_KEY = 'appearance.renderWhitespace';
+export const LIVE_WHITESPACE_SETTING_KEY = 'appearance.liveWhitespace';
 export const EDITOR_MOUSE_WHEEL_ZOOM_SETTING_KEY = 'appearance.mouseWheelZoom';
 export const APPEARANCE_SETTINGS_MIGRATION_STATE_KEY = 'appearanceSettingsMigration';
 
@@ -84,6 +87,9 @@ export type AppearanceSettingsOwner = {
   setLiveStrongColoring: (enabled: boolean) => Promise<void>;
   getEditorFontSizePreference: () => EditorFontSizePreference;
   setEditorFontSizePreference: (preference: EditorFontSizePreference) => Promise<void>;
+  getEditorWhitespace: (vscode: unknown) => EditorWhitespace;
+  setRenderWhitespace: (value: WhitespacePreference) => Promise<void>;
+  setLiveWhitespace: (enabled: boolean) => Promise<void>;
   getEditorMouseWheelZoom: () => boolean;
   setEditorMouseWheelZoom: (enabled: boolean) => Promise<void>;
 };
@@ -350,6 +356,16 @@ export async function createAppearanceSettingsOwner(
   let fontSizeSave = Promise.resolve();
   return {
     getEditorLineHeight: () => normalizeEditorLineHeight(store.readConfiguration(EDITOR_LINE_HEIGHT_SETTING_KEY).value),
+    getEditorWhitespace: vscode => {
+      const preference = store.readConfiguration(RENDER_WHITESPACE_SETTING_KEY).value;
+      return {
+        preference: isWhitespacePreference(preference) ? preference : defaultEditorWhitespace.preference,
+        vscode: isWhitespaceMode(vscode) ? vscode : defaultEditorWhitespace.vscode,
+        live: store.readConfiguration(LIVE_WHITESPACE_SETTING_KEY).value === true
+      };
+    },
+    setRenderWhitespace: value => store.updateConfiguration(RENDER_WHITESPACE_SETTING_KEY, value),
+    setLiveWhitespace: enabled => store.updateConfiguration(LIVE_WHITESPACE_SETTING_KEY, enabled),
     getEditorMouseWheelZoom: () => store.readConfiguration(EDITOR_MOUSE_WHEEL_ZOOM_SETTING_KEY).value !== false,
     setEditorMouseWheelZoom: enabled => store.updateConfiguration(EDITOR_MOUSE_WHEEL_ZOOM_SETTING_KEY, enabled),
     setEditorLineHeight: async value => {

@@ -1,6 +1,7 @@
 import { isDefaultComparison, type DefaultComparison } from '../foundation/diffBaselineMode';
 import { decodeUiColors, type UiColors } from '../foundation/uiColors';
 import { isDocumentCheckGroup, type DocumentCheckGroup } from '../foundation/documentIssues';
+import { isEditorWhitespace, type EditorWhitespace } from '../foundation/editorWhitespace';
 import { normalizeEditorLineHeight } from '../foundation/editorLineHeight';
 import { isUiLanguage, isUiLanguagePreference, type UiLanguage, type UiLanguagePreference } from '../foundation/uiLanguage';
 
@@ -17,6 +18,7 @@ export type HostConfigurationEvent =
   | { readonly type: 'defaultComparisonChanged'; readonly mode: DefaultComparison }
   | { readonly type: 'documentCheckGroupChanged'; readonly group: DocumentCheckGroup }
   | { readonly type: 'latexDelimitersChanged'; readonly enabled: boolean }
+  | { readonly type: 'editorWhitespaceChanged'; readonly value: EditorWhitespace }
   | { readonly type: 'editorMouseWheelZoomChanged'; readonly enabled: boolean }
   | { readonly type: 'scrollBeyondLastLineChanged'; readonly enabled: boolean }
   | { readonly type: 'editorLineHeightChanged'; readonly value: number }
@@ -74,6 +76,8 @@ export function decodeHostConfigurationEvent(value: unknown): HostConfigurationE
     }
     case 'toggleMode':
       return { type: 'toggleMode' };
+    case 'editorWhitespaceChanged':
+      return isEditorWhitespace(value.value) ? value as HostConfigurationEvent : null;
     case 'editorLineHeightChanged':
       return typeof value.value === 'number' && Number.isFinite(value.value) && normalizeEditorLineHeight(value.value) === value.value ? value as HostConfigurationEvent : null;
     case 'developmentStylesChanged':

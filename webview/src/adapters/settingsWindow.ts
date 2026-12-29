@@ -71,7 +71,7 @@ export function createSettingsWindow(options: {
   let controlDisposers: (() => void)[] = [];
   const pending = new Set<string>();
   const scrollPositions = new Map<SettingsTab, number>();
-  const appearance = createAppearanceSettings({ ...options.appearance, registerInput: options.registerInput });
+  const appearance = createAppearanceSettings({ ...options.appearance, registerInput: options.registerInput }, { makeDropdown, makeSwitch });
   const about = createAboutSettings(options);
   const abort = new AbortController();
   const dialog = element('dialog', 'settings-window'); dialog.dataset.meoSettings = '';
@@ -184,6 +184,25 @@ export function createSettingsWindow(options: {
     valuePresenters.push(presentValue); presentValue();
     toggle.addEventListener('click', () => set(!get())); return toggle;
   }
+  function makeDropdown(id: string, title: string, choices: readonly { label: string; value: string }[],
+    get: () => string, set: (value: string) => void, disabled = () => false) {
+    const dropdown = createToolbarDropdown('settings-select-control', title);
+    dropdown.label.hidden = true;
+    dropdown.panel.id = 'settings-' + id + '-options';
+    dropdown.panel.setAttribute('aria-label', title);
+    dropdown.trigger.setAttribute('aria-controls', dropdown.panel.id);
+    dialog.append(dropdown.panel);
+    for (const choice of choices) dropdown.select.add(new Option(choice.label, choice.value));
+    dropdown.refreshOptions();
+    dropdown.select.addEventListener('change', () => set(dropdown.select.value));
+    const update = () => {
+      dropdown.select.disabled = disabled();
+      dropdown.select.value = get();
+      dropdown.syncFromSelect();
+    };
+    controlDisposers.push(dropdown.dispose); valuePresenters.push(update); update();
+    return dropdown.element;
+  }
   function settingRow(name: string, description?: string) {
     const row = element('div', 'settings-item'); const text = element('div', 'settings-item-text');
     text.append(element('div', 'settings-item-title', name)); if (description) text.append(element('p', 'settings-description', description));
@@ -214,22 +233,7 @@ export function createSettingsWindow(options: {
       const presentWidth = () => { width.present(language); row.classList.toggle('is-disabled', !control.enabled()); };
       controlDisposers.push(width.dispose); valuePresenters.push(presentWidth); presentWidth(); row.append(width.element);
     } else if (control.dropdown) {
-      const dropdown = createToolbarDropdown('settings-select-control', item.title);
-      dropdown.label.hidden = true;
-      dropdown.panel.id = 'settings-' + item.id + '-options';
-      dropdown.panel.setAttribute('aria-label', item.title);
-      dropdown.trigger.setAttribute('aria-controls', dropdown.panel.id);
-      dialog.append(dropdown.panel);
-      for (const choice of control.options) dropdown.select.add(new Option(choice.label, choice.value));
-      dropdown.refreshOptions();
-      dropdown.select.addEventListener('change', () => control.set(dropdown.select.value));
-      const update = () => {
-        dropdown.select.disabled = disabled();
-        dropdown.select.value = control.get();
-        dropdown.syncFromSelect();
-      };
-      controlDisposers.push(dropdown.dispose); valuePresenters.push(update); update();
-      row.append(dropdown.element);
+      row.append(makeDropdown(item.id, item.title, control.options, control.get, control.set, disabled));
     } else if (control.options.length > 3) {
       const choices = element('div', 'settings-radio-group settings-inline-radios');
       choices.setAttribute('role', 'radiogroup'); choices.setAttribute('aria-label', item.title);

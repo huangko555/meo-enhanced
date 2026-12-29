@@ -757,6 +757,19 @@
           "order": 8,
           "description": "%config.fontSize.mode%"
         },
+        "meoEnhanced.appearance.renderWhitespace": {
+          "type": "string",
+          "enum": ["follow", "none", "selection", "trailing", "boundary", "all"],
+          "default": "follow",
+          "order": 10,
+          "description": "%config.appearance.renderWhitespace%"
+        },
+        "meoEnhanced.appearance.liveWhitespace": {
+          "type": "boolean",
+          "default": false,
+          "order": 10,
+          "description": "%config.appearance.liveWhitespace%"
+        },
         "meoEnhanced.appearance.lineHeight": {
           "type": "number",
           "default": 1.5,
