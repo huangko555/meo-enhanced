@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'puppeteer-core';
 import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
+import { assessLargeDocument } from '../src/foundation/largeDocument';
 
 const fixtures = [
   { name: 'multiline', source: '    通过右上角的设置按钮打开小\n    菜单点击“更多设置”打1\n    开完整设置窗口。', expected: '通过右上角的设置按钮打开小\n菜单点击“更多设置”打1\n开完整设置窗口。' },
@@ -262,6 +263,98 @@ async function verifyInputAndNavigationFrames(): Promise<void> {
   } finally { await page.close(); }
 }
 
+// A settled Enter leaves a numbered, editable blank beyond Markdown's syntax
+// node. The first character must not put a second footer above that row while
+// the worker prepares the new structure.
+async function verifyFirstCharacterAfterEnter(): Promise<void> {
+  const worker = await Bun.build({ entrypoints: ['webview/src/markdownParseWorker.ts'], target: 'browser', format: 'iife' });
+  if (!worker.success) throw new Error(worker.logs.map(String).join('\n'));
+  const page = await browser.newPage();
+  try {
+    await page.setContent('<style>html,body,#app{height:100%;margin:0}</style><div id="app" class="editor-host"></div>');
+    await page.addStyleTag({ path: 'webview/src/styles.css' });
+    await page.evaluate(source => {
+      document.body.dataset.meoMarkdownWorkerSrc = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    }, await worker.outputs[0].text());
+    await loadBundle(page);
+    const ready = async () => {
+      await page.waitForFunction(() => {
+        const { CodeBlockLineNumbersHarness: h, __editor: { view } } = window as any;
+        return h.markdownStructureAvailable(view.state) && !h.isLiveInputDerivedWorkPending(view.state);
+      });
+      await settle(page);
+    };
+    for (const size of [5, 4500]) for (const indent of ['    ', '\t']) {
+      const prefix = 'before\n'.repeat(size) + '\n' + indent + 'alpha';
+      const suffix = '\n\n' + 'after\n'.repeat(size);
+      const text = prefix + suffix;
+      const context = `first character after Enter, ${size}/${indent.length}`;
+      assert.equal(assessLargeDocument(text).boundedEditorWork, size === 4500);
+      const bounded = await page.evaluate(({ text, size, spaces }) => {
+        const scope = window as any;
+        scope.__editor?.destroy();
+        const parent = document.getElementById('app')!;
+        parent.replaceChildren();
+        const h = scope.CodeBlockLineNumbersHarness;
+        const editor = scope.__editor = h.createEditor({
+          parent, text, initialMode: 'live', initialWhitespace: { preference: 'all', vscode: 'all', live: spaces },
+          onApplyChanges(value: string) { scope.__saved = value; }
+        });
+        editor.scrollToLine(size + 2, 'center');
+        return h.usesLargeDocumentDerivedWorkBudget(editor.view.state);
+      }, { text, size, spaces: indent === '    ' });
+      assert.equal(bounded, size === 4500, context);
+      await ready();
+      await page.evaluate(anchor => {
+        const view = (window as any).__editor.view;
+        view.dispatch({ selection: { anchor }, scrollIntoView: true });
+        view.focus();
+      }, prefix.length);
+      await settle(page);
+      await page.keyboard.press('Enter');
+      await ready();
+      const before = await page.evaluate(() => {
+        const scope = window as any, view = scope.__editor.view;
+        // Model a pause after Enter without depending on the history grouping timer.
+        view.dispatch({ annotations: scope.CodeBlockLineNumbersHarness.isolateHistory.of('after') });
+        const read = () => ({
+          y: view.coordsAtPos(view.state.selection.main.head)?.top,
+          scroll: view.scrollDOM.scrollTop,
+          ends: Array.from(document.querySelectorAll<HTMLElement>('.meo-md-indented-code-block-end'))
+            .map(row => row.dataset.meoCodeLineNumber)
+        });
+        const samples = scope.__samples = [] as ReturnType<typeof read>[];
+        const sample = () => { samples.push(read()); scope.__frame = requestAnimationFrame(sample); };
+        window.addEventListener('keydown', () => requestAnimationFrame(sample), { capture: true, once: true });
+        return read();
+      });
+      assert.deepEqual(before.ends, ['2'], context);
+      await page.keyboard.press('1');
+      await ready();
+      const result = await page.evaluate(() => {
+        const scope = window as any;
+        cancelAnimationFrame(scope.__frame);
+        return { frames: scope.__samples, saved: scope.__saved, head: scope.__editor.view.state.selection.main.head };
+      });
+      assert.ok(result.frames.length >= 5, context);
+      for (const frame of result.frames) {
+        assert.ok(Math.abs(frame.y - before.y) <= 1, context + ': caret Y ' + before.y + ' -> ' + frame.y);
+        assert.equal(frame.scroll, before.scroll, context);
+        assert.deepEqual(frame.ends, ['2'], context);
+      }
+      const typed = prefix + '\n' + indent + '1';
+      assert.equal(result.head, typed.length, context);
+      assert.equal(result.saved, typed + suffix, context);
+      await page.evaluate(() => (window as any).__editor.undo());
+      await ready();
+      assert.equal(await page.evaluate(() => (window as any).__editor.getText()), typed.slice(0, -1) + suffix, context);
+      await page.evaluate(() => (window as any).__editor.redo());
+      await ready();
+      assert.equal(await page.evaluate(() => (window as any).__editor.getText()), typed + suffix, context);
+    }
+  } finally { await page.close(); }
+}
+
 async function verifyIndentedCodeLifecycle(): Promise<void> {
   const page = await browser.newPage();
   const failures: string[] = [];
@@ -507,6 +600,7 @@ async function verifyNativeCodeCaret(): Promise<void> {
 }
 
 try {
+  await verifyFirstCharacterAfterEnter();
   await verifyNativeCodeCaret();
   await verifyIndentedCodeLifecycle();
   await verifyInputAndNavigationFrames();

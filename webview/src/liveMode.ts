@@ -4075,7 +4075,13 @@ function projectInputCodeBlockLines(
     }
     if (!node && !source) return;
 
-    const blockFrom = node?.from ?? source!.from, blockTo = node?.to ?? source!.to;
+    const blockFrom = node?.from ?? source!.from;
+    // Markdown omits trailing indented blanks. Map the editable end from
+    // before the edit, when the first character has not consumed that blank
+    // yet, so a pending parse cannot put a second footer on the preceding row.
+    const blockTo = node?.name === 'CodeBlock'
+      ? getCodeBlockLastLine(transaction.startState, node).to
+      : node?.to ?? source!.to;
     const fenced = node?.name === 'FencedCode' || source !== null;
     const startLine = startDocument.lineAt(blockFrom);
     const endLine = startDocument.lineAt(Math.max(blockTo - 1, blockFrom));
