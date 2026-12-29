@@ -35,6 +35,7 @@ export type ShortcutPlatform = 'mac' | 'windows' | 'other';
 export type PairMode = 'smart' | 'always' | 'off';
 export type InputAssistance = {
   readonly selectionToolbar: boolean;
+  readonly selectInlineCodeOnDoubleClick: boolean;
   readonly wrapSelection: boolean;
   readonly pairMode: PairMode;
   readonly skipMode: PairMode;
@@ -92,7 +93,8 @@ export type EditingPreferencesChange =
   | { readonly type: 'resetShortcuts' };
 
 export const defaultInputAssistance: InputAssistance = {
-  selectionToolbar: true, wrapSelection: true, pairMode: 'smart', skipMode: 'smart', deleteMode: 'smart', lists: true,
+  selectionToolbar: true, selectInlineCodeOnDoubleClick: false, wrapSelection: true,
+  pairMode: 'smart', skipMode: 'smart', deleteMode: 'smart', lists: true,
   renumberOrderedLists: true,
   showPasteOptions: true, convertTables: true, pasteUrl: true, pasteHtml: true,
   documentSuggestions: true, slash: true, slashPreferAbove: false, emoji: false, math: true, html: true

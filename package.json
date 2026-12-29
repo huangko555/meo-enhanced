@@ -286,6 +286,7 @@
           "default": {
             "input": {
               "selectionToolbar": true,
+              "selectInlineCodeOnDoubleClick": false,
               "wrapSelection": true,
               "pairMode": "smart",
               "skipMode": "smart",
@@ -386,6 +387,10 @@
                 "selectionToolbar": {
                   "type": "boolean",
                   "default": true
+                },
+                "selectInlineCodeOnDoubleClick": {
+                  "type": "boolean",
+                  "default": false
                 },
                 "wrapSelection": {
                   "type": "boolean",

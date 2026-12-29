@@ -94,6 +94,7 @@ export const customShortcutActionTitles = {
 } as const;
 export const typingCatalog: readonly { key: keyof InputAssistance; section: TypingSection; title: readonly [string, string]; description?: readonly [string, string]; detail?: readonly [string, string] }[] = [
   { key: 'selectionToolbar', section: 'symbols', title: ['选区工具栏', 'Selection toolbar'], description: ['选中文字后显示常用格式工具栏。', 'Show common formatting actions when text is selected.'] },
+  { key: 'selectInlineCodeOnDoubleClick', section: 'symbols', title: ['双击选中整段行内代码', 'Select entire inline code on double-click'], description: ['在实时和源码模式下选中全部内容，不含两侧的反引号。', 'Select the contents without the surrounding backticks in Live and Source modes.'] },
   { key: 'wrapSelection', section: 'symbols', title: ['用符号包裹选中文字', 'Wrap selected text with symbols'], detail: ['支持 () [] {} <>、引号、* _ ~ $ ^ =、` 和 ``，以及（）【】“”‘’《》「」『』。= 输入两次形成高亮。反引号长度会避开选中内容中的反引号。', 'Supports () [] {} <>, quotes, * _ ~ $ ^ =, ` and ``, plus Chinese brackets and quotes. Press = twice for highlight. Backtick length adapts to the selected text.'] },
   { key: 'pairMode', section: 'symbols', title: ['自动补全符号', 'Complete symbol pairs'], description: ['输入左符号或 <!-- 时补出闭合标记，光标留在中间。', 'Complete an opening symbol or <!-- and leave the cursor inside.'] },
   { key: 'skipMode', section: 'symbols', title: ['跳过已有右符号', 'Skip an existing closing symbol'] },
@@ -272,6 +273,7 @@ export const generalSearchKeywords = {
 } as const satisfies Record<string, SearchKeywords>;
 export const typingSearchKeywords: Readonly<Record<keyof InputAssistance, SearchKeywords>> = {
   selectionToolbar: ['浮动工具栏 选中工具条 格式工具栏 选区菜单', 'floating toolbar selection menu formatting popover'],
+  selectInlineCodeOnDoubleClick: ['行内代码 内联代码 双击 全选 选词 选区 反引号', 'inline code double click select all word selection backticks'],
   wrapSelection: ['选中文字后包裹符号 符号包裹 环绕选区 成对包围 括号 引号 中文符号 高亮', 'surround selection enclosing brackets quotes Chinese pairs highlight'],
   pairMode: ['括号补全 引号补全 自动闭合 配对符号 成对输入 智能补全', 'auto close auto-close autocomplete bracket quote pairing smart completion'],
   skipMode: ['跳过括号 跳过引号 跳出符号 右括号 覆盖输入 移动光标 插入新符号', 'skip closing bracket quote overtype overwrite jump'],

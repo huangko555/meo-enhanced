@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Page } from 'puppeteer-core';
 import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
+import { defaultInputAssistance } from '../src/foundation/editingPreferences';
 
 const root = path.resolve(import.meta.dir, '..');
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'meo-chinese-words-'));
@@ -310,7 +311,8 @@ async function inputOwnershipCases(page: Page, mode: Mode) {
 async function point(page: Page, position: number) {
   return page.evaluate(position => {
     const view = (window as any).__wordEditor.view;
-    const start = view.coordsAtPos(position), end = view.coordsAtPos(position + 1);
+    const start = view.coordsAtPos(position, 1), end = view.coordsAtPos(position + 1, -1);
+    if (!start || !end) throw new Error(`No text coordinates at ${position} in ${view.state.doc.lineAt(position).text.slice(0, 80)}`);
     return { x: (start.left + end.left) / 2, y: (start.top + start.bottom) / 2 };
   }, position);
 }
@@ -364,6 +366,73 @@ async function mouseCases(page: Page, mode: Mode) {
     fs.mkdirSync(path.join(root, '.local'), { recursive: true });
     await page.screenshot({ path: path.join(root, '.local', `chinese-word-navigation-${mode}.png`) });
   }
+}
+
+async function inlineCodeCases(page: Page, mode: Mode) {
+  const enable = (enabled: boolean) => page.evaluate(input => (window as any).__wordEditor.setInputAssistance(input),
+    { ...defaultInputAssistance, selectInlineCodeOnDoubleClick: enabled });
+  const doubleClick = async (pos: number) => {
+    const { x, y } = await point(page, pos);
+    await page.mouse.click(x, y);
+    await frames(page);
+    await page.mouse.click(x, y, { clickCount: 2 });
+    await frames(page);
+  };
+  const code = 'git status --short', line = 'Run `' + code + '` now.';
+  const from = line.indexOf(code), to = from + code.length, word = line.indexOf('status');
+  for (const large of [false, true]) {
+    const text = line + '\n\n' + (large ? '中文分词测试\n'.repeat(9_000) : 'End');
+    await open(page, text, mode, [{ anchor: line.length + 2, head: line.length + 2 }]);
+    const before = await snapshot(page);
+    assert.equal(before.policy, large);
+    assert.equal(before.optimized, large);
+    await doubleClick(word + 2);
+    await assertSelection(page, [{ anchor: word, head: word + 6 }], 0, 'default selects a word');
+    await enable(true);
+    await select(page, [{ anchor: line.length + 2, head: line.length + 2 }]);
+    await frames(page);
+    await doubleClick(word + 2);
+    await assertSelection(page, [{ anchor: from, head: to }], 0, 'only the inline code body');
+    assert.equal(await page.evaluate(() => getSelection()?.toString()), code);
+    assert.equal((await snapshot(page)).edits, 0);
+    await page.keyboard.type('x');
+    const changed = text.slice(0, from) + 'x' + text.slice(to);
+    assert.equal((await snapshot(page)).text, changed);
+    await history(page, 'undo');
+    assert.equal((await snapshot(page)).text, text);
+    await assertSelection(page, [{ anchor: from, head: to }]);
+    await history(page, 'redo');
+    assert.equal((await snapshot(page)).text, changed);
+  }
+  for (const [text, target, selected] of [
+    [line, 'g', code], [line, 't`', code], [line, ' --', code], [line, '--', code],
+    ['`first` and `src/editor.ts`', '.', 'src/editor.ts'],
+    ['See ``中文 ` 测试``.', '中', '中文 ` 测试'], ['`abc`中文分词测试', '中', '中文'],
+    ['Before `git status', 'status', 'status'], ['~~~\n`git status`\n~~~', 'status', 'status']
+  ] as const) {
+    await open(page, text, mode);
+    await enable(true);
+    await doubleClick(text.indexOf(target));
+    const start = text.indexOf(selected);
+    await assertSelection(page, [{ anchor: start, head: start + selected.length }], 0, text);
+  }
+  await open(page, line, mode);
+  await enable(true);
+  const middle = await point(page, word + 2), after = await point(page, line.indexOf('now') + 1);
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.move(after.x, after.y, { steps: 4 });
+  await assertSelection(page, [{ anchor: from, head: line.length - 1 }], 0, 'drag beyond code grows by words');
+  await page.mouse.move(middle.x, middle.y, { steps: 4 });
+  await page.mouse.up();
+  await assertSelection(page, [{ anchor: from, head: to }], 0, 'drag back retains the code body');
+  await select(page, [{ anchor: 0, head: 0 }]);
+  await page.keyboard.down('Shift');
+  try { await doubleClick(word + 2); } finally { await page.keyboard.up('Shift'); }
+  await assertSelection(page, [{ anchor: 0, head: word + 6 }], 0, 'Shift still extends by words');
+  await enable(false);
+  await doubleClick(word + 2);
+  await assertSelection(page, [{ anchor: word, head: word + 6 }], 0, 'turning off restores word selection');
 }
 
 async function scaleCases(page: Page, mode: Mode) {
@@ -422,7 +491,7 @@ async function main() {
     const failures: unknown[] = [];
     for (const mode of process.argv.includes('--mac-only') ? [] : ['source', 'live'] as const) for (const [label, run] of [
       ['keyboard/multi-cursor/history', keyboardCases], ['native compatibility', compatibilityCases], ['input ownership', inputOwnershipCases],
-      ['pointer', mouseCases], ['optimized scale', scaleCases]
+      ['pointer', mouseCases], ['inline code', inlineCodeCases], ['optimized scale', scaleCases]
     ] as const) {
       try {
         await run(page, mode);

@@ -2629,6 +2629,35 @@ try {
     if (process.argv.includes('--writing-tools-only')) { await closeTestBrowser(browser); process.exit(0); }
     await page.close(); page = await browser.newPage();
   }
+  if (process.argv.includes('--inline-code-only') || process.argv.length === 2) {
+    const source = 'Run `git status --short` now.';
+    await openFixture(source);
+    const selector = '[data-setting="selectInlineCodeOnDoubleClick"] [role="switch"]';
+    for (const enabled of [true, false]) {
+      await page.locator('.more-tools-wrapper > .format-button').click();
+      await page.locator('.more-tools-settings-button').click();
+      await page.locator('[data-tab="typing"]').click();
+      await page.locator('.settings-search').fill(enabled ? '内联代码' : 'backticks');
+      assert.equal(await page.$eval(selector, button => button.getAttribute('aria-checked')), String(!enabled));
+      await page.locator(selector).click();
+      await page.waitForFunction(enabled => (window as any).__preferences.input.selectInlineCodeOnDoubleClick === enabled, {}, enabled);
+      if (process.env.MEO_SETTINGS_SCREENSHOTS && enabled) {
+        await fs.mkdir(process.env.MEO_SETTINGS_SCREENSHOTS, { recursive: true });
+        await page.screenshot({ path: path.join(process.env.MEO_SETTINGS_SCREENSHOTS, 'inline-code.png') });
+      }
+      await page.locator('.settings-close').click();
+      const { x, y } = await page.evaluate(pos => {
+        const view = (window as any).EditingSettingsHarness.EditorView.findFromDOM(document.querySelector('.editor-host > .cm-editor'));
+        const rect = view.coordsAtPos(pos);
+        return { x: rect.left, y: (rect.top + rect.bottom) / 2 };
+      }, source.indexOf('status') + 2);
+      await page.mouse.click(x, y, { count: 2 });
+      assert.equal(await page.evaluate(() => getSelection()?.toString()), enabled ? 'git status --short' : 'status');
+    }
+    assert.deepEqual(errors, []);
+    console.log('Inline code setting: bilingual search and immediate double-click behavior passed');
+    if (process.argv.includes('--inline-code-only')) { await closeTestBrowser(browser); process.exit(0); }
+  }
   if (process.argv.includes('--list-numbering-only') || process.argv.length === 2) {
     const source = '1. First\n9. Second';
     await openFixture(source);
@@ -5536,6 +5565,7 @@ try {
     ['appearance', 'caret', '插入点', 'insertion point'],
     ['appearance', 'mode', '夜间', 'night'], ['appearance', 'surface', '底色', 'surface'], ['appearance', 'documentBackground', '画布', 'canvas'], ['appearance', 'textEmphasis', '圆点', 'bullet'], ['appearance', 'link', '脚注', 'footnote'], ['general', 'language', '本地化', 'locale'], ['appearance', 'fontSize', '文字大小', 'zoom'], ['appearance', 'lineHeight', '行高', 'leading'], ['appearance', 'lineHeight', '未完善', 'Beta'], ['appearance', 'mouseWheelZoom', '鼠标 滚轮', 'mouse wheel'],
     ['typing', 'selectionToolbar', '浮动工具栏', 'floating toolbar'], ['typing', 'wrapSelection', '环绕选区', 'surround selection'],
+    ['typing', 'selectInlineCodeOnDoubleClick', '内联代码', 'double click'],
     ['typing', 'pairMode', '自动闭合', 'auto close'], ['typing', 'skipMode', '跳出符号', 'overtype'],
     ['typing', 'deleteMode', '一起删除', 'paired deletion'], ['typing', 'lists', '清单', 'list continuation'],
     ['typing', 'convertTables', '制表符', 'TSV'], ['typing', 'pasteUrl', '地址栏', 'web address'],

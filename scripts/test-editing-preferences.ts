@@ -230,6 +230,10 @@ for (const [branch, action, required] of [
   assert.equal(isCustomShortcut({ ...shortcutRule, actions: [{ type: action.type }] }), false);
 }
 assert.equal(defaults.input.selectionToolbar, true, 'existing users keep the selection toolbar by default');
+const { selectInlineCodeOnDoubleClick, ...beforeInlineCodeSelection } = defaults.input;
+assert.equal(selectInlineCodeOnDoubleClick, false);
+assert.deepEqual(normalizeEditingPreferences({ input: beforeInlineCodeSelection }).input, defaults.input);
+assert.equal(isEditingPreferencesChange({ type: 'input', key: 'selectInlineCodeOnDoubleClick', value: 'true' }), false);
 assert.equal(defaults.input.pasteHtml, true, 'HTML paste formatting is enabled by default');
 assert.equal(normalizeEditingPreferences(undefined).input.pasteHtml, true);
 assert.equal(normalizeEditingPreferences({ input: { pasteHtml: false } }).input.pasteHtml, false);
@@ -398,6 +402,13 @@ assert.equal(persisted.input.pasteUrl, false);
 const toolbarResponse = await host.update({ type: 'updateEditingPreferences', requestId: 'toolbar', change: { type: 'input', key: 'selectionToolbar', value: false } });
 assert.equal(toolbarResponse.result.ok, true);
 assert.equal(reloaded.read().input.selectionToolbar, false, 'the disabled toolbar survives a new Host instance');
+const codeSelectionRequest = { type: 'updateEditingPreferences', requestId: 'code-selection',
+  change: { type: 'input', key: 'selectInlineCodeOnDoubleClick', value: true } } as const;
+assert.ok(decodeWebviewToHostMessage(codeSelectionRequest));
+const codeSelectionResponse = await host.update(codeSelectionRequest);
+assert.equal(codeSelectionResponse.result.ok, true);
+assert.ok(decodeHostToWebviewMessage(codeSelectionResponse));
+assert.equal(reloaded.read().input.selectInlineCodeOnDoubleClick, true);
 const saveAsRequest = { type: 'updateEditingPreferences' as const, requestId: 'save-as-binding',
   change: { type: 'bind' as const, command: 'saveAs' as const, keys: ['Ctrl + Shift + S'], confirmedReplacements: [] } };
 assert.ok(decodeWebviewToHostMessage(saveAsRequest));
@@ -503,6 +514,7 @@ assert.deepEqual(schema.default, defaults);
 assert.equal(schema.properties.input.properties.pasteHtml.default, true);
 assert.equal(schema.properties.input.properties.showPasteOptions.default, true);
 assert.equal(schema.properties.input.properties.renumberOrderedLists.default, true);
+assert.equal(schema.properties.input.properties.selectInlineCodeOnDoubleClick.default, false);
 
 let savedGlobal: Partial<EditingPreferences> | undefined;
 let savedWorkspace: Partial<EditingPreferences> | undefined;

@@ -1,5 +1,9 @@
 import { CharCategory, EditorSelection, findClusterBreak, type EditorState, type Extension, type SelectionRange } from '@codemirror/state';
 import { Direction, EditorView, keymap, type Command } from '@codemirror/view';
+import { syntaxTree } from '@codemirror/language';
+import { completedBackgroundMarkdownStructure } from './backgroundMarkdownStructure';
+import { preparedMarkdownStructure } from './markdownStructure';
+import { inputAssistanceFacet } from './typingAssistance';
 
 const segmenter = new Intl.Segmenter('zh-CN', { granularity: 'word' });
 /** Segmentation context kept on each side of a looked-up position, in UTF-16 units. */
@@ -187,25 +191,43 @@ function clickRange(state: EditorState, pos: number, bias: number, lookup: WordL
   return group ? EditorSelection.range(line.from + group.from, line.from + group.to) : EditorSelection.cursor(pos);
 }
 
+function inlineCodeBody(state: EditorState, pos: number, assoc: number): SelectionRange | null {
+  // Use the outer Markdown tree, including an accepted background parse. A Live
+  // first click can reveal a CodeMark under the second click.
+  const tree = completedBackgroundMarkdownStructure(state) ?? preparedMarkdownStructure(state) ?? syntaxTree(state);
+  const hit = tree.resolve(pos, assoc < 0 ? -1 : 1);
+  const code = hit.name === 'CodeMark' ? hit.parent : hit;
+  if (code?.name !== 'InlineCode') return null;
+  const open = code.firstChild, close = code.lastChild;
+  return open?.name === 'CodeMark' && close?.name === 'CodeMark' && open.to < close.from
+    ? EditorSelection.range(open.to, close.from) : null;
+}
+
 /** Replaces CodeMirror's double-click style only; single and triple clicks are untouched. */
 const doubleClickWordSelection = EditorView.mouseSelectionStyle.of((view, event) => {
   if (event.button !== 0 || event.detail !== 2) return null;
   let start = view.posAndSideAtCoords({ x: event.clientX, y: event.clientY }, false);
   let initial = view.state.selection, lookup = wordLookup(view.state);
+  let code = !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+    && view.state.facet(inputAssistanceFacet).selectInlineCodeOnDoubleClick
+    ? inlineCodeBody(view.state, start.pos, start.assoc) : null;
   return {
     update(update) {
       if (update.docChanged) {
         start = { pos: update.changes.mapPos(start.pos), assoc: start.assoc };
         initial = initial.map(update.changes);
+        if (code) code = code.map(update.changes);
       }
       lookup = wordLookup(update.state);
     },
     get(current, extend, multiple) {
       const at = view.posAndSideAtCoords({ x: current.clientX, y: current.clientY }, false);
+      if (code && (at.pos === start.pos || at.pos >= code.from && at.pos <= code.to))
+        return EditorSelection.create([code]);
       let range = clickRange(view.state, at.pos, at.assoc, lookup);
       if (at.pos !== start.pos && !extend) {
-        // Dragging keeps the originally double-clicked word and grows by whole words.
-        const origin = clickRange(view.state, start.pos, start.assoc, lookup);
+        // Dragging keeps the original word or code body and grows by whole words.
+        const origin = code ?? clickRange(view.state, start.pos, start.assoc, lookup);
         const from = Math.min(origin.from, range.from), to = Math.max(origin.to, range.to);
         range = from < range.from ? EditorSelection.range(from, to) : EditorSelection.range(to, from);
       }
