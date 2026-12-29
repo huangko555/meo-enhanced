@@ -8,7 +8,9 @@ import { uiLanguageFacet } from './uiLanguage';
 
 type PasteAlternatives = { readonly formatted: string; readonly plain: string };
 type PasteOffer = PasteAlternatives & {
-  readonly links?: () => Promise<{ internal: boolean; adjust(): Promise<string | null> } | null>;
+  readonly links?: (inserted: string, signal: AbortSignal) => Promise<{
+    internal: boolean; adjust(transaction: Transaction, signal: AbortSignal): Promise<string | null>;
+  } | null>;
   readonly from: number;
   readonly to: number;
   readonly isScrollCurrent: () => boolean;
@@ -27,7 +29,7 @@ export const pasteOptionsMenu = ViewPlugin.fromClass(class {
   private listeners: AbortController | null = null;
   private ctrlPressed = false;
   private focusFirst = false;
-  private adjusting: AcceptedPaste | null = null;
+  private adjusting: AbortController | null = null;
 
   get adjustingLinks() { return this.adjusting !== null; }
 
@@ -46,6 +48,7 @@ export const pasteOptionsMenu = ViewPlugin.fromClass(class {
     const pending = this.pending;
     if (update.docChanged || !update.startState.selection.eq(update.state.selection)
       || update.transactions.some(transaction => transaction.reconfigured)) {
+      this.adjusting?.abort();
       this.adjusting = null;
       this.close();
     }
@@ -111,17 +114,35 @@ export const pasteOptionsMenu = ViewPlugin.fromClass(class {
     for (const [mode, label] of [['formatted', labels.pasteKeepFormatting], ['plain', labels.pasteKeepText]] as const) {
       addOption(mode, label, () => this.apply(paste, paste[mode]));
     }
-    void paste.links?.().then(links => {
+    this.listeners = new AbortController();
+    void paste.links?.(paste.inserted, this.listeners.signal).then(links => {
       if (!links || this.accepted !== paste) return;
       addOption('links', links.internal ? labels.pasteKeepTargets : labels.pasteFromFolder, async () => {
         if (this.accepted !== paste) return;
         this.close(true);
-        this.adjusting = paste;
-        const replacement = await links.adjust();
-        if (this.adjusting !== paste) return;
-        this.adjusting = null;
-        if (replacement !== null) this.apply(paste, replacement);
-        else this.view.dispatch({ annotations: isolateHistory.of('after') });
+        const work = this.adjusting = new AbortController();
+        const cancel = () => {
+          if (this.adjusting !== work) return;
+          this.adjusting = null;
+          work.abort();
+          this.view.dispatch({ annotations: isolateHistory.of('after') });
+        };
+        const options = { capture: true, signal: work.signal };
+        // Native pickers borrow window focus. A new interaction inside the page
+        // supersedes this request, even if the selection hasn't moved.
+        doc.addEventListener('focusin', event => {
+          if (event.target !== this.view.contentDOM) cancel();
+        }, options);
+        doc.addEventListener('pointerdown', cancel, options);
+        doc.addEventListener('wheel', cancel, { ...options, passive: true });
+        doc.addEventListener('compositionstart', cancel, options);
+        try {
+          const replacement = await links.adjust(paste.transaction, work.signal);
+          if (this.adjusting !== work || !paste.isScrollCurrent() || replacement === null) return;
+          this.adjusting = null;
+          work.abort();
+          this.apply(paste, replacement, false);
+        } finally { cancel(); }
       });
       this.position();
     });
@@ -130,7 +151,6 @@ export const pasteOptionsMenu = ViewPlugin.fromClass(class {
     this.popup = popup;
     this.trigger = trigger;
     this.menu = menu;
-    this.listeners = new AbortController();
     const options = { capture: true, signal: this.listeners.signal };
     doc.addEventListener('keydown', this.onKeyDown, options);
     doc.addEventListener('keyup', this.onKeyUp, options);
@@ -263,7 +283,7 @@ export const pasteOptionsMenu = ViewPlugin.fromClass(class {
     });
   }
 
-  private apply(paste: AcceptedPaste, insert: string) {
+  private apply(paste: AcceptedPaste, insert: string, restoreFocus = true) {
     const state = this.view.state;
     this.close();
     if (!paste || state.doc !== paste.transaction.newDoc
@@ -277,10 +297,10 @@ export const pasteOptionsMenu = ViewPlugin.fromClass(class {
         selection: EditorSelection.cursor(paste.from + insert.length),
         annotations: [Transaction.userEvent.of('input.type.paste-option'),
           Transaction.time.of(paste.transaction.annotation(Transaction.time)!), isolateHistory.of('after')],
-        scrollIntoView: true
+        scrollIntoView: restoreFocus || this.view.hasFocus
       });
     }
-    this.view.focus();
+    if (restoreFocus) this.view.focus();
   }
 
   private close(restoreFocus = false) {
@@ -292,5 +312,5 @@ export const pasteOptionsMenu = ViewPlugin.fromClass(class {
     if (restoreFocus && wasFocused) this.view.focus();
   }
 
-  destroy() { this.adjusting = null; this.close(); }
+  destroy() { this.adjusting?.abort(); this.adjusting = null; this.close(); }
 });

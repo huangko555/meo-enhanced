@@ -97,9 +97,15 @@ export function insertPlainClipboardText(view: EditorView, text: string, mathPas
   return true;
 }
 
-export type RequestPasteLinks = (request: PasteLinkOperation) => Promise<EditorServiceValue | null>;
+export type RequestPasteLinks = (request: PasteLinkOperation, signal?: AbortSignal) => Promise<EditorServiceValue | null>;
 const sourceMime = 'application/x-meo-markdown-source';
-const mayHaveLinks = (text: string) => text.includes('[') && /\](?:\(|:)/.test(text);
+function mayHaveLinks(text: string) {
+  if (!text.includes('[')) return false;
+  for (const match of text.matchAll(/\](?:\(|:)\s*<?([^\s)>]*)/g)) {
+    if (match[1] && !/^(?:[\\/~?#]|[a-z][\w+.-]*:)/i.test(match[1])) return true;
+  }
+  return false;
+}
 
 function rememberPasteSource(request: RequestPasteLinks) {
   return ViewPlugin.define(view => {
@@ -107,7 +113,8 @@ function rememberPasteSource(request: RequestPasteLinks) {
     const eligible = new WeakSet<ClipboardEvent>();
     const prepare = (event: ClipboardEvent) => {
       const { selection } = view.state;
-      if (!event.isTrusted || !(event.target instanceof Element) || event.target.closest('.cm-content') !== view.contentDOM
+      if (!event.isTrusted || !view.state.facet(inputAssistanceFacet).showPasteOptions
+        || !(event.target instanceof Element) || event.target.closest('.cm-content') !== view.contentDOM
         || event.target.closest('input,textarea,[contenteditable=false]') || selection.ranges.length !== 1
         || selection.main.empty || selection.main.to - selection.main.from > maxPasteOptionsCharacters
         || isCodeInput(view, selection.main.from) || !event.clipboardData) return;
@@ -132,12 +139,21 @@ function rememberPasteSource(request: RequestPasteLinks) {
 }
 
 function linkOption(request: RequestPasteLinks, text: string, copyId: string | undefined) {
-  return async () => {
-    const result = await request({ action: 'pasteLinks', operation: 'inspect', text, copyId });
+  return async (inserted: string, signal: AbortSignal) => {
+    // The HTML conversion (or another paste handler) may have added code fences
+    // or changed the body. Never replace that result with clipboard plain text.
+    if (inserted !== text) return null;
+    const result = await request({ action: 'pasteLinks', operation: 'inspect', text, copyId }, signal);
     if (!result || !('pasteSource' in result) || result.pasteSource === 'none') return null;
     const internal = result.pasteSource === 'internal';
-    return { internal, async adjust() {
-      const adjusted = await request({ action: 'pasteLinks', operation: 'adjust', text, copyId: internal ? copyId : undefined });
+    return { internal, async adjust(transaction: Transaction, signal: AbortSignal) {
+      // Prove isolation only on demand, without scanning an unbounded document.
+      const { doc, selection } = transaction.startState;
+      const { from, to } = selection.main;
+      const allowDefinitions = text.includes(']:') && doc.length - (to - from) <= maxPasteOptionsCharacters
+        && !doc.sliceString(0, from).includes('[') && !doc.sliceString(to).includes('[');
+      const adjusted = await request({ action: 'pasteLinks', operation: 'adjust', text, allowDefinitions,
+        copyId: internal ? copyId : undefined }, signal);
       return adjusted && 'text' in adjusted ? adjusted.text : null;
     } };
   };

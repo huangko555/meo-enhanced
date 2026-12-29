@@ -43,7 +43,7 @@ export function createEditorServiceSession(documentUri: vscode.Uri, scan?: Docum
   organize?: (text: string, signal: AbortSignal, review: ReviewAttachments) => Promise<AttachmentOrganization>,
   postReview?: (message: EditorServiceResponse) => Promise<boolean>,
   markdownlint?: { handle(request: MarkdownlintRequest): Promise<void>; cancel(): void },
-  pasteLinks?: (request: Extract<EditorServiceRequest, { action: 'pasteLinks' }>) => Promise<EditorServiceValue>) {
+  pasteLinks?: (request: Extract<EditorServiceRequest, { action: 'pasteLinks' }>, signal: AbortSignal) => Promise<EditorServiceValue>) {
   const checks = new Map<string, AbortController>();
   type Work = { id: string; controller: AbortController; answer?: (decision: AttachmentDecision) => void };
   let organization: Work | undefined;
@@ -63,7 +63,7 @@ export function createEditorServiceSession(documentUri: vscode.Uri, scan?: Docum
         if (organization?.id === id) organization.controller.abort();
         return null;
       }
-      if (request.action === 'cancelDocumentCheck') {
+      if (request.action === 'cancelDocumentCheck' || request.action === 'cancelPasteLinks') {
         checks.get(id)?.abort();
         checks.delete(id);
         return null;
@@ -105,13 +105,15 @@ export function createEditorServiceSession(documentUri: vscode.Uri, scan?: Docum
           if (organization?.controller === controller) organization = undefined;
         }
       }
-      if (request.action !== 'checkDocument') return runEditorService(request, documentUri, undefined, { pasteLinks });
+      if (request.action !== 'checkDocument' && request.action !== 'pasteLinks') return runEditorService(request, documentUri);
       checks.get(id)?.abort();
       const check = new AbortController();
       checks.set(id, check);
-      const timer = setTimeout(() => check.abort(), documentCheckTimeoutMs);
+      const timeout = request.action === 'pasteLinks' ? (request.operation === 'adjust' ? organizeAttachmentsTimeoutMs : 5000) : documentCheckTimeoutMs;
+      const timer = setTimeout(() => check.abort(), timeout);
       try {
-        const result = await runEditorService(request, documentUri, imageExists, { scan, signal: check.signal });
+        const result = await runEditorService(request, documentUri, imageExists, { scan, signal: check.signal,
+          pasteLinks: pasteLinks && (input => pasteLinks(input, check.signal)) });
         return check.signal.aborted ? null : result;
       } finally {
         clearTimeout(timer);

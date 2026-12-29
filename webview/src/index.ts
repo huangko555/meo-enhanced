@@ -4174,7 +4174,7 @@ const mountEditorForMode = async (mode: 'live' | 'source', signal: AbortSignal):
       }
     },
     requestLinkCandidates: async input => { const result = await editorServicesTransport.request({ action: 'links', ...input }); return result && 'candidates' in result ? result.candidates : []; },
-    requestPasteLinks: input => editorServicesTransport.request(input),
+    requestPasteLinks: (input, signal) => editorServicesTransport.request(input, signal),
     openInputSuggestionSettings: setting => getSettingsWindow().openTypingSetting(setting),
     initialGitGutter: gitChangesGutterVisible,
     initialGitBaseline: gitChangesGutterVisible ? gitClient.baseline : undefined,

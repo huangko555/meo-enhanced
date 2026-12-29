@@ -45,7 +45,8 @@ mock.module('vscode', () => ({ ConfigurationTarget: { Global: 1, Workspace: 2, W
     findFiles: async () => uris, getWorkspaceFolder: () => ({ uri: workspace }),
     createFileSystemWatcher: () => ({ onDidCreate() {}, onDidDelete() {}, onDidChange() {}, dispose() {} }),
     fs: { readFile: async () => new TextEncoder().encode(file), stat: async (uri: URI) => {
-      stats.push(uri.path); if (!uris.some(value => value.toString() === uri.toString())) throw new Error('not found'); return { type: 1, size: file.length };
+      stats.push(uri.path); if (!uris.some(value => value.toString() === uri.toString())) throw new Error('not found');
+      return { type: uri.path.endsWith('/directory.png') ? 2 : 1, size: file.length };
     }, readDirectory: async () => uris.map(uri => [uri.path.split('/').at(-1), 1]) },
     asRelativePath: (uri: URI) => uri.path } }));
 const { createEditorServiceSession, runEditorService } = await import('../src/host/editorServices');
@@ -62,7 +63,8 @@ const request = (change: object) => ({ type: 'editorService', requestId: 'reques
   const service = { readReferences: async (s: string) => documentReferences(s).references,
     imageRoots: async () => [root.fsPath], resolveImage: resolveLocalImageTargetUri };
   const call = (operation: string, uri: URI, key?: string, body = text) => {
-    const message = decodeEditorServiceRequest(request({ action: 'pasteLinks', operation, copyId: key, text: body }));
+    const message = decodeEditorServiceRequest(request({ action: 'pasteLinks', operation, copyId: key, text: body,
+      allowDefinitions: operation === 'adjust' ? true : undefined }));
     assert.ok(message?.action === 'pasteLinks');
     return pastedLinks(message, uri as never, service, false);
   };
@@ -72,6 +74,9 @@ const request = (change: object) => ({ type: 'editorService', requestId: 'reques
   const response = (pasteSource: string) => decodeEditorServiceResponse({ type: 'editorServiceResult', requestId: 'x', result: { ok: true, value: { pasteSource } } });
   assert.ok(response('internal')); assert.equal(response('invalid'), null);
   await call('remember', source, copyId);
+  assert.equal(decodeEditorServiceRequest({ ...op, allowDefinitions: true }), null);
+  assert.equal(decodeEditorServiceRequest({ ...op, operation: 'adjust', allowDefinitions: 'true' }), null);
+  assert.deepEqual(await call('inspect', target, copyId, text.replace('guide', 'other')), { pasteSource: 'external' });
   assert.deepEqual(await call('inspect', target, copyId), { pasteSource: 'internal' });
   assert.deepEqual(await call('inspect', target, copyId, text + 'x'), { pasteSource: 'external' });
   assert.deepEqual(await call('inspect', source, copyId), { pasteSource: 'none' });
@@ -84,6 +89,42 @@ const request = (change: object) => ({ type: 'editorService', requestId: 'reques
   dialogs.showInformationMessage = async () => 'Adjust links';
   assert.deepEqual(await call('adjust', target, copyId), { text: expected });
   assert.deepEqual(await call('adjust', target), { text: expected });
+  assert.deepEqual(await pastedLinks({ action: 'pasteLinks', operation: 'adjust', text, copyId, allowDefinitions: false },
+    target as never, service, false), { text: expected.replace('[id]: ../A/', '[id]: ./') });
+  uris.push(...['A/directory.png', 'guide.md', 'wrong/guide.md', 'wrong/directory.png', 'B/shared.png'].map(name => Utils.joinPath(root, name)));
+  const previews: string[] = [];
+  const folders = ['empty', 'wrong', 'A'];
+  dialogs.showOpenDialog = async (options: { canSelectFolders: boolean; canSelectFiles: boolean }) => {
+    assert.ok(options.canSelectFolders && !options.canSelectFiles);
+    return [Utils.joinPath(root, folders.shift()!)];
+  };
+  dialogs.showInformationMessage = async (_: string, options: { detail: string }, ...buttons: string[]) => {
+    previews.push(options.detail);
+    assert.ok(buttons.includes('Choose again'));
+    assert.equal(buttons.includes('Adjust links'), previews.length > 1);
+    return folders.length ? 'Choose again' : 'Adjust links';
+  };
+  const external = '[a](guide.md#here) [b](guide) ![x](directory.png) ![shared](shared.png)';
+  assert.deepEqual(await call('adjust', target, undefined, external), { text: external.replace('guide.md', '../A/guide.md') });
+  assert.match(previews[0], /0 to adjust, 0 unchanged, 4 skipped/);
+  assert.match(previews[1], /guide.md → ..\/wrong\/guide.md/);
+  assert.match(previews[2], /1 to adjust, 0 unchanged, 3 skipped/);
+  assert.match(previews[2], /directory.png · No valid target/);
+  const deep = 'longdirectory/'.repeat(31);
+  uris.push(Utils.joinPath(root, deep, 'x'));
+  const repeated = '[a](x) '.repeat(14000);
+  let warning = '';
+  dialogs.showWarningMessage = (message: string) => { warning = message; };
+  await call('remember', Utils.joinPath(root, deep, 'note.md'), copyId, repeated);
+  assert.deepEqual(await call('adjust', target, copyId, repeated), { pasteSource: 'none' });
+  assert.match(warning, /too long/);
+  const aborted = new AbortController();
+  dialogs.showOpenDialog = async () => { aborted.abort(); return [Utils.joinPath(root, 'A')]; };
+  const before = stats.length;
+  assert.deepEqual(await pastedLinks({ action: 'pasteLinks', operation: 'adjust', text }, target as never, service,
+    false, aborted.signal), { pasteSource: 'none' });
+  assert.equal(stats.length, before);
+  dialogs.showOpenDialog = async () => [Utils.joinPath(root, 'A')];
   dialogs.showInformationMessage = async () => undefined;
   assert.deepEqual(await call('adjust', target), { pasteSource: 'none' });
   dialogs.showOpenDialog = async () => undefined;
@@ -227,6 +268,26 @@ assert.deepEqual(malformedTarget.result, { ok: true, value: { candidates: [] } }
 assert.equal(disposed, created, 'completed lookup disposes its cancellation source');
 const posted: any[] = [];
 const transport = createEditorServicesTransport(value => posted.push(value));
+for (const close of [false, true]) {
+  const controller = new AbortController();
+  const task = transport.request({ action: 'pasteLinks', operation: 'adjust', text: '[x](a.md)' }, controller.signal);
+  const start = posted.at(-1);
+  let stopped = false;
+  const session = createEditorServiceSession(doc, undefined, undefined, undefined, undefined, async (_, signal) => {
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => { stopped = true; resolve(); }));
+    return { text: 'stale' };
+  });
+  const response = session.handle(start, async () => false);
+  controller.abort();
+  const cancel = decodeEditorServiceRequest(posted.at(-1));
+  assert.deepEqual(cancel, { type: 'editorService', action: 'cancelPasteLinks', requestId: start.requestId });
+  if (close) session.close();
+  else await session.handle(cancel!, async () => false);
+  assert.ok(stopped);
+  assert.equal(await response, null);
+  assert.equal(await task, null);
+  posted.length = 0;
+}
 const pending = transport.request({ action: 'readClipboard' });
 assert.equal(transport.accept({ type: 'editorServiceResult', requestId: 'old', result: { ok: true, value: { text: 'old' } } }), false);
 assert.equal(transport.accept({ type: 'editorServiceResult', requestId: posted[0].requestId, result: { ok: true, value: { text: 'fresh' } } }), true);

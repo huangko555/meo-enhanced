@@ -16,7 +16,9 @@ const receipts = [
   'clipboard/source/html-paste',
   'clipboard/live/multi-paste',
   'clipboard/source/multi-cut',
-  'clipboard/live/optimized-paste-options'
+  'clipboard/live/optimized-paste-options',
+  'clipboard/source/link-adjustment',
+  'clipboard/live/optimized-link-adjustment'
 ];
 const completed: string[] = [];
 let failure: unknown;
@@ -122,6 +124,50 @@ async function assertLivePasteAtScrollEnd(large: boolean): Promise<void> {
 try {
   await assertLivePasteAtScrollEnd(false);
   await assertLivePasteAtScrollEnd(true);
+  for (const large of [false, true]) {
+    const id = receipts[large ? 5 : 4]!;
+    const tail = suffix + (large ? 'Padding.\n'.repeat(8100) : '');
+    const original = prefix + 'word' + tail;
+    const pasted = '[guide](./guide.md)', adjusted = '[guide](../A/guide.md)';
+    const expected = prefix + adjusted + tail;
+    assert.equal(assessLargeDocument(original).boundedEditorWork, large);
+    const page = await browser.newPage();
+    const host = await open(page, original, false, large ? 'live' : 'source');
+    try {
+      await page.evaluate(({ pasted, adjusted }) => {
+        const w = window as any;
+        const forward = w.__presentationHost;
+        w.__presentationHost = async (message: any) => {
+          if (message.action !== 'pasteLinks') return forward(message);
+          if (message.text !== pasted) throw Error('Unexpected paste payload');
+          const value = message.operation === 'inspect' ? { pasteSource: 'external' } : { text: adjusted };
+          return { type: 'editorServiceResult', requestId: message.requestId, result: { ok: true, value } };
+        };
+      }, { pasted, adjusted });
+      await setRanges(page, [{ anchor: prefix.length + 4, head: prefix.length }], 0);
+      await centerSelection(page);
+      const before = await captureHistoryInteraction(page, witness);
+      assert.deepEqual(before.ranges, [{ anchor: prefix.length + 4, head: prefix.length }]);
+      await dispatchClipboard(page, 'paste', pasted);
+      await page.waitForSelector('.meo-paste-options-trigger', { visible: true });
+      await page.keyboard.press('Control');
+      await page.waitForSelector('[data-paste-mode="links"]', { visible: true });
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Enter');
+      await frames(page, 8);
+      const after = await captureHistoryInteraction(page, witness);
+      assert.equal(after.text, expected);
+      assert.equal(host.readHost(), expected);
+      assert.deepEqual(after.ranges, [{ anchor: prefix.length + adjusted.length, head: prefix.length + adjusted.length }]);
+      assert.equal(after.mainIndex, 0);
+      await assertHistoryRoundTrip(page, { ...witness, label: id, before, after });
+      await page.keyboard.type('Q');
+      await frames(page, 8);
+      assert.equal(host.readHost(), prefix + adjusted + 'Q' + tail);
+      assert.deepEqual(host.errors, []);
+      completed.push(id);
+    } finally { host.dispose(); await page.close(); }
+  }
   {
     const id = receipts[0]!;
     const original = prefix + 'left word right' + suffix;

@@ -20,7 +20,7 @@ try {
       global.editor?.destroy();
       global.EditingFeaturesHarness.applyUiTheme(mode === 'live' ? 'light' : 'dark', true);
       global.editor = global.EditingFeaturesHarness.createEditor({ parent: document.querySelector('#app')!,
-        requestPasteLinks: (request: unknown) => global.pasteLinks?.(request),
+        requestPasteLinks: (request: unknown, signal?: AbortSignal) => global.pasteLinks?.(request, signal),
         text, initialMode: mode, uiLanguage: mode === 'live' ? 'zh-CN' : 'en', initialInputAssistance: preferences, onApplyChanges() {} });
       global.editor.view.dispatch({ selection: { anchor: from, head: to } }); global.editor.view.focus();
     }, { mode, text, from, to, preferences: { ...defaultInputAssistance, ...preferences } });
@@ -75,9 +75,10 @@ try {
     assert.equal(await page.evaluate(() => (window as any).editor.boundedEditorWork), large);
     await page.evaluate(({ relative, adjusted, mode }) => {
       const w = window as any;
-      w.pasteLinks = async (request: { operation: string; text: string }) => {
+      w.pasteLinks = async (request: { operation: string; text: string }, signal: AbortSignal) => {
         if (request.text !== relative) throw Error('Only the pasted text should be inspected');
         if (request.operation === 'inspect') return { pasteSource: mode === 'live' ? 'internal' : 'external' };
+        w.signal = signal;
         return new Promise(resolve => { w.finishPaste = () => resolve({ text: adjusted }); });
       };
     }, { relative, adjusted, mode });
@@ -86,7 +87,7 @@ try {
     await page.keyboard.press('Control');
     await page.waitForSelector(option('links'), { visible: true });
     assert.deepEqual(await page.$$eval('[data-paste-mode]', nodes => nodes.map(n => n.getAttribute('data-paste-mode'))), ['formatted', 'plain', 'links']);
-    assert.equal(await page.$eval(option('links'), node => node.textContent), mode === 'live' ? '保持原链接指向' : 'Adjust links from folder…');
+    assert.equal(await page.$eval(option('links'), node => node.textContent), mode === 'live' ? '保留链接目标' : 'Adjust relative links…');
     if (!large && process.argv.includes('--capture')) {
       mkdirSync('.local/input-presentation', { recursive: true });
       await page.screenshot({ path: '.local/input-presentation/paste-links-' + mode + '.png' });
@@ -110,8 +111,46 @@ try {
   await page.click(trigger);
   await page.click(option('links'));
   await page.keyboard.type('!');
+  assert.equal(await page.evaluate(() => (window as any).signal.aborted), true);
   await page.evaluate(() => (window as any).finishPaste());
   assert.equal(await page.evaluate(() => (window as any).editor.getText()), relative + '!', 'discard delayed adjustment after editing');
+  for (const interruption of ['wheel', 'focus']) {
+    await prepare('source');
+    await paste(relative, '');
+    await choose('links');
+    assert.deepEqual(await page.evaluate(async interruption => {
+      const w = window as any;
+      const input = document.body.appendChild(document.createElement('input'));
+      if (interruption === 'wheel') w.editor.view.scrollDOM.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+      else input.focus();
+      w.finishPaste();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const state = [w.signal.aborted, w.editor.getText(), document.activeElement === input];
+      input.remove();
+      return state;
+    }, interruption), [true, relative, interruption === 'focus']);
+  }
+  for (const mode of ['live', 'source']) {
+    await prepare(mode, '', 0, 0, { pasteHtml: true });
+    const fenced = await paste(relative, '<pre>' + relative + '</pre>');
+    assert.ok(fenced.includes('```') && fenced.includes(relative));
+    assert.equal(await page.$(option('links')), null, 'plain text must not replace converted code');
+    await undoRedo('', fenced);
+    for (const [before, allowed] of [['[id]: other.md\n\n', false], ['Intro\n\n', true], ['x\n'.repeat(66000), false]] as const) {
+      await prepare(mode, before, 0);
+      await page.evaluate(() => {
+        const w = window as any;
+        w.pasteLinks = async (request: any) => {
+          if (request.operation === 'inspect') return { pasteSource: 'external' };
+          w.allowed = request.allowDefinitions;
+          return null;
+        };
+      });
+      await paste('[new][id]\n\n[id]: ./guide.md\n\n', '');
+      await choose('links');
+      assert.equal(await page.evaluate(() => (window as any).allowed), allowed);
+    }
+  }
   await page.evaluate(() => { delete (window as any).pasteLinks; });
   const markdown = '| A | B |\n| --- | --- |\n| 1 | 2 |';
   const mixedHtml = '<p>前文标记：这段文字应保留。</p>' + table + '<p>后文标记：这段文字也应保留。</p>';

@@ -11,6 +11,8 @@ export interface DocumentReference {
   target: string;
   syntax: 'markdown' | 'html' | 'wiki';
   image: boolean;
+  /** The URL belongs to a shared reference definition, not an inline link. */
+  definition?: boolean;
 }
 
 const markdown = parser.configure([GFM, plainInlineText, wikiImageMarkdownExtension]);
@@ -122,7 +124,7 @@ export function documentReferences(text: string, { includeLiterals = true } = {}
     }
   }});
   for (const [key, ref] of definitions) {
-    if (used.has(key)) references.push({ ...ref, image: !!used.get(key) });
+    if (used.has(key)) references.push({ ...ref, image: !!used.get(key), definition: true });
   }
   references.sort((a, b) => a.from - b.from);
   return result;

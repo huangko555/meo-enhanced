@@ -26,8 +26,10 @@ export function createEditorServicesTransport(post: (request: EditorServiceMessa
         };
         const cancel = () => {
           finish(null);
-          if (operation.action === 'markdownlint' || checking || organizing) {
-            try { post({ type: 'editorService', requestId, action: operation.action === 'markdownlint' ? 'cancelMarkdownlint' : checking ? 'cancelDocumentCheck' : 'cancelOrganizeAttachments' }); }
+          const action = operation.action === 'markdownlint' ? 'cancelMarkdownlint' : checking ? 'cancelDocumentCheck'
+            : organizing ? 'cancelOrganizeAttachments' : operation.action === 'pasteLinks' ? 'cancelPasteLinks' : undefined;
+          if (action) {
+            try { post({ type: 'editorService', requestId, action }); }
             catch { /* The Webview may already have been retired. */ }
           }
         };

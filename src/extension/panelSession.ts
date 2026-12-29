@@ -979,10 +979,10 @@ export function createPanelSessionController(params: PanelSessionControllerParam
       document: params.documentUri, language: getUiLanguage(), text, signal, review, readImageStorage,
       readReferences: params.readAttachments, imageRoots: () => resolveImageSearchRoots(params.documentUri)
     });
-  }, postToWebview, markdownlint, request => pastedLinks(request, params.documentUri, {
+  }, postToWebview, markdownlint, (request, signal) => pastedLinks(request, params.documentUri, {
     readReferences: params.readAttachments ?? (async () => []),
     imageRoots: resolveImageSearchRoots, resolveImage: resolveLocalImageTargetUri
-  }, getUiLanguage() === 'zh-CN'));
+  }, getUiLanguage() === 'zh-CN', signal));
   const blockExportTransport = createBlockExportTransport(postToWebview);
 
   const postFocusEditor = async (): Promise<void> => {

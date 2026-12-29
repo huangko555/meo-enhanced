@@ -6,10 +6,12 @@ import { maxAttachmentEdits, maxAttachmentEditCharacters, maxAttachmentFiles, ty
 
 export const organizeAttachmentsTimeoutMs = 10 * 60_000;
 export const maxPasteOptionsCharacters = 128 * 1024;
+export const maxEditorServiceText = 5_000_000;
 export type PasteLinkOperation = {
   readonly action: 'pasteLinks';
   readonly operation: 'remember' | 'inspect' | 'adjust';
   readonly copyId?: string;
+  readonly allowDefinitions?: boolean;
   readonly text: string;
 };
 export type PasteLinkSource = 'internal' | 'external' | 'none';
@@ -50,6 +52,7 @@ export type EditorServiceRequest = { readonly type: 'editorService'; readonly re
 export type EditorServiceMessage = EditorServiceRequest | MarkdownlintRequest |
   { readonly type: 'editorService'; readonly action: 'reviewAttachments'; readonly requestId: string; readonly decision: AttachmentDecision } |
   { readonly type: 'editorService'; readonly action: 'cancelDocumentCheck'; readonly requestId: string } |
+  { readonly type: 'editorService'; readonly action: 'cancelPasteLinks'; readonly requestId: string } |
   { readonly type: 'editorService'; readonly action: 'cancelOrganizeAttachments'; readonly requestId: string };
 export type EditorServiceValue = LintReport | { readonly pasteSource: PasteLinkSource } | { readonly attachmentReview: AttachmentReview } | AttachmentOrganization | { readonly issues: readonly DocumentIssue[] } | { readonly text: string } | { readonly candidates: readonly LinkCandidate[] } | { readonly environment: EditorEnvironment };
 export type EditorServiceResponse = { readonly type: 'editorServiceResult'; readonly requestId: string; readonly result: RequestResult<EditorServiceValue> };
@@ -72,12 +75,13 @@ function isReview(value: unknown): value is AttachmentReview {
 export function decodeEditorServiceRequest(value: unknown): EditorServiceMessage | null {
   if (!record(value) || value.type !== 'editorService' || typeof value.requestId !== 'string' || !value.requestId || value.requestId.length > 100) return null;
   if (value.action === 'pasteLinks') {
-    const { copyId, operation, text } = value;
+    const { copyId, operation, text, allowDefinitions } = value;
     if (typeof text !== 'string' || !text || text.length > maxPasteOptionsCharacters
       || (operation !== 'remember' && operation !== 'inspect' && operation !== 'adjust')
       || (operation === 'remember' && copyId === undefined)
+      || (allowDefinitions !== undefined && (operation !== 'adjust' || typeof allowDefinitions !== 'boolean'))
       || (copyId !== undefined && (typeof copyId !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(copyId)))) return null;
-    return { type: value.type, action: value.action, requestId: value.requestId, operation, text, copyId };
+    return { type: value.type, action: value.action, requestId: value.requestId, operation, text, copyId, allowDefinitions };
   }
   if (value.action === 'cancelMarkdownlint') return { type: value.type, requestId: value.requestId, action: value.action };
   if (value.action === 'inspectLintConfig' && typeof value.open === 'boolean')
@@ -106,7 +110,8 @@ export function decodeEditorServiceRequest(value: unknown): EditorServiceMessage
       return { ...base, decision: { choice: d.choice, revision: d.revision, selected: d.selected, destination: d.destination } };
     return null;
   }
-  if (value.action === 'cancelDocumentCheck' || value.action === 'cancelOrganizeAttachments') return { type: value.type, requestId: value.requestId, action: value.action };
+  if (value.action === 'cancelDocumentCheck' || value.action === 'cancelOrganizeAttachments' || value.action === 'cancelPasteLinks')
+    return { type: value.type, requestId: value.requestId, action: value.action };
   if (value.action === 'organizeAttachments' && typeof value.text === 'string' && value.text.length <= maxCheckCharacters)
     return { type: value.type, requestId: value.requestId, action: value.action, text: value.text };
   if (value.action === 'readClipboard') return { type: value.type, requestId: value.requestId, action: value.action };
@@ -150,7 +155,7 @@ export function decodeEditorServiceResponse(value: unknown): EditorServiceRespon
         || !['appName', 'appVersion', 'system', 'architecture'].every(key => String(info[key]).trim().length > 0)) return null;
       return { environment: { appName: info.appName as string, appVersion: info.appVersion as string, system: info.system as string, architecture: info.architecture as string, remoteName: info.remoteName as string } };
     }
-    if (typeof candidate.text === 'string' && candidate.text.length <= 5_000_000) return { text: candidate.text };
+    if (typeof candidate.text === 'string' && candidate.text.length <= maxEditorServiceText) return { text: candidate.text };
     if (Array.isArray(candidate.candidates) && candidate.candidates.length <= 50 && candidate.candidates.every(item => record(item) && ['label', 'insert', 'detail'].every(key => typeof item[key] === 'string' && String(item[key]).length <= 1000) && (item.anchor === undefined || typeof item.anchor === 'string' && item.anchor.length <= 1000) && (item.kind === undefined || item.kind === 'file' || item.kind === 'directory'))) return { candidates: candidate.candidates as LinkCandidate[] };
     return null;
   });
