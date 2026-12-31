@@ -380,7 +380,7 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
   const unbind = bindTableDividers(dialog, {
     available: table => budget(previews.get(table)!),
     language: () => language, enabled: table => previews.has(table),
-    adjusted: table => !previews.get(table)!.reset.disabled,
+    canReset: table => !previews.get(table)!.reset.disabled,
     render: (table, sizing) => paint(previews.get(table)!, sizing),
     apply: applyDrag
   });

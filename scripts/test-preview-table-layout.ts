@@ -253,10 +253,19 @@ assert.equal(compact.widthPercent(1), 42, 'Inner dividers preserve the outer edg
 for (const widthPercent of [-1, 0, 101, '50', NaN, Infinity]) {
   assert.equal(validTableLayoutState({ remember: true, layouts: [{ ...history.at(-1)!.layouts[0], widthPercent }] }), false);
 }
+const refreshed: number[] = [];
+const stopRefresh = compact.subscribe((lines, resetLine) => {
+  if (resetLine !== undefined && lines?.has(resetLine)) refreshed.push(resetLine);
+});
 compact.resetTable(1);
 assert.equal(compact.output(sample), undefined);
+const afterManualReset = history.length;
+compact.resetTable(1);
+assert.equal(history.length, afterManualReset, 'Refreshing an automatic table does not save a preference');
+assert.deepEqual(refreshed, [1, 1], 'Both reset paths request a fresh measurement of this table');
+stopRefresh();
 compact.undo();
-assert.equal(compact.widthPercent(1), 42);
+assert.equal(compact.widthPercent(1), 42, 'An automatic refresh preserves the prior undo entry');
 owner.applyChanges(new Map([[1, ['expand', 'auto', 'auto']], [5, ['auto', 'expand', 'auto']]]));
 owner.resetTable(1);
 assert.equal(owner.get(1), undefined);

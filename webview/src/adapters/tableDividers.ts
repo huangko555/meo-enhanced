@@ -4,7 +4,7 @@ import type { createTableColumnResize } from '../../../src/foundation/tableColum
 export type DividerActions = {
   enabled(table: HTMLTableElement): boolean;
   isCurrent?(): boolean;
-  adjusted(table: HTMLTableElement): boolean;
+  canReset(table: HTMLTableElement): boolean;
   available(table: HTMLTableElement): number;
   render(table: HTMLTableElement, sizing?: TableSizing): void;
   apply(table: HTMLTableElement, sizing?: TableSizing): void;
@@ -214,7 +214,7 @@ export function createTableDividers(policy: ReturnType<typeof createTableColumnR
       event.stopPropagation();
       if (dragged) return;
       clear();
-      if (actions.adjusted(target.table)) actions.apply(target.table);
+      if (actions.canReset(target.table)) actions.apply(target.table);
     }, options);
     doc.addEventListener('scroll', () => { if (!drag) clear(); }, options);
     owner.addEventListener('pointerleave', () => { if (!drag) clear(); }, { signal: events.signal });

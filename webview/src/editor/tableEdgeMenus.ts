@@ -7,7 +7,7 @@ import { projectFixedChromeGeometry } from './fixedChromeGeometry';
 import { trackHoverMenu } from '../adapters/hoverMenu';
 import { canRunTableAction, tableShortcutCommands, type TableCommand, type TableCommandTarget } from '../application/tableCommand';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
-import { action, columnPriorityActions, tableWidthActions, headerApproach, trackHeaderAbove, menuIcon,
+import { action, columnPriorityActions, manageTableWidths, resetTableWidths, headerApproach, trackHeaderAbove, menuIcon,
   positionTableMenu, tableControlHost, tableHandleIcon, updateColumnMarker, type ColumnMenuSource } from './tableColumnMenu';
 
 type Edge = 'column' | 'row';
@@ -54,7 +54,7 @@ function actionHint({ edge, first, last }: Scope, zh: boolean) {
   return (row ? 'Row actions' : 'Column actions') + (count > 1 ? ` (${count} ${row ? 'rows' : 'columns'})` : '');
 }
 
-function populateTable(actions: HTMLElement, target: TableCommandTarget, commands: Commands,
+function populateTable(actions: HTMLElement, edge: Edge, target: TableCommandTarget, commands: Commands,
   source: ColumnMenuSource, table: HTMLTableElement, line: number, language: UiLanguage,
   run: (apply: () => void) => void, signal: AbortSignal) {
   const s = getUiStrings(language);
@@ -64,10 +64,10 @@ function populateTable(actions: HTMLElement, target: TableCommandTarget, command
   copy.dataset.tableAction = 'copy-table';
   copy.prepend(menuIcon(Copy));
   actions.append(copy);
-  const widths = tableWidthActions(source.layouts, line, language, table, run);
-  if (widths) {
+  if (source.layouts) {
     divider();
-    actions.append(...widths);
+    if (edge === 'row') actions.append(resetTableWidths(source.layouts, line, language, run));
+    actions.append(manageTableWidths(line, language, table, run));
   }
   divider();
   const remove = action(s.deleteTable, () => {
@@ -140,7 +140,10 @@ function populate(actions: HTMLElement, scope: Scope, state: State, commands: Co
     }
   }
   divider();
-  if (!row) actions.append(...columnPriorityActions(source.layouts, line, first, last, language, run));
+  if (!row && source.layouts) {
+    actions.append(...columnPriorityActions(source.layouts, line, first, last, language, run),
+      resetTableWidths(source.layouts, line, language, run));
+  }
   const branch = document.createElement('button');
   branch.type = 'button';
   branch.dataset.tableAction = 'table-menu';
@@ -362,7 +365,7 @@ export function bindTableEdgeMenus(shell: HTMLElement, table: HTMLTableElement, 
         const list = document.createElement('div');
         list.className = 'meo-column-actions';
         const lifetime = new AbortController();
-        populateTable(list, state.target, commands, source, table, line, lang, apply => {
+        populateTable(list, edge, state.target, commands, source, table, line, lang, apply => {
           if (submenu?.panel === child) run(apply);
         }, lifetime.signal);
         child.append(list);

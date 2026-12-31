@@ -170,6 +170,8 @@ export function withColumnPriority(columns: readonly ColumnWidth[], first: numbe
   return next;
 }
 
+type LayoutListener = (lines?: ReadonlySet<number>, resetLine?: number) => void;
+
 /** One owner per editor page. Only explicit layout actions enter this undo slot. */
 export class TableLayouts {
   private text?: string;
@@ -177,7 +179,7 @@ export class TableLayouts {
   private saved: readonly RememberedLayout[] = [];
   private previous?: readonly RememberedLayout[];
   private current = new Map<number, RememberedLayout>();
-  private listeners = new Set<(lines?: ReadonlySet<number>) => void>();
+  private listeners = new Set<LayoutListener>();
   private persist?: (state: TableLayoutState, clear: boolean) => void;
   remember = true;
 
@@ -190,14 +192,18 @@ export class TableLayouts {
     this.persist = save;
   }
 
-  subscribe(listener: (lines?: ReadonlySet<number>) => void) {
+  subscribe(listener: LayoutListener) {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   }
 
-  private notify(lines?: ReadonlySet<number>, clear = false) {
+  private save(clear = false) {
     this.saved = [...this.current.values()];
     this.persist?.({ remember: this.remember, layouts: this.saved }, clear);
+  }
+
+  private notify(lines?: ReadonlySet<number>, clear = false) {
+    this.save(clear);
     for (const listener of this.listeners) listener(lines);
   }
 
@@ -283,8 +289,16 @@ export class TableLayouts {
     return items;
   }
   resetTable(line: number) {
-    const columns = this.get(line);
-    if (columns) this.applyChanges(new Map([[line, columns.map(() => 'auto' as const)]]), new Map([[line, undefined]]));
+    if (!this.tables.some(table => table.line === line)) return;
+    // Re-measuring an automatic table is a view operation. Do not overwrite
+    // the last undoable layout change or save an empty preference for it.
+    if (this.current.has(line)) {
+      this.previous = [...this.current.values()];
+      this.current.delete(line);
+      this.save();
+    }
+    const lines = new Set([line]);
+    for (const listener of this.listeners) listener(lines, line);
   }
   applySizing(line: number, sizing: TableSizing) {
     this.applyChanges(new Map([[line, sizing.columns]]), new Map([[line, sizing.widthPercent]]));

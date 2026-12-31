@@ -7775,7 +7775,7 @@ class HtmlTableController extends UiLanguageSensitiveWidget {
       const estimateLayout = () => {
         const layout = estimateTableLayout({ kind: 'table', headerCells: this.tableData.headerCells,
           rows: this.tableData.rows, contentWidth: Math.max(352, view.scrollDOM.clientWidth - 24) }, view.contentDOM);
-        windowedTableColumnWidths.set(table, layout.measurements);
+        windowedTableColumnWidths.set(table, { ...layout.measurements, layoutKey: estimatedLayoutKey, remeasure: estimateLayout });
         return layout;
       };
       const layoutKey = () => {

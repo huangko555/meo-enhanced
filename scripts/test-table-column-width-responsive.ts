@@ -799,7 +799,7 @@ async function exerciseTableEdges(page: Page) {
   await checkGap('column');
   assert.equal(await page.$$eval(selector + ' ' + selected, cells => cells.length), 8);
   assert.equal(await groups(), 'insert-column-left insert-column-right move-column-left move-column-right | '
-    + 'align-left align-center align-right | priority table-menu | delete-column');
+    + 'align-left align-center align-right | priority reset table-menu | delete-column');
   assert.equal(await page.$eval(cmd('delete-column'), b => b.textContent), 'Delete 2 columns');
   assert.equal(await page.$eval(cmd('move-column-right'), b => b.textContent), 'Move 2 columns right');
   assert.equal(await page.$eval('.meo-edge-menu [data-width-action=priority]', b => b.textContent), 'Prioritize selected columns');
@@ -869,7 +869,7 @@ async function exerciseTableEdges(page: Page) {
   await page.hover(selector + ' thead th:nth-child(2)');
   await edge('column');
   assert.equal(await groups(), 'insert-column-left insert-column-right move-column-left move-column-right | '
-    + 'align-left align-center align-right | sort-ascending sort-descending | priority table-menu | delete-column');
+    + 'align-left align-center align-right | sort-ascending sort-descending | priority reset table-menu | delete-column');
   assert.equal(await gapBefore(cmd('move-column-left')), 8);
   assert.equal(await gapBefore('.meo-table-alignments + hr'), 4, 'Alignment has a single divider before sorting');
   await apply('sort-ascending');
@@ -882,7 +882,7 @@ async function exerciseTableEdges(page: Page) {
   await edge('row');
   await page.click(cmd('table-menu'));
   await checkIcons(page, '[data-menu-edge=table]');
-  assert.equal(await groups('[data-menu-edge=table]'), 'copy-table | manage | delete-table');
+  assert.equal(await groups('[data-menu-edge=table]'), 'copy-table | reset manage | delete-table');
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       async writeText(value: string) { (window as any).copiedTable = value; }
@@ -1228,7 +1228,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
       'A saved table width must not cap a subsequent live drag: ' + JSON.stringify({ fromPreview, grown }));
     const grip = header + ' [data-table-resize-column]';
     const tooltip = '.meo-tooltip[role="tooltip"].is-visible';
-    const resetHint = 'Double-click to reset all widths in this table';
+    const resetHint = 'Double-click to reset table column widths';
     const checkResetHint = async (surface: Page | Frame, target: string, scope = '') => {
       const hint = await surface.waitForSelector(scope + tooltip, { visible: true, timeout: 2500 });
       assert.equal(await hint!.$eval('.meo-tooltip-text', el => el.textContent), resetHint);
@@ -1270,14 +1270,12 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
         assert.equal(await page.$eval(menu + ' [data-width-action=manage]', el => el.textContent),
           language === 'zh-CN' ? '调整表格列宽…' : 'Adjust table column widths…');
         if (live) assert.equal(await page.$eval(branch, el => el.textContent), language === 'zh-CN' ? '整表操作' : 'Table actions');
-        if (await page.$('[data-width-action=reset]')) {
-          assert.equal(await page.$eval('[data-width-action=reset]', el => el.textContent),
-            language === 'zh-CN' ? '重置整表列宽' : 'Reset all widths in this table');
-          assert.ok(await page.$('[data-width-action=reset]:has(> svg) + [data-width-action=manage]'));
-          if (!live) {
-            assert.ok(await page.$('[data-width-action=priority] > svg[aria-hidden=true]'));
-            await page.screenshot({ path: path.resolve('tmp/table-priority-' + language + '-' + theme + '.png') });
-          }
+        assert.deepEqual(await page.$$eval('[data-width-action=reset]', items => items.map(el => el.textContent)),
+          [language === 'zh-CN' ? '重置表格列宽' : 'Reset table column widths']);
+        assert.ok(await page.$('[data-width-action=reset]:has(> svg) + ' + (live ? branch : '[data-width-action=manage]')));
+        if (!live) {
+          assert.ok(await page.$('[data-width-action=priority] > svg[aria-hidden=true]'));
+          await page.screenshot({ path: path.resolve('tmp/table-priority-' + language + '-' + theme + '.png') });
         }
       }
       if (live) await page.keyboard.press('Escape');
@@ -1343,13 +1341,13 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.equal(await page.$eval(menu, el => el.getAttribute('aria-label')), '编号');
     assert.equal(await page.$eval(menu + ' button', el => getComputedStyle(el).textAlign), 'left');
     assert.deepEqual(await page.$$eval(menu + ' .meo-column-actions > button:not([data-table-action])', items => items.map(el => el.textContent)),
-      ['Prioritize this column', 'Prioritize matching columns 2 total']);
-    const priorityIcons = await page.$$eval(menu + ' [data-width-action] > svg', icons => icons.map(icon => icon.innerHTML));
+      ['Prioritize this column', 'Prioritize matching columns 2 total', 'Reset table column widths']);
+    const priorityIcons = await page.$$eval(menu + ' [data-width-action]:not([data-width-action=reset]) > svg', icons => icons.map(icon => icon.innerHTML));
     assert.equal(priorityIcons.length, 2);
     assert.notEqual(priorityIcons[0], priorityIcons[1], 'Matching columns have a distinct expansion arrow');
     assert.equal(await page.$eval(menu + ' .meo-column-count', count => {
       const row = count.parentElement!;
-      return count.textContent === '2 total' && row.nextElementSibling?.matches('[data-table-action=table-menu]')
+      return count.textContent === '2 total' && row.nextElementSibling?.matches('[data-width-action=reset]')
         && row.previousElementSibling?.matches('[data-width-action=priority]')
         && getComputedStyle(count).color !== getComputedStyle(row).color;
     }), true, 'Width operations stay together with a subdued count');
@@ -1357,7 +1355,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.hover(branch);
     await page.waitForSelector('[data-menu-edge=table]', { visible: true, timeout: 1500 });
     assert.deepEqual(await page.$$eval('[data-menu-edge=table] [data-width-action]', items => items.map(el => el.textContent)),
-      ['Reset all widths in this table', 'Adjust table column widths…']);
+      ['Adjust table column widths…'], 'The column submenu must not duplicate the reset action');
     await checkIcons(page, '[data-menu-edge=table]');
     await page.screenshot({ path: path.resolve('tmp/table-column-menu-' + theme + '.png') });
     await page.hover(marker);
@@ -1385,7 +1383,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     assert.ok((await firstWidths()).every((width, index) => Math.abs(width - before[index]) < 2), 'Natural widths restored');
     const countAfterReset = (await saved()).length;
     await page.click(grip, { count: 2 });
-    assert.equal((await saved()).length, countAfterReset, 'An automatic table needs no reset');
+    assert.equal((await saved()).length, countAfterReset, 'Automatic refresh does not persist widths');
     assert.equal(await page.$eval(grip, el => el.getBoundingClientRect().width), 6);
     await page.click('[data-action="outline"]');
     await page.click('.outline-item[data-tooltip="Single long link"]');
@@ -1414,7 +1412,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.screenshot({ path: path.resolve('tmp/table-column-sticky-' + theme + '.png') });
     await checkMenuLanguage();
     assert.equal(await page.$eval(menu, el => el.getAttribute('aria-label')), '详细说明');
-    assert.equal(await page.$$eval(menu + ' .meo-column-actions > button:not([data-table-action])', items => items.length), 1, 'Unique headers omit batch actions');
+    assert.equal(await page.$$eval(menu + ' .meo-column-actions > button:not([data-table-action])', items => items.length), 2, 'Unique headers show priority and reset only');
     const firstAction = menu + ' [data-width-action=priority]';
     await page.hover(firstAction);
     const fill = () => page.$eval(firstAction, el => getComputedStyle(el).backgroundColor);
@@ -1429,7 +1427,6 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await openColumn(stickyGrip);
     assert.ok(await page.$(marker + '.is-priority[aria-expanded=true]'), 'Floating header reflects the source priority');
     assert.equal(await page.$eval(menu + ' [data-width-action=priority] .meo-column-status', el => el.textContent), 'Prioritized');
-    await page.click(branch);
     await page.click(menu + ' [data-width-action=reset]');
     await settle(page);
     assert.deepEqual((await saved()).at(-1).state.layouts, [], 'Reset via floating header affects its source table');
@@ -1438,7 +1435,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.click('[data-action="outline"]');
     await settle(page);
     await openColumn(grip);
-    assert.equal(await page.$$eval(menu + ' .meo-column-actions > button:not([data-table-action])', items => items.length), 2);
+    assert.equal(await page.$$eval(menu + ' .meo-column-actions > button:not([data-table-action])', items => items.length), 3);
     await page.click(menu + ' [data-width-action=matching]');
     await settle(page);
     const inlineBatch = (await saved()).at(-1).state.layouts;
@@ -1623,8 +1620,7 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     await page.mouse.up();
     await page.mouse.click(edge.x - 10, edge.y);
     await page.mouse.move(edge.x, edge.y);
-    await new Promise(resolve => setTimeout(resolve, 1100));
-    assert.equal(await frame!.$(tooltip), null, 'No reset hint for an automatic table');
+    await checkResetHint(frame!, '.meo-table-scroll > table thead th');
     const dragGeometry = () => frame!.$eval('.meo-table-scroll > table', element => {
       const table = element as HTMLTableElement;
       const wrapper = table.parentElement!;
@@ -2115,6 +2111,42 @@ try {
       }, value);
       await settle(page);
     };
+    // Content edits keep columns stable until an explicit reset. Fresh widths
+    // must match a new mount, including for rows outside the rendered window.
+    for (const rows of [3, 520]) {
+      const long = '这里有一段较长的操作说明，需要多行显示。'.repeat(7), short = '简要说明'.repeat(4);
+      const source = '| 编号 | 说明 | 备注 |\n|---|---|---|\n' + Array.from({ length: rows },
+        (_, i) => '| ' + i + ' | ' + long + ' | ' + short + ' |').join('\n');
+      await remount(source);
+      const initial = (await geometry())[0].widths;
+      assert.ok(initial[1] > initial[2] * 2);
+      const edited = await page.evaluate(({ long, short }) => {
+        const view = (window as any).editor.view;
+        const changes = [...(view.state.doc.toString() as string).matchAll(new RegExp(long + '|' + short, 'g'))]
+          .map(match => ({ from: match.index!, to: match.index! + match[0].length, insert: match[0] === long ? short : long }));
+        view.dispatch({ changes, userEvent: 'input.paste' });
+        return view.state.doc.toString() as string;
+      }, { long, short });
+      // A large paste defers the replacement widget until the input settles.
+      await page.waitForSelector(selector + '[style*="table-layout: fixed"]');
+      await settle(page);
+      assert.deepEqual((await geometry())[0].widths, initial, 'Editing does not continuously reflow the table');
+      if (rows === 3) {
+        await page.hover(selector + ' thead th:nth-child(2)');
+        await page.click('.meo-edge-column');
+        await page.click('.meo-edge-menu [data-width-action=reset]');
+      } else {
+        assert.ok(await page.$('table[data-meo-table-windowed]'));
+        await page.click(selector + ' thead th [data-table-resize-column]', { count: 2 });
+      }
+      await settle(page);
+      const reset = (await geometry())[0].widths;
+      assert.ok(reset[2] > reset[1] * 2, JSON.stringify({ rows, initial, reset }));
+      assert.equal(await page.evaluate(() => (window as any).editor.getText()), edited);
+      assert.equal(await page.evaluate(() => (window as any).layouts.canUndo), false);
+      await remount(edited);
+      assert.deepEqual((await geometry())[0].widths, reset, 'Reset and reopen agree');
+    }
     const match = async () => {
       await page.hover(selector + ' thead th:nth-child(2)');
       await page.click('.meo-edge-column');

@@ -245,7 +245,8 @@ export function createReadingTableLayout(
     }
   }
 
-  return (tables: readonly HTMLTableElement[], readPreferences?: ReadPreferences) => {
+  return (tables: readonly HTMLTableElement[], readPreferences?: ReadPreferences, remeasure = false) => {
+    if (remeasure) for (const table of tables) preferredWidthCache.delete(table);
     // A nested table fits the width assigned to its parent cell.
     if (tables.some(table => table.parentElement?.closest('table'))) {
       const inDocumentOrder = [...tables].sort((left, right) => left === right ? 0

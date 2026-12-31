@@ -20,7 +20,7 @@ export function trackDividerHover(doc: Document, language: () => UiLanguage) {
     tooltip?.dispose();
     tooltip = undefined;
   };
-  const schedule = (anchor: HTMLElement, event: PointerEvent, adjusted: () => boolean) => {
+  const schedule = (anchor: HTMLElement, event: PointerEvent, canReset: () => boolean) => {
     if (event.buttons || event.pointerType === 'touch') { hide(); return; }
     if (tooltip) hide();
     window.clearTimeout(timer);
@@ -34,8 +34,8 @@ export function trackDividerHover(doc: Document, language: () => UiLanguage) {
     const point = { x: event.clientX, y: event.clientY };
     // The sandboxed preview cannot run timers. Schedule in the host, but anchor in the source document.
     timer = window.setTimeout(() => {
-      if (!anchor.isConnected || !adjusted()) { hide(); return; }
-      const text = language() === 'zh-CN' ? '双击重置整表列宽' : 'Double-click to reset all widths in this table';
+      if (!anchor.isConnected || !canReset()) { hide(); return; }
+      const text = language() === 'zh-CN' ? '双击重置表格列宽' : 'Double-click to reset table column widths';
       tooltip = createTooltip(anchor, { content: { text }, positioning: 'pointer', manual: true, immediate: true });
       tooltip.show(point);
     }, 1000);
@@ -55,7 +55,7 @@ export function bindTableDividers(owner: HTMLElement, actions: DividerActions & 
   });
   return dividers.bindTableDividers(owner, actions, {
     hover(table, cell, event) {
-      hint.schedule(cell, event, () => actions.adjusted(table));
+      hint.schedule(cell, event, () => actions.canReset(table));
     },
     press: hint.hide,
     leave: hint.hide,

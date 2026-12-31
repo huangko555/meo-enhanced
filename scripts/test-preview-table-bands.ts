@@ -181,6 +181,10 @@ try {
   assert.deepEqual(preferences.read(table(3, '80,100'), 2), accepted, 'Content edits retain accepted columns');
   preferences.revise('Before\n\n| A | B |', 'Prefix\n\nBefore\n\n| A | B |');
   assert.deepEqual(preferences.read(table(5, '80,100'), 2), accepted, 'Source-prefix edits map the original table identity');
+  preferences.read(table(12, '2,3'), 2);
+  preferences.reset(5);
+  assert.deepEqual(preferences.read(table(5, '80,100'), 2), { widths: [80, 100], typical: [80, 100] });
+  assert.deepEqual(preferences.read(table(12, '4,5'), 2)?.widths, [2, 3], 'Reset only the chosen table');
   assert.deepEqual(preferences.read(table(5, '1,2,3'), 3), { widths: [1, 2, 3], typical: [1, 2, 3] },
     'A changed column schema accepts fresh preferences');
   preferences.revise(null, 'Replacement');

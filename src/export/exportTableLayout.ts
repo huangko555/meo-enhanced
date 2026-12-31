@@ -30,7 +30,7 @@ function enableReaderResizing(tables: HTMLTableElement[] | undefined, fit: Retur
   const originals = new WeakMap<HTMLTableElement, { columns?: string; width?: string }>();
   dividers.bindTableDividers(document.body, {
     enabled: table => eligible.has(table),
-    adjusted: table => originals.has(table),
+    canReset: table => originals.has(table),
     available: table => budgets.get(table) ?? 0,
     render(table, sizing) {
       if (!sizing || !dividers.renderTableDrag(table, sizing, budgets.get(table) ?? 0)) fit([table]);

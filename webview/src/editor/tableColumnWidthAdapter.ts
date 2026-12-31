@@ -57,6 +57,7 @@ type PreviewSnapshot = {
   readonly intentWidths: readonly number[];
   readonly typicalWidths?: readonly number[];
   readonly dominant?: number;
+  readonly windowLayoutKey?: string;
   readonly minimumWidths: readonly number[];
   readonly availableWidth: number;
   readonly policyState: TableColumnWidthPolicyState;
@@ -405,12 +406,15 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       // A saved width is the initial projection, never the limit for the next drag.
       const facts = layoutFacts(table);
       const available = facts.availableWidth;
-      if (available <= 0 || intent && sameLayoutFacts(intent.snapshot, facts)) return;
+      // A windowed table can mount before the editor font settles. Reuse
+      // accepted widths across content edits, but not across font changes.
+      const windowed = windowedTableColumnWidths.get(table);
+      if (available <= 0 || intent && intent.snapshot.windowLayoutKey === windowed?.layoutKey
+        && sameLayoutFacts(intent.snapshot, facts)) return;
       let preferredWidths = intent?.snapshot.intentWidths;
       let typicalWidths = intent?.snapshot.typicalWidths;
       let dominant = intent?.snapshot.dominant;
       const metricsChanged = intent && !facts.minimumWidths.every((width, index) => width === intent.snapshot.minimumWidths[index]);
-      const windowed = windowedTableColumnWidths.get(table);
       if (windowed) {
         preferredWidths = windowed.widths;
         typicalWidths = windowed.typical;
@@ -442,7 +446,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
         snapshot: {
           widths: [...result.widths],
           intentWidths: [...preferredWidths],
-          typicalWidths, dominant,
+          typicalWidths, dominant, windowLayoutKey: windowed?.layoutKey,
           minimumWidths: [...minimumWidths(table)],
           availableWidth: available,
           policyState: constrained
@@ -585,9 +589,21 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     else intents.push(value);
   };
 
-  const unsubscribe = layouts?.subscribe(lines => {
+  const unsubscribe = layouts?.subscribe((lines, resetLine) => {
+    const doc = currentView?.state.doc;
+    if (doc && resetLine !== undefined && resetLine <= doc.lines) {
+      // Editing deliberately retains geometry. An explicit reset must also
+      // forget the widest startup sample, even if the widget is off screen.
+      const { from, to } = doc.line(resetLine);
+      for (const entries of [intents, startupBaselines]) {
+        for (let i = entries.length - 1; i >= 0; i--) {
+          if (entries[i].from >= from && entries[i].from <= to) entries.splice(i, 1);
+        }
+      }
+    }
     for (const [table, binding] of bindings) {
       if (table === committingDrag || lines && !lines.has(sourceLine(table))) continue;
+      if (resetLine !== undefined) windowedTableColumnWidths.get(table)?.remeasure();
       if (binding.project() === 'changed') table.dispatchEvent(new CustomEvent(projectionEventName));
     }
   });
@@ -693,8 +709,8 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       if (handle && !dragPreviewActive && !event.buttons && event.pointerType !== 'touch') {
         highlight(handle.dataset.tableResizeColumn, false);
       }
-      if (!layouts?.active || dragPreviewActive || !handle) { hint.hide(); return; }
-      hint.schedule(handle, event, () => isCurrentBinding() && !!layouts.get(sourceLine(table, true)));
+      if (!layouts || dragPreviewActive || !handle) { hint.hide(); return; }
+      hint.schedule(handle, event, isCurrentBinding);
     };
     const onDouble = (event: MouseEvent) => {
       if (event.button !== 0 || !handleAt(event.target) || !layouts) return;

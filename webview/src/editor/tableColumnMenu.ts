@@ -105,18 +105,23 @@ export function columnPriorityActions(layouts: TableLayouts | undefined, line: n
   }
 }
 
-export function tableWidthActions(layouts: TableLayouts | undefined, line: number, language: UiLanguage,
-  anchor: HTMLElement, run: (apply: () => void) => void) {
-  if (!layouts) return;
+export function resetTableWidths(layouts: TableLayouts, line: number, language: UiLanguage, run: (apply: () => void) => void) {
+  const reset = action(language === 'zh-CN' ? '重置表格列宽' : 'Reset table column widths', () => run(() => layouts.resetTable(line)));
+  reset.dataset.widthAction = 'reset';
+  reset.prepend(menuIcon(RotateCcw));
+  const custom = layouts.get(line);
+  reset.dataset.tooltip = language === 'zh-CN'
+    ? custom ? '清除手动宽度和优先展开，按当前内容重新分配列宽' : '按当前内容重新分配整张表的列宽'
+    : custom ? 'Clear manual widths and priorities, then fit the table to its content' : 'Fit all columns to the current table content';
+  return reset;
+}
+
+export function manageTableWidths(line: number, language: UiLanguage, anchor: HTMLElement, run: (apply: () => void) => void) {
   const manage = action(getUiStrings(language).manageTableWidths + '…', () => run(() => {
     anchor.dispatchEvent(new CustomEvent('meo-manage-table-widths', { bubbles: true, detail: { line } }));
   }));
   manage.dataset.widthAction = 'manage';
-  if (!layouts.get(line)) return [manage];
-  const reset = action(language === 'zh-CN' ? '重置整表列宽' : 'Reset all widths in this table', () => run(() => layouts.resetTable(line)));
-  reset.dataset.widthAction = 'reset';
-  reset.prepend(menuIcon(RotateCcw));
-  return [reset, manage];
+  return manage;
 }
 
 export const headerApproach = 20;
@@ -262,9 +267,8 @@ export function trackColumnMenu(owner: HTMLElement, source: ColumnMenuSource, la
       actions.className = 'meo-column-actions';
       overlayScrollbar(actions);
       const priority = columnPriorityActions(layouts, line, index, index, lang, run);
-      const widths = tableWidthActions(layouts, line, lang, frame ?? table, run);
-      if (!priority.length || !widths) { close(); return; }
-      actions.append(...priority, ...widths);
+      if (!priority.length || !layouts) { close(); return; }
+      actions.append(...priority, resetTableWidths(layouts, line, lang, run), manageTableWidths(line, lang, frame ?? table, run));
       menu.replaceChildren(actions);
       menu.onmousedown = e => e.preventDefault();
       if (!menu.isConnected) tableControlHost(marker).append(menu);

@@ -40,7 +40,7 @@ export function createPreviewTableLayoutController(
   let widths = resolve();
   const awaitingFonts = new Set<HTMLTableElement>();
   const lineFor = (table: HTMLTableElement) => Number(table.dataset.meoPreviewTableOrigin ?? table.dataset.sourceLine);
-  const fit = (items: HTMLTableElement[]) => {
+  const fit = (items: HTMLTableElement[], remeasure = false) => {
     const selected = items.filter(table => {
       if (!table.parentElement?.classList.contains('meo-table-scroll')) {
         return canFitReadingTable(table);
@@ -53,7 +53,7 @@ export function createPreviewTableLayoutController(
       return true;
     });
     if (!selected.length) return;
-    layoutTables(selected, preferences.read);
+    layoutTables(selected, preferences.read, remeasure);
     // A newly mounted cell can start loading a font (e.g. inline math).
     // Finish its intrinsic sizing when the font arrives, independently of
     // later window shifts or edits to an unrelated paragraph.
@@ -148,7 +148,7 @@ export function createPreviewTableLayoutController(
     },
     enabled: table => trackedTables.has(table) && table.parentElement?.classList.contains('meo-table-scroll') === true
       && lineFor(table) > 0,
-    adjusted: table => widths.has(lineFor(table)),
+    canReset: () => true,
     available: table => budgets.get(table) ?? 0,
     render(table, sizing) {
       if (!sizing || !renderTableDrag(table, sizing, budgets.get(table) ?? 0)) fit([table]);
@@ -159,9 +159,10 @@ export function createPreviewTableLayoutController(
       else layouts.resetTable(lineFor(table));
     }
   }) : undefined;
-  const unsubscribe = layouts?.subscribe(lines => {
+  const unsubscribe = layouts?.subscribe((lines, resetLine) => {
     widths = resolve();
-    if (lines?.size) fit(tables().filter(table => lines.has(lineFor(table))));
+    if (resetLine !== undefined) preferences.reset(resetLine);
+    if (lines?.size) fit(tables().filter(table => lines.has(lineFor(table))), resetLine !== undefined);
     else refresh();
   });
   synchronizeTables();

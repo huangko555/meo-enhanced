@@ -6,6 +6,7 @@ import type { TableColumnWidthMeasurements } from '../../../src/foundation/table
 export function createPreviewTableColumnPreferences() {
   let accepted = new Map<number, TableColumnWidthMeasurements>();
   return {
+    reset(line: number) { accepted.delete(line); },
     revise(before: string | null, after: string, sourceMap?: PreviewSourceLineMapper) {
       if (before === null) { accepted.clear(); return; }
       if (!accepted.size || before === after) return;
