@@ -14,6 +14,11 @@ fs.writeFileSync(entry, `
   import { openDocumentTableLayout } from ${JSON.stringify(path.resolve(import.meta.dir, '../webview/src/editor/tableLayoutPanel.ts'))};
   import { TableLayouts } from ${JSON.stringify(path.resolve(import.meta.dir, '../webview/src/application/tableLayouts.ts'))};
   import { documentWorkLimits } from ${JSON.stringify(path.resolve(import.meta.dir, '../src/foundation/largeDocument.ts'))};
+  (window as any).openCurrentTablePanel = () => {
+    openDocumentTableLayout(() => (window as any).editor.getText(), (window as any).layouts, 'en', false, {
+      contentStyles: '', renderInline: value => value, resolveImage: async () => null
+    });
+  };
   (window as any).openLongTable = (text: string) => {
     openDocumentTableLayout(() => text, new TableLayouts(), 'en', false, {
       contentStyles: '', renderInline: value => value, resolveImage: async () => null
@@ -2117,11 +2122,17 @@ try {
     };
     // Content edits keep columns stable until an explicit reset. Fresh widths
     // must match a new mount, including for rows outside the rendered window.
-    for (const rows of [3, 520]) {
+    for (const panel of [false, true]) for (const rows of [3, 520]) {
       const long = '这里有一段较长的操作说明，需要多行显示。'.repeat(7), short = '简要说明'.repeat(4);
       const source = '| 编号 | 说明 | 备注 |\n|---|---|---|\n' + Array.from({ length: rows },
         (_, i) => '| ' + i + ' | ' + long + ' | ' + short + ' |').join('\n');
       await remount(source);
+      if (panel) {
+        await page.hover(selector + ' thead th:nth-child(2)');
+        await page.click('.meo-edge-column');
+        await page.click('.meo-edge-menu [data-width-action=priority]');
+        await settle(page);
+      }
       const initial = (await geometry())[0].widths;
       assert.ok(initial[1] > initial[2] * 2);
       const edited = await page.evaluate(({ long, short }) => {
@@ -2135,19 +2146,27 @@ try {
       await page.waitForSelector(selector + '[style*="table-layout: fixed"]');
       await settle(page);
       assert.deepEqual((await geometry())[0].widths, initial, 'Editing does not continuously reflow the table');
-      if (rows === 3) {
+      if (rows === 520) assert.ok(await page.$('table[data-meo-table-windowed]'));
+      if (panel) {
+        await page.evaluate(() => (window as any).openCurrentTablePanel());
+        if (rows === 3) await page.click('dialog button[data-tooltip^="Reset to automatic"]');
+        else {
+          await page.click('.meo-table-layout > footer button:first-child');
+          await page.click('#meo-reset-document-widths [data-emphasis="danger"]');
+        }
+        await page.click('.meo-layout-apply');
+      } else if (rows === 3) {
         await page.hover(selector + ' thead th:nth-child(2)');
         await page.click('.meo-edge-column');
         await page.click('.meo-edge-menu [data-width-action=reset]');
       } else {
-        assert.ok(await page.$('table[data-meo-table-windowed]'));
         await page.click(selector + ' thead th [data-table-resize-column]', { count: 2 });
       }
       await settle(page);
       const reset = (await geometry())[0].widths;
       assert.ok(reset[2] > reset[1] * 2, JSON.stringify({ rows, initial, reset }));
       assert.equal(await page.evaluate(() => (window as any).editor.getText()), edited);
-      assert.equal(await page.evaluate(() => (window as any).layouts.canUndo), false);
+      assert.equal(await page.evaluate(() => (window as any).layouts.canUndo), panel);
       await remount(edited);
       assert.deepEqual((await geometry())[0].widths, reset, 'Reset and reopen agree');
     }

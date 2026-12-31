@@ -159,10 +159,16 @@ export function createPreviewTableLayoutController(
       else layouts.resetTable(lineFor(table));
     }
   }) : undefined;
-  const unsubscribe = layouts?.subscribe((lines, resetLine) => {
+  const unsubscribe = layouts?.subscribe((lines, resetLines) => {
     widths = resolve();
-    if (resetLine !== undefined) preferences.reset(resetLine);
-    if (lines?.size) fit(tables().filter(table => lines.has(lineFor(table))), resetLine !== undefined);
+    if (resetLines?.size) {
+      for (const line of resetLines) preferences.reset(line);
+      const current = tables();
+      fit(current.filter(table => resetLines.has(lineFor(table))), true);
+      if (lines && lines.size > resetLines.size) {
+        fit(current.filter(table => lines.has(lineFor(table)) && !resetLines.has(lineFor(table))));
+      }
+    } else if (lines?.size) fit(tables().filter(table => lines.has(lineFor(table))));
     else refresh();
   });
   synchronizeTables();

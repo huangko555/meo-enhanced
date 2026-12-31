@@ -270,8 +270,8 @@ for (const widthPercent of [-1, 0, 101, '50', NaN, Infinity]) {
   assert.equal(validTableLayoutState({ remember: true, layouts: [{ ...history.at(-1)!.layouts[0], widthPercent }] }), false);
 }
 const refreshed: number[] = [];
-const stopRefresh = compact.subscribe((lines, resetLine) => {
-  if (resetLine !== undefined && lines?.has(resetLine)) refreshed.push(resetLine);
+const stopRefresh = compact.subscribe((lines, resetLines) => {
+  for (const line of resetLines ?? []) if (lines?.has(line)) refreshed.push(line);
 });
 compact.resetTable(1);
 assert.equal(compact.output(sample), undefined);
@@ -288,6 +288,17 @@ assert.equal(owner.get(1), undefined);
 assert.deepEqual(owner.get(5), ['auto', 'expand', 'auto']);
 owner.undo();
 assert.deepEqual(owner.get(1), ['expand', 'auto', 'auto']);
+const resets: number[][] = [];
+const stopBatch = owner.subscribe((_, resetLines) => resets.push([...(resetLines ?? [])]));
+owner.applyChanges(new Map([[1, ['auto', 'auto', 'auto']], [5, ['auto', 'auto', 'auto']]]));
+assert.deepEqual(resets, [[1, 5]], 'A panel reset of both tables requests one fresh measurement batch');
+owner.undo();
+assert.deepEqual(owner.get(1), ['expand', 'auto', 'auto']);
+assert.deepEqual(owner.get(5), ['auto', 'expand', 'auto']);
+owner.applyChanges(new Map([[1, ['auto', 'auto', 'auto']], [5, ['auto', 'auto', 'expand']]]));
+assert.deepEqual(resets.at(-1), [1], 'Changing a priority in another table does not reset it');
+stopBatch();
+owner.undo();
 owner.reset();
 owner.sync(first);
 owner.apply(1, [20, 'expand', 'narrow']);

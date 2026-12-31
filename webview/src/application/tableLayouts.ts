@@ -170,7 +170,7 @@ export function withColumnPriority(columns: readonly ColumnWidth[], first: numbe
   return next;
 }
 
-type LayoutListener = (lines?: ReadonlySet<number>, resetLine?: number) => void;
+type LayoutListener = (lines?: ReadonlySet<number>, resetLines?: ReadonlySet<number>) => void;
 
 /** One owner per editor page. Only explicit layout actions enter this undo slot. */
 export class TableLayouts {
@@ -202,20 +202,20 @@ export class TableLayouts {
     this.persist?.({ remember: this.remember, layouts: this.saved }, clear);
   }
 
-  private notify(lines?: ReadonlySet<number>, clear = false) {
-    this.save(clear);
-    for (const listener of this.listeners) listener(lines);
+  private notify(lines?: ReadonlySet<number>, resetLines?: ReadonlySet<number>) {
+    for (const listener of this.listeners) listener(lines, resetLines);
   }
 
   receiveOptions(remember: boolean, clear: boolean) {
     if (!clear && remember === this.remember) return;
     this.remember = remember;
+    const resetLines = clear ? new Set(this.current.keys()) : undefined;
     if (clear) {
       this.previous = undefined;
       this.current.clear();
       this.saved = [];
     }
-    for (const listener of this.listeners) listener(clear ? undefined : new Set());
+    this.notify(clear ? undefined : new Set(), resetLines);
   }
 
   checkpoint(text: string) {
@@ -228,6 +228,7 @@ export class TableLayouts {
   setOption(name: 'remember', value: boolean, text: string) {
     this.sync(text);
     this[name] = value;
+    this.save();
     this.notify(new Set());
   }
 
@@ -298,26 +299,30 @@ export class TableLayouts {
       this.save();
     }
     const lines = new Set([line]);
-    for (const listener of this.listeners) listener(lines, line);
+    this.notify(lines, lines);
   }
   applySizing(line: number, sizing: TableSizing) {
     this.applyChanges(new Map([[line, sizing.columns]]), new Map([[line, sizing.widthPercent]]));
   }
   applyChanges(changes: ReadonlyMap<number, readonly ColumnWidth[]>, widths?: ReadonlyMap<number, number | undefined>) {
     const changed = new Set<number>();
+    const resetLines = new Set<number>();
     const previous = [...this.current.values()];
     for (const table of this.tables) {
       const columns = changes.get(table.line);
       if (!columns || columns.length !== table.headers.length || !validColumnWidths(columns)) continue;
       const widthPercent = widths?.has(table.line) ? widths.get(table.line) : this.widthPercent(table.line);
       if (widthPercent !== undefined && !validTableWidth(widthPercent)) continue;
-      if (!widthPercent && columns.every(c => c === 'auto')) this.current.delete(table.line);
-      else this.current.set(table.line, { ...table, columns: [...columns], ...(widthPercent && { widthPercent }) });
+      if (!widthPercent && columns.every(c => c === 'auto')) {
+        this.current.delete(table.line);
+        resetLines.add(table.line);
+      } else this.current.set(table.line, { ...table, columns: [...columns], ...(widthPercent && { widthPercent }) });
       changed.add(table.line);
     }
     if (changed.size) {
       this.previous = previous;
-      this.notify(changed);
+      this.save();
+      this.notify(changed, resetLines);
     }
   }
   matches(line: number) {
@@ -390,11 +395,14 @@ export class TableLayouts {
     if (!this.previous) return;
     this.current = resolve(this.previous, this.tables);
     this.previous = undefined;
+    this.save();
     this.notify();
   }
   reset(all = false) {
+    const resetLines = new Set(this.current.keys());
     this.previous = all ? undefined : [...this.current.values()];
     this.current.clear();
-    this.notify(undefined, all);
+    this.save(all);
+    this.notify(undefined, resetLines);
   }
 }

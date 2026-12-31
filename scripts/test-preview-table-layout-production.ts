@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { launchTestBrowser, closeTestBrowser } from './browser-test-helpers';
-import exportRuntime from '../src/export/runtime';
+import exportRuntime, { preparePreviewDocument } from '../src/export/runtime';
 import { getPreviewPreset } from '../src/foundation/previewPresets';
 import { checkHtmlTableLiveUpdates } from './html-table-live-updates';
 
@@ -11,6 +11,13 @@ const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'meo-preview-table-layou
 const entry = path.join(temporary, 'entry.ts');
 fs.writeFileSync(entry, `
   import { createPreviewTableLayoutController } from ${JSON.stringify(path.resolve(import.meta.dir, '../webview/src/helpers/previewTableLayout.ts'))};
+  import { TableLayouts } from ${JSON.stringify(path.resolve(import.meta.dir, '../webview/src/application/tableLayouts.ts'))};
+  (window as any).mountTableLayouts = (text: string) => {
+    const layouts = new TableLayouts();
+    layouts.sync(text);
+    const controller = createPreviewTableLayoutController(document, document, undefined, layouts, text);
+    return { layouts, controller };
+  };
   import { createEditor } from ${JSON.stringify(path.resolve(import.meta.dir, './test-editor-factory.ts'))};
   import { applyBuiltInVisualBaseline } from ${JSON.stringify(path.resolve(import.meta.dir, '../webview/src/helpers/theme.ts'))};
   import { enterHtmlSource } from ${JSON.stringify(path.resolve(import.meta.dir, '../webview/src/helpers/htmlContent.ts'))};
@@ -83,6 +90,42 @@ try {
         await page.evaluate(() => (window as any).tableController.dispose());
         await page.close();
       }
+    }
+    // An edit keeps the accepted widths across bands until an explicit reset.
+    {
+      const page = await browser.newPage();
+      const source = (swap: boolean) => '| ID | A | B |\n|---|---|---|\n' +
+        ('| 1 | ' + (swap ? 'ok | ' + 'text '.repeat(50) : 'text '.repeat(50) + ' | ok') + ' |\n').repeat(520);
+      const bands = (markdownText: string) => {
+        const doc = preparePreviewDocument({ markdownText, sourceDocumentPath: 'C:/table.md', uiLanguage: 'en' }, true);
+        const tables = doc.blocks.filter(block => block.kind === 'table_open');
+        assert.ok(tables.length > 2);
+        return [tables[0]!, tables.at(-1)!].map(block => doc.renderBlock(block.index).html).join('');
+      };
+      await page.setContent(`<!doctype html><style>${payload.styles.light}</style><main class="meo-export-doc">${bands(source(false))}</main>`);
+      await page.addScriptTag({ content: await build.outputs[0].text() });
+      const result = await page.evaluate(({ text, html }) => {
+        const { layouts, controller } = (window as any).mountTableLayouts(text);
+        const read = () => Array.from(document.querySelectorAll('table'), table =>
+          Array.from(table.querySelectorAll('col'), col => parseFloat(col.style.width)));
+        const before = read();
+        document.querySelector('main')!.innerHTML = html;
+        controller.refresh();
+        const edited = read();
+        layouts.resetTable(1);
+        const reset = read();
+        controller.dispose();
+        const fresh = (window as any).mountTableLayouts(text);
+        const reopened = read();
+        fresh.controller.dispose();
+        return { before, edited, reset, reopened };
+      }, { text: source(true), html: bands(source(true)) });
+      assert.equal(result.before.length, 2);
+      assert.deepEqual(result.edited, result.before);
+      assert.ok(result.before.every(row => row[1]! > row[2]! * 2));
+      assert.ok(result.reset.every(row => row[2]! > row[1]! * 2));
+      assert.deepEqual(result.reset, result.reopened);
+      await page.close();
     }
     for (const target of ['html', 'pdf'] as const) {
       for (const preset of ['default', 'newsprint', 'whitey', 'obsidian-minimal', 'github-readme', 'user:github-paper'] as const) {

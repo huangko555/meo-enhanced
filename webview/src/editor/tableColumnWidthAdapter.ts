@@ -589,21 +589,24 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     else intents.push(value);
   };
 
-  const unsubscribe = layouts?.subscribe((lines, resetLine) => {
+  const unsubscribe = layouts?.subscribe((lines, resetLines) => {
     const doc = currentView?.state.doc;
-    if (doc && resetLine !== undefined && resetLine <= doc.lines) {
+    if (doc && resetLines?.size) {
       // Editing deliberately retains geometry. An explicit reset must also
       // forget the widest startup sample, even if the widget is off screen.
-      const { from, to } = doc.line(resetLine);
       for (const entries of [intents, startupBaselines]) {
-        for (let i = entries.length - 1; i >= 0; i--) {
-          if (entries[i].from >= from && entries[i].from <= to) entries.splice(i, 1);
+        let kept = 0;
+        for (const entry of entries) {
+          if (entry.from <= doc.length && resetLines.has(doc.lineAt(entry.from).number)) continue;
+          entries[kept++] = entry;
         }
+        entries.length = kept;
       }
     }
     for (const [table, binding] of bindings) {
-      if (table === committingDrag || lines && !lines.has(sourceLine(table))) continue;
-      if (resetLine !== undefined) windowedTableColumnWidths.get(table)?.remeasure();
+      const line = sourceLine(table);
+      if (table === committingDrag || lines && !lines.has(line)) continue;
+      if (resetLines?.has(line)) windowedTableColumnWidths.get(table)?.remeasure();
       if (binding.project() === 'changed') table.dispatchEvent(new CustomEvent(projectionEventName));
     }
   });
