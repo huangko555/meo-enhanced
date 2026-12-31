@@ -2,7 +2,7 @@
   "name": "meo-enhanced",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.4.19",
+  "version": "0.4.20",
   "publisher": "huangko555",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",

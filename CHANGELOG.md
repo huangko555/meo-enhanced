@@ -3,6 +3,13 @@
 This changelog retains the release history of the original Markdown Editor
 Optimized project. New MEO Enhanced releases start from version 0.1.0.
 ---
+## 0.4.20
+
+- Three- and four-column tables now give more space to a column that consistently contains longer text. The editor and exports use the same rules.
+- After editing a table, choose **Reset table column widths** directly from the column menu or double-click a divider to fit the current content. This also works on tables you have never resized.
+- Fixed **Prioritize matching columns** sometimes skipping the current table until the document was reopened.
+- Standalone switches now show hover feedback on the thumb. The column width dialog shows the same three-dot marker as the table header.
+
 ## 0.4.19
 
 - Show spaces and tabs in Source using the current VS Code whitespace setting or choose a different display mode. You can also enable these markers in Live.
