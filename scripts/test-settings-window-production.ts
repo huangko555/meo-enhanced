@@ -36,6 +36,14 @@ const luminance = (color: string) => channels(color).reduce((total, value, index
   return total + linear * [0.2126, 0.7152, 0.0722][index];
 }, 0);
 const contrast = (a: string, b: string) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+async function assertSwitchHover(selector: string, hovered: boolean) {
+  const style = await page.$eval(selector, button => ({
+    background: getComputedStyle(button).backgroundColor,
+    knob: getComputedStyle(button.querySelector('.menu-switch')!, '::after').boxShadow
+  }));
+  assert.equal(style.background, 'rgba(0, 0, 0, 0)', selector);
+  assert.equal(style.knob, hovered ? 'rgb(255, 255, 255) 0px 0px 0px 1px' : 'none', selector);
+}
 async function assertActionPalette(scope: string, emphasis: 'primary' | 'danger' = 'primary') {
   // The dialog may open underneath the pointer left by a preceding action.
   await page.mouse.move(0, 0);
@@ -1646,15 +1654,15 @@ try {
           await page.mouse.move(0, 0);
           const idleHeader = await backgroundOf(heading);
           const idleTitle = await backgroundOf(title);
-          const idleToggle = await backgroundOf(toggle);
+          await assertSwitchHover(toggle, false);
           await page.hover(toggle);
-          assert.notEqual(await backgroundOf(toggle), idleToggle);
+          await assertSwitchHover(toggle, true);
           assert.equal(await backgroundOf(heading), idleHeader);
           assert.equal(await backgroundOf(title), idleTitle);
           await page.hover(title);
           assert.notEqual(await backgroundOf(title), idleTitle);
           assert.equal(await backgroundOf(heading), idleHeader);
-          assert.equal(await backgroundOf(toggle), idleToggle);
+          await assertSwitchHover(toggle, false);
           await page.click(title);
           const indent = '[data-rule=MD007] input';
           const indentLabel = '[data-rule=MD007] label:has(input)';
@@ -1669,15 +1677,15 @@ try {
           assert.equal(await backgroundOf(indentLabel), idleField);
           const idleFlag = await backgroundOf(flag);
           const flagButton = flag + ' > [role=switch]';
-          const idleButton = await backgroundOf(flagButton);
           const checked = () => page.$eval(flagButton, el => el.getAttribute('aria-checked'));
           const original = await checked();
           await page.hover(flag + ' > span');
+          await assertSwitchHover(flagButton, false);
           assert.equal(await backgroundOf(flag), idleFlag);
           await page.click(flag + ' > span');
           assert.equal(await checked(), original, 'parameter text does not change the setting');
           await page.hover(flagButton);
-          assert.notEqual(await backgroundOf(flagButton), idleButton);
+          await assertSwitchHover(flagButton, true);
           assert.equal(await backgroundOf(flag), idleFlag);
           await page.click(title);
           await page.click('[data-rule=MD004] .meo-rule-name');
@@ -5118,6 +5126,8 @@ try {
   for (const [setting, type] of [['boldHeadings', 'setBoldHeadings'], ['stickyHeader', 'setTableStickyHeader']]) {
     const toggle = `[data-setting="${setting}"] .settings-switch`;
     assert.equal(await page.$eval(toggle, element => element.getAttribute('aria-checked')), 'true');
+    await page.hover(toggle);
+    await assertSwitchHover(toggle, true);
     await page.locator(toggle).click();
     assert.equal(await page.$eval(toggle, element => element.getAttribute('aria-checked')), 'false');
     assert.deepEqual(await page.evaluate(type => (window as any).__messages.filter((message: any) => message.type === type).at(-1), type), { type, enabled: false });

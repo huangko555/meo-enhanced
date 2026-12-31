@@ -8916,7 +8916,7 @@ html[data-meo-ui-contrast='high'] :is(.settings-paste-contexts, .image-location-
 .settings-paste-contexts dt { color: var(--meo-ui-text); font-weight: 600; }
 .settings-paste-contexts dd { margin: 0; color: var(--meo-ui-text-muted); }
 .settings-switch { flex: 0 0 auto; display: inline-flex; padding: 4px 5px; border: 0; background: transparent; border-radius: 5px; cursor: pointer; }
-.settings-switch:enabled:hover { background: var(--meo-ui-surface-hover); }
+.settings-switch:enabled:hover > .menu-switch::after { box-shadow: 0 0 0 1px #fff; }
 .settings-switch:focus-visible { outline: 1px solid var(--meo-ui-focus); outline-offset: 2px; }
 .settings-radio-group { flex-basis: 100%; display: grid; gap: 8px; padding: 3px 0 0; }
 .settings-item-expanded > .settings-radio-group { gap: 9px; margin: 2px 0 0; padding: 0 0 0 12px; }
@@ -10531,7 +10531,7 @@ html[data-meo-ui-contrast='high'] .meo-input-suggestion[aria-selected='true'] .m
 .meo-rules :where(button:not(.preview-toolbar-dropdown, .preview-dropdown-option)) {
   background: transparent; color: inherit; font: inherit; border: 0; border-radius: 6px; cursor: pointer;
 }
-.meo-rules button:enabled:hover { background: var(--meo-ui-surface-hover); }
+.meo-rules button:enabled:hover:not(.settings-switch) { background: var(--meo-ui-surface-hover); }
 .meo-rules button:disabled { opacity: .5; cursor: default; }
 .meo-rules-back { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; }
 .meo-rules-body {
