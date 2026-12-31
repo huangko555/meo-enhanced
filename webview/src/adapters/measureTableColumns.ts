@@ -1,6 +1,6 @@
-import { createTableColumnWidthSamples } from '../../../src/foundation/tableColumnWidthSamples';
+import { createTableColumnWidthSamples, createTableTextSample } from '../../../src/foundation/tableColumnWidthSamples';
 
-export function createTableColumnMeasurer(createSamples: typeof createTableColumnWidthSamples) {
+export function createTableColumnMeasurer(createSamples: typeof createTableColumnWidthSamples, sampleText: typeof createTableTextSample) {
   const MAX_SAMPLED_BODY_ROWS = 24;
 
   /** Read only after the table has been expanded to its natural layout. Native
@@ -9,21 +9,28 @@ export function createTableColumnMeasurer(createSamples: typeof createTableColum
     table: HTMLTableElement,
     preferredWidths: readonly number[],
     minimumColumnWidth: number
-  ): readonly number[] {
+  ) {
     const headerRows = table.tHead?.rows.length ?? 0;
     const bodyRows = table.rows.length - headerRows - (table.tFoot?.rows.length ?? 0);
-    if (bodyRows < 4 || !preferredWidths.some(width => width > minimumColumnWidth * 4)
-      || table.querySelector('td[rowspan], th[rowspan], td[colspan], th[colspan]')) return preferredWidths;
+    const markdown = table.dataset.tableColumnWidth === 'true' || table.parentElement?.classList.contains('meo-table-scroll');
+    const sample = sampleText(markdown ? preferredWidths.length : 0, bodyRows);
+    const measureTypical = bodyRows >= 4 && preferredWidths.some(width => width > minimumColumnWidth * 4);
+    if ((!sample.rows.length && !measureTypical)
+      || table.querySelector('td[rowspan], th[rowspan], td[colspan], th[colspan]')) return { typical: preferredWidths };
 
-    const range = table.ownerDocument.createRange();
     const rows = table.rows;
     const sampleCount = Math.min(bodyRows, MAX_SAMPLED_BODY_ROWS);
     const body = Array.from({ length: sampleCount }, (_, index) => (
       rows[headerRows + Math.round(index * (bodyRows - 1) / (sampleCount - 1))]
     ));
-    const headings = [...Array.from(table.tHead?.rows ?? []), ...Array.from(table.tFoot?.rows ?? [])];
-    const markdown = table.dataset.tableColumnWidth === 'true' || table.parentElement?.classList.contains('meo-table-scroll');
     const contentFor = (cell: HTMLTableCellElement) => cell.querySelector<HTMLElement>('.meo-md-html-table-cell-preview') ?? cell;
+    if (sample.rows.length) {
+      for (const row of body) sample.add(Array.from(row.cells, cell => contentFor(cell).textContent ?? ''));
+    }
+    const dominant = sample.dominant;
+    if (!measureTypical) return { typical: preferredWidths, dominant };
+    const range = table.ownerDocument.createRange();
+    const headings = [...Array.from(table.tHead?.rows ?? []), ...Array.from(table.tFoot?.rows ?? [])];
 
     const read = (cell: HTMLTableCellElement | undefined): number => {
       if (!cell) return NaN;
@@ -38,7 +45,7 @@ export function createTableColumnMeasurer(createSamples: typeof createTableColum
       return lines.length ? Math.max(...Array.from(lines, measure)) : measure(content);
     };
 
-    return preferredWidths.map((preferred, column) => {
+    const typical = preferredWidths.map((preferred, column) => {
       if (preferred <= minimumColumnWidth * 4) return preferred;
       const samples = createSamples();
       for (const row of body) {
@@ -62,7 +69,8 @@ export function createTableColumnMeasurer(createSamples: typeof createTableColum
       const padding = (Number.parseFloat(style.paddingInlineStart) || 0) + (Number.parseFloat(style.paddingInlineEnd) || 0);
       return Math.min(preferred, usualTextWidth + padding + 1);
     });
+    return { typical, dominant };
   };
 }
 
-export const readTypicalTableColumnWidths = createTableColumnMeasurer(createTableColumnWidthSamples);
+export const readTypicalTableColumnWidths = createTableColumnMeasurer(createTableColumnWidthSamples, createTableTextSample);

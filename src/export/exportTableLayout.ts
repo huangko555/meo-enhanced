@@ -1,6 +1,6 @@
 import { validColumnWidths, columnModes } from '../foundation/tableLayouts';
 import { planAutomaticTableWidths } from '../foundation/automaticTableWidths';
-import { createTableColumnWidthSamples } from '../foundation/tableColumnWidthSamples';
+import { createTableColumnWidthSamples, createTableTextSample } from '../foundation/tableColumnWidthSamples';
 import { canFitReadingTable, createReadingTableLayout } from '../shared/readingTableLayout';
 import { createTableColumnResize } from '../foundation/tableColumnResize';
 import { createTableDividers } from '../../webview/src/adapters/tableDividers';
@@ -12,7 +12,7 @@ export function buildExportTableLayoutScript(resizable = false): string {
     ? `const dividers = (${createTableDividers})((${createTableColumnResize})());
     (${enableReaderResizing})(tables, fit, budgets, dividers);` : '';
   return `(() => {
-    const measure = (${createTableColumnMeasurer})(${createTableColumnWidthSamples});
+    const measure = (${createTableColumnMeasurer})(${createTableColumnWidthSamples}, ${createTableTextSample});
     const validate = value => (${validColumnWidths})(value, ${JSON.stringify(columnModes)});
     ${resizable ? 'const budgets = new WeakMap();' : ''}
     const fit = (${createReadingTableLayout})(${planAutomaticTableWidths}, measure, validate${resizable ? ', (table, width) => budgets.set(table, width)' : ''});

@@ -1,7 +1,50 @@
 export type TableColumnWidthMeasurements = {
   readonly widths: readonly number[];
   readonly typical: readonly number[];
+  readonly dominant?: number;
 };
+
+/** Sample the same body rows in a rendered table, a virtual table and an export.
+ * Callers with a streaming source can feed just the requested rows as they pass. */
+export function createTableTextSample(columns: number, bodyRows: number) {
+  const count = (columns === 3 || columns === 4) && bodyRows >= 2 ? Math.min(24, bodyRows) : 0;
+  const rows = Array.from({ length: count }, (_, index) => Math.round(index * (bodyRows - 1) / (count - 1)));
+  const wins = [0, 0, 0, 0];
+  let cursor = 0;
+  return {
+    rows,
+    get nextRow() { return rows[cursor]; },
+    add(cells: readonly string[]) {
+      cursor++;
+      let first = 0, second = 0, winner = -1;
+      for (let i = 0; i < columns; i++) {
+        let length = 0;
+        // Integer units avoid rounding at the 2:1 boundary. Cap the work on
+        // pasted blobs without scanning the entire string.
+        for (const char of (cells[i] ?? '').slice(0, 2048).trim().replace(/\s+/g, ' ')) {
+          length += char.charCodeAt(0) > 255 ? 20 : 11;
+        }
+        if (length > first) { second = first; first = length; winner = i; }
+        else second = Math.max(second, length);
+      }
+      if (first >= 40 * 20 && first >= 2 * second) wins[winner]++;
+    },
+    get dominant() {
+      if (!count || cursor !== count) return undefined;
+      const winner = wins.findIndex(value => value * 4 >= count * 3);
+      return winner < 0 ? undefined : winner;
+    }
+  };
+}
+
+/** Text used by column measurements when no rendered cell is available. */
+export function tableCellText(source: string): string {
+  return stripTableWidthHtml(source
+    .replace(/(^|[^\\])<br\s*\/?>/gi, '$1\n')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/(?:\*\*|__|~~|==|`)/g, '')).trim();
+}
 
 /** Remove tags while retaining the visible label of a Markdown autolink. */
 export function stripTableWidthHtml(text: string): string {

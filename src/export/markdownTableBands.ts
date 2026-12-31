@@ -2,7 +2,8 @@ import type MarkdownIt from 'markdown-it';
 import { Parser, parseDocument, DomUtils } from 'htmlparser2';
 import { isTag, isText, type Element } from 'domhandler';
 import type { MarkdownTokenBlock } from './markdownPresentationBlocks';
-import { createTableColumnWidthSamples, stripTableWidthHtml, type TableColumnWidthMeasurements } from '../foundation/tableColumnWidthSamples';
+import { createTableColumnWidthSamples, createTableTextSample, stripTableWidthHtml, tableCellText,
+  type TableColumnWidthMeasurements } from '../foundation/tableColumnWidthSamples';
 
 type MarkdownNode = ReturnType<MarkdownIt['parse']>[number];
 export type MarkdownTableBand = MarkdownTokenBlock & Readonly<{
@@ -37,7 +38,8 @@ export function tableRowRanges(tokens: readonly MarkdownNode[], from: number, to
 
 /** Share whole-table column preferences, rather than sizing each visible band
  * from its own rows. Units follow body typography and survive width/font changes. */
-function columnPreferences(tokens: readonly MarkdownNode[], from: number, to: number): TableColumnWidthMeasurements {
+function columnPreferences(tokens: readonly MarkdownNode[], from: number, to: number,
+  rows: readonly { from: number; to: number }[]): TableColumnWidthMeasurements {
   const samples: ReturnType<typeof createTableColumnWidthSamples>[] = [];
   const headings: number[] = [];
   let column = 0;
@@ -60,7 +62,13 @@ function columnPreferences(tokens: readonly MarkdownNode[], from: number, to: nu
     }
   }
   const withHeadings = (width: number, column: number) => Math.round(Math.max(width, headings[column] ?? 0) * 100) / 100;
+  const text = createTableTextSample(samples.length, rows.length);
+  for (const index of text.rows) {
+    const row = rows[index]!;
+    text.add(tokens.slice(row.from, row.to).filter(node => node.type === 'inline').map(node => tableCellText(node.content)));
+  }
   return {
+    dominant: text.dominant,
     widths: samples.map((sample, column) => withHeadings(sample.widest, column)),
     typical: samples.map((sample, column) => withHeadings(sample.typical, column))
   };
@@ -85,7 +93,7 @@ export function splitMarkdownTableBands(tokens: readonly MarkdownNode[], blocks:
       parser.end();
     }
     if (!table || crossesRow || unsafeTableMarkup) { result.push(block.index === result.length ? block : { ...block, index: result.length }); continue; }
-    const measurements = columnPreferences(tokens, block.from, block.to);
+    const measurements = columnPreferences(tokens, block.from, block.to, table.rows);
     for (let offset = 0; offset < table.rows.length; offset += ROWS_PER_BAND) {
       const rows = table.rows.slice(offset, offset + ROWS_PER_BAND);
       const first = offset === 0, last = offset + ROWS_PER_BAND >= table.rows.length;
@@ -114,6 +122,9 @@ export function renderTableBandTokens(tokens: readonly MarkdownNode[], band: Mar
   open.attrSet('data-source-line', String(band.sourceLine));
   open.attrSet('data-source-end-line', String(band.sourceEndLine));
   open.attrSet('data-meo-preview-table-widths', table.measurements.widths.join(','));
+  if (table.measurements.dominant !== undefined) {
+    open.attrSet('data-meo-preview-table-dominant', String(table.measurements.dominant));
+  }
   if (table.measurements.typical.some((width, index) => width < table.measurements.widths[index])) {
     open.attrSet('data-meo-preview-table-typical-widths', table.measurements.typical.join(','));
   }
@@ -151,7 +162,7 @@ export function joinPreviewTableBands(html: string): string {
   }
   for (const table of DomUtils.findAll(element => element.name === 'table', root.children)) {
     for (const attribute of ['data-meo-preview-table-part', 'data-meo-preview-table-widths',
-      'data-meo-preview-table-typical-widths', 'data-meo-preview-table-origin']) delete table.attribs[attribute];
+      'data-meo-preview-table-typical-widths', 'data-meo-preview-table-dominant', 'data-meo-preview-table-origin']) delete table.attribs[attribute];
   }
   return DomUtils.getOuterHTML(root.children);
 }

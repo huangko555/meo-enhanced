@@ -56,6 +56,7 @@ type PreviewSnapshot = {
   /** Latest manual column proportions; container projections must not redefine them. */
   readonly intentWidths: readonly number[];
   readonly typicalWidths?: readonly number[];
+  readonly dominant?: number;
   readonly minimumWidths: readonly number[];
   readonly availableWidth: number;
   readonly policyState: TableColumnWidthPolicyState;
@@ -407,23 +408,25 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
       if (available <= 0 || intent && sameLayoutFacts(intent.snapshot, facts)) return;
       let preferredWidths = intent?.snapshot.intentWidths;
       let typicalWidths = intent?.snapshot.typicalWidths;
+      let dominant = intent?.snapshot.dominant;
       const metricsChanged = intent && !facts.minimumWidths.every((width, index) => width === intent.snapshot.minimumWidths[index]);
       const windowed = windowedTableColumnWidths.get(table);
       if (windowed) {
         preferredWidths = windowed.widths;
         typicalWidths = windowed.typical;
+        dominant = windowed.dominant;
       } else if (!preferredWidths || intent && (available > intent.snapshot.availableWidth + 0.5 || metricsChanged)) {
         // Sample natural content before fitting. Measuring an already compressed
         // table would bake the current viewport's proportions into future layouts.
         if (table.style.width !== 'max-content') reset(table, true);
         const baseline = refreshUncommittedStartupBaseline(table);
         preferredWidths = baseline?.widths ?? layoutFacts(table).widths;
-        typicalWidths = readTypicalTableColumnWidths(table, preferredWidths, preferredColumnWidth);
+        ({ typical: typicalWidths, dominant } = readTypicalTableColumnWidths(table, preferredWidths, preferredColumnWidth));
       }
       const preferredTotalWidth = preferredWidths.reduce((sum, width) => sum + Math.max(width, preferredColumnWidth), 0);
       const constrained = preferredTotalWidth > available + 0.5;
       const result = planAutomaticTableWidths(preferredWidths, available, preferredColumnWidth,
-        typicalWidths, columns, layouts?.widthPercent(line));
+        typicalWidths, columns, layouts?.widthPercent(line), dominant);
 
       table.style.removeProperty('--meo-table-cell-inline-padding');
       const preview = table.querySelector<HTMLElement>('thead th .meo-md-html-table-cell-preview');
@@ -439,7 +442,7 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
         snapshot: {
           widths: [...result.widths],
           intentWidths: [...preferredWidths],
-          typicalWidths,
+          typicalWidths, dominant,
           minimumWidths: [...minimumWidths(table)],
           availableWidth: available,
           policyState: constrained
@@ -1006,7 +1009,8 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
             const snapshot = intent.snapshot;
             intent.snapshot = { ...snapshot, widths: permute(snapshot.widths),
               intentWidths: permute(snapshot.intentWidths), minimumWidths: permute(snapshot.minimumWidths),
-              typicalWidths: snapshot.typicalWidths && permute(snapshot.typicalWidths) };
+              typicalWidths: snapshot.typicalWidths && permute(snapshot.typicalWidths),
+              dominant: snapshot.dominant === undefined ? undefined : order.indexOf(snapshot.dominant) };
             // Move the retained colgroup in the same paint as the cells.
             // A large document may defer the normal remeasurement until idle.
             if (bindings.has(intent.table) && intent.table.isConnected) writeColumns(intent.table, intent.snapshot.widths);

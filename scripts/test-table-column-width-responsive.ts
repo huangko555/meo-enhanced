@@ -2142,6 +2142,22 @@ try {
       assert.ok((await geometry()).every((table, i) => Math.abs(table.widths[1] - original[i].widths[1]) < 1),
         'Removing matching priorities restores both tables');
     }
+    // Adding a second consistent row should select the same priority without
+    // storing a manual setting. A different explicit choice still takes over.
+    await remount(repeated + '\n' + repeated.split('\n')[2]);
+    const inferred = (await geometry())[0].widths;
+    assert.ok(inferred[1] > original[0].widths[1] + 50);
+    assert.equal(await page.evaluate(() => (window as any).layouts.get(1)), undefined);
+    await page.evaluate(() => {
+      const app = window as any;
+      app.layouts.sync(app.editor.getText());
+      app.layouts.apply(1, ['expand', 'auto', 'auto']);
+    });
+    await settle(page);
+    assert.ok((await geometry())[0].widths[0] > inferred[0] + 50);
+    await page.evaluate(() => (window as any).layouts.resetTable(1));
+    await settle(page);
+    assert.deepEqual((await geometry())[0].widths, inferred);
     await remount(fixture);
     const wide = (await geometry())[0];
     const boundary = Math.ceil(wide.total + 1450 - wide.available);

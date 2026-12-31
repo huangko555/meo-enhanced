@@ -1,7 +1,7 @@
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { Element, isTag } from 'domhandler';
 import { planAutomaticTableWidths } from '../foundation/automaticTableWidths';
-import { createTableColumnWidthSamples } from '../foundation/tableColumnWidthSamples';
+import { createTableColumnWidthSamples, createTableTextSample } from '../foundation/tableColumnWidthSamples';
 
 const TWIPS_PER_PIXEL = 15;
 const EMUS_PER_PIXEL = 9525;
@@ -176,8 +176,15 @@ export function applyDocxTableWidths(xml: string, numberingXml?: string,
         typical[index] += missing / span;
       }
     }
+    const body = columns >= 3 && columns <= 4 && !spanning.length ? rows.filter(row => !row.heading) : [];
+    const text = createTableTextSample(columns, body.length);
+    for (const index of text.rows) {
+      const { cells } = body[index]!;
+      if (cells.length !== columns || cells.some(({ cellProperties }) => child(cellProperties, 'w:vMerge'))) break;
+      text.add(cells.map(({ cell }) => DomUtils.textContent(cell)));
+    }
     const plan = planAutomaticTableWidths(preferred, available / TWIPS_PER_PIXEL, MINIMUM_COLUMN_WIDTH, typical,
-      preferences, preferences?.length === columns ? sizing?.widthPercent : undefined);
+      preferences, preferences?.length === columns ? sizing?.widthPercent : undefined, text.dominant);
     available = Math.min(available, Math.round(plan.totalWidth * TWIPS_PER_PIXEL));
     const compressed = available < MINIMUM_COLUMN_WIDTH * columns * TWIPS_PER_PIXEL;
     let offset = 0;

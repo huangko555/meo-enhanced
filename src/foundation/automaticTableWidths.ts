@@ -16,7 +16,8 @@ export function planAutomaticTableWidths(
   minimumColumnWidth = 90,
   typicalWidths: readonly number[] = preferredWidths,
   columns?: readonly ColumnWidth[],
-  widthPercent?: number
+  widthPercent?: number,
+  dominant?: number
 ): AutomaticTableWidthPlan {
   /** Fill columns at constant rates until they hit their own width targets. */
   function allocateReadableWidths(
@@ -66,9 +67,9 @@ export function planAutomaticTableWidths(
   const needsWrapping = preferred.reduce((sum, width) => sum + width, 0) > available;
   // This function is also serialized into standalone HTML. Keep all runtime
   // dependencies local. Reserve a glyph for each track before distributing space.
-  if (columns && (!automatic || (needsWrapping && columns.includes('expand') && columns.includes('auto')))) {
+  const weights = { compact: 0.35, narrow: 0.65, auto: 1, wide: 1.6, expand: 2.6 };
+  if (columns && !automatic) {
     const floor = Math.min(24, available / columns.length);
-    const weights = { compact: 0.35, narrow: 0.65, auto: 1, wide: 1.6, expand: 2.6 };
     const allDragged = columns.every(column => typeof column === 'object');
     const targets = columns.map(column => allDragged && typeof column === 'object' ? column.share : column);
     const flexible = targets.flatMap((column, index) => typeof column === 'number' ? [] : [index]);
@@ -129,6 +130,36 @@ export function planAutomaticTableWidths(
 
   growToward(typical);
   growToward(preferred);
+  // Priority transfers space from the fitted layout. Replacing the layout with
+  // a second allocation can shrink an already generous column, even on resize.
+  if (needsWrapping && (dominant !== undefined || columns?.includes('expand'))) {
+    const manual = columns?.includes('expand') ? columns : undefined;
+    const expand = (i: number) => manual ? manual[i] === 'expand' : i === dominant;
+    const demand = readableTargets.map(width => Math.max(1, width - 24));
+    const total = demand.reduce((sum, width) => sum + width, 0);
+    const priority = demand.reduce((sum, width, i) => sum + (expand(i) ? width : 0), 0);
+    const extra = (weights.expand - 1) * priority;
+    const fraction = extra / (total + extra);
+    // Keep short labels intact. Contributions stop growing at the readable
+    // targets, before any surplus is distributed. This way a growing donor
+    // cannot increase the amount taken from a different, stationary column.
+    const offers = widths.map((width, i) => expand(i) || preferred[i] <= minimum * 1.5
+      ? 0 : Math.max(0, Math.min(width, readableTargets[i]) - 24) * fraction);
+    const pool = offers.reduce((sum, width) => sum + width, 0);
+    if (pool > 0) {
+      let used = 0;
+      for (let i = 0; i < widths.length; i++) if (expand(i)) {
+        // Count space already received beyond the readable target towards
+        // the weighted share, so a wide pane releases the neighbouring columns.
+        const surplus = Math.max(0, widths[i] - readableTargets[i]);
+        const gain = Math.min(Math.max(0, preferred[i] - widths[i]),
+          Math.max(0, pool * demand[i] / priority - (1 - fraction) * surplus));
+        widths[i] += gain;
+        used += gain;
+      }
+      for (let i = 0; i < widths.length; i++) widths[i] -= offers[i] * (used / pool);
+    }
+  }
   // Once content fits, give breathing room only to the short tracks.
   if (automatic) growToward(defaults);
   if (remaining > 0) {

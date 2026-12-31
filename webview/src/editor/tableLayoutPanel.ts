@@ -1,7 +1,7 @@
 import { overlayScrollbar } from '../adapters/overlayScrollbar';
 import { ChevronDown, MapPin, RotateCcw, X, createElement } from 'lucide';
 import { planAutomaticTableWidths } from '../../../src/foundation/automaticTableWidths';
-import { createTableColumnWidthSamples } from '../../../src/foundation/tableColumnWidthSamples';
+import { createTableColumnWidthSamples, createTableTextSample, tableCellText } from '../../../src/foundation/tableColumnWidthSamples';
 import type { ColumnWidth, TableSizing } from '../../../src/foundation/tableLayouts';
 import { getUiStrings, type UiLanguage } from '../application/uiLanguage';
 import { withColumnPriority, type TableLayouts } from '../application/tableLayouts';
@@ -17,6 +17,7 @@ type Preview = {
   edge: HTMLElement;
   widthPercent?: number;
   typical: number[];
+  dominant?: number;
   headers: string[];
   buttons: HTMLButtonElement[];
   tracks: HTMLTableColElement[];
@@ -108,7 +109,7 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
     const available = budget(item);
     if (available <= 0) return;
     const plan = planAutomaticTableWidths(item.preferred, Math.max(minimum(item), available), 90,
-      item.typical, columns, widthPercent);
+      item.typical, columns, widthPercent, item.dominant);
     const width = plan.totalWidth;
     item.grid.style.width = width + 'px';
     item.edge.hidden = available <= minimum(item);
@@ -290,7 +291,10 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
     });
     const body = table.createTBody();
     const samples = headers.map(() => createTableColumnWidthSamples());
+    const sample = createTableTextSample(headers.length, rowCount);
+    let rowIndex = 0;
     for (const row of rows.slice(1)) {
+      if (rowIndex++ === sample.nextRow) sample.add(row.map(tableCellText));
       const tr = body.insertRow();
       headers.forEach((_, i) => {
         const cell = tr.insertCell();
@@ -310,11 +314,13 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
     });
     function* measureRest() {
       for (const row of remainingRows()) {
+        if (rowIndex++ === sample.nextRow) sample.add(row.map(tableCellText));
         for (let i = 0; i < samples.length; i++) {
           samples[i].add(renderSample(null, row[i] ?? '') + 24);
           yield;
         }
       }
+      item.dominant = sample.dominant;
       measure();
       if (grid.isConnected) paint(item);
     }

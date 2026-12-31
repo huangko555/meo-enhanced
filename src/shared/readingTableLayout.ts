@@ -93,7 +93,7 @@ export function createReadingTableLayout(
     const preferred = Array.from({ length: columnCount }, (_, index) => Math.max(1,
       columns[index]?.getBoundingClientRect().width ?? DEFAULT_MINIMUM_COLUMN_WIDTH));
     const measurement = { widths: preferred,
-      typical: readTypicalTableColumnWidths(table, preferred, DEFAULT_MINIMUM_COLUMN_WIDTH) };
+      ...readTypicalTableColumnWidths(table, preferred, DEFAULT_MINIMUM_COLUMN_WIDTH) };
     preferredWidthCache.set(table, { signature, measurement });
     return measurement;
   }
@@ -109,8 +109,7 @@ export function createReadingTableLayout(
   function applyTableWidthPlan(
     table: HTMLTableElement,
     columns: readonly HTMLTableColElement[],
-    preferred: readonly number[],
-    typical: readonly number[],
+    measurement: TableColumnWidthMeasurements,
     availableWidth: number,
     authoredPadding: number
   ): void {
@@ -128,7 +127,8 @@ export function createReadingTableLayout(
         }
       } catch { /* Untrusted HTML attributes do not define layout. */ }
     }
-    const plan = planWidths(preferred, availableWidth, DEFAULT_MINIMUM_COLUMN_WIDTH, typical, columnsSetting, widthPercent);
+    const plan = planWidths(measurement.widths, availableWidth, DEFAULT_MINIMUM_COLUMN_WIDTH,
+      measurement.typical, columnsSetting, widthPercent, measurement.dominant);
     table.style.width = `${plan.totalWidth}px`;
     plan.widths.forEach((width, index) => { columns[index].style.width = `${width}px`; });
     const compressed = plan.totalWidth < DEFAULT_MINIMUM_COLUMN_WIDTH * columns.length
@@ -190,7 +190,7 @@ export function createReadingTableLayout(
         const padding = (Number.parseFloat(style.paddingInlineStart) || 0) + (Number.parseFloat(style.paddingInlineEnd) || 0) + 1;
         const fontSize = Number.parseFloat(style.fontSize) || 16;
         const toPixels = (unit: number) => unit * fontSize + padding;
-        return { ...entry, signature: '', measurement: { widths: units.widths.map(toPixels), typical: units.typical.map(toPixels) } };
+        return { ...entry, signature: '', measurement: { ...units, widths: units.widths.map(toPixels), typical: units.typical.map(toPixels) } };
       }
       const signature = preferredWidthSignature(entry.table, entry.columnCount);
       const cached = preferredWidthCache.get(entry.table);
@@ -229,8 +229,7 @@ export function createReadingTableLayout(
     // layout between every pair of adjacent tables.
     for (let pass = 0; pass < 3 && pending.length > 0; pass += 1) {
       for (const entry of pending) {
-        const { widths, typical } = entry.measurement!;
-        applyTableWidthPlan(entry.table, entry.columns, widths, typical, entry.availableWidth, entry.authoredPadding);
+        applyTableWidthPlan(entry.table, entry.columns, entry.measurement!, entry.availableWidth, entry.authoredPadding);
       }
       pending = pending.filter(entry => {
         const clippedRightEdge = entry.wrapper.getBoundingClientRect().left + entry.wrapper.clientLeft + entry.wrapper.clientWidth - entry.rightPadding - entry.rightEdgeInset;

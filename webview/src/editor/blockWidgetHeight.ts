@@ -1,4 +1,4 @@
-import { createTableColumnWidthSamples, stripTableWidthHtml } from '../../../src/foundation/tableColumnWidthSamples';
+import { createTableColumnWidthSamples, createTableTextSample, tableCellText } from '../../../src/foundation/tableColumnWidthSamples';
 
 export type BlockWidgetHeightRequest =
   | { kind: 'long-code-control'; measuredHeight?: number }
@@ -115,14 +115,6 @@ function renderedBlockEditorHeight(
     : sourceHeight + previewHeight;
 }
 
-function visualText(source: string): string {
-  return stripTableWidthHtml(source
-    .replace(/(^|[^\\])<br\s*\/?>/gi, '$1\n')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/(?:\*\*|__|~~|==|`)/g, '')).trim();
-}
-
 let textMeasurementContext: CanvasRenderingContext2D | null | undefined;
 let appliedFont: string | undefined;
 const textWidths = new Map<string, number>();
@@ -192,12 +184,19 @@ function projectTableLayout(
   };
   // Natural widths and wrapping need the same rendered lines. Keep ordinary
   // cells as numbers, so large tables don't allocate an array per cell.
-  const matrix = [request.headerCells, ...request.rows].map(row => row.map(cell => {
-    const text = visualText(cell);
-    return text.includes('\n') ? text.split(/\r?\n/).map(measure) : measure(text);
-  }));
-  const widestLine = (cell: number | number[] = 0) => typeof cell === 'number' ? cell : Math.max(...cell);
   const columnCount = Math.max(1, request.headerCells.length, ...request.rows.map((row) => row.length));
+  const sample = createTableTextSample(columnCount, request.rows.length);
+  const matrix = [request.headerCells, ...request.rows].map((row, index) => {
+    const sampled: string[] | undefined = index - 1 === sample.nextRow ? [] : undefined;
+    const widths = row.map(cell => {
+      const text = tableCellText(cell);
+      sampled?.push(text);
+      return text.includes('\n') ? text.split(/\r?\n/).map(measure) : measure(text);
+    });
+    if (sampled) sample.add(sampled);
+    return widths;
+  });
+  const widestLine = (cell: number | number[] = 0) => typeof cell === 'number' ? cell : Math.max(...cell);
   const widthsByColumn = Array.from({ length: columnCount }, (_, column) => {
     const heading = widestLine(matrix[0]![column]);
     const samples = createTableColumnWidthSamples();
@@ -226,7 +225,8 @@ function projectTableLayout(
   });
   const columnWidths = desiredColumnWidths.map(width => width * widthScale);
   return { columnWidths, rowHeights,
-    measurements: { widths: widthsByColumn.map(column => column.natural), typical: widthsByColumn.map(column => column.typical) } };
+    measurements: { widths: widthsByColumn.map(column => column.natural), typical: widthsByColumn.map(column => column.typical),
+      dominant: sample.dominant } };
 }
 
 function estimateHtmlBlockHeight(

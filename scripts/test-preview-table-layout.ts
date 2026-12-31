@@ -2,6 +2,55 @@ import { TableLayouts } from '../webview/src/application/tableLayouts';
 import { validColumnWidths, validTableLayoutState, type TableLayoutState } from '../src/foundation/tableLayouts';
 import assert from 'node:assert/strict';
 import { planPreviewTableWidths } from '../webview/src/helpers/previewTableLayout';
+import { createTableTextSample, tableCellText } from '../src/foundation/tableColumnWidthSamples';
+
+const dominant = (rows: string[][]) => {
+  const sample = createTableTextSample(rows[0].length, rows.length);
+  for (const index of sample.rows) sample.add(rows[index].map(tableCellText));
+  return sample.dominant;
+};
+const long = '文'.repeat(40);
+const prose = ['![image](' + 'a'.repeat(300) + ')', long, '短'.repeat(20)];
+const balanced = ['A', long, '文'.repeat(21)];
+assert.equal(dominant([prose, prose]), 1, 'Two consistent rows at the threshold count');
+assert.equal(dominant([prose]), undefined);
+assert.equal(dominant([prose, prose, prose, balanced]), 1);
+assert.equal(dominant([prose, prose, balanced]), undefined);
+assert.equal(dominant([balanced, balanced]), undefined);
+assert.equal(dominant([prose, [long, 'A', 'B']]), undefined);
+assert.equal(dominant(Array(4).fill([long, 'A'])), undefined);
+assert.equal(dominant(Array(4).fill([long, 'A', 'B', 'C', 'D'])), undefined);
+assert.equal(dominant(Array(4).fill(['a'.repeat(72), 'A', 'B'])), undefined);
+assert.equal(dominant(Array(4).fill(['a'.repeat(73), 'A', 'B', 'C'])), 0);
+assert.equal(dominant(Array(4).fill(['a' + ' '.repeat(100) + 'b', 'A', 'B'])), undefined);
+const sampled = createTableTextSample(3, 50000);
+assert.equal(sampled.rows.length, 24);
+assert.equal(sampled.rows[0], 0);
+assert.equal(sampled.rows.at(-1), 49999);
+
+const priority = ['auto', 'expand', 'auto'] as const;
+assert.deepEqual(planPreviewTableWidths([57, 5000, 64], 1093, 90, undefined, priority).widths, [57, 972, 64]);
+const differentGrowthRates = (width: number) => planPreviewTableWidths([1855, 1129, 459], width, 90, [719, 846, 458], priority);
+assert.ok(differentGrowthRates(2030).widths[2] >= differentGrowthRates(2025).widths[2],
+  'When only the first two columns grow, the third must not give up any more space');
+for (const preferred of [[57, 5000, 64], [220, 2100, 390], [600, 340, 570], [160, 200, 150]]) {
+  let previous: readonly number[] = preferred.map(() => 0);
+  for (let available = 1; available <= 3000; available++) {
+    const base = planPreviewTableWidths(preferred, available);
+    const manual = planPreviewTableWidths(preferred, available, 90, undefined, priority);
+    const auto = planPreviewTableWidths(preferred, available, 90, undefined, undefined, undefined, 1);
+    assert.deepEqual(auto, manual);
+    assert.ok(auto.widths[1] >= base.widths[1]);
+    assert.ok(auto.widths.every((width, i) => width >= previous[i] - 1e-7));
+    assert.ok(Math.abs(auto.widths.reduce((sum, n) => sum + n, 0) - base.totalWidth) < 1e-6);
+    previous = auto.widths;
+  }
+}
+for (const manual of [['expand', 'auto', 'auto'], [{ share: 25 }, { share: 25 }, { share: 50 }]] as const) {
+  const preferred = [500, 2000, 400];
+  assert.deepEqual(planPreviewTableWidths(preferred, 900, 90, undefined, manual, undefined, 1),
+    planPreviewTableWidths(preferred, 900, 90, undefined, manual), 'Saved layout overrides the inferred column');
+}
 
 const contentAware = planPreviewTableWidths([110, 760, 150], 720);
 assert.equal(Math.round(contentAware.widths.reduce((sum, width) => sum + width, 0)), 720);

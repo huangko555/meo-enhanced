@@ -65,6 +65,18 @@ const options = { markdownText: text, sourceDocumentPath: 'C:/fixture/table.md',
     assert.equal(lazy.renderAll().html, eager.renderAll().html);
   }
 }
+{
+  const markdownText = '| ID | Body | Status |\n|---|---|---|\n'
+    + Array.from({ length: 520 }, (_, row) => '| ID | ' + (row < 480 ? 'details '.repeat(20) : 'short') + ' | OK |').join('\n');
+  const reader = preparePreviewDocument({ ...options, markdownText }, true);
+  const bands = reader.blocks.filter(block => block.kind === 'table_open');
+  assert.ok(bands.length > 1);
+  for (const band of [bands.at(-1)!, bands[0]!]) {
+    assert.match(reader.renderBlock(band.index).html, /data-meo-preview-table-dominant="1"/,
+      'A short continuation shares the primary text column of the whole table');
+  }
+  assert.doesNotMatch(reader.renderAll().html, /data-meo-preview-table-dominant/);
+}
 const prepared = preparePreviewDocument(options, true);
 const tableBlocks = prepared.blocks.filter(block => block.kind === 'table_open');
 assert.ok(tableBlocks.length >= 25, `A giant table must expose bounded reading bands, got ${tableBlocks.length}`);

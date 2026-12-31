@@ -26,7 +26,9 @@ export function createPreviewTableColumnPreferences() {
       if (!Number.isSafeInteger(origin) || origin < 1 || !widths) return null;
       const previous = accepted.get(origin);
       if (previous?.widths.length === count) return previous;
-      const measurement = { widths, typical: readWidths(table.dataset.meoPreviewTableTypicalWidths) ?? widths };
+      const dominant = Number(table.dataset.meoPreviewTableDominant);
+      const measurement = { widths, typical: readWidths(table.dataset.meoPreviewTableTypicalWidths) ?? widths,
+        ...(Number.isInteger(dominant) && dominant >= 0 && dominant < count && { dominant }) };
       accepted.set(origin, measurement);
       return measurement;
     }
