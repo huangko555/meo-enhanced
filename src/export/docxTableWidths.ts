@@ -113,10 +113,15 @@ function scaleDrawings(cell: Element, availablePixels: number): void {
   }
 }
 
+export type DocxTableLayout = {
+  headerRows: number;
+  sizing?: import('../foundation/tableLayouts').TableSizing;
+};
+
 /** The converter emits an equal native grid. Give Word a starting grid that
  * follows the same content priorities as Preview and keep every cell editable. */
 export function applyDocxTableWidths(xml: string, numberingXml?: string,
-  layouts?: readonly (import('../foundation/tableLayouts').TableSizing | undefined)[]): string {
+  layouts?: readonly (DocxTableLayout | undefined)[]): string {
   if (!xml.includes('<w:tblGrid')) return xml;
   const document = parseDocument(xml, { xmlMode: true, withStartIndices: true, withEndIndices: true });
   const tables = DomUtils.findAll(node => node.name === 'w:tbl', document.children);
@@ -124,7 +129,8 @@ export function applyDocxTableWidths(xml: string, numberingXml?: string,
   const cellWidths = new Map<Element, number>();
   const adjusted = new Set<Element>();
   for (const [index, table] of tables.entries()) {
-    const sizing = layouts?.length === tables.length ? layouts[index] : undefined;
+    const source = layouts?.length === tables.length ? layouts[index] : undefined;
+    const sizing = source?.sizing;
     const preferences = sizing?.columns;
     const properties = child(table, 'w:tblPr');
     const grid = child(table, 'w:tblGrid');
@@ -138,7 +144,7 @@ export function applyDocxTableWidths(xml: string, numberingXml?: string,
     }
 
     let columns = children(grid, 'w:gridCol').length;
-    const rows = children(table, 'w:tr').map(row => {
+    const rows = children(table, 'w:tr').map((row, rowIndex) => {
       const rowProperties = child(row, 'w:trPr');
       let column = numeric(child(rowProperties, 'w:gridBefore'), 'w:val');
       const cells = children(row, 'w:tc').map(cell => {
@@ -149,7 +155,7 @@ export function applyDocxTableWidths(xml: string, numberingXml?: string,
         return slot;
       });
       columns = Math.max(columns, column + numeric(child(rowProperties, 'w:gridAfter'), 'w:val'));
-      return { cells, heading: !!child(rowProperties, 'w:tblHeader') };
+      return { cells, heading: rowIndex < (source?.headerRows ?? 0) || !!child(rowProperties, 'w:tblHeader') };
     });
     if (columns < 1 || available < columns || rows.some(row => row.cells.some(({ cellProperties }) => (
       numeric(child(cellProperties, 'w:tcW'), 'w:w') > 0

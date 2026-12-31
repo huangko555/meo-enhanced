@@ -6,13 +6,14 @@ import { createTableTextSample, tableCellText } from '../src/foundation/tableCol
 
 const dominant = (rows: string[][]) => {
   const sample = createTableTextSample(rows[0].length, rows.length);
-  for (const index of sample.rows) sample.add(rows[index].map(tableCellText));
+  for (const index of sample.rows) sample.add(rows[index], tableCellText);
   return sample.dominant;
 };
 const long = '文'.repeat(40);
 const prose = ['![image](' + 'a'.repeat(300) + ')', long, '短'.repeat(20)];
 const balanced = ['A', long, '文'.repeat(21)];
 assert.equal(dominant([prose, prose]), 1, 'Two consistent rows at the threshold count');
+assert.equal(dominant(Array(2).fill(['![chart](data:image/png;base64,' + 'a'.repeat(32768) + ')', long, 'OK'])), 1);
 assert.equal(dominant([prose]), undefined);
 assert.equal(dominant([prose, prose, prose, balanced]), 1);
 assert.equal(dominant([prose, prose, balanced]), undefined);
@@ -27,6 +28,21 @@ const sampled = createTableTextSample(3, 50000);
 assert.equal(sampled.rows.length, 24);
 assert.equal(sampled.rows[0], 0);
 assert.equal(sampled.rows.at(-1), 49999);
+for (const count of [25, 46, 47, 48, 93, 520, 50000]) {
+  const { rows } = createTableTextSample(3, count);
+  assert.equal(rows.length, 24);
+  assert.equal(rows[0], 0);
+  assert.equal(rows.at(-1), count - 1);
+  assert.ok(rows.every((row, i) => !i || row > rows[i - 1]!));
+  assert.equal(dominant(Array.from({ length: count }, (_, i) => i % 2 ? ['A', long, 'B'] : [long, 'A', 'B'])),
+    undefined, 'Alternating rows must not select one column at ' + count + ' rows');
+}
+assert.notEqual(dominant(Array.from({ length: 93 }, (_, i) => i % 4 ? ['A', long, 'B'] : [long, 'A', 'B'])), 0);
+const oversized = createTableTextSample(3, 2);
+for (const _ of oversized.rows) oversized.add(['['.repeat(262144), 'B', 'C'], raw => {
+  assert.ok(raw.length <= 2048, 'Bound the raw input before Markdown cleanup, even for a malformed link');
+  return tableCellText(raw);
+});
 
 const priority = ['auto', 'expand', 'auto'] as const;
 assert.deepEqual(planPreviewTableWidths([57, 5000, 64], 1093, 90, undefined, priority).widths, [57, 972, 64]);

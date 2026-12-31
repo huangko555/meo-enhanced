@@ -73,6 +73,10 @@ const markdown = [
   '| --- | --- |',
   '| Tiny | 01 |',
   '',
+  '| Prose | Detail | Flag |',
+  '| --- | --- | --- |',
+  ...Array(2).fill(`| ${'X'.repeat(110)} | ${'X'.repeat(49)} | ok |`),
+  '',
   '| Check ID | Status | Review notes |',
   '| --- | --- | --- |',
   `| A01 | Ready | ${'This long explanation needs a wider editable Word column. '.repeat(9)} |`,
@@ -205,6 +209,8 @@ try {
   const reviewTable = tableContaining(coloredXml, 'Review notes');
   const wordGrid = (table: string) => Array.from(table.matchAll(/<w:gridCol\b[^>]*\bw:w="(\d+)"/g), entry => Number(entry[1]));
   const manual = wordGrid(tableContaining(coloredXml, 'answer'));
+  const prose = wordGrid(tableContaining(coloredXml, 'Prose'));
+  assert.ok(prose[0]! > 2 * prose[1]!, 'Both body rows favor the first column, even if Word drops the header flag: ' + prose);
   const compact = tableContaining(coloredXml, 'Tiny');
   assert.deepEqual(wordGrid(compact), [1350, 1350], 'Short cells retain the 90px natural column width in Word');
   assert.equal(Number(/<w:tblW\b[^>]*\bw:w="(\d+)"/.exec(compact)?.[1]), 2700);

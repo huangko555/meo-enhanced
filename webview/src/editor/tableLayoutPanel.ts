@@ -294,7 +294,7 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
     const sample = createTableTextSample(headers.length, rowCount);
     let rowIndex = 0;
     for (const row of rows.slice(1)) {
-      if (rowIndex++ === sample.nextRow) sample.add(row.map(tableCellText));
+      if (rowIndex++ === sample.nextRow) sample.add(row, tableCellText);
       const tr = body.insertRow();
       headers.forEach((_, i) => {
         const cell = tr.insertCell();
@@ -314,7 +314,7 @@ export function openDocumentTableLayout(readText: () => string, layouts: TableLa
     });
     function* measureRest() {
       for (const row of remainingRows()) {
-        if (rowIndex++ === sample.nextRow) sample.add(row.map(tableCellText));
+        if (rowIndex++ === sample.nextRow) sample.add(row, tableCellText);
         for (let i = 0; i < samples.length; i++) {
           samples[i].add(renderSample(null, row[i] ?? '') + 24);
           yield;

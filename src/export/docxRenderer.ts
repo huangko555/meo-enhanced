@@ -7,8 +7,8 @@ import JSZip from 'jszip';
 import type { UiLanguage } from '../foundation/uiLanguage';
 import { inspectHtmlStyle } from '../shared/htmlStyle';
 import { materializeDocxBodyFromHtmlExport } from './pdfRenderer';
-import { validColumnWidths, validTableWidth, type TableSizing } from '../foundation/tableLayouts';
-import { applyDocxTableWidths } from './docxTableWidths';
+import { validColumnWidths, validTableWidth } from '../foundation/tableLayouts';
+import { applyDocxTableWidths, type DocxTableLayout } from './docxTableWidths';
 
 export type WriteDocxExportOptions = {
   readonly htmlDocument: string;
@@ -94,13 +94,18 @@ export async function writeDocxExport(options: WriteDocxExportOptions): Promise<
   });
   // Record order after materialization, including generated frontmatter and raw HTML tables.
   const layouts = DomUtils.findAll(node => node.name === 'table', root.children).map(table => {
+    if (table.parent?.type !== 'tag' || !classNames(table.parent).includes('meo-table-scroll')) return;
+    // Word conversion can omit w:tblHeader. Keep the source boundary even on automatic tables.
+    const head = table.children.find((node): node is Element => node.type === 'tag' && node.name === 'thead');
+    const headerRows = head?.children.filter(node => node.type === 'tag' && node.name === 'tr').length ?? 0;
     const raw = table.attribs['data-meo-column-layout'];
-    if (!raw || table.parent?.type !== 'tag' || !classNames(table.parent).includes('meo-table-scroll')) return;
+    if (!raw) return { headerRows };
     try {
       const columns = JSON.parse(raw);
       const widthPercent = Number(table.attribs['data-meo-table-width']);
-      if (validColumnWidths(columns)) return { columns, widthPercent: validTableWidth(widthPercent) ? widthPercent : undefined };
+      if (validColumnWidths(columns)) return { headerRows, sizing: { columns, widthPercent: validTableWidth(widthPercent) ? widthPercent : undefined } };
     } catch { /* Ignore unrelated author attributes. */ }
+    return { headerRows };
   });
   const output = await finalizeWordDocument(generated, headings, bookmarks, layouts);
   await writeExportFile(options.outputDocxPath, output);
@@ -414,7 +419,7 @@ function markerSpan(marker: string): Element {
 }
 
 async function finalizeWordDocument(buffer: Buffer, entries: readonly TocEntry[], bookmarks: ReadonlyMap<string, Bookmark>,
-  layouts: readonly (TableSizing | undefined)[]): Promise<Buffer> {
+  layouts: readonly (DocxTableLayout | undefined)[]): Promise<Buffer> {
   const archive = await JSZip.loadAsync(buffer);
   const documentEntry = archive.file('word/document.xml');
   const settingsEntry = archive.file('word/settings.xml');

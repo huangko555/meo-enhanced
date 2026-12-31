@@ -1,8 +1,6 @@
 import { createTableColumnWidthSamples, createTableTextSample } from '../../../src/foundation/tableColumnWidthSamples';
 
 export function createTableColumnMeasurer(createSamples: typeof createTableColumnWidthSamples, sampleText: typeof createTableTextSample) {
-  const MAX_SAMPLED_BODY_ROWS = 24;
-
   /** Read only after the table has been expanded to its natural layout. Native
    * column widths remain authoritative for spans, rich blocks and sparse data. */
   return function readTypicalTableColumnWidths(
@@ -13,18 +11,15 @@ export function createTableColumnMeasurer(createSamples: typeof createTableColum
     const headerRows = table.tHead?.rows.length ?? 0;
     const bodyRows = table.rows.length - headerRows - (table.tFoot?.rows.length ?? 0);
     const markdown = table.dataset.tableColumnWidth === 'true' || table.parentElement?.classList.contains('meo-table-scroll');
-    const sample = sampleText(markdown ? preferredWidths.length : 0, bodyRows);
     const measureTypical = bodyRows >= 4 && preferredWidths.some(width => width > minimumColumnWidth * 4);
-    if ((!sample.rows.length && !measureTypical)
+    const sample = sampleText(markdown ? preferredWidths.length : 0, bodyRows, measureTypical);
+    if (!sample.rows.length
       || table.querySelector('td[rowspan], th[rowspan], td[colspan], th[colspan]')) return { typical: preferredWidths };
 
     const rows = table.rows;
-    const sampleCount = Math.min(bodyRows, MAX_SAMPLED_BODY_ROWS);
-    const body = Array.from({ length: sampleCount }, (_, index) => (
-      rows[headerRows + Math.round(index * (bodyRows - 1) / (sampleCount - 1))]
-    ));
+    const body = sample.rows.map(index => rows[headerRows + index]!);
     const contentFor = (cell: HTMLTableCellElement) => cell.querySelector<HTMLElement>('.meo-md-html-table-cell-preview') ?? cell;
-    if (sample.rows.length) {
+    if (sample.collectText) {
       for (const row of body) sample.add(Array.from(row.cells, cell => contentFor(cell).textContent ?? ''));
     }
     const dominant = sample.dominant;
@@ -61,7 +56,7 @@ export function createTableColumnMeasurer(createSamples: typeof createTableColum
         // The natural column also contains padding and borders.
         return Math.min(preferred, usualTextWidth + preferred - samples.widest);
       }
-      if (!markdown || sampleCount === bodyRows || preferred <= usualTextWidth * 2) return preferred;
+      if (!markdown || body.length === bodyRows || preferred <= usualTextWidth * 2) return preferred;
       // A bounded sample can miss the widest row. For Markdown, the browser's
       // full column measurement still records it separately from the usual width.
       const content = contentFor(body[0].cells[column]);

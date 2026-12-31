@@ -65,7 +65,7 @@ function columnPreferences(tokens: readonly MarkdownNode[], from: number, to: nu
   const text = createTableTextSample(samples.length, rows.length);
   for (const index of text.rows) {
     const row = rows[index]!;
-    text.add(tokens.slice(row.from, row.to).filter(node => node.type === 'inline').map(node => tableCellText(node.content)));
+    text.add(tokens.slice(row.from, row.to).filter(node => node.type === 'inline').map(node => node.content), tableCellText);
   }
   return {
     dominant: text.dominant,
