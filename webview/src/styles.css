@@ -10665,10 +10665,10 @@ dialog.meo-table-layout {
   & > header p { grid-column: 1 / -1; margin: 4px 0 0; color: var(--meo-ui-text-muted-on-raised); font-size: 12px; }
   & > header strong { color: var(--meo-ui-text); font-weight: 600; }
   & .meo-layout-priority-hint { white-space: nowrap; }
-  & .meo-layout-priority-hint svg, & .meo-layout-header.is-priority > svg {
+  & .meo-layout-priority-hint > svg, & .meo-layout-header.is-priority > svg {
     border-radius: 50%; background: var(--meo-table-resize-guide); color: white;
   }
-  & .meo-layout-priority-hint svg { vertical-align: -3px; margin-right: 4px; width: 14px; height: 14px; }
+  & .meo-layout-priority-hint > svg { vertical-align: -3px; margin-right: 4px; width: 14px; height: 14px; }
   & > footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 13px var(--layout-inset); border-top: 1px solid var(--meo-ui-separator); }
   & > footer > button { margin-right: auto; padding-inline: 6px; }
   & .meo-layout-footer-actions { display: flex; gap: 8px; }

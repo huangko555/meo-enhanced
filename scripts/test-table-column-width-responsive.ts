@@ -1708,6 +1708,10 @@ async function exerciseUi(browser: Awaited<ReturnType<typeof launchTestBrowser>>
     };
     await openManager();
     assert.equal(await page.$eval('#meo-layout-heading', title => title.textContent), 'Adjust table column widths');
+    const [arrowFill, dotsFill] = await page.$$eval('.meo-layout-priority-hint svg',
+      icons => icons.map(icon => getComputedStyle(icon).backgroundColor));
+    assert.notEqual(arrowFill, 'rgba(0, 0, 0, 0)', 'The priority arrow keeps its filled circle');
+    assert.equal(dotsFill, 'rgba(0, 0, 0, 0)', 'The three dots must not paint a circle over the outlined marker');
     const firstHeader = '.meo-layout-list section:first-child th:first-child button';
     assert.equal(await page.$$eval('.meo-layout-list section', items => items.length), 8);
     assert.equal(await page.$$eval('.meo-layout-caption .meo-layout-locate:enabled', items => items.length), 8);
