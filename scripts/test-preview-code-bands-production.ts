@@ -25,7 +25,9 @@ try {
       set(listener) {
         descriptor.set!.call(this, (event: MessageEvent) => {
           const data = event.data;
-          if (!scope.__syntaxReleased && data?.tokens?.rows instanceof Uint32Array && data.fromLine >= 256) {
+          // Batch sizes depend on grammar work. The second packet can start at
+          // row 128 and already include the deep search target.
+          if (!scope.__syntaxReleased && data?.tokens?.rows instanceof Uint32Array && data.fromLine > 0) {
             scope.__heldSyntax.push(() => listener?.call(this, event));
           } else listener?.call(this, event);
         });
@@ -88,6 +90,9 @@ try {
       return match?.textContent === 'row9000' && rect && rect.bottom > 0 && rect.top < doc.defaultView!.innerHeight;
     });
     await page.waitForFunction(() => (window as any).__heldSyntax.length > 0);
+    assert.equal(await page.evaluate(() => document.querySelector<HTMLIFrameElement>('.preview-frame')!.contentDocument!
+      .querySelector('.meo-export-code-line-source[data-source-line="9002"]:not([data-meo-shiki])')?.textContent), rows[9000],
+    'The target must be mounted and still waiting for syntax before release');
     assert.equal(await page.evaluate(() => document.querySelector<HTMLIFrameElement>('.preview-frame')?.contentDocument
       ?.querySelector('.meo-preview-search-match.is-active')?.textContent), 'row9000',
     'Search must navigate while later syntax results remain held');
