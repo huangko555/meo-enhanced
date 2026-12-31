@@ -382,10 +382,16 @@ export function createCodeMirrorDomTableColumnWidthAdapter(
     const to = numberFromDataset(table, 'tableTo');
     // A retained widget may still describe the previous document while its replacement mounts.
     if (currentView && to !== null && to > currentView.state.doc.length) return;
-    if (intents.some(intent => intent.table === table && (intent.from !== from || intent.to !== to))) {
+    let intent = findIntent(table, true);
+    // An edit at the last cell can extend the table or insert a line outside
+    // it. Trust the rendered end once the mapped start agrees. A recycled DOM
+    // node may also have belonged to a different table before a row insertion.
+    if (intent && intent.from === from && to !== null) {
+      intent.to = to;
+      intent.table = table;
+    } else if (intents.some(item => item.table === table && item.from !== from)) {
       return;
     }
-    let intent = findIntent(table, true);
     const line = layouts?.active ? sourceLine(table, true) : 0;
     const columns = layouts?.get(line);
     const layout = columns ? JSON.stringify([columns, layouts?.widthPercent(line)]) : undefined;

@@ -2103,6 +2103,46 @@ try {
         total: table.getBoundingClientRect().width
       };
     }));
+    // A newline immediately after a retained table must not strand its width
+    // projection. One body row deliberately rules out automatic prioritization.
+    const repeated = '| A | Text | B |\n|---|---|---|\n| ' + 'x'.repeat(55) + ' | ' + 'text '.repeat(50) + ' | ' + 'z'.repeat(56) + ' |';
+    const remount = async (value?: string) => {
+      await page.evaluate(value => {
+        const app = window as any;
+        const source = value ?? app.editor.getText();
+        app.editor.destroy();
+        app.mount(source, value ? undefined : app.savedWidths);
+      }, value);
+      await settle(page);
+    };
+    const match = async () => {
+      await page.hover(selector + ' thead th:nth-child(2)');
+      await page.click('.meo-edge-column');
+      await page.click('.meo-edge-menu [data-width-action=matching]');
+      await settle(page);
+    };
+    const pair = 'hello\n\n' + repeated + '\n\n' + repeated;
+    await remount(pair);
+    const original = await geometry();
+    for (const insert of ['\n', ' new', '| a | b | c |\n']) {
+      await remount(pair);
+      await page.$eval(selector, (node, insert) => {
+        const end = Number((node as HTMLElement).dataset.tableTo);
+        (window as any).editor.view.dispatch({ changes: { from: insert.startsWith('|') ? end + 1 : end, insert } });
+      }, insert);
+      await settle(page);
+      await match();
+      const current = await geometry();
+      assert.equal(current.length, 2);
+      assert.ok(current.every((table, i) => table.widths[1] > original[i].widths[1] + 50),
+        'Both matching columns update immediately after ' + JSON.stringify(insert));
+      await remount();
+      assert.deepEqual(await geometry(), current, 'Reopening agrees with the live matching action');
+      await match();
+      assert.ok((await geometry()).every((table, i) => Math.abs(table.widths[1] - original[i].widths[1]) < 1),
+        'Removing matching priorities restores both tables');
+    }
+    await remount(fixture);
     const wide = (await geometry())[0];
     const boundary = Math.ceil(wide.total + 1450 - wide.available);
     for (const width of [900, 240, 600]) {
