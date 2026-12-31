@@ -9,6 +9,7 @@ Optimized project. New MEO Enhanced releases start from version 0.1.0.
 - After editing a table, choose **Reset table column widths** directly from the column menu or double-click a divider to fit the current content. This also works on tables you have never resized.
 - Fixed **Prioritize matching columns** sometimes skipping the current table until the document was reopened.
 - Standalone switches now show hover feedback on the thumb. The column width dialog shows the same three-dot marker as the table header.
+- Fixed toolbar buttons briefly overlapping when the editor pane narrows.
 
 ## 0.4.19
 

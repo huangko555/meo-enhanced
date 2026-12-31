@@ -6,7 +6,8 @@ import { createRequestPrefix } from './requestIdentity';
  * Refresh on viewport/visibility changes, accept validated Host replies, and
  * dispose with the Webview. Unanswered or obsolete replies retain the last layout.
  */
-export function createReadingLayoutController(root: HTMLElement, post: (request: WebviewVisibilityRequest) => void) {
+export function createReadingLayoutController(root: HTMLElement, post: (request: WebviewVisibilityRequest) => void,
+  onWidthChange: () => void) {
   const initial = root.getBoundingClientRect();
   root.style.minWidth = `${initial.width}px`;
   root.style.minHeight = `${initial.height}px`;
@@ -22,8 +23,12 @@ export function createReadingLayoutController(root: HTMLElement, post: (request:
   const apply = (width: number, height: number) => {
     // A reply for an older viewport must never authorize the current parked size.
     if (disposed || Math.abs(innerWidth - width) > 1 || Math.abs(innerHeight - height) > 1) return;
+    const widthChanged = root.style.minWidth !== `${width}px`;
     root.style.minWidth = `${width}px`;
     root.style.minHeight = `${height}px`;
+    // A retained minimum can delay a shrink past the window resize event.
+    // Reflow the toolbar at acceptance, before the narrower surface paints.
+    if (widthChanged) onWidthChange();
   };
   const options: IntersectionObserverInit & { trackVisibility: boolean; delay: number } = {
     trackVisibility: true, delay: 100

@@ -1379,7 +1379,19 @@ try {
     await page.click('.settings-close');
     const assertToolbarAccess = async (width: number, mode: 'live' | 'source') => {
       await page.setViewport({ width, height: 600 });
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+      const overlaps = await page.evaluate(async width => {
+        const toolbar = document.querySelector<HTMLElement>('.mode-toolbar')!;
+        const more = document.querySelector<HTMLElement>('.toolbar-overflow-indicator')!;
+        const right = document.querySelector<HTMLElement>('.toolbar-right')!;
+        const missed: number[] = [];
+        for (let frame = 1; frame <= 3; frame++) {
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+          if (toolbar.clientWidth === width && !more.hidden &&
+            more.getBoundingClientRect().right > right.getBoundingClientRect().left + 0.5) missed.push(frame);
+        }
+        return missed;
+      }, width);
+      assert.deepEqual(overlaps, [], mode + ' toolbar must not overlap during resize to ' + width + 'px');
       const missed = await page.evaluate(mode => {
         const selectors = ['.mode-toolbar > [data-action=outline]', '.line-jump-input', '[data-action=discard]', '.changes-review-trigger', '[data-action=find]',
           '[data-action=settings]', 'button[data-mode=live]', 'button[data-mode=source]', 'button[data-mode=preview]'];

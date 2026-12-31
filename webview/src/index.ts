@@ -184,7 +184,7 @@ const root = editorRoot;
 root.classList.add('editor-root');
 // Capture the fixed viewport on the small preload shell before building the
 // toolbar and panels. VS Code can park the frame even before the first blur.
-const readingLayout = createReadingLayoutController(root, message => vscode.postMessage(message));
+const readingLayout = createReadingLayoutController(root, message => vscode.postMessage(message), () => syncToolbarOverflow());
 const tooltipBinding = bindTooltips(document.body, {
   shortcutForCommand: command => isEditorCommandId(command) ? shortcutHints[command][0] : undefined,
   editableLinkHrefAtPoint: point => editor?.getLinkHrefAtPoint(point) ?? ''
